@@ -10,7 +10,7 @@
  * No order code and no sheet here: a tap opens the contract's chart.
  */
 import { useQuery } from '@tanstack/react-query'
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { Link } from 'react-router'
 import { chartPath } from '@/sudarshan/chart/prefs'
 import { formatPrice } from '@/sudarshan/dashboard/format'
@@ -27,9 +27,9 @@ import {
   rankRows,
   STATE_WORDS,
 } from './buildup'
-import { STEPS } from './buildupWords'
 import type { ChainModel, LegView } from './model'
 import { useChainModel } from './useChainModel'
+import { useSteadyOrder } from './useSteadyOrder'
 import { expiryLabel, oiWords, strikeWords } from './words'
 
 /** The indices the view offers, each with the exchange its options trade on. */
@@ -167,7 +167,9 @@ export function BuildupStrikes({
   // The fallback chain has no open interest of yesterday: nothing is measured, so nothing is counted.
   const known = status.source === 'upstox'
   const counts = useMemo(() => (known ? countStates(rows) : null), [known, rows])
-  const shown = useMemo(() => rankRows(rows, filter), [rows, filter])
+  // The rows keep their places near a finger, and are ranked again at a quiet moment (v0.26.0).
+  const rank = useCallback((each: readonly StrikeRow[]) => rankRows(each, filter), [filter])
+  const shown = useSteadyOrder({ rows, rank, scope: `${filter}|${known}`, now })
 
   if (!listing || !expiry) {
     const failed = read.data !== undefined || read.isError
@@ -192,18 +194,18 @@ export function BuildupStrikes({
   }
 
   return (
-    <div data-buildup-strikes={status.state} className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className={NOTE}>
+    <div data-buildup-strikes={status.state} className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1 text-xs font-semibold text-[color:var(--text-secondary)]">
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span>
             {underlying} options · {expiryLabel(expiry, now)}
           </span>
           {/* No "Real-time" over a list with no row: nothing on screen is ticking (M4). */}
           {rows.length > 0 && <LiveLine line={live.line} now={now} />}
         </p>
-        <p data-buildup-record={known ? 'ok' : 'off'} className={NOTE}>
+        <p data-buildup-record={known ? 'ok' : 'off'}>
           {known
-            ? `OI change is since the last session's close, as Upstox's chain gives it. ${STEPS}`
+            ? "OI change since the last session's close"
             : status.state === 'reading'
               ? 'Reading the option chain.'
               : `${status.words ?? 'The option chain could not be read.'} The last session's open interest is not known, so no state is named.`}

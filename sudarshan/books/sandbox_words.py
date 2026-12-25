@@ -94,6 +94,23 @@ def no_price_to_change(price_type: object, field: str) -> str:
     return f"{kind} has no {what} to change, so nothing was changed.{instead}"
 
 
+def too_few_shares(symbol: str, quantity: int, available: int) -> str:
+    """A Delivery (CNC) sale of more shares than are held and unsold (v0.26.0). It said "Cannot sell
+    SBIN in CNC. No positions or holdings available. CNC (delivery) requires existing shares. Use
+    MIS for intraday short selling." or "Cannot sell 20 shares of SBIN in CNC. Only 10 shares
+    available (Position: 0, Holdings: 10)". Kept in the rejected order's ``rejection_reason`` too."""
+    if available <= 0:
+        return (
+            f"You have no {symbol} left to sell in Delivery (CNC), so nothing was sold. To sell "
+            "first and buy back the same day, choose Intraday (MIS)."
+        )
+    shares = "1 share" if available == 1 else f"{available} shares"
+    return (
+        f"You have {shares} of {symbol} left to sell in Delivery (CNC), not {quantity}, so nothing "
+        f"was sold. Sell {available} or fewer."
+    )
+
+
 #: Cancel all with no order working (it said "No open orders to cancel"), as the Orders page's
 #: toast says it (frontend books/sandboxToast.ts, `cancelAllToast`).
 NO_WORKING_ORDERS = "No working orders to cancel."

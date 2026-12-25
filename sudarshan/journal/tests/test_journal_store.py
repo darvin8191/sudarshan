@@ -782,7 +782,9 @@ def test_step_7_on_a_populated_step_6_file_and_forced_back(tmp_path, capsys):
     opened = JournalStore(where, now=NOW)
     try:
         assert opened.applied == [n for n, _ in migrations.STEPS if n > 6]  # 7 and every later one
-        assert raw(where, "SELECT * FROM round_trip") == trips
+        # a later step may add columns, after the ones already there
+        kept = [row[: len(trips[0])] for row in raw(where, "SELECT * FROM round_trip")]
+        assert kept == trips
         opened.write(OWNER, lambda tx: tx.day_minute_put("live", 20261109, MINUTE, NOW))
         opened.write(OWNER, lambda tx: tx.day_bases_put("live", 20261109, {"NSE_FO|1": 7}, NOW))
     finally:
@@ -796,7 +798,9 @@ def test_step_7_on_a_populated_step_6_file_and_forced_back(tmp_path, capsys):
             {"mode": "live", "day": 20261109, **MINUTE, "created_at": NOW, "updated_at": NOW}
         ]
         assert again.read(OWNER, lambda tx: tx.day_bases("live", 20261109)) == {"NSE_FO|1": 7}
-        assert raw(where, "SELECT * FROM round_trip") == trips
+        # a later step may add columns, after the ones already there
+        kept = [row[: len(trips[0])] for row in raw(where, "SELECT * FROM round_trip")]
+        assert kept == trips
     finally:
         again.close()
         store.stop()
@@ -825,3 +829,68 @@ def test_another_principal_never_reads_the_owners_day(path):
         assert len(both.read(OWNER, lambda tx: tx.day_minutes("live", 20261109))) == 1
     finally:
         both.close()
+
+
+#: Trades of every kind a v0.25.0 install holds, and what step 9 must say of each: the units held
+#: before the journal, and the day an expired one ended at its contract's expiry.
+STEP_8_TRIPS = (
+    # symbol, status, qty_max, entry_qty, exit_qty, closed_ms, close_day -> held_qty, expired_day
+    ("CLOSED", "closed", 65, 65, 65, 9, 20261109, 0, None),
+    ("RUNNING", "open", 65, 65, 0, None, None, 0, None),
+    ("AT-EXPIRY", "expired", 65, 65, 0, None, 20261118, 0, 20261118),
+    ("SOLD-ONLY", "unmatched", 10, 0, 10, 9, 20261110, 10, None),  # opened before, sold whole
+    ("ADDED-TO", "unmatched", 90, 25, 90, 9, 20261110, 65, None),  # 25 more bought, all sold
+    ("HALF-SOLD", "unmatched", 65, 0, 25, None, None, 65, None),  # still running
+    ("NOT-SEEN-CLOSED", "unmatched", 10, 10, 0, 9, 20261120, 0, None),  # opened in sight
+)
+
+
+def test_step_9_says_what_each_kept_trade_held_and_how_it_ended(tmp_path, capsys):
+    """journal.db at step 8 with a trade of every kind: ``--status`` changes nothing, the new
+    columns are filled from what each row itself says, no figure moves, and no trade has a
+    settlement value nobody found. Forced back to 8, the step runs again and what the owner has
+    typed since stays."""
+    where = tmp_path / "old" / store.DB_FILENAME
+    _at_step(where, 8)
+    with contextlib.closing(sqlite3.connect(where)) as conn, conn:
+        for n, (symbol, status, most, entry, out, closed_ms, close_day, *_) in enumerate(
+            STEP_8_TRIPS
+        ):
+            conn.execute(
+                "INSERT INTO round_trip (principal, mode, exchange, symbol, product, "
+                "product_class, side, qty_max, entry_qty, exit_qty, entry_value_u, exit_value_u, "
+                "entry_avg_u, opened_ms, closed_ms, open_day, close_day, status, net_paise, "
+                "created_at, updated_at) VALUES ('owner', 'live', 'NFO', ?, 'NRML', 'carry', "
+                "'long', ?, ?, ?, 0, 0, 0, ?, ?, 20261109, ?, ?, ?, 1, 1)",
+                (symbol, most, entry, out, n + 1, closed_ms, close_day, status,
+                 72_471 if status == "closed" else None),
+            )  # fmt: skip
+    before, kept = snapshot(where.parent), raw(where, "SELECT * FROM round_trip")
+    assert migrate.main(["--status", "--path", str(where)]) == 0
+    assert "pending: [9" in capsys.readouterr().out and snapshot(where.parent) == before
+    said = "SELECT symbol, held_qty, expired_day FROM round_trip ORDER BY id"
+    want = [(row[0], row[7], row[8]) for row in STEP_8_TRIPS]
+    opened = JournalStore(where, now=NOW)
+    try:
+        assert opened.applied == [n for n, _ in migrations.STEPS if n > 8]
+        assert raw(where, said) == want
+        assert [row[: len(kept[0])] for row in raw(where, "SELECT * FROM round_trip")] == kept
+        assert raw(where, "SELECT DISTINCT settle_u, settle_source, settle_estimated, own_open_u "
+                          "FROM round_trip") == [(None, None, 0, None)]  # fmt: skip
+        opened.write(OWNER, lambda tx: tx.settlement_put(
+            "NFO", "NIFTY", 20261118, "owner", 258_734_000, NOW))  # fmt: skip
+        opened.write(OWNER, lambda tx: tx.touch("round_trip", 4, {"own_open_u": 984_000}, NOW))
+    finally:
+        opened.close()
+        store.stop()
+    raw(where, "PRAGMA user_version = 8")
+    again = JournalStore(where, now=NOW)
+    try:
+        assert again.applied == [n for n, _ in migrations.STEPS if n > 8]
+        assert raw(where, said) == want
+        found = again.read(OWNER, lambda tx: tx.settlements_of("NFO", "NIFTY", 20261118))
+        assert found["owner"]["level_u"] == 258_734_000
+        assert again.read(OWNER, lambda tx: tx.get("round_trip", 4))["own_open_u"] == 984_000
+    finally:
+        again.close()
+        store.stop()

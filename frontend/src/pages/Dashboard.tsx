@@ -285,6 +285,8 @@ export default function Dashboard() {
               dayFacts={dayFacts}
               // SUDARSHAN N12.4: the journal's day record is Live only
               dayLine={appMode === 'live'}
+              // SUDARSHAN M3.3 (v0.26.0): a position row opens that position's own sheet
+              apiKey={apiKey}
             />
           )}
           {/* SUDARSHAN M3.11: the Portfolio card, beside the Holdings card while the owner's

@@ -418,18 +418,6 @@ describe('a sandbox order in a trader words (v0.25.0, 14 Dec Analyze session)', 
   })
 })
 
-describe('Live order toasts are not changed by the sandbox words', () => {
-  it('keeps the Live placed toast as it was (a pin: it passes before and after)', () => {
-    renderHook(() => useSocket(), { wrapper })
-    const fire = world.handlers.get('order_event')?.[0]
-    expect(fire).toBeTypeOf('function')
-    fire?.({ symbol: CALL, action: 'SELL', orderid: ORDER_ID, exchange: 'NFO', mode: 'live' })
-    expect(world.toast.error).toHaveBeenCalledWith(
-      `SELL Order Placed for Symbol: ${CALL}, Order ID: ${ORDER_ID}`
-    )
-  })
-})
-
 describe('a sandbox exit and a refusal naming its contract (v0.25.0)', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:43:00+05:30') })

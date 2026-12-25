@@ -4,12 +4,18 @@ Upstox answers the token exchange of an account whose segments are off (an accou
 months, or a segment turned off with its kill switch) with HTTP 401, ``UDAPI100058``: "No segments
 for these users are active." The callback used to send Select Broker the generic ``login_failed``,
 and the page said "The broker login did not complete. Try again." Upstox's plugin now returns
-``account_inactive`` for that answer and the callback passes it on; every other failure keeps the
+``account_inactive`` for that answer and the callback passes it on; every other refusal keeps the
 generic code. No network: Upstox is an ``httpx.MockTransport``.
+
+An Upstox that cannot be reached, or takes the request and never answers, is told apart too
+(``broker_no_answer``, M2.20), and within the exchange's own limits: 5 s to connect and 15 s for the
+answer, where the shared client allows 120 s, as long as the login slot lasts.
 """
 
 from __future__ import annotations
 
+import socket
+import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -131,3 +137,57 @@ def test_our_own_pages_get_the_sentence(monkeypatch, upstox):
     assert body["code"] == "account_inactive"
     assert body["message"] == brlogin.UPSTOX_INACTIVE_MESSAGE
     assert "UDAPI" not in body["message"] and "segments for these users" not in body["message"]
+
+
+# ---- no answer (M2.20) -------------------------------------------------------------------------
+def test_the_exchange_carries_its_own_limits(upstox):
+    upstox.answer.update(status=200, body={"access_token": "fake-token"})
+    assert upstox_auth.authenticate_broker("code-from-upstox") == ("fake-token", None)
+    limits = upstox.seen[0].extensions["timeout"]
+    assert limits["connect"] == 5.0 and limits["read"] == limits["write"] == 15.0
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [httpx.ReadTimeout("timed out"), httpx.ConnectTimeout("timed out"), httpx.ConnectError("refused")],
+    ids=lambda error: type(error).__name__,
+)
+def test_select_broker_is_told_that_upstox_did_not_answer(monkeypatch, upstox, broken):
+    def no_answer(request: httpx.Request) -> httpx.Response:
+        raise broken
+
+    client = httpx.Client(transport=httpx.MockTransport(no_answer))
+    monkeypatch.setattr(upstox_auth, "get_httpx_client", lambda: client)
+    browser = _signed_in(_app(monkeypatch))
+    response = browser.get("/upstox/callback?code=code-from-upstox")
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/broker?error=broker_no_answer&broker=upstox"
+    # A request from the app's own pages gets the sentence, never the exception's words.
+    asked = browser.get("/upstox/callback?code=c", headers={"Accept": "application/json"})
+    assert asked.get_json()["message"] == brlogin.UPSTOX_NO_ANSWER_MESSAGE
+    assert "timed out" not in asked.get_data(as_text=True)
+    client.close()
+
+
+def test_an_upstox_that_takes_the_request_and_never_answers_ends_within_the_limit(
+    monkeypatch, upstox
+):
+    """A real socket that accepts and stays silent, behind the shared client's 120 s."""
+    silent = socket.create_server(("127.0.0.1", 0))
+
+    class ToTheSilentServer(httpx.HTTPTransport):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            port = silent.getsockname()[1]
+            request.url = request.url.copy_with(scheme="http", host="127.0.0.1", port=port)
+            return super().handle_request(request)
+
+    client = httpx.Client(transport=ToTheSilentServer(), timeout=120.0)
+    monkeypatch.setattr(upstox_auth, "get_httpx_client", lambda: client)
+    monkeypatch.setattr(upstox_auth, "TOKEN_TIMEOUT", httpx.Timeout(0.5, connect=0.5))
+    started = time.monotonic()
+    try:
+        assert upstox_auth.authenticate_broker("code-from-upstox") == (None, "broker_no_answer")
+    finally:
+        client.close()
+        silent.close()
+    assert time.monotonic() - started < 10

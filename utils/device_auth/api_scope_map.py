@@ -135,6 +135,7 @@ NOT_FOR_DEVICES: frozenset[tuple[str, str]] = frozenset(
         (f"{_P}/telegram/preferences", "POST"),
         # Sending alerts: a phone and a TV have notifications of their own.
         (f"{_P}/telegram/notify", "POST"),
+        (f"{_P}/telegram/notify-file", "POST"),  # SUDARSHAN M15.7: one report file
         (f"{_P}/whatsapp/notify", "POST"),
         (f"{_P}/slack/notify", "POST"),
         (f"{_P}/discord/notify", "POST"),

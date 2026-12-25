@@ -11,6 +11,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from guard_world import both
 from test_guard_gate import CE, PE, broker, change, order, refused_message, row, working
 from test_guard_gate_band import QuotedBook
 
@@ -43,7 +44,9 @@ def sized(risk_store, monkeypatch):
     fresh.set_state(KillSwitchState())
     monkeypatch.setattr(gate, "GATE", fresh)
     monkeypatch.setenv(flag.ENV, "on")
-    risk_store.save_settings("owner", size_on=True)  # 2 lots per F&O order, 1,000 shares in cash
+    risk_store.save_settings(
+        "owner", **both(size_on=True)
+    )  # 2 lots per F&O order, 1,000 shares in cash
     return SimpleNamespace(gate=fresh, book=book, store=risk_store)
 
 
@@ -119,7 +122,7 @@ def test_a_gtt_adding_risk_is_held_to_the_cap(sized):
 
 
 def test_with_the_size_limit_off_nothing_is_read(sized):
-    sized.store.save_settings("owner", size_on=False)
+    sized.store.save_settings("owner", **both(size_on=False))
     assert broker().place(order("BUY", 6500, symbol=PE), "token")[2] == "OID0"
     assert sized.book.calls == []
 
@@ -158,7 +161,7 @@ def test_two_parts_selling_one_long_take_its_room_once(sized):
 
 
 def test_a_batch_part_far_from_the_market_is_refused_whole(sized):
-    sized.store.save_settings("owner", band_on=True)
+    sized.store.save_settings("owner", **both(band_on=True))
     sized.book.quotes[PE] = band.Quote(ltp=150.0, bid=149.9, ask=150.1)
     found = sized.gate.check_together(
         [_part("BUY", 65, CE), _part("BUY", 65, PE, pricetype="LIMIT", price="186")]
@@ -167,7 +170,7 @@ def test_a_batch_part_far_from_the_market_is_refused_whole(sized):
 
 
 def test_a_batch_is_not_checked_when_neither_limit_is_on(sized):
-    sized.store.save_settings("owner", size_on=False)
+    sized.store.save_settings("owner", **both(size_on=False))
     assert sized.gate.check_together([_part("BUY", 6500, PE)]) is None
     assert sized.book.calls == []
 
@@ -354,7 +357,7 @@ def test_an_analyze_mode_basket_is_held_whole_against_the_sandbox(services, size
 def test_a_batch_reads_nothing_for_a_part_no_limit_holds(sized):
     """The band on and the size limit off: a MARKET part is held to neither, so its book is not
     read for the batch (the gate reads it as the part is sent)."""
-    sized.store.save_settings("owner", size_on=False, band_on=True)
+    sized.store.save_settings("owner", **both(size_on=False, band_on=True))
     parts = [_part("BUY", 65, CE), _part("SELL", 65, PE)]
     assert sized.gate.check_together(parts) is None
     assert sized.book.calls == []

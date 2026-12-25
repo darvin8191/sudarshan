@@ -42,6 +42,8 @@ export interface ChartSyncSummary {
   saved_at: string | null
   writer_id: string | null
   devices_reading: boolean
+  /** SUDARSHAN M4.18: a device can sign in now. While it is false nothing is saved for devices. */
+  device_sign_in?: boolean
   pruned_contexts: Record<string, string>
 }
 

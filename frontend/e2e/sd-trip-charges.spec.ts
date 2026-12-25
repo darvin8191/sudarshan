@@ -1,6 +1,7 @@
 /**
- * Trade markers on the phone chart (M14.8) and the order ticket's charges line (M5.10), at
- * 360 x 800 in a real browser with the real chart engine. Nothing reaches a server: every REST
+ * Trade markers on the phone chart (M14.8), the order ticket's charges line (M5.10), the pictures
+ * on a trade and a contract held to its expiry on its sheet (M14.4), at 360 x 800 in a real
+ * browser with the real chart engine. Nothing reaches a server: every REST
  * answer is a fixture here, the journal's included, and every address that places, changes or
  * cancels an order is answered with a refusal and counted, so a test that sent one fails. The
  * page's clock is Tuesday 20 October 2026 in India, 13:00. Every value is synthetic.
@@ -175,6 +176,47 @@ const TRADES: Record<number, unknown> = {
   8: trade(8, ist(10, 0, 0, 1), ist(10, 30, 0, 1), 20261001),
 }
 
+/** Trade 10: a NIFTY call held to its expiry, valued on what the server recorded. */
+const HELD = {
+  ...trade(10, ist(11, 5, 0), ist(15, 30), 20261020),
+  exchange: 'NFO',
+  symbol: 'NIFTY20OCT2625900CE',
+  product: 'NRML',
+  product_class: 'carry',
+  status: 'expired',
+  qty_max: 65,
+  entry_qty: 65,
+  exit_qty: 0,
+  entry_avg_u: 1_200_000,
+  exit_avg_u: 1_734_000,
+  gross_paise: 347_100,
+  charges_est_paise: 6_204,
+  net_paise: 340_896,
+  held_qty: 0,
+  own_open_u: null,
+  own_open_day: null,
+  expired_day: 20261020,
+  settle_u: 1_734_000,
+  settle_level_u: 260_734_000,
+  settle_source: 'half_hour',
+  settle_estimated: true,
+  settlement: {
+    underlying: 'NIFTY',
+    day: 20261020,
+    basis: 'half_hour',
+    left_qty: 65,
+    server_u: 260_734_000,
+    server_estimated: true,
+    owner_u: null,
+    others: 1,
+    exercise_paise: 5_231,
+    delivery: false,
+  },
+  context: { instrument: 'NIFTY', known: true, label: 'Mark-up', bias: 'bull', confidence: '0.71' },
+  photos: [],
+}
+TRADES[10] = HELD
+
 /** Trade 9 while it is still open (its entry only), and once its exit is in the journal. */
 const EXITED_9 = trade(9, ist(12, 48, 5), ist(12, 57, 30), 20261020)
 const OPEN_9 = {
@@ -215,6 +257,10 @@ let push: (event: string, frame: unknown) => Promise<void> = async () => {}
 /** Trade 9's exit has reached the journal. */
 let exited9 = false
 
+/** The pictures the journal was sent (M14.4), and what a sheet's Save sent it. */
+let pictures: Array<{ trade: string; kind: string; jpeg: Buffer }> = []
+let saved: unknown[] = []
+
 /** What the test in hand caught: order calls, requests to other hosts, and the journal's ops. */
 let caught = {
   orders: [] as string[],
@@ -227,6 +273,8 @@ let caught = {
 test.beforeEach(() => {
   caught = { orders: [], outside: [], journal: [], history: [], unrouted: [] }
   exited9 = false
+  pictures = []
+  saved = []
 })
 test.afterEach(() => {
   expect(caught.outside, 'a request to another host').toEqual([])
@@ -332,6 +380,23 @@ async function serve(page: Page, fixture: Fixture = {}) {
       return route.fulfill(
         json({ status: 'success', enabled: false, data: null, message: 'The journal is switched off on the server.' })
       )
+    const method = route.request().method()
+    const added = /^\/trips\/(\d+)\/photos$/.exec(path)?.[1]
+    if (added) {
+      const sent = route.request().postDataJSON() as { kind: string; image_b64: string }
+      pictures.push({ trade: added, kind: sent.kind, jpeg: Buffer.from(sent.image_b64, 'base64') })
+      const kept = { kind: sent.kind, width: 800, height: 600, bytes: 1, created_ms: NOW }
+      return route.fulfill(json({ status: 'success', enabled: true, data: { id: pictures.length, ...kept } }))
+    }
+    const shown = /^\/photos\/(\d+)$/.exec(path)?.[1]
+    if (shown && method === 'GET')
+      return route.fulfill({ contentType: 'image/jpeg', body: pictures[Number(shown) - 1].jpeg })
+    if (shown || method === 'PATCH') {
+      if (method === 'PATCH') saved.push(route.request().postDataJSON())
+      return route.fulfill(
+        json({ status: 'success', enabled: true, data: { id: 1, version: 2, words: null } })
+      )
+    }
     const id = /^\/trips\/(\d+)$/.exec(path)?.[1]
     if (id === '9')
       return route.fulfill(
@@ -644,5 +709,131 @@ test.describe('the charges line in the order ticket (M5.10)', () => {
     await expect(line).toHaveText('Charges est. not read')
     await line.scrollIntoViewIfNeeded()
     await shot(page, 'ticket-charges-not-read')
+  })
+})
+
+/** A picture as the browser reads it: its size, and how many of its pixels are near a colour. */
+async function look(page: Page, jpeg: Buffer, ink: readonly [number, number, number]) {
+  return page.evaluate(
+    async ([data, [r, g, b]]) => {
+      const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0))
+      const picture = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+      const canvas = new OffscreenCanvas(picture.width, picture.height)
+      const pen = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D
+      pen.drawImage(picture, 0, 0)
+      const pixels = pen.getImageData(0, 0, picture.width, picture.height).data
+      let near = 0
+      let strip = 0
+      for (let at = 0; at < pixels.length; at += 4) {
+        const far = Math.max(
+          Math.abs(pixels[at] - r),
+          Math.abs(pixels[at + 1] - g),
+          Math.abs(pixels[at + 2] - b)
+        )
+        if (far < 40) near++
+        if (at / 4 / picture.width < 40 && pixels[at] < 90 && pixels[at + 2] < 110) strip++
+      }
+      return { width: picture.width, height: picture.height, near, strip }
+    },
+    [jpeg.toString('base64'), ink] as const
+  )
+}
+
+const tall = async (page: Page, name: string) => {
+  const box = await page.getByRole('button', { name, exact: true }).boundingBox()
+  expect(box && box.height >= 47.5, `${name} is 48 px high`).toBe(true)
+}
+
+test.describe('pictures on a trade (M14.4)', () => {
+  test('one from the phone is made smaller there, shown at once and removed after a question', async ({ page }) => {
+    await serve(page)
+    await page.goto('/journal?trade=7')
+    await expect(page.getByRole('region', { name: 'Pictures' })).toBeVisible()
+    await page.clock.runFor(600)
+    // A camera's picture: 3000 x 2000 and several megabytes as it comes.
+    const raw = await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(3000, 2000)
+      const pen = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D
+      const pixels = pen.createImageData(3000, 2000)
+      for (let at = 0; at < pixels.data.length; at += 4) {
+        const x = (at / 4) % 3000
+        pixels.data.set([28, 101, 200 - ((x * 7 + at) % 40), 255], at)
+      }
+      pen.putImageData(pixels, 0, 0)
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+      let text = ''
+      for (let n = 0; n < bytes.length; n += 0x8000)
+        text += String.fromCharCode(...bytes.subarray(n, n + 0x8000))
+      return btoa(text)
+    })
+    await page
+      .getByTestId('photo-input')
+      .setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from(raw, 'base64') })
+    const small = page.getByTestId('trip-photos').getByRole('button')
+    await expect(small).toHaveCount(1)
+    expect(pictures.map((p) => [p.trade, p.kind])).toEqual([['7', 'photo']])
+    expect(pictures[0].jpeg.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]))
+    expect(pictures[0].jpeg.length).toBeLessThanOrEqual(400 * 1024)
+    const seen = await look(page, pictures[0].jpeg, [28, 101, 180])
+    expect([seen.width, seen.height]).toEqual([1600, 1067])
+    expect(seen.near).toBeGreaterThan(1_500_000)
+    await expect
+      .poll(() => small.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(1600)
+    await small.click()
+    await expect(page.getByTestId('trip-photo-open')).toBeVisible()
+    await tall(page, 'Remove')
+    await tall(page, 'Add a picture')
+    await noSidewaysScroll(page)
+    await shot(page, 'picture-on-a-trade')
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await page.getByRole('button', { name: 'Remove it' }).click()
+    await expect(page.getByTestId('trip-photos')).toHaveCount(0)
+  })
+
+  test('the chart opened from a trade is kept on it as it is drawn, with what it shows above it', async ({ page }) => {
+    await serve(page)
+    await open(page, '/chart/NSE/SBIN?trip=7')
+    await expect.poll(() => caught.history.at(-1)).toBe('1m')
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(500)
+        return inked(page, BUY_INK)
+      })
+      .toBeGreaterThan(20)
+    await tall(page, 'Save to this trade')
+    await noSidewaysScroll(page)
+    await page.getByRole('button', { name: 'Save to this trade' }).click()
+    await expect(page.getByText('This chart is on the trade now.')).toBeVisible()
+    expect(pictures.map((p) => [p.trade, p.kind])).toEqual([['7', 'chart']])
+    const seen = await look(page, pictures[0].jpeg, BUY_INK)
+    const surface = await page.getByTestId('chart-surface').boundingBox()
+    expect(seen.width).toBeGreaterThanOrEqual(Math.floor(surface?.width ?? 0) - 1)
+    expect(seen.near, 'the trade’s own mark is in the picture').toBeGreaterThan(20)
+    expect(seen.strip, 'the contract is written above it').toBeGreaterThan(60)
+    await test.info().attach('chart-picture', { body: pictures[0].jpeg, contentType: 'image/jpeg' })
+    await shot(page, 'chart-kept-on-the-trade')
+  })
+})
+
+test.describe('a contract held to its expiry (M14.1)', () => {
+  test('says its result is an estimate, and takes the settlement value', async ({ page }) => {
+    await serve(page)
+    await page.goto('/journal?trade=10')
+    const note = page.getByTestId('aside-note')
+    await expect(note).toContainText('Each unit was worth ₹173.40, as an estimate')
+    await expect(page.getByTestId('trip-regime')).toHaveText(
+      'TRINETRA read NIFTY as Mark-up (bullish, confidence 0.71).'
+    )
+    await page.clock.runFor(600)
+    const box = page.getByRole('textbox', { name: 'NIFTY settled at, on Tue 20 Oct 2026' })
+    await box.scrollIntoViewIfNeeded()
+    const size = await box.boundingBox()
+    expect(size && size.height >= 47.5).toBe(true)
+    await noSidewaysScroll(page)
+    await shot(page, 'held-to-expiry')
+    await box.fill('26,073.40')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => saved).toEqual([{ version: 1, settle_level_u: 260_734_000 }])
   })
 })

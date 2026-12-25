@@ -2,7 +2,7 @@
 // sentence (contract.clean), so nothing here decides what a strategy may be. A strategy is born
 // in the Sandbox and Stopped; while it holds a position only its name and limits can change.
 import { useQueryClient } from '@tanstack/react-query'
-import { Loader2, TriangleAlert } from 'lucide-react'
+import { Loader2, Trash2, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -67,9 +67,13 @@ function draftOf(strategy: Strategy): Draft {
   }
 }
 
-/** A chart of a future (NIFTY1!) or of one option is sized in lots; a share in shares. */
+/** The end of a chart's name that says it is a future's (NIFTY1!, NIFTYZ2026) or one option's
+ * (NIFTY261124C25000), as the server reads it (chart.py; both read symbol_vectors.json). */
+const DERIVATIVE = /.(?:[12]!|[FGHJKMNQUVXZ]20\d{2}|\d{6}[CP]\d+(?:\.\d+)?)$/
+
+/** A future or an option is sized in lots; a share in shares. */
 export const inLots = (draft: Pick<Draft, 'kind' | 'chart'>): boolean =>
-  draft.kind !== 'same' || /[12]!$|\d{6}[CP]\d/.test(draft.chart.trim().toUpperCase())
+  draft.kind !== 'same' || DERIVATIVE.test(draft.chart.trim().toUpperCase())
 
 /** A whole number as typed, or null: the server's sentence then says what the field takes. */
 const whole = (text: string): number | null => (/^\d+$/.test(text.trim()) ? Number(text) : null)
@@ -194,12 +198,15 @@ export function StrategySheet({
   onClose,
   strategy,
   onCreated,
+  onDelete,
 }: {
   open: boolean
   onClose: () => void
   /** The strategy to edit; none for a new one. */
   strategy: Strategy | null
   onCreated: (answer: CreateAnswer) => void
+  /** Ask whether to delete the strategy being edited. */
+  onDelete: () => void
 }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<Draft>(BLANK)
@@ -344,7 +351,7 @@ export function StrategySheet({
           )}
           <Field
             label={draft.kind === 'same' ? 'TradingView chart' : 'TradingView chart (optional)'}
-            hint="As TradingView shows it, exchange first: NSE:NIFTY1! or NSE:RELIANCE. An alert from another chart is not sent."
+            hint="As TradingView shows it, exchange first: NSE:RELIANCE, NSE:NIFTY1!, or BSE:BSX1! for the SENSEX future. An alert from another chart is not sent."
           >
             {(id) => (
               <Input
@@ -476,6 +483,19 @@ export function StrategySheet({
           {sending && <Loader2 aria-hidden="true" className="size-5 animate-spin" />}
           {strategy ? 'Save' : 'Create strategy'}
         </Button>
+        {strategy && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-12 text-[color:var(--down)]"
+            aria-haspopup="dialog"
+            disabled={sending}
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" className="size-5" />
+            Delete this strategy
+          </Button>
+        )}
       </form>
     </BottomSheet>
   )

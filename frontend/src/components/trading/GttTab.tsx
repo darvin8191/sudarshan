@@ -237,7 +237,6 @@ export default function GttTab({ refuse, cards = false, onRows }: GttTabProps = 
         // SUDARSHAN v0.25.0: which GTT, by what it would have done, never its id first.
         const said = gttCancelledToast(
           gtts.find((gtt) => String(gtt.trigger_id) === triggerId),
-          triggerId,
           sandbox
         )
         if (said.detail) showToast.success(said.text, 'orders', { description: said.detail })

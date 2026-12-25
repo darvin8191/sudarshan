@@ -236,7 +236,8 @@ class Happening:
 
 
 def _mode(event: Any) -> str:
-    return "paper (analyze mode)" if getattr(event, "mode", "live") == "analyze" else "live"
+    # SUDARSHAN M17.9: our words; the bot repeats them to the trader.
+    return "sandbox (analyzer mode)" if getattr(event, "mode", "live") == "analyze" else "live"
 
 
 def _order(event: Any) -> Happening | None:

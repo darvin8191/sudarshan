@@ -58,15 +58,18 @@ from typing import NamedTuple
 import numpy as np
 
 from sudarshan.screener import catalog as cat
-from sudarshan.screener import events, library, options, patterns, price
+from sudarshan.screener import events, library, moments, options, patterns, price
 from sudarshan.screener.types import (
+    AFTER_CLOSE,
+    BREADTH_SHORT,
     DAY,
     DAYS,
     FALSE,
     FIRST_TODAY,
+    GAMMA,
     HIT,
     LAST_PREV_DAY,
-    MINUTE_TFS,
+    MARKET_CLOSE,
     MISS,
     NO_AUCTION,
     NO_CANDLE,
@@ -134,7 +137,13 @@ class Subject:
     end of the last candle of a stock that closes by auction (the cash close) and ``printed`` says
     whether its auction price has come. ``expiry`` is a future's or an option's own expiry
     (YYYYMMDD) and ``ex_dates`` the share's corporate actions, ``(kind, ex_day)``, as SUDARSHAN read
-    them, None when it does not read them (M9.13).
+    them, None when it does not read them (M9.13). ``row`` holds the figures of the instrument
+    itself that are on no candle, by name, each a value or its ``Why``: an option strike's Greeks
+    (chains.row_greeks), its pace of trading (unusual.of_window), its underlying's rollover
+    (rollover.answer), for the plans that read them.
+    ``moments`` answers what the instrument
+    stood at the two ends of a stretch of today, ``("open",)`` or ``("minutes", n)``, up to the
+    boundary (moments.pair).
     """
 
     symbol: str
@@ -147,6 +156,8 @@ class Subject:
     printed: bool = False
     expiry: int | None = None
     ex_dates: tuple[tuple[str, int], ...] | None = None
+    row: Mapping[str, Value] | None = None
+    moments: Callable[[tuple], moments.Pair | Why] | None = None
 
 
 def _no_opens(session: int) -> int | None:
@@ -166,6 +177,7 @@ class Context:
     to its start; ``bench`` returns an index's candles on a timeframe; ``options`` answers an option
     operand (``options.View``). ``trading_days`` are the exchange's sessions from this one on,
     ascending, as its calendar knows them (``events.ahead``); empty: not known (M9.13).
+    ``breadth`` answers a share of the F&O stocks at the boundary (breadth.py, M9.9).
     """
 
     boundary: int
@@ -175,6 +187,7 @@ class Context:
     bench: Callable[[str, TF], Series | None] = _no_bench
     options: Callable[..., Value] | None = None
     trading_days: tuple[int, ...] = ()
+    breadth: Callable[[str], Value] | None = None
 
 
 # ---- numbers --------------------------------------------------------------------------------------
@@ -261,8 +274,8 @@ def show(value: Number | str, unit: str) -> str:
     """A value as the plain decimal text the page shows beside the rule.
 
     Prices and turnover in rupees with two places, volumes whole, percentages and ratios with up to
-    four places and no trailing zeros; a state is its name. Rounded half away from zero, for the
-    text only: nothing is decided on it.
+    four places (a gamma with six, it is that small) and no trailing zeros; a state is its name.
+    Rounded half away from zero, for the text only: nothing is decided on it.
     """
     if isinstance(value, str):
         return value
@@ -275,7 +288,7 @@ def show(value: Number | str, unit: str) -> str:
         return str(int(exact)) if exact.denominator == 1 else _trimmed(_fixed(exact, 2))
     if unit == DAYS and exact >= events.NONE_LISTED:
         return "none listed"
-    return _trimmed(_fixed(exact, 4))
+    return _trimmed(_fixed(exact, 6 if unit == GAMMA else 4))
 
 
 # ---- finding a candle -----------------------------------------------------------------------------
@@ -451,6 +464,9 @@ class Reading:
             return self._opt(op, back)
         if kind == "event":
             return self._event(op, back)
+        if kind == "breadth":
+            read = self.ctx.breadth
+            return Why(BREADTH_SHORT, (0, 0)) if back or read is None else read(op.what)
         return self._math(op, back)
 
     def _math(self, op: Math, back: int) -> Value:
@@ -584,7 +600,28 @@ class Reading:
             return pause
         return price.pivot(dict(ind.params)["kind"], ind.out, days, self.ctx.session)
 
+    def _oi_today(self, oi: Oi, back: int) -> Value:
+        """An open interest change over a stretch of today, from the day's minutes."""
+        if back:
+            return Why(NO_DATA, ("earlier option values",))
+        read = self.subject.moments
+        found = read(oi.window) if read is not None else Why(NO_DATA, ("oi",))
+        if isinstance(found, Why):
+            return found
+        then, now = found
+        if min(then.oi, now.oi) < 0:
+            return Why(NO_DATA, ("oi",))
+        return options.oi_answer(
+            oi.what, (then.price, now.price), (then.oi, now.oi), oi.min_price, oi.min_oi
+        )
+
     def _oi(self, oi: Oi, back: int) -> Value:
+        if oi.window[0] == "now":  # one figure at the check, which its source filled in
+            if back:
+                return Why(NO_DATA, ("earlier option values",))
+            return (self.subject.row or {}).get(oi.what, Why(NO_DATA, ("oi",)))
+        if oi.window[0] in cat.TODAY_WINDOWS:
+            return self._oi_today(oi, back)
         found = self.locate(oi.tf, 0, back)
         if isinstance(found, Why):
             return found
@@ -613,13 +650,16 @@ class Reading:
             forming = found.forming and at == index
             if (pause := self._read(series, at, at + 1, forming, ohl=False)) is not None:
                 return pause
-        if oi.what == "buildup":
-            return options.buildup(price_now, price_ref, oi_now, oi_ref, oi.min_price, oi.min_oi)
-        return options.oi_change_pct(oi_now, oi_ref)
+        return options.oi_answer(
+            oi.what, (price_ref, price_now), (oi_ref, oi_now), oi.min_price, oi.min_oi
+        )
 
     def _opt(self, opt: Opt, back: int) -> Value:
         if back:
             return Why(NO_DATA, ("earlier option values",))
+        if cat.OPT[opt.what].row:  # the option strike's own figure, which its source filled in
+            missing = Why(NO_DATA, ("greeks" if opt.what in cat.GREEKS else "volume",))
+            return (self.subject.row or {}).get(opt.what, missing)
         view = self.ctx.options if self.ctx.options is not None else options.View()
         return view(opt, self.subject.underlying)
 
@@ -740,7 +780,7 @@ class Reading:
         """NOT_DUE or NO_AUCTION when the instrument is not to be judged at this boundary."""
         subject, ctx = self.subject, self.ctx
         waiting = subject.auction_end is not None and not subject.printed
-        if plan.on == "after_close":
+        if plan.on in (MARKET_CLOSE, AFTER_CLOSE):  # the day's own candle, once it is whole
             days = subject.series.get(DAY)
             found = base_index(days, ctx.boundary) if days is not None else None
             if found is None or found[1] or int(days.session[found[0]]) != ctx.session:
@@ -755,14 +795,11 @@ class Reading:
 
 
 def timeframes(plan: Plan) -> tuple[TF, ...]:
-    """The timeframes a source builds for ``plan``: those its lines read, and the run's own minute
-    timeframe, whose candle ending at the boundary says the instrument traded in it (``_early``).
-    Without it a screen whose lines read only day candles was never due at a minute close (round-3
-    review HIGH-B1)."""
-    found = tuple(plan.need)
-    if plan.on == "close" and plan.tf in MINUTE_TFS and plan.tf not in plan.need:
-        found += (plan.tf,)
-    return found
+    """The timeframes a source builds for ``plan``: those its lines read, and the run's own, whose
+    candle ending at the boundary says the instrument traded in it (``_early``). Without it a
+    screen whose lines read only day candles was never due at a minute close (round-3 review
+    HIGH-B1), nor one checked after the close whose lines read no candle at all (IV rank alone)."""
+    return tuple(plan.need) if plan.tf in plan.need else (*plan.need, plan.tf)
 
 
 def judge(plan: Plan, subject: Subject, ctx: Context, memo: dict | None = None) -> Outcome:

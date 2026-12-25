@@ -1,11 +1,21 @@
-"""The automation database's tables, in ``db/sudarshan_automation.db`` (M12.1), schema 1.
+"""The automation database's tables, in ``db/sudarshan_automation.db`` (M12.1), schema 2.
+
+Schema 2 (v0.26.0) adds what the market's hours need to ``auto_state``: ``unsent_target``,
+``unsent_ms`` and ``told_closed_ms``, all null until an alert comes while its exchange is closed; and
+to ``auto_strategy`` ``set_ms``, when what the strategy trades was last changed, and ``deleted_ms``
+with ``deleted_name`` for one the owner deleted.
+
+A deleted strategy keeps its row, so its alert lines keep their strategy and its id is never given
+to another. The row is Stopped, its link's token is nobody's, and it gives up its name (``#3``, which
+no form can save); the store hands it to no reader but the list of deleted ones.
 
 A file of its own, so no upstream table changes and a rebase never meets it, and in ``db/`` so the
 deploy's backup loop copies it with OpenAlgo's databases. ``SUDARSHAN_AUTOMATION_DB`` points
 elsewhere (tests, a dev checkout).
 
-This module imports SQLAlchemy only: upgrade/migrate_sudarshan_automation.py creates these tables
-from it, and a migration must still run when OpenAlgo's own packages cannot be imported. A column
+This module imports SQLAlchemy and chart.py, which is pure: upgrade/migrate_sudarshan_automation.py
+creates these tables from it, and a migration must still run when OpenAlgo's own packages cannot be
+imported. A column
 added in a later release must be nullable or carry a server default, so it can be added to an
 existing file in place.
 
@@ -15,7 +25,8 @@ Two indexes are claims, not conveniences:
   written before the order is sent; a second delivery loses the insert.
 - ``ux_auto_strategy_contract`` on ``(mode, contract_key, product)`` for strategies that are not
   Stopped: one strategy owns a contract and product in its mode, because a smart order's target is
-  the account's position there.
+  the account's position there. A share is one key however it was named (``chart.spelled``);
+  ``settle_keys`` brings the keys written before v0.26.0 to that spelling.
 """
 
 from __future__ import annotations
@@ -33,16 +44,20 @@ from sqlalchemy import (
     String,
     Text,
     inspect,
+    select,
     text,
+    update,
 )
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.schema import CreateColumn, CreateIndex, CreateTable
+
+from .chart import spelled
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DB_FILENAME = "sudarshan_automation.db"
 PATH_ENV = "SUDARSHAN_AUTOMATION_DB"
-SCHEMA = 1
+SCHEMA = 2
 
 Base = declarative_base()
 
@@ -86,6 +101,9 @@ class StrategyRow(Base):
     contract_key = Column(String(64), nullable=False, server_default="")
     created_ms = Column(BigInteger, nullable=False, server_default="0")
     updated_ms = Column(BigInteger, nullable=False, server_default="0")
+    set_ms = Column(BigInteger)
+    deleted_ms = Column(BigInteger)
+    deleted_name = Column(String(40))
     version = Column(Integer, nullable=False, server_default="1")
 
     __table_args__ = (
@@ -114,6 +132,9 @@ class StateRow(Base):
     day = Column(String(10))
     alerts_today = Column(Integer, nullable=False, server_default="0")
     told_stopped_day = Column(String(10))
+    unsent_target = Column(Integer)
+    unsent_ms = Column(BigInteger)
+    told_closed_ms = Column(BigInteger)
     version = Column(Integer, nullable=False, server_default="1")
 
 
@@ -190,8 +211,33 @@ def create_indexes(engine) -> None:
                 connection.execute(CreateIndex(index, if_not_exists=True))
 
 
+def old_keys(engine) -> list[tuple[int, str]]:
+    """(id, contract key) of each strategy whose key names its share as before v0.26.0, with ``&``
+    or ``-``: its future by name (``NFO:M&M:FUT``) and by chart (``NSE:M_M1!``) were two keys."""
+    table = StrategyRow.__table__
+    with engine.connect() as connection:
+        rows = connection.execute(select(table.c.id, table.c.contract_key)).all()
+    return [(row_id, key) for row_id, key in rows if spelled(key) != key]
+
+
+def settle_keys(engine) -> int:
+    """Bring those keys to the one spelling and return how many were. A key that another strategy
+    which is not Stopped already owns is left: nothing is stopped or deleted to make room."""
+    table, done = StrategyRow.__table__, 0
+    for row_id, key in old_keys(engine):
+        change = update(table).where(table.c.id == row_id, table.c.contract_key == key)
+        try:
+            with engine.begin() as connection:
+                done += connection.execute(change.values(contract_key=spelled(key))).rowcount
+        except IntegrityError:
+            continue
+    return done
+
+
 def create_missing(engine) -> None:
-    """Every table, column and index, each only when missing: safe beside another first use."""
+    """Every table, column and index, each only when missing, and every key in its one spelling:
+    safe beside another first use."""
     create_tables(engine)
     add_missing_columns(engine)
     create_indexes(engine)
+    settle_keys(engine)

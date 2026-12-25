@@ -134,6 +134,7 @@ describe('Option chain, live', () => {
       feed.push(CE, 'NFO', { ltp: 121.5, oi: 5200, volume: 1500 } as never)
       feed.push(PE, 'NFO', { ltp: 108, oi: 4800, volume: 1300 } as never)
     })
+    await pass(20) // the next frame: the ticks of one frame are drawn together (v0.26.0)
     expect(document.querySelector('[data-tick="up"]')).not.toBeNull()
     expect(document.querySelector('[data-tick="down"]')).not.toBeNull()
     expect(screen.getByText('Real-time')).toBeInTheDocument()

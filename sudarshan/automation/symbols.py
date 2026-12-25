@@ -1,10 +1,10 @@
 """From a strategy to the contract its alert trades, and the size (M5.19, M12.10). Pure.
 
 Every input is an argument: what the master lists (``known``), an underlying's future expiries,
-which underlyings are an index's, the dated session closes, the time. Built on what the
-watchlists already hold and test: TradingView's name rules (``watchlists/tvimport.py``), the
-expiry pick (``watchlists/dynamic.py``: an expiry is open until its contract's stop by the day's
-regime) and the stop itself (``watchlists/expiry.py``).
+which underlyings are an index's, the dated session closes, the time. A chart's name is read by
+``chart.py``. Built on what the watchlists already hold and test: the expiry pick
+(``watchlists/dynamic.py``: an expiry is open until its contract's stop by the day's regime) and
+the stop itself (``watchlists/expiry.py``).
 
 **An expiry is read from the master's list, never worked out from a weekday**, so a holiday shift,
 a changed expiry day or a new lot size needs no code here.
@@ -23,19 +23,16 @@ from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
 
 from sudarshan.watchlists import dynamic
-from sudarshan.watchlists.tvimport import CHECKED_INDEX_FUTURES, INDEX_ALIASES
+from sudarshan.watchlists.tvimport import INDEX_ALIASES
 
+from . import chart as charts
 from . import model as m
 
 Known = Callable[[str, str], bool]
 
 _MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
-_FOLLOW = re.compile(r"(.+?)([12])!")
-_TV_OPTION = re.compile(r"([A-Z0-9&_-]+?)(\d{2})(\d{2})(\d{2})([CP])(\d+(?:\.\d+)?)")
 _OA_DERIVATIVE = re.compile(r"([A-Z0-9&-]+?)(\d{2})([A-Z]{3})(\d{2})(?:FUT|\d+(?:\.\d+)?(?:CE|PE))")
-_FO = {"NSE": "NFO", "BSE": "BFO"}
 _COMMODITY = ("MCX", "NCDEX", "NCO")
-_BSE_INDICES = ("SENSEX", "BANKEX")
 _INDIA = timedelta(hours=5, minutes=30)
 CARRY = ("NRML", "CNC")
 _OFFSET = re.compile(r"ATM|(ITM|OTM)(10|[1-9])")
@@ -56,7 +53,8 @@ class Contract:
 
 @dataclass(frozen=True)
 class Unmapped:
-    """No contract: ``reason`` is one of words.not_mapped's, or ``too_close`` with ``stop_ms``."""
+    """No contract: ``reason`` is one of words.not_mapped's, or ``too_close`` with ``stop_ms``.
+    ``what`` names the contract, or the chart where the sentence is about the chart's name."""
 
     reason: str
     what: str = ""
@@ -92,11 +90,14 @@ def expiry_of(symbol: str) -> tuple[str, str] | None:
 
 
 def chart_matches(strategy_chart: str | None, alert: m.Alert) -> bool:
-    """Whether the alert came from the chart the strategy names (a delayed-data ending is already
-    taken off the alert's exchange). A strategy that names no chart takes any."""
+    """Whether the alert came from the chart the strategy names, in either spelling of it (a
+    delayed-data ending is already taken off the alert's exchange). A strategy that names no chart
+    takes any."""
     if not strategy_chart:
         return True
-    return alert.ticker is not None and f"{alert.exchange}:{alert.ticker}" == strategy_chart.upper()
+    return alert.ticker is not None and charts.same(
+        strategy_chart, f"{alert.exchange}:{alert.ticker}"
+    )
 
 
 def held_expired(
@@ -180,6 +181,42 @@ def _future(
     return Contract(exchange, symbol, iso, stop, iso == india_date(now_ms), underlying)
 
 
+def _dated(
+    strategy: m.Strategy,
+    named: charts.Chart,
+    underlying: str,
+    now_ms: int,
+    known: Known,
+    expiries: Sequence[str],
+    indices: Collection[str],
+    closes: dict[str, int] | None,
+    entering: bool,
+) -> Contract | Unmapped:
+    """The one month's future a dated chart names. It never moves to another month: past its stop,
+    or before the list has it, nothing is traded and the sentence says so."""
+    today, shown = india_date(now_ms), f"{named.exchange}:{named.ticker}"
+    if not expiries:
+        return Unmapped("no_expiry", underlying)
+    listed = [iso for iso in expiries if iso[:7] == named.month]
+    if not listed:
+        # The list drops a contract the day after its last one, and has this month's until then.
+        return Unmapped("expired" if named.month <= today[:7] else "not_yet", shown)
+    iso = max(listed)
+    stop = dynamic.close_ms(iso, closes, index=underlying in indices, exchange=named.fo)
+    if stop <= now_ms:
+        return Unmapped("expired", shown)
+    symbol = future_symbol(underlying, iso)
+    if not known(named.fo, symbol):
+        return Unmapped("not_listed", symbol)
+    if entering and strategy.roll_on_expiry_day and iso == today:
+        # As _pick reads a rule: a position that carries is never opened in a contract that ends
+        # this afternoon. A rule moves on to the next month; this chart cannot.
+        return Unmapped("last_day", shown)
+    if entering and stop - now_ms < strategy.no_entry_before_stop_min * 60_000:
+        return Unmapped("too_close", symbol, stop)
+    return Contract(named.fo, symbol, iso, stop, iso == today, underlying)
+
+
 def option_side(symbol: str | None) -> str | None:
     """``CE`` or ``PE`` for an option's symbol, ``None`` for anything else."""
     tail = (symbol or "")[-2:]
@@ -245,37 +282,39 @@ def _bought(
     return Contract(exchange, symbol, iso, stop, iso == india_date(now_ms), underlying)
 
 
-def _cash(exchange: str, name: str, known: Known) -> Contract | Unmapped:
-    if name in INDEX_ALIASES:
-        return Unmapped("index", INDEX_ALIASES[name])
-    tries = [name]
-    if "_" in name:
-        tries += [name.replace("_", "-"), name.replace("_", "&")]
-    for candidate in tries:
-        if known(exchange, candidate):
-            return Contract(exchange, candidate)
-    return Unmapped("unknown", f"{exchange}:{name}")
+def _cash(named: charts.Chart, known: Known) -> Contract | Unmapped:
+    if named.ticker in INDEX_ALIASES:
+        return Unmapped("index", INDEX_ALIASES[named.ticker])
+    for name in named.names:
+        if known(named.exchange, name):
+            return Contract(named.exchange, name)
+    return Unmapped("unknown", f"{named.exchange}:{named.ticker}")
 
 
-def _option(exchange: str, ticker: str, found: re.Match, known: Known, now_ms: int, indices,
-            closes, entering: bool, no_entry_min: int) -> Contract | Unmapped:  # fmt: skip
-    root, yy, mm, dd, side, strike = found.groups()
-    if exchange != "NSE":  # no BSE option's TradingView form is checked yet
-        return Unmapped("unchecked", f"{exchange}:{ticker}")
-    try:
-        iso = date(2000 + int(yy), int(mm), int(dd)).isoformat()
-    except ValueError:
-        return Unmapped("unknown", f"{exchange}:{ticker}")
-    underlying = INDEX_ALIASES.get(root, root)
-    strike = strike[:-2] if strike.endswith(".0") else strike
-    symbol = f"{underlying}{expiry_code(iso)}{strike}{'CE' if side == 'C' else 'PE'}"
-    fo = _FO[exchange]
-    if not known(fo, symbol):
-        return Unmapped("not_listed", symbol)
-    stop = dynamic.close_ms(iso, closes, index=underlying in indices, exchange=fo)
-    if entering and stop - now_ms < no_entry_min * 60_000:
+def _option(
+    strategy: m.Strategy,
+    named: charts.Chart,
+    now_ms: int,
+    known: Known,
+    indices: Collection[str],
+    closes: dict[str, int] | None,
+    entering: bool,
+) -> Contract | Unmapped:
+    """The one option an option's own chart names."""
+    if not named.names:
+        return Unmapped("unread", f"{named.exchange}:{named.ticker}")
+    if named.expiry is None:
+        return Unmapped("unknown", f"{named.exchange}:{named.ticker}")
+    terms = f"{expiry_code(named.expiry)}{named.strike}{named.side}"
+    underlying = next((n for n in named.names if known(named.fo, f"{n}{terms}")), None)
+    if underlying is None:
+        return Unmapped("not_listed", f"{named.name}{terms}")
+    symbol = f"{underlying}{terms}"
+    stop = dynamic.close_ms(named.expiry, closes, index=underlying in indices, exchange=named.fo)
+    if entering and stop - now_ms < strategy.no_entry_before_stop_min * 60_000:
         return Unmapped("too_close", symbol, stop)
-    return Contract(fo, symbol, iso, stop, iso == india_date(now_ms), underlying)
+    today = named.expiry == india_date(now_ms)
+    return Contract(named.fo, symbol, named.expiry, stop, today, underlying)
 
 
 def resolve(
@@ -283,6 +322,7 @@ def resolve(
     now_ms: int,
     *,
     known: Known,
+    underlying: str | None = None,
     expiries: Sequence[str] = (),
     indices: Collection[str] = (),
     closes: dict[str, int] | None = None,
@@ -294,10 +334,11 @@ def resolve(
     """The contract the strategy trades now.
 
     ``expiries`` are the ISO expiry dates the master lists for the strategy's underlying's
-    futures (its options, for an option strategy); ``entering`` is False for an exit, which is
-    never refused for being close to the stop and never rolled forward. An option strategy also
-    needs the ``target`` (which side to buy), the strikes the master lists for an expiry
-    (``strikes_of``) and the underlying's last ``price``.
+    futures (its options, for an option strategy) on the exchange it trades on, and
+    ``underlying`` the name it lists that future's under (``listed_future`` finds both).
+    ``entering`` is False for an exit, which is never refused for being close to the stop and never
+    rolled forward. An option strategy also needs the ``target`` (which side to buy), the strikes
+    the master lists for an expiry (``strikes_of``) and the underlying's last ``price``.
     """
     if strategy.exchange in _COMMODITY:
         return Unmapped("commodity")
@@ -313,41 +354,46 @@ def resolve(
         )  # fmt: skip
     if strategy.kind != m.SAME or not strategy.chart or ":" not in strategy.chart:
         return Unmapped("no_chart")
-    exchange, ticker = strategy.chart.upper().split(":", 1)
-    if exchange in _COMMODITY:
+    if strategy.chart.upper().split(":", 1)[0] in _COMMODITY:
         return Unmapped("commodity")
-    if exchange not in _FO:
+    named = charts.read(strategy.chart)
+    if named is None:
         return Unmapped("unknown", strategy.chart)
-    follow = _FOLLOW.fullmatch(ticker)
-    if follow:
-        name, which = follow.groups()
-        root = INDEX_ALIASES.get(name, name)
-        # Only the index futures whose TradingView name is the index's own word are checked; a
-        # stock's future and every BSE future wait for one real name to be seen.
-        if exchange == "BSE" or root in _BSE_INDICES or root not in CHECKED_INDEX_FUTURES:
-            return Unmapped("unchecked", strategy.chart)
+    if named.is_future:
+        if not named.names:
+            return Unmapped("unread", strategy.chart)
+        root = underlying or named.name
+        if named.form == charts.DATED:
+            return _dated(strategy, named, root, now_ms, known, expiries, indices, closes, entering)
         return _future(
-            strategy, _FO[exchange], root, "month" if which == "1" else "next_month",
-            now_ms, known, expiries, indices, closes, entering,
+            strategy, named.fo, root, named.rule, now_ms, known, expiries, indices, closes,
+            entering,
         )  # fmt: skip
-    option = _TV_OPTION.fullmatch(ticker)
-    if option and not known(exchange, ticker):
-        return _option(
-            exchange, ticker, option, known, now_ms, indices, closes, entering,
-            strategy.no_entry_before_stop_min,
-        )  # fmt: skip
-    return _cash(exchange, ticker, known)
+    if named.form == charts.OPTION and not known(named.exchange, named.ticker):
+        return _option(strategy, named, now_ms, known, indices, closes, entering)
+    return _cash(named, known)
 
 
-def futures_underlying(strategy: m.Strategy) -> str | None:
-    """The underlying whose future expiries ``resolve`` needs, or ``None`` when it needs none."""
+def future_names(strategy: m.Strategy) -> tuple[str, ...]:
+    """What the master may call the underlying whose future the strategy trades, likeliest first;
+    empty when it trades no future. TradingView writes ``M_M1!`` for the future of ``M&M``."""
     if strategy.kind == m.FUTURE:
-        return strategy.underlying
-    if strategy.kind == m.SAME and strategy.chart and ":" in strategy.chart:
-        follow = _FOLLOW.fullmatch(strategy.chart.upper().split(":", 1)[1])
-        if follow:
-            return INDEX_ALIASES.get(follow.group(1), follow.group(1))
-    return None
+        return (strategy.underlying,)
+    named = charts.read(strategy.chart) if strategy.kind == m.SAME else None
+    return named.names if named is not None and named.is_future else ()
+
+
+def listed_future(
+    strategy: m.Strategy, expiries_of: Callable[[str], Sequence[str]]
+) -> tuple[str | None, Sequence[str]]:
+    """The underlying as the master lists it and its future expiries, from ``expiries_of``, which
+    reads one name's; ``(None, [])`` for a strategy that trades no future."""
+    names = future_names(strategy)
+    for name in names:
+        expiries = expiries_of(name)
+        if expiries:
+            return name, expiries
+    return (names[0] if names else None), []
 
 
 @dataclass(frozen=True)

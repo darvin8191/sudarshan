@@ -17,13 +17,14 @@ import { AlertStatusChip, BusyIcon, HELD } from './lines'
  */
 const NUMBER = groupedNumber()
 
-/** "% move 2%", "Day high break", "VWAP cross": the kind and its figure, short. */
-export function kindWords(group: Pick<GroupRow, 'kind' | 'params'>): string {
+/** "% move 2%", "Day high break", "VWAP cross": the kind and its figure, short; any other kind's
+ * condition in the service's words ("Volume in 5 minutes 4 times the usual"). */
+export function kindWords(group: Pick<GroupRow, 'kind' | 'params' | 'words'>): string {
   const params = group.params as unknown as Record<string, string>
   if (group.kind === 'move') return `% move ${params.percent}%`
   if (group.kind === 'day_break') return params.side === 'low' ? 'Day low break' : 'Day high break'
   if (group.kind === 'vwap') return 'VWAP cross'
-  return group.kind
+  return group.words.condition
 }
 
 const STATUS_WORDS = { active: 'Active', paused: 'Paused', stopped: 'Stopped' } as const

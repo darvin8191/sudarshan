@@ -1,8 +1,9 @@
 // SUDARSHAN P7 F2 (M7.27): what the owner types for the tax working paper, as the rows the service
 // keeps (`tax_input_set`): a loss brought forward from a filed return, the price of 31 Jan 2018 of
 // an old holding, a day's trading marked as delivery, a purchase from before Upstox's records, a
-// buyback tender, his readings of the open rules, and how an account of his own counts (owner
-// decision 9: "not for tax"). Every check of a value is the service's own
+// buyback tender, his readings of the open rules, how an account of his own counts (owner
+// decision 9: "not for tax"), and his tag on an equity ETF (v0.26.0). Every check of a value is
+// the service's own
 // (its sentence comes back); a text that is not a number goes as null and gets that sentence.
 import {
   dayToInput,
@@ -16,12 +17,14 @@ import {
 } from '../sheets/parse'
 import {
   type CarryBucket,
+  EQUITY_ETF_LABEL,
   EXEMPT_ORDERS,
   LT_BOUNDARIES,
   type TaxAccount,
   type TaxCarry,
   type TaxCarryInput,
   type TaxDayOverride,
+  type TaxEtf,
   type TaxFmv,
   type TaxInputs,
   type TaxMode,
@@ -40,8 +43,9 @@ export type InputKind =
   | 'trade_mark'
   | 'settings'
   | 'account_mode'
+  | 'equity_etf'
 /** The kinds kept as a list of entries, each with its own "add" button. */
-export type ListKind = Exclude<InputKind, 'settings' | 'account_mode'>
+export type ListKind = Exclude<InputKind, 'settings' | 'account_mode' | 'equity_etf'>
 type ListRow = TaxCarryInput | TaxFmv | TaxDayOverride | TaxOpeningLot | TaxTradeMark
 export type Fields = Record<string, string>
 /** A form open in the sheet: a new row, or a kept one at the version it was read at. */
@@ -148,6 +152,34 @@ export const FORM_TITLES: Record<InputKind, string> = {
   trade_mark: 'A buyback tender',
   settings: 'Readings of the open rules',
   account_mode: 'How this account counts',
+  equity_etf: EQUITY_ETF_LABEL,
+}
+
+/** What the tag on an ETF means, said wherever it is offered. */
+export const ETF_WORDS = {
+  about:
+    'Its sales then take the share rules: short-term up to 12 months, long-term after, and the yearly exemption shared with your shares. Tag it only if the fund holds Indian shares, and let your CA confirm it.',
+  never:
+    'Gold, silver, liquid, bond and overseas ETFs are taxed by other rules, so the choice is not offered on them.',
+  none: 'SUDARSHAN knows of no ETF in your tabs, your Upstox trades or your holdings.',
+  tagged: 'Counted like shares, by your tag',
+  offer: 'Not counted. Tag it if it holds Indian shares.',
+}
+
+/** What an ETF's row says: counted, not counted yet, or why it is not offered. */
+export function etfWords(etf: TaxEtf): string {
+  if (etf.not_equity === null) return etf.id === null ? ETF_WORDS.offer : ETF_WORDS.tagged
+  return etf.id === null ? (etf.words ?? '') : `Tagged, but not counted. ${etf.words ?? ''}`
+}
+
+/** The form of an ETF's tag: a new one, or the kept one to remove. */
+export function etfDraft(etf: TaxEtf): Draft {
+  return {
+    kind: 'equity_etf',
+    id: etf.id ?? undefined,
+    version: etf.version ?? undefined,
+    fields: { isin: etf.isin, name: etf.symbol ?? etf.name ?? etf.isin },
+  }
 }
 /** How an account of the owner's own can count; the Upstox account's way is not his to set. */
 export const OWN_MODES = ['ledger', 'none'] as const satisfies readonly TaxMode[]
@@ -234,6 +266,7 @@ export function rowOf(draft: Draft, memberId: number): Record<string, unknown> {
     }
   }
   if (draft.kind === 'fmv') return { isin: f.isin ?? '', fmv_u: parsePrice(f.price ?? '') }
+  if (draft.kind === 'equity_etf') return { isin: f.isin ?? '' }
   if (draft.kind === 'opening_lot') {
     return {
       member_id: memberId,

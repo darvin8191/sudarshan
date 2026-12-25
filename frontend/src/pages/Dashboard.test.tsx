@@ -276,8 +276,9 @@ describe('Dashboard', () => {
     const calls = server(OK)
     render(<Dashboard />)
 
+    // v0.26.0: the row opens the position's own sheet (Dashboard.position.test.tsx).
     expect(
-      await screen.findByRole('link', { name: /NIFTY 25,900 CE,\s*28 Oct · \+65 · NRML,\s*Buy/ })
+      await screen.findByRole('button', { name: /NIFTY 25,900 CE,\s*28 Oct · \+65 · NRML,\s*Buy/ })
     ).toBeVisible()
     const book = calls.indexOf('positionbook')
     expect(book).toBeGreaterThanOrEqual(0)

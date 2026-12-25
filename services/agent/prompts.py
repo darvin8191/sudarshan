@@ -1309,11 +1309,12 @@ SURFACE_SECTIONS: Mapping[str, tuple[PromptSection, ...]] = {
 }
 
 
+# SUDARSHAN M17.9: our word for it is the Sandbox, and the bot repeats what it reads here.
 PAPER_LINE = (
-    "- This bot trades on paper. Every order goes to the sandbox with its virtual "
+    "- This bot trades in the Sandbox. Every order goes to the sandbox with its own "
     "funds, and the funds, positions, holdings and order and trade books you read "
     "are the sandbox's, whatever mode the platform is in. Say so whenever you report "
-    "an order as placed or a figure from the account."
+    "an order as placed or a figure from the account, and call it the Sandbox."
 )
 
 

@@ -64,6 +64,7 @@ from utils.chart_sync.document import (
     ChartSetupError,
     parse_save_request,
 )
+from utils.device_auth import device_auth_enabled  # SUDARSHAN M4.18
 from utils.device_auth.guard import current_username, device_only, session_or_device
 from utils.device_auth.scopes import READ_CHARTS
 from utils.logging import get_logger
@@ -90,6 +91,10 @@ NOT_FOUND_MESSAGE = "This chart setup address does not exist. Update OpenAlgo or
 METHOD_MESSAGE = "This chart setup address does not take that kind of request."
 DEVICE_INDICATOR_MESSAGE = (
     "Custom JavaScript indicators are not sent to devices yet. They run on the OpenAlgo web."
+)
+#: SUDARSHAN M4.18: nothing is kept for devices while none can sign in.
+DEVICES_OFF_MESSAGE = (
+    "Device sign-in is off, so this chart's setup and drawings stay in this browser."
 )
 SYMBOL_MESSAGE = "Pick a symbol from the search to read its details."
 EXCHANGE_MESSAGE = "Pick the symbol again from the search, so its exchange comes with it."
@@ -203,6 +208,9 @@ def _log_paused(message: str) -> None:
 @limiter.limit(SAVE_RATE_LIMIT, key_func=_rate_key)
 def save_state():
     """Store what changed in this browser's chart setup."""
+    # SUDARSHAN M4.18: no device could read it, so it is not kept (the page asks first, too).
+    if not device_auth_enabled():
+        return _error(503, DEVICES_OFF_MESSAGE, "devices_off")
     username = session.get("user")
     length = request.content_length
     if length is not None and length > LIMITS["request"]:
@@ -252,6 +260,7 @@ def get_summary():
     except Exception:
         logger.exception("Chart setup summary could not be read")
         return _error(500, SERVER_MESSAGE)
+    data["device_sign_in"] = device_auth_enabled()  # SUDARSHAN M4.18: the page sends only when on
     return jsonify({"status": "success", "data": data})
 
 

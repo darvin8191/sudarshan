@@ -6,6 +6,7 @@ import { WATCHLISTS_KEY } from '@/sudarshan/watchlist/useWatchlists'
 import { screenerApi } from './api'
 import { patchRun, readCard } from './dashboardCache'
 import {
+  BREADTH_KEY,
   DASHBOARD_KEY,
   MEMBERSHIP_KEY,
   RESULTS_KEY,
@@ -16,6 +17,7 @@ import {
 } from './keys'
 import { applyRun, applyState } from './stateCache'
 import type {
+  Breadth,
   Dashboard,
   DashboardPush,
   ResultRow,
@@ -75,11 +77,20 @@ export function useHearing(): Hearing {
 let stamp = 0
 let readBegan = 0
 let awayAt = 0
+/** The same for the F&O breadth's own read (M9.9). */
+let breadthRead = 0
 
 /** The dashboard's read is beginning: what the socket missed before now, this read brings. */
 export function noteDashboardRead(): void {
   stamp += 1
   readBegan = stamp
+}
+
+/** The F&O breadth, read when the page opens; the pushes keep it, a reconnect reads it again. */
+export async function readBreadth(signal?: AbortSignal): Promise<Breadth> {
+  stamp += 1
+  breadthRead = stamp
+  return screenerApi.breadth(signal)
 }
 
 function noteAway(): void {
@@ -140,6 +151,13 @@ function onRunDashboard(client: QueryClient, push: RunPush): void {
   for (const card of next.widgets) {
     if (card.screen_id === push.screen_id) readCard(client, card).catch(() => {})
   }
+}
+
+/** The F&O breadth of the minute just closed (M9.9): the push is the whole answer. */
+export function onBreadthPush(client: QueryClient, push: Breadth): void {
+  const held = client.getQueryData<Breadth>(BREADTH_KEY)
+  if (held?.at && push.at && push.at < held.at) return // an older minute that came late
+  client.setQueryData<Breadth>(BREADTH_KEY, push)
 }
 
 /** The layout was changed on another screen: read the dashboard again when this page's is older. */
@@ -290,6 +308,7 @@ export async function catchUp(client: QueryClient): Promise<void> {
   // and share a read already in flight. A join of a socket that never left (the page's own read
   // began after it connected) finds the layout it just read, unless runs moved meanwhile: the
   // cards' rows are behind those, so the read is not a repeat.
+  if (awayAt > breadthRead) void client.invalidateQueries({ queryKey: BREADTH_KEY })
   if (awayAt > readBegan || moved)
     void client.invalidateQueries({ queryKey: DASHBOARD_KEY }, { cancelRefetch: false })
   if (moved) {
@@ -364,6 +383,7 @@ export function useScreenerPush(client: QueryClient, socket: Socket | null): voi
     const state = (push: StatePush) => onStatePush(client, push)
     const lists = () => onListsPush(client)
     const layout = (push: DashboardPush) => onDashboardPush(client, push)
+    const breadth = (push: Breadth) => onBreadthPush(client, push)
 
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
@@ -371,6 +391,7 @@ export function useScreenerPush(client: QueryClient, socket: Socket | null): voi
     socket.on('sudarshan_screener_state', state)
     socket.on('sudarshan_screener_lists', lists)
     socket.on('sudarshan_screener_dashboard', layout)
+    socket.on('sudarshan_screener_breadth', breadth)
     if (socket.connected) onConnect()
     else {
       noteAway() // not in the room yet: what the layout does until the join is read at the join
@@ -385,6 +406,7 @@ export function useScreenerPush(client: QueryClient, socket: Socket | null): voi
       socket.off('sudarshan_screener_state', state)
       socket.off('sudarshan_screener_lists', lists)
       socket.off('sudarshan_screener_dashboard', layout)
+      socket.off('sudarshan_screener_breadth', breadth)
       hear('unknown')
     }
   }, [client, socket])
@@ -396,5 +418,6 @@ export function resetScreenerPushForTests(): void {
   stamp = 0
   readBegan = 0
   awayAt = 0
+  breadthRead = 0
   hearing = 'unknown'
 }

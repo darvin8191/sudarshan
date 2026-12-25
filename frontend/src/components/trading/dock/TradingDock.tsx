@@ -26,13 +26,8 @@ import { type AppMode, useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M6.9 (v0.25.0): one change of a working order at a time, as on every other screen.
 import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import type { ModifyOutcome } from '@/sudarshan/books/orderSends'
-import {
-  answerBody,
-  answeredHeld,
-  heldText,
-  thrownOutcome,
-  withoutCode,
-} from '@/sudarshan/books/sendOutcome'
+import { changeSentToast } from '@/sudarshan/books/sandboxToast'
+import { answerBody, answeredHeld, heldText, thrownOutcome } from '@/sudarshan/books/sendOutcome'
 import { noteModifyBook } from '@/sudarshan/books/sent'
 import { type HeldBook, heldMarks } from '@/sudarshan/ticket/held'
 import { showToast } from '@/utils/toast'
@@ -50,12 +45,12 @@ import type { DockTab } from './dockState'
 import { ModifyOrderDialog, type ModifyValues, sendsPrice, sendsTrigger } from './ModifyOrderDialog'
 import { OrdersTable } from './OrdersTable'
 import {
-  apiErrorMessage,
   cancelAllDockOrders,
   cancelDockOrder,
   closeAllDockPositions,
   closeDockPosition,
   type OrderActionContext,
+  sayDockRefusal,
 } from './orderActions'
 import { PnlStrip } from './PnlStrip'
 import { PositionsTable } from './PositionsTable'
@@ -233,7 +228,12 @@ export function TradingDock({
             ...(sendsTrigger(order.pricetype) && { trigger_price: values.trigger_price }),
           })
           if (res.status === 'success') {
-            if (appMode === 'live') showToast.success(`Order modified: ${order.orderid}`, 'orders')
+            // SUDARSHAN v0.26.0: the order as it now stands, as every other screen says a change
+            // ("Order modified: <order id>" before).
+            if (appMode === 'live') {
+              const said = changeSentToast({ ...order, ...values })
+              showToast.success(said.text, 'orders')
+            }
             return 'sent'
           }
           const held = answeredHeld(res)
@@ -241,15 +241,14 @@ export function TradingDock({
             showToast.warning(heldText('modify', held, res), 'orders')
             return held
           }
-          if (appMode === 'live')
-            showToast.error(withoutCode(res.message) || 'Modify failed', 'orders')
+          if (appMode === 'live') sayDockRefusal('modify', { body: res }) // SUDARSHAN v0.26.0
         } catch (e) {
           const outcome = thrownOutcome(e)
           if (outcome !== 'refused') {
             showToast.warning(heldText('modify', outcome, answerBody(e)), 'orders')
             return outcome
           }
-          if (!handledGlobally(e)) showToast.error(apiErrorMessage(e), 'orders')
+          if (!handledGlobally(e)) sayDockRefusal('modify', { error: e }) // SUDARSHAN v0.26.0
         } finally {
           refresh()
         }
@@ -343,6 +342,8 @@ export function TradingDock({
       )}
       <ModifyOrderDialog
         order={modifying}
+        // SUDARSHAN v0.26.0: the same order as the book has it now, for the boxes not typed in.
+        inBook={modifying && orders.find((o) => o.orderid === modifying.orderid)}
         onOpenChange={(open) => !open && setModifying(null)}
         onSubmit={modifyOrder}
       />

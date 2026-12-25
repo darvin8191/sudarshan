@@ -199,7 +199,10 @@ def parse_holding(item: Mapping[str, Any]) -> dict[str, Any]:
         "isin": _text(item.get("isin")),
         "qty_u": _need(qty_u(item.get("quantity")), "quantity"),
         "t1_qty_u": qty_u(item.get("t1_quantity")) or 0,
-        "avg_price_u": _need(price_u(item.get("average_price")), "average_price"),
+        # 0 is no buying price: Upstox sends null (or 0) for shares received, not bought (an IPO
+        # allotment, a bonus, a transfer), and one such row must not lose the whole holdings read
+        # (OpenAlgo #2642 met the same in its totals). The screen leaves it out of cost and P&L.
+        "avg_price_u": price_u(item.get("average_price")) or 0,
         "last_price_u": _need(price_u(item.get("last_price")), "last_price"),
         "close_price_u": close or None,
         "pnl_paise": paise(item.get("pnl")) or 0,

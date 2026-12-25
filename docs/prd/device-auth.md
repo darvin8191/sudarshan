@@ -129,7 +129,7 @@ them is ignored (nothing is imported from it).
 | Setting (page label) | Default | Meaning |
 |---|---|---|
 | `enabled` (Device sign-in) | Off | Master switch, independent of `MCP_HTTP_ENABLED`. Off: discovery says `turned_off`, the machine endpoints answer 404 (below), the approval page refuses, and the API and the proxy refuse device tokens with "Device sign-in is turned off on this server". Existing grants are kept: they work again when it is turned back on, if they have not lapsed |
-| `write_enabled` (Allow devices to trade) | On | Off makes Trading not grantable: it is left out of discovery and the approval page, and the gate and the proxy ignore `write:orders` in any token, so an operator can allow read-only devices (the counterpart of `MCP_OAUTH_WRITE_SCOPE_ENABLED`). On still needs Trading ticked for each device at approval |
+| `write_enabled` (Allow devices to trade) | Off (SUDARSHAN; OpenAlgo ships it on) | Off makes Trading not grantable: it is left out of discovery and the approval page, and the gate and the proxy ignore `write:orders` in any token, so an operator can allow read-only devices (the counterpart of `MCP_OAUTH_WRITE_SCOPE_ENABLED`). On still needs Trading ticked for each device at approval |
 | `trusted_proxies` (Advanced, Trusted proxies) | `local` | Who may tell the feature the client's real address. `local` means a loopback peer or a Unix-socket peer, which is how the official Ubuntu installers' nginx reaches gunicorn. `docker_gateway` adds the container's default gateway, which is how the host's nginx reaches a container the Docker installers publish on `127.0.0.1` only. Further IP addresses or CIDR ranges may follow, separated by commas. `none` trusts nobody. A save that names anything else is refused |
 | `client_ip_header` (Advanced, Client IP header) | `X-Real-IP` | The one header a trusted proxy sets with the client's address. The official nginx blocks set `X-Real-IP $remote_addr`, which overwrites anything a client sent. `X-Forwarded-For` means its right-most entry that is not itself a trusted proxy (each proxy appends the address it saw); it is the setting for a tunnel or proxy on the same machine that does not set `X-Real-IP`, such as OpenAlgo's own ngrok tunnel, cloudflared or Caddy. `CF-Connecting-IP` or `True-Client-IP` only for an operator who fronts the install with that CDN and lets only its addresses reach nginx |
 
@@ -951,7 +951,7 @@ Consequences, all intended:
 ### Scope map
 
 `utils/device_auth/api_scope_map.py` maps every registered `/api/v1` method and
-path (77 pairs, the inventory in [../api/README.md](../api/README.md)) to a
+path (78 pairs, the inventory in [../api/README.md](../api/README.md)) to a
 scope or to "not for devices". Anything not in the map is refused (deny by
 default). A test walks the app's `url_map` and fails when a registered pair is
 in neither list. flask-restx registers two routes of its own under the
@@ -1039,7 +1039,7 @@ Any granted scope (1): POST `/api/v1/ping`. It answers which broker is
 connected, which every scope reveals anyway (the WebSocket's auth reply names
 the broker), and an app uses it to test the connection.
 
-Not for devices (17), refused whatever the token holds:
+Not for devices (18), refused whatever the token holds:
 
 | Method | Path | Why |
 |---|---|---|
@@ -1053,13 +1053,14 @@ Not for devices (17), refused whatever the token holds:
 | GET | `/api/v1/telegram/stats` | Bot administration |
 | GET, POST | `/api/v1/telegram/preferences` | Bot administration |
 | POST | `/api/v1/telegram/notify` | Sending alerts: a phone and a TV have notifications of their own, and the approval page would have to explain a fourth capability. MCP files these under `read:account` |
+| POST | `/api/v1/telegram/notify-file` | SUDARSHAN's own: a report sent to Telegram as a file. As above |
 | POST | `/api/v1/whatsapp/notify` | As above |
 | POST | `/api/v1/slack/notify` | As above |
 | POST | `/api/v1/discord/notify` | As above |
 | GET | `/api/v1/chart` | Saved TradingView chart preferences behind the API key. Chart sync did not map it: devices read the chart setup from `/chart-sync/api/state` |
 | POST | `/api/v1/chart` | As above; `write:charts` stays reserved |
 
-17 + 17 + 25 + 1 + 17 = 77, plus restx's own two routes.
+17 + 17 + 25 + 1 + 18 = 78, plus restx's own two routes.
 
 ## Token auth outside `/api/v1`
 

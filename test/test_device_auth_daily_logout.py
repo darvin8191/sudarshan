@@ -41,6 +41,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import scoped_session, sessionmaker
 from sqlalchemy.pool import NullPool
 
+# SUDARSHAN: the daily logout closes the owner's sockets through this blueprint. Imported here,
+# before any stand-in: its first import joins the app's Socket.IO and wraps its routes in the
+# session check that these tests count.
+import blueprints.sudarshan_alerts  # noqa: F401
 import database.auth_db as auth_db
 import extensions
 import utils.session as session_utils

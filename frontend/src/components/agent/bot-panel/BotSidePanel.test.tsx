@@ -488,7 +488,7 @@ describe('BotSidePanel', () => {
     renderPanel()
 
     await user.click(await screen.findByRole('switch', { name: 'May place orders' }))
-    await user.click(screen.getByRole('switch', { name: 'Trade on paper' }))
+    await user.click(screen.getByRole('switch', { name: 'Trade in the Sandbox' }))
 
     await waitFor(() =>
       expect(server.updated).toEqual([
@@ -612,7 +612,7 @@ describe('BotSidePanel', () => {
     await user.click(screen.getByRole('button', { name: /^Job: / }))
     await user.type(screen.getByRole('textbox', { name: 'Job' }), 'Watches NIFTY{Enter}')
     await user.click(screen.getByRole('switch', { name: 'May place orders' }))
-    await user.click(screen.getByRole('switch', { name: 'Trade on paper' }))
+    await user.click(screen.getByRole('switch', { name: 'Trade in the Sandbox' }))
     await user.click(screen.getByRole('button', { name: /Tools/ }))
     await user.click(screen.getByRole('checkbox', { name: 'All tools' }))
 

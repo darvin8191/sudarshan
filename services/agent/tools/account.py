@@ -93,8 +93,8 @@ _ANALYZE_NOTE = (
     "Analyzer mode is on, so these are sandbox figures and not the live broker account. "
     "Say so when you report them."
 )
-_PAPER_NOTE = (
-    "This bot trades on paper, so these are sandbox figures and not the live broker "
+_PAPER_NOTE = (  # SUDARSHAN M17.9: our word
+    "This bot trades in the Sandbox, so these are sandbox figures and not the live broker "
     "account. Say so when you report them."
 )
 

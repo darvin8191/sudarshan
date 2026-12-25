@@ -61,6 +61,7 @@ import httpx
 #: The one rule for "held the day before the ex-date" is the tax core's.
 from sudarshan.tax.dividends import entitled_qty_u
 
+from . import joins  # it reads this module too: each uses the other only when called
 from .budget import PAUSE_S, Budget
 from .core import corpactions as core
 from .core.days import add_days, day_of_instant, days_between, financial_year
@@ -133,6 +134,16 @@ def holdings_days(tx: Tx) -> list[int]:
     as one, it would say that the account held nothing that day (v0.13.0 verification M2)."""
     return [row["day"] for row in tx.rows("upstox_eod", "day")
             if row["holdings_value_paise"] is not None]  # fmt: skip
+
+
+def record_of(tx: Tx, day: int) -> dict[str, int]:
+    """The units of each share (by ISIN) in the Upstox account's closing record of a day."""
+    held: dict[str, int] = {}
+    for line in tx.rows("upstox_eod_holding", "instrument_key", day=day):
+        isin = isin_of_key(line["instrument_key"])
+        if isin is not None:
+            held[isin] = held.get(isin, 0) + line["qty"] + (line["t1_qty"] or 0)
+    return held
 
 
 def upstox_isins(tx: Tx, held_now: list[dict[str, Any]] | None = None) -> set[str]:
@@ -503,6 +514,9 @@ def share_names(tx: Tx, held_now: list[dict[str, Any]] | None = None) -> dict[st
         if alias["asset_id"] in assets:
             names[alias["value"]] = assets[alias["asset_id"]]
     names.update({a["isin"]: a["name"] for a in tx.rows("asset") if a.get("isin") and a["name"]})
+    for old, new, _ in joins.read(tx):  # one share under two ISINs has one name (joins.py)
+        if known := names.get(new) or names.get(old):
+            names[new] = names[old] = known
     return names
 
 
@@ -516,6 +530,7 @@ class Holdings:
         self.tabs = [t for t in tx.rows("tab") if not t["system"] and not t["archived"]]
         self.record_days = holdings_days(tx)
         self.names = share_names(tx, held_now)
+        self.joined = joins.read(tx)
         self._records: dict[int, dict[str, int]] = {}
         self._moves: dict[int, dict[tuple[int, int], list[tuple[int, int]]]] = {}
         self._lots: Any = None
@@ -526,12 +541,7 @@ class Holdings:
 
     def _record(self, day: int) -> dict[str, int]:
         if day not in self._records:
-            held: dict[str, int] = {}
-            for line in self.tx.rows("upstox_eod_holding", "instrument_key", day=day):
-                key = isin_of_key(line["instrument_key"])
-                if key is not None:
-                    held[key] = held.get(key, 0) + line["qty"] + (line["t1_qty"] or 0)
-            self._records[day] = held
+            self._records[day] = record_of(self.tx, day)
         return self._records[day]
 
     def upstox(self, isin: str, ex_day: int) -> int | None:
@@ -551,8 +561,28 @@ class Holdings:
     def upstox_from_trades(self, isin: str, ex_day: int) -> int | None:
         """Where no closing record reaches the eve of ``ex_day``: the quantity the tax lots hold
         then, from Upstox's trade history and the purchases entered (the same lots a bonus or a
-        split would change). None when the year's trades are not read in full."""
-        return self.lots().qty(isin, add_days(ex_day, -1))
+        split would change). None when the year's trades are not read in full. The lots of a
+        share the owner joined are one; they count for the ISIN it had on that day only, so that
+        what Upstox lists under both is not counted twice."""
+        eve = add_days(ex_day, -1)
+        lots = self.lots().qty(isin, eve)
+        return lots if lots is None or self.joined.had(isin, eve) else 0
+
+    def upstox_before(self, event: dict[str, Any], upstox: set[str]) -> tuple[int | None, str]:
+        """The Upstox account's quantity the day before a bonus or a split, and where it is
+        from: the closing record, or the lots of the trade history where no record reaches that
+        day. Under whichever of its ISINs the share had then, when the owner joined two."""
+        own, name = event["isin"], self.joined.name(event["isin"])
+        held, source = None, "record"
+        for isin in [own, *(i for old, new, _ in self.joined for i in (old, new)
+                            if i != own and self.joined.name(i) == name)]:  # fmt: skip
+            found, source = self.upstox(isin, event["ex_day"]), "record"
+            if found is None and isin in upstox:
+                found, source = self.upstox_from_trades(isin, event["ex_day"]), "trades"
+            if found:
+                return found, source
+            held = found if held is None else held
+        return held, source
 
     def upstox_maybe(self, isin: str, ex_day: int) -> bool:
         """Where no closing record reaches the eve of ``ex_day``: whether the records still say
@@ -674,9 +704,7 @@ def waiting(tx: Tx, event: dict[str, Any], holdings: Holdings, decided: set[str]
     reaches the day and the lots cannot say yet (the year's share trades are not read in full)."""
     out, left_out, today = [], False, holdings.today
     if UPSTOX_SCOPE not in decided:
-        held, source = holdings.upstox(event["isin"], event["ex_day"]), "record"
-        if held is None and event["isin"] in upstox:
-            held, source = holdings.upstox_from_trades(event["isin"], event["ex_day"]), "trades"
+        held, source = holdings.upstox_before(event, upstox)
         if held:
             out.append(_expected(event, UPSTOX_SCOPE, held, held_from=source))
         elif held is None and event["isin"] in upstox and event["ex_day"] >= reach_from(today):
@@ -742,8 +770,8 @@ def listing(tx: Tx, today: int, *, scope: str | None = None, from_day: int, to_d
     decided = decisions(tx)
     by_event = {key: [r for r in rows if scope in (None, r["scope"])]
                 for key, rows in decided.items()}  # fmt: skip
-    to_confirm, left_out = [], 0
-    for group in core.groups(tx.ca_events(to_day=today, gone=True)):
+    to_confirm, left_out, same = [], 0, joins.same(tx)
+    for group in core.groups(tx.ca_events(to_day=today, gone=True), same):
         live = [event for event in group if event["gone_at"] is None]
         if not live:
             continue
@@ -756,7 +784,8 @@ def listing(tx: Tx, today: int, *, scope: str | None = None, from_day: int, to_d
             shown = _shown(event, holdings, by_event.get(event["id"], []))
             to_confirm.append({**shown, "expected": found})
     kept = []
-    for group in core.groups(tx.ca_events(gone=True)) if scope in (None, UPSTOX_SCOPE) else ():
+    every = core.groups(tx.ca_events(gone=True), same) if scope in (None, UPSTOX_SCOPE) else ()
+    for group in every:
         done = confirmed(holdings, group, decided, upstox)
         if done is None:
             continue
@@ -771,6 +800,8 @@ def listing(tx: Tx, today: int, *, scope: str | None = None, from_day: int, to_d
         })  # fmt: skip
     kept.sort(key=lambda row: (-row["ex_day"], row["event_id"]))
     events = tx.ca_events(from_day=from_day, to_day=to_day, gone=True)
+    offered = joins.offers(tx, today, holdings.lots())
+    checked = lotcheck.check(tx, today, now or 0, holdings.lots(), insights=True, offered=offered)
     return {
         "events": [_shown(e, holdings, by_event.get(e["id"], [])) for e in events],
         "to_confirm": to_confirm,
@@ -778,7 +809,8 @@ def listing(tx: Tx, today: int, *, scope: str | None = None, from_day: int, to_d
         "left_out_count": left_out,
         "reads": tx.ca_reads(),
         "read_status": read_status(tx, today),
-        "lot_check": lotcheck.check(tx, today, now or 0, holdings.lots(), insights=True),
+        "lot_check": checked,
+        "joins": joins.listing(tx, offered, holdings.names) if every != () else [],
     }
 
 
@@ -839,9 +871,8 @@ def decide(tx: Tx, event_id: int, args: dict[str, Any], today: int, now: int) ->
         return again
     # One event per company and ex-date: a decision made on another wording of this event
     # stands for it, and is changed there, never made a second time here.
-    group = next(
-        g for g in core.groups(tx.ca_events(gone=True)) if any(e["id"] == event_id for e in g)
-    )
+    listed = core.groups(tx.ca_events(gone=True), joins.same(tx))
+    group = next(g for g in listed if any(e["id"] == event_id for e in g))
     earlier = standing(group, decisions(tx), scope)
     if earlier is not None:
         raise Refused(_already(event, earlier), reason="decided")
@@ -874,10 +905,8 @@ def confirmed(holdings: Holdings, group: list[dict[str, Any]], decided: dict[int
     if row is None:
         return None
     event = next(e for e in group if e["id"] == row["event_id"])
-    held, more = holdings.upstox(event["isin"], event["ex_day"]), {"held_from": "record"}
-    if held is None and event["isin"] in upstox:
-        held = holdings.upstox_from_trades(event["isin"], event["ex_day"])
-        more = {"held_from": "trades"}
+    held, source = holdings.upstox_before(event, upstox)
+    more = {"held_from": source}
     kind, num, den = event["kind"], row["ratio_num"], row["ratio_den"]
     if row["state"] != "applied":
         words = f"You left your lots as they are for this {kind}."
@@ -898,10 +927,11 @@ def accepted_actions(tx: Tx) -> list[dict[str, Any]]:
     (``core.groups``; review H3). One the owner applied is ``accepted`` with the reading he
     chose, once, dated as Upstox lists it now; one he has not decided is passed with the
     proposed reading and ``accepted`` false, so the tax core changes no lot for it and says so
-    where it would have mattered; one he dismissed, or that has no ratio, is left out."""
-    decided = decisions(tx)
+    where it would have mattered; one he dismissed, or that has no ratio, is left out. A share
+    he joined under a new ISIN (``joins.py``) is named by that one, before and after its split."""
+    decided, joined = decisions(tx), joins.read(tx)
     out = []
-    for group in core.groups(tx.ca_events(gone=True)):
+    for group in core.groups(tx.ca_events(gone=True), joins.same(tx)):
         row = standing(group, decided, UPSTOX_SCOPE)
         live = [event for event in group if event["gone_at"] is None]
         if row is not None and row["state"] == "applied":
@@ -911,6 +941,7 @@ def accepted_actions(tx: Tx) -> list[dict[str, Any]]:
             ways = core.readings(live[-1]["kind"], live[-1]["ratio_num"], live[-1]["ratio_den"])
             if ways:
                 out.append(core.action_row(live[-1], *ways[0], False))
+    out = [{**action, "instrument": joined.name(action["instrument"])} for action in out]
     return sorted(out, key=lambda action: action["ex_day"])
 
 

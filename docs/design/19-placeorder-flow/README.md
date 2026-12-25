@@ -264,7 +264,7 @@ Orders require manual approval before execution.
 ### Order Mode Unknown
 
 ```
-Request → Read order mode fails → Refuse (503) → nothing sent, nothing queued
+Request → Read order mode fails → Refuse (424) → nothing sent, nothing queued
 ```
 
 The mode is unknown when the database read fails, when the account has no API
@@ -276,7 +276,7 @@ request reads it again. `hold_for_approval` also serves smart, basket, split,
 options, multi-leg options and GTT placement; modify, cancel, cancel all, close
 position, modify GTT, cancel GTT and the analyzer toggle use
 `refuse_unless_auto`, which refuses them in Semi-Auto mode (403) and when the
-mode is unknown (503). See the [Action Center design](../42-action-center/README.md).
+mode is unknown (424). See the [Action Center design](../42-action-center/README.md).
 
 ## Analyzer Mode (Sandbox)
 
@@ -334,7 +334,7 @@ def place_order_api(data, auth):
 | Missing field | 400 | `{"status": "error", "message": "Missing mandatory field(s): symbol"}` |
 | Invalid exchange | 400 | `{"status": "error", "message": "Invalid exchange"}` |
 | Invalid API key | 403 | `{"status": "error", "message": "Invalid openalgo apikey"}` |
-| Order mode unknown | 503 | `{"status": "error", "message": "OpenAlgo could not read whether this account needs your approval for orders, so nothing was sent. Try again in a moment."}` |
+| Order mode unknown | 424 | `{"status": "error", "message": "OpenAlgo could not read whether this account needs your approval for orders, so nothing was sent. Try again in a moment."}` |
 | Broker not found | 404 | `{"status": "error", "message": "Broker module not found"}` |
 | Broker API error | 500 | `{"status": "error", "message": "Failed to place order"}` |
 | Rate limit | 429 | Rate limiter response |

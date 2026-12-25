@@ -120,12 +120,13 @@ export default function Watchlist() {
   const { apiKey } = access
   const [market, setMarket] = useState<MarketCalendar>(CALENDAR_LOADING)
   const day = useIstDay()
-  const { isOpen } = useMarketOpen(market)
+  const { isOpen, anyOpen } = useMarketOpen(market)
   // v0.25.0: an order on something already held uses its product. The positions are read when
-  // the page opens, after an order event, on a reconnect and on return (never on a timer), and
-  // a row's sheet and a strike row's sheet read them (`ticket/held.ts`): a contract held in one
-  // product opens its ticket in it. Without the key (a family render too) nothing is read.
-  const heldBook = useHeldTickets({ apiKey, enabled: apiKey !== null })
+  // the page opens, after an order event, on a reconnect and on return, and every 45 s while a
+  // market is open (v0.26.0, F6), and a row's sheet and a strike row's sheet read them
+  // (`ticket/held.ts`): a contract held in one product opens its ticket in it. Without the key (a
+  // family render too) nothing is read.
+  const heldBook = useHeldTickets({ apiKey, enabled: apiKey !== null, marketOpen: anyOpen })
 
   const watchlists = useWatchlists()
   // M8.5: the favourite tabs and the All lists sheet, only once the server says v2 is on.

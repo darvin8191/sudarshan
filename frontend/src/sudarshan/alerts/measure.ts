@@ -16,6 +16,7 @@ import type { MarketData } from '@/lib/MarketDataManager'
 import { formatPercent, formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
 import { isIndex } from '@/sudarshan/watchlist/rows'
 import { figureNow } from './figures'
+import { isOwnKind } from './kinds'
 
 export interface Measure {
   /** The figure the alert watches: 'LTP', 'Bid' or 'Ask'. */
@@ -29,7 +30,9 @@ export interface Measure {
 export function needsQuote(row: Pick<AlertRow, 'kind' | 'params'>): boolean {
   if (row.kind === 'price') return ((row.params as PriceParams).source ?? 'ltp') !== 'ltp'
   if (row.kind === 'move') return (row.params as MoveParams).base === 'open'
-  return row.kind !== 'time' // a time alert's card shows the price and its change on the day
+  // A time alert's card, and that of a kind with a module of its own (an indicator), shows the
+  // price and its change on the day: the figure it is judged on is the alert service's.
+  return row.kind !== 'time' && !isOwnKind(row.kind)
 }
 
 const OPEN = new Set<LineCode>(['ok', 'closing_auction', 'feed_down'])
@@ -78,6 +81,17 @@ export function measure(
     if (gap === 0) return `at ${what}`
     return `${money(row, Math.abs(gap))} ${gap > 0 ? 'above' : 'below'} ${what}`
   }
+  const onTheDay = (base: 'close' | 'open'): Measure => {
+    const from = base === 'open' ? price(data?.open) : (price(data?.prev_close) ?? price(data?.cp))
+    if (ltp === null || from === null) return { label: 'LTP', value: ltp, distance: null }
+    const words = base === 'open' ? 'from today’s open' : 'on the day'
+    return {
+      label: 'LTP',
+      value: ltp,
+      distance: `${formatPercent(((ltp - from) / from) * 100)} ${words}`,
+    }
+  }
+  if (isOwnKind(row.kind)) return onTheDay('close')
   switch (row.kind) {
     case 'price': {
       const { source = 'ltp', level } = row.params as PriceParams
@@ -92,18 +106,9 @@ export function measure(
       }
     }
     case 'time':
-    case 'move': {
-      const base = row.kind === 'move' ? ((row.params as MoveParams).base ?? 'close') : 'close'
-      const from =
-        base === 'open' ? price(data?.open) : (price(data?.prev_close) ?? price(data?.cp))
-      if (ltp === null || from === null) return { label: 'LTP', value: ltp, distance: null }
-      const words = base === 'open' ? 'from today’s open' : 'on the day'
-      return {
-        label: 'LTP',
-        value: ltp,
-        distance: `${formatPercent(((ltp - from) / from) * 100)} ${words}`,
-      }
-    }
+      return onTheDay('close')
+    case 'move':
+      return onTheDay((row.params as MoveParams).base ?? 'close')
     case 'oi':
     case 'iv':
     case 'greek':

@@ -217,6 +217,53 @@ def test_a_price_the_order_does_not_have_is_named_as_the_trader_names_it(manager
     assert _status(resting) == "open"
 
 
+def test_a_delivery_sale_of_too_few_shares_says_what_is_left_and_what_to_do(manager):
+    # v0.26.0. It said "Cannot sell SBIN in CNC. No positions or holdings available. CNC (delivery)
+    # requires existing shares. Use MIS for intraday short selling.", then "Cannot sell 20 shares of
+    # SBIN in CNC. Only 10 shares available (Position: 0, Holdings: 10)".
+    from database.sandbox_db import SandboxHoldings, SandboxOrders, db_session
+
+    def sell(quantity):
+        ok, answer, code = manager.place_order(
+            {
+                "symbol": "SBIN",
+                "exchange": "NSE",
+                "action": "SELL",
+                "quantity": quantity,
+                "price": 0,
+                "trigger_price": 0,
+                "price_type": "MARKET",
+                "product": "CNC",
+                "strategy": "words",
+            }
+        )
+        assert (ok, code, answer["status"], answer["mode"]) == (False, 400, "error", "analyze")
+        order = SandboxOrders.query.filter_by(orderid=answer["orderid"]).first()
+        # The Orders page says why from the order's own row: the same sentence.
+        assert (order.order_status, order.rejection_reason) == ("rejected", answer["message"])
+        return answer["message"]
+
+    assert sell(20) == (
+        "You have no SBIN left to sell in Delivery (CNC), so nothing was sold. To sell first and "
+        "buy back the same day, choose Intraday (MIS)."
+    )
+    db_session.add(
+        SandboxHoldings(
+            user_id=USER,
+            symbol="SBIN",
+            exchange="NSE",
+            quantity=10,
+            average_price=Decimal("700.00"),
+            settlement_date=datetime.now().date(),
+        )
+    )
+    db_session.commit()
+    assert sell(20) == (
+        "You have 10 shares of SBIN left to sell in Delivery (CNC), not 20, so nothing was sold. "
+        "Sell 10 or fewer."
+    )
+
+
 def test_a_place_the_sandbox_broke_on_is_not_confirmed_and_names_no_exception(manager, monkeypatch):
     import sandbox.order_manager as order_manager
 
@@ -329,6 +376,7 @@ def test_the_words_name_no_code_and_count_as_a_trader_counts():
         said += [sandbox_words.no_price_to_change(kind, f) for f in ("price", "trigger_price")]
     said += [sandbox_words.cancel_all(c, f) for c in (0, 1, 3) for f in (0, 1, 2)]
     said += [sandbox_words.DAY_ORDER_ENDED, sandbox_words.day_order_ended_overnight("03:00")]
+    said += [sandbox_words.too_few_shares("SBIN", 20, left) for left in (-5, 0, 1, 10)]
     for sentence in said:
         assert sentence.endswith("."), sentence
         for word in DEVELOPER_WORDS:

@@ -8,8 +8,9 @@ names ``DEVICE_AUTH_*`` keys is ignored):
   install and after an upgrade alike. Off stops new sign-ins and makes the API
   and the live feed refuse device tokens; nothing is revoked, so the devices
   already signed in work again when it is turned back on.
-- ``write_enabled``, "Allow devices to trade", on. Off makes Trading not
-  grantable, so only read-only devices sign in and no device can trade.
+- ``write_enabled``, "Allow devices to trade", off until the admin turns it on
+  (SUDARSHAN M2.3; OpenAlgo ships it on). Off makes Trading not grantable, so
+  only read-only devices sign in and no device can trade.
 - ``trusted_proxies`` (``local``) and ``client_ip_header`` (``X-Real-IP``): who
   may name a device's real address, and in which header
   (``utils/device_auth/client_ip.py``).
@@ -82,7 +83,7 @@ class DeviceSettings:
     """
 
     enabled: bool = False
-    write_enabled: bool = True
+    write_enabled: bool = False  # SUDARSHAN M2.3: a device that may trade is the owner's choice
     trusted_proxies: str = "local"
     client_ip_header: str = "X-Real-IP"
     updated_at: datetime | None = None

@@ -14,7 +14,7 @@ import dotenv
 dotenv.load_dotenv = lambda *args, **kwargs: False  # never read an operator's .env
 dotenv.main.load_dotenv = dotenv.load_dotenv
 
-from bridge_app import OWNER, make_app, reset_users  # noqa: E402
+from bridge_app import OWNER, drop_ended_sessions, make_app, reset_users  # noqa: E402
 from flask import session  # noqa: E402
 
 import blueprints.auth as auth_module  # noqa: E402
@@ -34,9 +34,10 @@ order_updates.stop_order_update_adapter = lambda *a, **k: None
 auth_utils.should_download_master_contract = lambda broker: (False, "test")
 auth_utils.try_start_cached_master_contract_load = lambda broker: None
 
-auth_db.init_db()  # as app.py's start does, the new table included
+auth_db.init_db()  # as app.py's start does
 reset_users()
 app = make_app()
+drop_ended_sessions(app)
 socketio.init_app(app)
 init_socketio_error_handling(socketio)
 app.register_blueprint(auth_module.auth_bp)

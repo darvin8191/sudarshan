@@ -24,7 +24,10 @@ export interface EngineLine {
 }
 
 export type ScreenStatus = 'active' | 'paused' | 'stopped'
-export type TimeFrame = 1 | 3 | 5 | 15 | 30 | 60 | 'D' | 'W'
+export type MinuteFrame = 1 | 2 | 3 | 5 | 10 | 15 | 20 | 30 | 60 | 120 | 240
+export type TimeFrame = MinuteFrame | 'D' | 'W'
+/** The runs that come once a day (SUDARSHAN M9.14), besides every candle close. */
+export type OnceADay = 'market_open' | 'market_close' | 'after_close'
 
 // ---- the screen, as the owner writes it (design 3.2) -------------------------------------------
 export type Offset = 0 | { ago: number } | 'first_today' | 'last_prev_day'
@@ -34,18 +37,38 @@ export type Operand =
   | { field: string; tf?: TimeFrame; at?: Offset }
   | { ind: string; p?: Record<string, number | string>; out?: string; tf?: TimeFrame; at?: Offset }
   | {
-      oi: 'buildup' | 'oi_change_pct'
-      window: { kind: 'day' } | { kind: 'candles'; n: number }
+      oi: OiFigure
+      /** 'day' is since yesterday's close. */
+      window: { kind: 'day' } | TodayWindow | { kind: 'candles'; n: number }
       tf?: TimeFrame
     }
-  | { opt: string; underlying?: string; tf?: TimeFrame }
+  // SUDARSHAN M9.9: one figure at the check, with nothing to measure it from.
+  | { oi: OiNowFigure }
+  | {
+      opt: string
+      underlying?: string
+      tf?: TimeFrame
+      side?: OptionSide
+      /** Strikes each side of the ATM that a figure near the money adds up, and over what. */
+      strikes?: number
+      window?: TodayWindow
+    }
   // SUDARSHAN M9.13 (GA8.3): trading days to a share's next ex-date (of one kind, or any) or to
   // a contract's expiry; 0 is the day itself.
   | { event: 'ex_days'; kind?: EventKind }
   | { event: 'expiry_days' }
+  // SUDARSHAN M9.9: a share of the F&O stocks in percent, the same for every row.
+  | { breadth: BreadthFigure }
   | { math: 'add' | 'sub' | 'mul' | 'div'; args: [Operand, Operand] }
 
 export type EventKind = 'any' | 'dividend' | 'bonus' | 'split' | 'rights'
+export type BreadthFigure = 'above_vwap' | 'above_close' | 'long_buildup' | 'short_buildup'
+/** The call or the put of a figure that is one side's (M9.10). */
+export type OptionSide = 'CE' | 'PE'
+export type OiFigure = 'buildup' | 'oi_change_pct' | 'oi_change'
+export type OiNowFigure = 'rollover' | 'oi_pctile'
+/** A stretch of today an open interest change is measured over (M9.9). */
+export type TodayWindow = { kind: 'open' } | { kind: 'minutes'; n: 15 | 30 | 60 }
 
 export interface Clause {
   id: string
@@ -75,7 +98,7 @@ export interface ScreenSpec {
   schema: 1
   name: string
   universe: Universe
-  run: { on: 'close'; tf: 1 | 3 | 5 | 15 | 30 | 60 } | { on: 'after_close' }
+  run: { on: 'close'; tf: MinuteFrame } | { on: OnceADay }
   where: Group
   rank?: { by: Operand; order: 'asc' | 'desc' } | null
   target?: {
@@ -279,7 +302,8 @@ export interface Today {
 
 // ---- the dashboard (M9.16): a widget is addressed by its screen and its kind, never by an id ----
 export type WidgetKind = 'table' | 'count'
-export type CheckMode = 'intraday' | 'forming_day' | 'after_close'
+/** `after_close`, `market_open` and `market_close` check once a day. */
+export type CheckMode = 'intraday' | 'forming_day' | OnceADay
 
 export interface WidgetSort {
   by: 'change_pct' | 'ltp' | 'entered' | 'value'
@@ -490,6 +514,29 @@ export interface Returns {
   words: { title: string; sample: string; caution: string; line: string }
 }
 
+// ---- the F&O breadth (M9.9, `breadth`) ----------------------------------------------------------
+/** One figure: how many of how many, or why it could not be counted. */
+export interface BreadthCount {
+  what: BreadthFigure
+  label: string
+  n?: number
+  /** Of those that could be judged, of the F&O stocks looked at. */
+  of?: number
+  total?: number
+  /** `n` of `of` in percent, two places. */
+  pct?: string
+  why?: string
+}
+
+/** The op's answer and the push, one shape: what the page's line shows and a card can draw. */
+export interface Breadth {
+  /** The minute's close it was read at (epoch ms); null when there is nothing to show. */
+  at: number | null
+  /** The service's sentence; null while no Active screen follows the F&O stocks. */
+  line: string | null
+  figures: BreadthCount[]
+}
+
 // ---- pushes (design 4.5) ------------------------------------------------------------------------
 export interface RunPush {
   screen_id: number
@@ -534,7 +581,7 @@ export const WORDS = {
 export type IndOperand = Extract<Operand, { ind: string }>
 export type OptOperand = Extract<Operand, { opt: string }>
 export type EventOperand = Extract<Operand, { event: string }>
-export type OiOperand = Extract<Operand, { oi: 'buildup' | 'oi_change_pct' }>
+export type OiOperand = Extract<Operand, { oi: OiFigure }>
 export type FieldOperand = Extract<Operand, { field: string }>
 
 // ---- the day's closing record (M9.25, `day_record`) -----------------------------------------------

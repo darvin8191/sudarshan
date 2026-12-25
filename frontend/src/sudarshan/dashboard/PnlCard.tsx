@@ -82,6 +82,11 @@ interface PnlCardProps {
   dayLine?: boolean
   /** v0.25.0: the day's facts, so the card's line says the pre-open while it runs. */
   dayFacts?: DayFacts | null
+  /**
+   * SUDARSHAN M3.3 (v0.26.0): the owner's API key. Given, a position row opens that position's
+   * own sheet over the dashboard (PositionRows.tsx); the owner's dashboard alone gives it.
+   */
+  apiKey?: string | null
 }
 
 const NOT_KNOWN: MarketOpen = () => null
@@ -108,6 +113,7 @@ export function PnlCard({
   marketOpen = NOT_KNOWN,
   dayLine = false,
   dayFacts = null,
+  apiKey,
 }: PnlCardProps) {
   const held = useMemo(() => openPositions(positions?.positions ?? []), [positions])
   const symbols = useMemo(() => held.map(({ symbol, exchange }) => ({ symbol, exchange })), [held])
@@ -230,9 +236,19 @@ export function PnlCard({
           No open positions
         </p>
       )}
-      {/* SUDARSHAN M3.3 (D4): the open positions, live from the same ticks; no actions here. */}
-      {showFigures && positions && (
-        <PositionRows rows={positionRows(positions, prices)} readAt={syncedAt} mask={mask} />
+      {/* SUDARSHAN M3.3 (D4): the open positions, live from the same ticks; on the owner's
+          dashboard (v0.26.0) a row opens its position's sheet, which outlives a failed read. */}
+      {showFigures && (positions || apiKey !== undefined) && (
+        <PositionRows
+          rows={positionRows(positions, prices)}
+          readAt={syncedAt}
+          mask={mask}
+          sheet={
+            apiKey === undefined
+              ? undefined
+              : { snapshot: positions, apiKey, marketOpen, refresh: () => onRetry?.() }
+          }
+        />
       )}
 
       {/* SUDARSHAN D3 (M3.1): a failed re-read keeps the last figures and says when they were read. */}

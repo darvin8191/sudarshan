@@ -236,6 +236,38 @@ describe('Holdings on a phone', () => {
     expect(screen.getByTestId('holdings-value')).toHaveTextContent('₹1,17,359.00')
   })
 
+  it('leaves shares received and not bought out of the overall P&L, before a tick and after', async () => {
+    // Upstox gives no buying price for an IPO allotment, a bonus or a transfer: the book sends 0,
+    // and its own totals leave the row's P&L out (OpenAlgo #2642).
+    const allotted = { ...HDFCBANK, average_price: 0, pnl: 58_959, pnlpercent: 0 } as Holding
+    api.getHoldings.mockResolvedValue({
+      status: 'success',
+      data: {
+        holdings: [RELIANCE, allotted],
+        statistics: {
+          totalholdingvalue: 117_051,
+          totalinvvalue: 54_972,
+          totalprofitandloss: 3120,
+          totalpnlpercentage: 5.68,
+        },
+      },
+    })
+    fakeScreen('phone')
+    renderBook('/holdings', <Holdings />)
+    await settle()
+    await settle()
+    const summary = screen.getByRole('region', { name: 'Current value' })
+    expect(summary).toHaveTextContent('Overall P&L+₹3,120.00')
+    expect(card(/HDFCBANK/)).not.toHaveTextContent('Avg 0.00')
+    act(() => {
+      feed.push('RELIANCE', 'NSE', { ltp: 1460, cp: 1461 })
+      frames.flush()
+    })
+    // 3,120 + (1,460 - 1,452.30) x 40, and nothing of the allotted shares.
+    expect(summary).toHaveTextContent('Overall P&L+₹3,428.00')
+    expect(summary).toHaveTextContent('Invested₹54,972.00')
+  })
+
   it('says it waits for the previous close rather than showing a day’s change of zero', async () => {
     api.getMultiQuotes.mockImplementation(
       async (_key: string, symbols: Array<{ symbol: string; exchange: string }>) => ({

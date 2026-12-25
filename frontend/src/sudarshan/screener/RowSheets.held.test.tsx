@@ -5,8 +5,7 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useNavigate, useSearchParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
@@ -51,8 +50,14 @@ const futureRow: LiveRow = { ...row, item: { ...row.item, symbol: FUTURE, exchan
 /** The screen's own address, moved from the test: a sheet closed (Back) and opened again. */
 const address = { go: (_sheet: string | null) => {} }
 
-function Host({ start, shown = row }: { start: string | null; shown?: LiveRow }) {
-  const [sheet, setSheet] = useState<string | null>(start)
+function Host({ shown = row }: { shown?: LiveRow }) {
+  // Each opening is a move through the history, as useScreenerAddress makes it: a ticket is told
+  // from an old one by that (v0.26.0, ticket/useOldTicket.ts).
+  const navigate = useNavigate()
+  const sheet = useSearchParams()[0].get('sheet')
+  const setSheet = (next: string | null) => {
+    navigate(next ? `/screener?sheet=${next}` : '/screener')
+  }
   address.go = setSheet
   return (
     <RowSheets
@@ -73,8 +78,8 @@ const show = (start: string | null = 'symbol', shown: LiveRow = row) =>
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <MemoryRouter>
-        <Host start={start} shown={shown} />
+      <MemoryRouter initialEntries={[start ? `/screener?sheet=${start}` : '/screener']}>
+        <Host shown={shown} />
       </MemoryRouter>
     </QueryClientProvider>
   )

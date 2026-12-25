@@ -51,7 +51,7 @@ async def family_day(ctx, args):
     day = whole(args, "day", low=DAY_LOW, high=DAY_HIGH)
 
     def read(tx):
-        trips = tx.rows("round_trip", mode="live", status="closed", close_day=day)
+        trips = tx.trips_page("live", finished=True, from_day=day, to_day=day, limit=100_000)
         nets = [int(t["net_paise"] or 0) for t in trips]
         return {"day": day, "trades": len(trips), "won": sum(1 for n in nets if n > 0),
                 "lost": sum(1 for n in nets if n < 0)}  # fmt: skip

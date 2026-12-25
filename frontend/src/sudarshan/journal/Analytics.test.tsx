@@ -204,6 +204,40 @@ describe('Analytics', () => {
     expect(within(expiry).getAllByTestId('net').length).toBe(4)
   })
 
+  it('splits the results by TRINETRA’s regime at entry, with each group’s count (J2)', async () => {
+    serve(
+      analytics({
+        by_regime: {
+          rows: [
+            { name: 'Mark-up', metrics: metrics({ trips: 24, net_paise: 140000 }) },
+            { name: 'Sideways', metrics: metrics({ trips: 3, net_paise: -20250 }) },
+          ],
+          without: 5,
+          few: 20,
+        },
+      })
+    )
+    show()
+    const part = await screen.findByRole('region', { name: 'By regime at entry' })
+    const rows = within(part).getAllByRole('rowheader')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^Mark-up24 trades · Win rate/),
+      expect.stringMatching(/^Sideways3 trades, too few to go by · Win rate/),
+    ])
+    expect(within(part).getByText(/^5 of 32 trades have no reading/)).toBeTruthy()
+    expect(within(part).getByText(/under 20 trades can come out either way/)).toBeTruthy()
+    // no other table calls a group too small: only this one asks what caused it
+    expect(screen.getAllByText(/too few to go by/)).toHaveLength(1)
+  })
+
+  it('shows nothing of the regime while the TRINETRA view is off', async () => {
+    serve(analytics({ by_regime: null }))
+    show()
+    await screen.findByRole('region', { name: 'Expiry days' })
+    expect(screen.queryByRole('region', { name: 'By regime at entry' })).toBeNull()
+    expect(document.body.textContent).not.toContain('TRINETRA')
+  })
+
   it('leaves out a part missing from the answer, never the whole page (review M6)', async () => {
     serve({
       ...analytics(),

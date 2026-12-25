@@ -192,7 +192,7 @@ async function renderPhone(position: Position, ...book: unknown[]) {
 }
 
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-const card = () => screen.getByRole('button', { name: /NIFTY 25900 CE/ })
+const card = () => screen.getByRole('button', { name: /NIFTY 25,900 CE/ })
 const sheet = () => screen.getByRole('dialog')
 const ticket = () => screen.queryByRole('region', { name: 'Order ticket' })
 
@@ -370,7 +370,7 @@ describe('a closing order left with no position behind it (N10.3)', () => {
     expect([api.getOrders.mock.calls.length, api.getPositions.mock.calls.length]).toEqual(reads)
     const shown = screen.getByRole('region', { name: '1 order has no position behind it' })
     expect(shown).toHaveTextContent(
-      'NIFTY 25900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
+      'NIFTY 25,900 CE is closed, but your SELL stop for 65 (trigger ₹88.00) is still working. If it triggers it opens a new short position.'
     )
     expect(within(shown).getByRole('button', { name: /^Cancel order/ })).toBeEnabled()
   })
@@ -407,14 +407,14 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     [...dialog.querySelectorAll('[data-stays]')].map((line) => line.textContent)
   const STOP_STAYS = 'Your stop for 65 (trigger ₹88.00) stays working. Cancel it in Orders after.'
   const LEFT_OPEN =
-    'NIFTY 25900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.'
+    'NIFTY 25,900 CE stays open: an order is working to close it. Cancel that order in Orders first to close it here.'
 
   it('Exit with a stop working says it stays working and where to cancel it', async () => {
     const tap = user()
     await renderAt('phone', [LONG], BUY, STOP)
     await tap.click(card())
     await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
-    const exit = asked('Exit NIFTY 25900 CE?')
+    const exit = asked('Exit NIFTY 25,900 CE?')
     expect(exit).toHaveTextContent('Sells 65 (MIS) at market price to close this position.')
     expect(stays(exit)).toEqual([STOP_STAYS])
   })
@@ -424,13 +424,15 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     await renderAt('phone', [LONG], BUY)
     await tap.click(card())
     await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
-    expect(stays(asked('Exit NIFTY 25900 CE?'))).toEqual([])
+    expect(stays(asked('Exit NIFTY 25,900 CE?'))).toEqual([])
   })
 
   it('Exit all names what it closes, the position a stop keeps open in Live, and cancels nothing', async () => {
     const tap = user()
     await renderAt('phone', [LONG, SHARES], BUY, STOP)
     await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    // v0.26.0: said from the order book read as the question opens.
+    await settle()
     const all = asked('Exit all positions?')
     expect(all).toHaveTextContent(
       'This closes 1 of your 2 open positions at market price: sell 20 RELIANCE. This cannot be undone.'
@@ -445,6 +447,8 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     const tap = user()
     await renderAt('phone', [LONG], BUY, STOP)
     await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    // v0.26.0: decided on the order book read as the question opens.
+    await settle()
     const all = asked('Exit all positions?')
     expect(all).toHaveTextContent(
       'This closes nothing: an order is working to close your open position. Cancel it in Orders first.'
@@ -468,10 +472,10 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     await tap.click(screen.getByRole('button', { name: 'Exit all' }))
     const all = asked('Exit all positions?')
     expect(all).toHaveTextContent(
-      'This closes all 2 open positions at market price in the sandbox: sell 65 NIFTY 25900 CE and sell 20 RELIANCE.'
+      'This closes all 2 open positions at market price in the sandbox: sell 65 NIFTY 25,900 CE and sell 20 RELIANCE.'
     )
     expect(stays(all)).toEqual([
-      'Your working order is not cancelled. Your stop for 65 (trigger ₹88.00) on NIFTY 25900 CE stays working after the exit: cancel it in Orders after.',
+      'Your working order is not cancelled. Your stop for 65 (trigger ₹88.00) on NIFTY 25,900 CE stays working after the exit: cancel it in Orders after.',
     ])
   })
 
@@ -521,7 +525,7 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
   // old: a stop cancelled outside the app with no push kept it off ("This closes nothing").
   describe('on a wide screen, Close All decides on the order book read as its question opens', () => {
     const CLOSES =
-      'This closes your open position at market price: sell 65 NIFTY 25900 CE. This cannot be undone.'
+      'This closes your open position at market price: sell 65 NIFTY 25,900 CE. This cannot be undone.'
 
     it('a stop gone since the table’s read does not keep it off', async () => {
       const tap = user()
@@ -552,6 +556,10 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
       const all = asked('Close All Positions?')
       expect(all).toHaveTextContent(CLOSES)
       expect(stays(all)).toEqual([])
+      // v0.26.0: it says that it is reading them, as the phone's does.
+      expect(all.querySelector('[data-orders="reading"]')).toHaveTextContent(
+        'Reading your orders now.'
+      )
       await tap.click(within(all).getByRole('button', { name: 'Close All' }))
       await settle()
       expect(api.closeAllPositions.mock.calls).toEqual([[]])
@@ -565,6 +573,9 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
       await settle()
       const all = asked('Close All Positions?')
       expect(all).toHaveTextContent(CLOSES)
+      expect(all.querySelector('[data-orders="failed"]')).toHaveTextContent(
+        'Your orders could not be read just now'
+      )
       expect(within(all).getByRole('button', { name: 'Close All' })).toBeEnabled()
     })
 
@@ -605,6 +616,184 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
     })
   })
 
+  // v0.26.0: the phone's Exit all decided on the order book its cards last read, which has no timer
+  // of its own: after a stop cancelled outside SUDARSHAN with no push it said "This closes nothing"
+  // over a position it would close, for as long as the page stayed open.
+  describe('on a phone, Exit all decides on the order book read as its question opens', () => {
+    const CLOSES =
+      'This closes your open position at market price: sell 65 NIFTY 25,900 CE. This cannot be undone.'
+    const NOTHING =
+      'This closes nothing: an order is working to close your open position. Cancel it in Orders first.'
+    const READING =
+      'Reading your orders now. A position with an order working to close it stays open: this will name it.'
+    const FAILED =
+      'Your orders could not be read just now, so this cannot say what stays open. Exit all reads them again before it sends anything, and names each position it leaves open.'
+    const tapExitAll = (tap: ReturnType<typeof user>) =>
+      tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    const line = (dialog: HTMLElement) => dialog.querySelector('[data-orders]')
+
+    it('a stop gone since the cards’ read does not say "This closes nothing", and Exit all sends', async () => {
+      const tap = user()
+      await renderAt('phone', [LONG], BUY, STOP)
+      const reads = [api.getOrders.mock.calls.length, api.getPositions.mock.calls.length]
+      // The stop is cancelled outside the app, and no push comes.
+      api.getOrders.mockResolvedValue(orders(BUY))
+      await tapExitAll(tap)
+      await settle()
+      const all = asked('Exit all positions?')
+      expect(all).toHaveTextContent(CLOSES)
+      expect(all).not.toHaveTextContent('This closes nothing')
+      expect(stays(all)).toEqual([])
+      expect(line(all)).toBeNull()
+      // One read of each book, as the question opened, and the card behind follows it.
+      expect(api.getOrders).toHaveBeenCalledTimes(reads[0] + 1)
+      expect(api.getPositions).toHaveBeenCalledTimes(reads[1] + 1)
+      expect(document.querySelector('[data-cover]')).toHaveTextContent('No stop')
+      const exitAll = within(all).getByRole('button', { name: 'Exit all' })
+      expect(exitAll).toBeEnabled()
+      await tap.click(exitAll)
+      await settle()
+      expect(api.closeAllPositions.mock.calls).toEqual([[]])
+    })
+
+    it('says it is reading, never "This closes nothing", and Exit all sends meanwhile', async () => {
+      const tap = user()
+      await renderAt('phone', [LONG], BUY, STOP)
+      api.getOrders.mockReturnValue(new Promise(() => {}))
+      await tapExitAll(tap)
+      await settle()
+      const all = asked('Exit all positions?')
+      expect(all).toHaveTextContent(CLOSES)
+      expect(all).not.toHaveTextContent('This closes nothing')
+      expect(line(all)).toHaveAttribute('data-orders', 'reading')
+      expect(line(all)).toHaveTextContent(READING)
+      expect(within(all).getByRole('status')).toBe(line(all))
+      expect(line(all)?.querySelector('svg')).not.toBeNull()
+      await tap.click(within(all).getByRole('button', { name: 'Exit all' }))
+      await settle()
+      expect(api.closeAllPositions.mock.calls).toEqual([[]])
+    })
+
+    it('then takes the read’s answer: with every position kept open it says so and is off', async () => {
+      const tap = user()
+      await renderAt('phone', [LONG], BUY)
+      let answer: (value: unknown) => void = () => {}
+      api.getOrders.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        })
+      )
+      await tapExitAll(tap)
+      await settle()
+      const all = asked('Exit all positions?')
+      expect(line(all)).toHaveAttribute('data-orders', 'reading')
+      await act(async () => answer(orders(BUY, STOP)))
+      expect(line(all)).toBeNull()
+      expect(all).toHaveTextContent(NOTHING)
+      expect(within(all).getByRole('button', { name: 'Exit all' })).toBeDisabled()
+    })
+
+    it('says when the orders could not be read, and stays on', async () => {
+      const tap = user()
+      await renderAt('phone', [LONG], BUY, STOP)
+      api.getOrders.mockResolvedValue({ status: 'error', message: 'no' })
+      await tapExitAll(tap)
+      await settle()
+      const all = asked('Exit all positions?')
+      expect(all).toHaveTextContent(CLOSES)
+      expect(all).not.toHaveTextContent('This closes nothing')
+      expect(line(all)).toHaveAttribute('data-orders', 'failed')
+      expect(line(all)).toHaveTextContent(FAILED)
+      await tap.click(within(all).getByRole('button', { name: 'Exit all' }))
+      await settle()
+      expect(api.closeAllPositions.mock.calls).toEqual([[]])
+    })
+
+    it('says so after 10 s with no answer, and a late answer still decides', async () => {
+      const tap = user()
+      await renderAt('phone', [LONG], BUY)
+      let answer: (value: unknown) => void = () => {}
+      api.getOrders.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        })
+      )
+      await tapExitAll(tap)
+      await settle()
+      const all = asked('Exit all positions?')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9_000)
+      })
+      expect(line(all)).toHaveAttribute('data-orders', 'reading')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_500)
+      })
+      expect(line(all)).toHaveAttribute('data-orders', 'failed')
+      expect(within(all).getByRole('button', { name: 'Exit all' })).toBeEnabled()
+      await act(async () => answer(orders(BUY, STOP)))
+      expect(line(all)).toBeNull()
+      expect(all).toHaveTextContent(NOTHING)
+    })
+
+    it('reads again each time it opens, and a push while it is open moves it', async () => {
+      const tap = user()
+      await renderAt('phone', [LONG], BUY)
+      const reads = api.getOrders.mock.calls.length
+      api.getOrders.mockResolvedValue(orders(BUY, STOP))
+      await tapExitAll(tap)
+      await settle()
+      let all = asked('Exit all positions?')
+      expect(within(all).getByRole('button', { name: 'Exit all' })).toBeDisabled()
+      act(() => socket.fire('order_update', { orderid: 'S1', order_status: 'cancelled' }))
+      expect(within(all).getByRole('button', { name: 'Exit all' })).toBeEnabled()
+      await tap.click(within(all).getByRole('button', { name: 'Cancel' }))
+      await settle()
+      api.getOrders.mockReturnValue(new Promise(() => {}))
+      await tapExitAll(tap)
+      await settle()
+      expect(api.getOrders).toHaveBeenCalledTimes(reads + 2)
+      // The opening before it says nothing about this one.
+      all = asked('Exit all positions?')
+      expect(line(all)).toHaveAttribute('data-orders', 'reading')
+      expect(api.closeAllPositions).not.toHaveBeenCalled()
+    })
+
+    it('a position gone since the cards’ read: nothing to exit, said, and nothing is sent', async () => {
+      const tap = user()
+      await renderAt('phone', [LONG], BUY)
+      api.getPositions.mockResolvedValue({
+        status: 'success',
+        data: [{ ...LONG, quantity: 0, day_sell_quantity: 65 }],
+      })
+      await tapExitAll(tap)
+      await settle()
+      const all = asked('Exit all positions?')
+      expect(all).toHaveTextContent('Nothing is open any more, so there is nothing to exit.')
+      expect(all).not.toHaveTextContent('This cannot be undone.')
+      expect(line(all)).toBeNull()
+      const exitAll = within(all).getByRole('button', { name: 'Exit all' })
+      expect(exitAll).toBeDisabled()
+      fireEvent.click(exitAll)
+      await settle()
+      expect(api.closeAllPositions).not.toHaveBeenCalled()
+      expect(within(all).getByRole('button', { name: 'Close' })).toBeEnabled()
+    })
+
+    it('in Analyze, reads nothing more, and says nothing of a read', async () => {
+      const tap = user()
+      theme.appMode = 'analyzer'
+      await renderAt('phone', [LONG], BUY, STOP)
+      const reads = [api.getOrders.mock.calls.length, api.getPositions.mock.calls.length]
+      await tapExitAll(tap)
+      await settle()
+      expect(api.getOrders).toHaveBeenCalledTimes(reads[0])
+      expect(api.getPositions).toHaveBeenCalledTimes(reads[1])
+      const all = asked('Exit all positions?')
+      expect(line(all)).toBeNull()
+      expect(within(all).getByRole('button', { name: 'Exit all' })).toBeEnabled()
+    })
+  })
+
   it('on a wide screen, Close All with something to close is offered and sends as before', async () => {
     const tap = user()
     await renderAt('wide', [LONG, SHARES], BUY, STOP)
@@ -624,9 +813,9 @@ describe('what an exit and Exit all leave behind, in their questions (N14.4)', (
   ])('Exit and Exit all send what they always sent, with %s', async (_case, book) => {
     const tap = user()
     await renderAt('phone', [LONG, SHARES], ...book)
-    await tap.click(screen.getByRole('button', { name: /NIFTY 25900 CE/ }))
+    await tap.click(screen.getByRole('button', { name: /NIFTY 25,900 CE/ }))
     await tap.click(within(sheet()).getByRole('button', { name: /^Exit(?! part)/ }))
-    await tap.click(within(asked('Exit NIFTY 25900 CE?')).getByRole('button', { name: 'Exit' }))
+    await tap.click(within(asked('Exit NIFTY 25,900 CE?')).getByRole('button', { name: 'Exit' }))
     await settle()
     expect(api.closePosition.mock.calls).toEqual([[CALL, 'NFO', 'MIS']])
     await act(async () => {

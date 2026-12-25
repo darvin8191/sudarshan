@@ -156,7 +156,7 @@ function user() {
 const sheet = () => screen.getByRole('dialog')
 const card = (book: Book) =>
   book === 'positions'
-    ? screen.getByRole('button', { name: /NIFTY 25900 CE/ })
+    ? screen.getByRole('button', { name: /NIFTY 25,900 CE/ })
     : book === 'holdings'
       ? screen.getByRole('button', { name: /RELIANCE/ })
       : within(document.querySelector('li[data-order="1001"]') as HTMLElement).getByRole('button')

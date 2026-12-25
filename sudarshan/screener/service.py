@@ -325,6 +325,7 @@ class Service:
 
 
 # One line per row that adds a job (S17); each module registers with @job at import:
+from . import breadth_ops as _breadth_ops  # noqa: E402  (M9.9: the F&O breadth for an open page)
 from . import exdates as _exdates  # noqa: E402  (M9.13: the portfolio's ex-dates)
 from . import forward_job as _forward_job  # noqa: E402  (M9.20: the exits of each entry)
 from . import outbox as _outbox  # noqa: E402  (M9.15: the outbox sender)
@@ -338,6 +339,7 @@ job("outbox")(_outbox.run_sender)
 job("engine")(_screen_ops.run_engine_push)
 job("ex_dates")(_exdates.run_ex_dates)
 job("forward")(_forward_job.run_forward)
+job("breadth")(_breadth_ops.run_breadth)
 job("claims", OFF_JOBS)(_runtime.release_claims)
 
 

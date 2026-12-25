@@ -32,6 +32,7 @@ from .migrations import ENTRIES_SINCE
 from .ops import ApiError, op
 from .screen_ops import _int, _store
 from .store import OWNER, NotFound, StoreError, Tx, _session_of
+from .types import ONCE_A_DAY
 
 #: The time the answer may take, on an injectable clock (``ctx.monotonic``).
 BUDGET_S = 1.0
@@ -65,8 +66,9 @@ def period_from(calendar: Any, today: date, days: int, keep_days: int) -> int:
 
 
 def _tf(spec: Mapping[str, Any]) -> str:
+    """The label a screen's runs carry now (``RunKey.tf``): its minutes, or its run once a day."""
     run = spec.get("run") or {}
-    return "after_close" if run.get("on") == "after_close" else str(run.get("tf", 15))
+    return run["on"] if run.get("on") in ONCE_A_DAY else str(run.get("tf", 15))
 
 
 def _days(args: Mapping[str, Any]) -> int:

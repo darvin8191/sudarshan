@@ -67,10 +67,10 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 }))
 
 import { notePushedFrame, resetOrderMemoryForTests } from '@/sudarshan/books/orderFold'
-import { resetSentForTests } from '@/sudarshan/books/sent'
+import { noteModifyPushed, resetSentForTests } from '@/sudarshan/books/sent'
 import { feed } from '@/test/marketDataHarness'
 import { fakeScreen } from '@/test/screenWidth'
-import { render, screen, within } from '@/test/test-utils'
+import { fireEvent, render, screen, within } from '@/test/test-utils'
 import OrderBook from './OrderBook'
 
 const CALL = 'NIFTY28OCT2525900CE'
@@ -244,7 +244,7 @@ describe('Order book chart link', () => {
     const screenNow = fakeScreen('phone')
     render(<OrderBook />)
     await pass(0)
-    act(() => screen.getByRole('button', { name: /NIFTY 25900 CE/ }).click())
+    act(() => screen.getByRole('button', { name: /NIFTY 25,900 CE/ }).click())
     expect(screen.getByRole('link', { name: `Open the chart for ${CALL} on NFO` })).toHaveAttribute(
       'href',
       `/chart/NFO/${CALL}`
@@ -324,6 +324,60 @@ describe('Order book, wide: one change of an order at a time', () => {
     expect(modifyOrder).toHaveBeenCalledTimes(2)
     expect(modifyOrder.mock.calls[1]).toEqual([OPEN.orderid, BODY])
     expect(modifyOrder.mock.calls[0]).toEqual([OPEN.orderid, BODY])
+  })
+
+  // v0.26.0 (F4): the holds are this tab's own; the server's push that a change went holds it too.
+  it('waits for a change made on the phone, then fills the boxes not typed in and says so', async () => {
+    modifyOrder.mockResolvedValue({ status: 'success' })
+    render(<OrderBook />)
+    await pass(0)
+    act(() => pencil().click())
+    const box = (name: string) => within(dialog()).getByLabelText(name)
+    fireEvent.change(box('Quantity'), { target: { value: '130' } })
+    act(() => noteModifyPushed(false, OPEN.orderid))
+    expect(dialog()).toHaveTextContent('Just changed from another tab, device or strategy')
+    expect(send()).toBeDisabled()
+
+    getOrders.mockResolvedValue(book({ ...OPEN, price: 121 }))
+    act(() => socket.fire('modify_order_event', { orderid: OPEN.orderid }))
+    await pass(500)
+    expect(dialog()).toHaveTextContent(
+      'This order changed while this was open. It is now 65 at 121.00. Check the boxes before you send.'
+    )
+    expect(box('Price')).toHaveValue(121)
+    modifyOrder.mockReturnValue(new Promise(() => {}))
+    act(() => send().click())
+    // The phone's price goes with this edit, not the one the form opened with.
+    expect(modifyOrder).toHaveBeenCalledWith(OPEN.orderid, { ...BODY, quantity: 130, price: 121 })
+    // And this change is held by its own figures: a book read that still shows the phone's
+    // change alone does not let it go.
+    act(() => socket.fire('order_update', { orderid: OPEN.orderid }))
+    await pass(500)
+    expect(dialog()).toHaveTextContent(WAIT)
+    expect(send()).toBeDisabled()
+    expect(modifyOrder).toHaveBeenCalledTimes(1)
+  })
+
+  // v0.26.0: a first change's late answer closed whatever Modify form was open by then.
+  it('closes only the form a late answer came from', async () => {
+    let answer: (value: unknown) => void = () => {}
+    modifyOrder.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    const PUT = { ...OPEN, symbol: CALL.replace(/CE$/, 'PE'), orderid: `${OPEN.orderid}9` }
+    getOrders.mockResolvedValue(book(OPEN, PUT))
+    render(<OrderBook />)
+    await pass(0)
+    act(() => pencil().click())
+    act(() => send().click())
+    act(() => within(dialog()).getByRole('button', { name: 'Cancel' }).click())
+    act(() => screen.getByRole('button', { name: `Modify order for ${PUT.symbol}` }).click())
+    expect(dialog()).toHaveTextContent(PUT.symbol)
+    await act(async () => answer({ status: 'success' }))
+    await pass(500)
+    expect(dialog()).toHaveTextContent(PUT.symbol)
   })
 
   it('ends the hold when the broker pushes a final status for the order', async () => {

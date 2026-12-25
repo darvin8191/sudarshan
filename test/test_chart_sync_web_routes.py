@@ -58,6 +58,12 @@ def _limiter_left_as_found():
     limiter.enabled = enabled
 
 
+@pytest.fixture(autouse=True)
+def _device_sign_in_on(monkeypatch):
+    """SUDARSHAN M4.18: a save is kept only while a device could sign in to read it."""
+    monkeypatch.setattr("blueprints.chart_sync.device_auth_enabled", lambda: True)
+
+
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     """The chart setup tables and every table the credential reader reads."""

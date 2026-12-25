@@ -212,14 +212,35 @@ def test_the_log_is_read_newest_first_in_pages(store):
     assert len(older) == 3 and all(a["id"] < page[-1]["id"] for a in older)
 
 
-def test_the_sandbox_run_counts_what_the_go_live_sheet_shows(store):
+def test_the_record_counts_what_the_step_before_live_shows(store):
+    """C6. Repeats, alerts of a stopped strategy, Live alerts, another strategy's and older ones
+    are left out; a message that could not be read has no mode and is counted. The days are the
+    days in India on which an order was sent."""
     strategy, _ = _make(store)
+    other, _ = _make(store, name="Second", underlying="BANKNIFTY")
     day = 86_400_000
-    rows = [("sent", 0), ("no_action", 10), ("late", 20), ("repeat", 30), ("sent", 3 * day)]
-    for n, (verdict, at) in enumerate(rows):
-        store.note_alert(strategy.id, verdict=verdict, received_ms=at, mode="sandbox", claim=str(n))
-    store.note_alert(strategy.id, verdict="sent", received_ms=9 * day, mode="live", claim="live")
-    assert store.sandbox_run(strategy.id) == {"alerts": 4, "sessions": 2, "sent": 3, "refused": 1}
+    since = 100 * day
+    midnight = since + day - 19_800_000  # 00:00 in India, inside a day of UTC
+    rows = [
+        ("sent", since, 1), ("sent", midnight - 1, 0),  # one day in India
+        ("sent", midnight, -1),  # the next
+        ("no_action", since + 10, 1), ("late", since + 5 * day, 1),
+        ("market_closed", since + 6 * day, 0), ("repeat", since + 30, 1),
+        ("stopped", since + 7 * day, 1), ("sent", since - 1, 0),
+    ]  # fmt: skip
+    for n, (verdict, at, target) in enumerate(rows):
+        store.note_alert(
+            strategy.id, verdict=verdict, received_ms=at, mode="sandbox", target=target, claim=str(n)
+        )
+    store.note_alert(strategy.id, verdict="bad_message", received_ms=since + 50)
+    store.note_alert(strategy.id, verdict="sent", received_ms=since + 9 * day, mode="live", target=0)
+    store.note_alert(other.id, verdict="sent", received_ms=since + 1, mode="sandbox", target=0)
+    assert store.record(strategy.id, since) == {
+        "verdicts": {"sent": 3, "no_action": 1, "late": 1, "market_closed": 1, "bad_message": 1},
+        "exits": 1,
+        "days": 2,
+    }
+    assert store.record(strategy.id, since + 20 * day) == {"verdicts": {}, "exits": 0, "days": 0}
 
 
 def test_the_store_opens_no_file_until_it_is_used(tmp_path):

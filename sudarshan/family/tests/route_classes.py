@@ -911,10 +911,12 @@ protected     /sudarshan/alerts/api/test                                        
 protected     /sudarshan/automation/api/alerts                                          sudarshan_automation_bp.api_alerts
 protected     /sudarshan/automation/api/check                                           sudarshan_automation_bp.api_check
 protected     /sudarshan/automation/api/create                                          sudarshan_automation_bp.api_create
+protected     /sudarshan/automation/api/delete                                          sudarshan_automation_bp.api_delete
 protected     /sudarshan/automation/api/list                                            sudarshan_automation_bp.api_list
 protected     /sudarshan/automation/api/mode                                            sudarshan_automation_bp.api_mode
 protected     /sudarshan/automation/api/one                                             sudarshan_automation_bp.api_one
 protected     /sudarshan/automation/api/others                                          sudarshan_automation_bp.api_others
+protected     /sudarshan/automation/api/record                                          sudarshan_automation_bp.api_record
 protected     /sudarshan/automation/api/state                                           sudarshan_automation_bp.api_state
 protected     /sudarshan/automation/api/token                                           sudarshan_automation_bp.api_token
 protected     /sudarshan/automation/api/update                                          sudarshan_automation_bp.api_update
@@ -950,6 +952,8 @@ protected     /sudarshan/journal/api/charges/reconcile                          
 protected     /sudarshan/journal/api/day                                                sudarshan_journal.day_curve
 protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_get
 protected     /sudarshan/journal/api/day/levels                                         sudarshan_journal.day_levels_set
+protected     /sudarshan/journal/api/photos/<int:id>                                    sudarshan_journal.photo_get
+protected     /sudarshan/journal/api/photos/<int:id>                                    sudarshan_journal.photo_remove
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbook_create
 protected     /sudarshan/journal/api/playbooks                                          sudarshan_journal.playbooks_list
 protected     /sudarshan/journal/api/playbooks/<int:id>                                 sudarshan_journal.playbook_update
@@ -967,6 +971,7 @@ protected     /sudarshan/journal/api/tags/<int:id>                              
 protected     /sudarshan/journal/api/trips                                              sudarshan_journal.trips
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_get
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_update
+protected     /sudarshan/journal/api/trips/<int:id>/photos                              sudarshan_journal.photo_add
 protected     /sudarshan/options/api/chain                                              sudarshan_options.chain
 protected     /sudarshan/options/api/expiries                                           sudarshan_options.expiries
 protected     /sudarshan/options/api/futures                                            sudarshan_options.futures_list
@@ -981,12 +986,16 @@ protected     /sudarshan/portfolio/api/assets/<int:id>/tab                      
 protected     /sudarshan/portfolio/api/calendar                                         sudarshan_portfolio.calendar
 protected     /sudarshan/portfolio/api/corporate-actions                                sudarshan_portfolio.ca_list
 protected     /sudarshan/portfolio/api/corporate-actions/<int:id>                       sudarshan_portfolio.ca_decide
+protected     /sudarshan/portfolio/api/corporate-actions/<int:id>/join                  sudarshan_portfolio.ca_join
 protected     /sudarshan/portfolio/api/dividends                                        sudarshan_portfolio.dividends
 protected     /sudarshan/portfolio/api/dividends/<int:id>                               sudarshan_portfolio.dividend_set
 protected     /sudarshan/portfolio/api/family/privacy                                   sudarshan_portfolio.member_privacy_set
 protected     /sudarshan/portfolio/api/family/shares                                    sudarshan_portfolio.share_remove
 protected     /sudarshan/portfolio/api/family/shares                                    sudarshan_portfolio.share_set
 protected     /sudarshan/portfolio/api/family/shares                                    sudarshan_portfolio.shares_list
+protected     /sudarshan/portfolio/api/fo/<int:id>                                      sudarshan_portfolio.fo_change
+protected     /sudarshan/portfolio/api/fo/<int:id>                                      sudarshan_portfolio.fo_delete
+protected     /sudarshan/portfolio/api/fo/contracts/<int:id>/settlement                 sudarshan_portfolio.fo_settle
 protected     /sudarshan/portfolio/api/goals                                            sudarshan_portfolio.goal_create
 protected     /sudarshan/portfolio/api/goals                                            sudarshan_portfolio.goals_list
 protected     /sudarshan/portfolio/api/goals/<int:id>                                   sudarshan_portfolio.goal_update
@@ -1012,6 +1021,8 @@ protected     /sudarshan/portfolio/api/tabs/<int:id>/activities                 
 protected     /sudarshan/portfolio/api/tabs/<int:id>/activities                         sudarshan_portfolio.activity_create
 protected     /sudarshan/portfolio/api/tabs/<int:id>/export.csv                         sudarshan_portfolio.export_csv
 protected     /sudarshan/portfolio/api/tabs/<int:id>/export.pdf                         sudarshan_portfolio.export_pdf
+protected     /sudarshan/portfolio/api/tabs/<int:id>/fo                                 sudarshan_portfolio.fo_add
+protected     /sudarshan/portfolio/api/tabs/<int:id>/fo                                 sudarshan_portfolio.fo_get
 protected     /sudarshan/portfolio/api/tabs/<int:id>/imports                            sudarshan_portfolio.import_preview
 protected     /sudarshan/portfolio/api/tabs/<int:id>/layout                             sudarshan_portfolio.layout_get
 protected     /sudarshan/portfolio/api/tabs/<int:id>/layout                             sudarshan_portfolio.layout_set
@@ -1039,6 +1050,7 @@ protected     /sudarshan/risk/settings                                          
 protected     /sudarshan/risk/state                                                     sudarshan_risk_bp.state
 protected     /sudarshan/risk/status                                                    sudarshan_risk_bp.status
 protected     /sudarshan/screener/api/alerts/seen                                       sudarshan_screener.alerts_seen
+protected     /sudarshan/screener/api/breadth                                           sudarshan_screener.breadth
 protected     /sudarshan/screener/api/dashboard                                         sudarshan_screener.dashboard
 protected     /sudarshan/screener/api/day_record                                        sudarshan_screener.day_record
 protected     /sudarshan/screener/api/dashboard/order                                   sudarshan_screener.widget_order

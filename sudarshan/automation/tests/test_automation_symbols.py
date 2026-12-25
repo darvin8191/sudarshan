@@ -36,8 +36,8 @@ def known(exchange: str, symbol: str) -> bool:
 
 def resolve(case, **change):
     strategy = m.Strategy(id=1, name="ORB", **{**case["strategy"], **change})
-    underlying = symbols.futures_underlying(strategy)
-    expiries = MASTER["futures"].get(underlying, [])
+    on_exchange = MASTER["futures"].get(strategy.exchange, {})
+    underlying, expiries = symbols.listed_future(strategy, lambda n: on_exchange.get(n, []))
     by_expiry = OPTIONS.get(strategy.underlying, {})
     if strategy.kind == m.OPTION:
         expiries = sorted(by_expiry)
@@ -45,6 +45,7 @@ def resolve(case, **change):
         strategy,
         ms(case["now"]),
         known=known,
+        underlying=underlying,
         expiries=expiries,
         indices=MASTER["indices"],
         closes={day: ms(at) for day, at in case.get("closes", {}).items()},
@@ -77,8 +78,9 @@ def test_symbol_vector(case):
 def test_every_reason_has_a_vector():
     seen = {c["expect"].get("unmapped") for c in VECTORS["cases"]} - {None}
     assert seen == {
-        "too_close", "no_expiry", "not_listed", "commodity", "unknown", "index", "unchecked",
-        "no_chart", "no_option_expiry", "no_price", "no_strike", "nothing_held",
+        "too_close", "no_expiry", "not_listed", "commodity", "unknown", "index", "unread",
+        "no_chart", "no_option_expiry", "no_price", "no_strike", "nothing_held", "expired",
+        "not_yet", "last_day",
     }  # fmt: skip
 
 
@@ -171,9 +173,37 @@ def test_the_alert_must_come_from_the_strategys_chart():
     assert not symbols.chart_matches("NSE:NIFTY1!", m.Alert(position="long", fired_s=1))
 
 
-def test_futures_underlying_is_what_resolve_needs():
+def test_the_two_spellings_of_one_chart_are_one_chart():
+    """The owner types the strategy's chart, TradingView writes the alert's."""
+    for typed, exchange, ticker in (
+        ("BSE:SENSEX1!", "BSE", "BSX1!"), ("BSE:BSX1!", "BSE", "SENSEX1!"),
+        ("NSE:M&M", "NSE", "M_M"), ("NSE:BAJAJ-AUTO1!", "NSE", "BAJAJ_AUTO1!"),
+    ):  # fmt: skip
+        alert = m.Alert(position="long", fired_s=1, exchange=exchange, ticker=ticker)
+        assert symbols.chart_matches(typed, alert), typed
+    for typed, exchange, ticker in (
+        ("BSE:BSX1!", "BSE", "BSX2!"), ("BSE:BSX1!", "BSE", "BKX1!"), ("BSE:BSX1!", "NSE", "BSX1!"),
+        ("NSE:RELIANCE1!", "NSE", "RELIANCE"), ("NSE:NIFTYZ2026", "NSE", "NIFTY1!"),
+        ("NSE:NIFTYZ2026", "NSE", "NIFTYZ2027"), ("BSE:RELI1!", "BSE", "TELC1!"),
+        ("NSE:NIFTY261124C25000", "NSE", "NIFTY261124P25000"),
+    ):  # fmt: skip
+        alert = m.Alert(position="long", fired_s=1, exchange=exchange, ticker=ticker)
+        assert not symbols.chart_matches(typed, alert), (typed, ticker)
+
+
+def test_a_future_is_looked_up_under_each_name_the_list_may_have_it_by():
     make = lambda **k: m.Strategy(id=1, name="S", **k)  # noqa: E731
-    assert symbols.futures_underlying(make(underlying="NIFTY")) == "NIFTY"
-    assert symbols.futures_underlying(make(kind="same", chart="NSE:NIFTY2!")) == "NIFTY"
-    assert symbols.futures_underlying(make(kind="same", chart="NSE:CNXFINANCE1!")) == "FINNIFTY"
-    assert symbols.futures_underlying(make(kind="same", chart="NSE:RELIANCE")) is None
+    lists = {"M&M": ["2026-11-24"], "NIFTY": ["2026-11-24"]}
+    asked: list[str] = []
+
+    def expiries_of(name):
+        asked.append(name)
+        return lists.get(name, [])
+
+    listed = lambda **k: symbols.listed_future(make(**k), expiries_of)  # noqa: E731
+    assert listed(underlying="NIFTY") == ("NIFTY", ["2026-11-24"])
+    assert listed(kind="same", chart="NSE:M_M1!") == ("M&M", ["2026-11-24"])
+    assert asked == ["NIFTY", "M_M", "M-M", "M&M"]
+    assert listed(kind="same", chart="NSE:NO_NE1!") == ("NO_NE", [])  # said as the chart says it
+    assert listed(kind="same", chart="NSE:RELIANCE") == (None, [])
+    assert listed(kind="option", underlying="NIFTY") == (None, [])

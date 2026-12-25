@@ -62,8 +62,8 @@ def day_only(need: Mapping[Any, int]) -> bool:
 def mode_of(run: Mapping[str, Any], only_day: bool) -> tuple[str, str]:
     """(mode, words) of how a screen is checked."""
     after = f"{scheduler.AFTER_CLOSE_MIN // 60:02d}:{scheduler.AFTER_CLOSE_MIN % 60:02d}"
-    if run["on"] == scheduler.AFTER_CLOSE:
-        mode, tf = words.MODE_AFTER_CLOSE, None
+    if run["on"] in T.ONCE_A_DAY:
+        mode, tf = run["on"], None  # words.ONCE_MODES are those names
     elif only_day:
         mode, tf = words.MODE_FORMING_DAY, run["tf"]
     else:
@@ -198,7 +198,7 @@ def line(
         kind = "closed"
     elif engine_state == words.FEED_DOWN:
         kind = "feed_down"
-    elif mode == words.MODE_AFTER_CLOSE:
+    elif mode in words.ONCE_MODES:
         kind = "after_close"
     elif engine_state == words.REAL_TIME:
         kind = "checking" if count else "real_time"  # a count card shows no prices
@@ -212,6 +212,7 @@ def line(
         now=now,
         after_close=after,
         next_at=next_at,
+        mode=mode,
     )
     return {
         "kind": kind,

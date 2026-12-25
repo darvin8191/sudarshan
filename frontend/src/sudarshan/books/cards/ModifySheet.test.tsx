@@ -43,7 +43,7 @@ vi.mock('@/stores/themeStore', () => ({
 }))
 
 import { modifyOrderSend } from '@/sudarshan/books/orderSends'
-import { resetSentForTests } from '@/sudarshan/books/sent'
+import { noteModifyPushed, resetSentForTests } from '@/sudarshan/books/sent'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
 import { act, fireEvent, render, screen, userEvent, waitFor, within } from '@/test/test-utils'
 import {
@@ -209,7 +209,7 @@ describe('one step', () => {
 describe('the modify sheet', () => {
   it('says the order in words, never its code, with the last price and its state', async () => {
     render(<Page order={STOP} />)
-    expect(sheet()).toHaveTextContent('NIFTY 25900 CE')
+    expect(sheet()).toHaveTextContent('NIFTY 25,900 CE')
     expect(sheet()).toHaveTextContent('NFO · 8 Dec 2026')
     expect(sheet()).not.toHaveTextContent(CALL)
     expect(sheet()).toHaveTextContent('SELL65Stop-loss limit (SL) · MIS')
@@ -375,7 +375,11 @@ describe('the modify sheet', () => {
     await tap.click(await step('Trigger price up by 0.05'))
     await tap.click(send())
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('Price is out of the day range', 'orders')
+      expect(toast.error).toHaveBeenCalledWith(
+        'Not changed: Price is out of the day range.',
+        'orders',
+        expect.objectContaining({ description: expect.stringContaining('stands as it was') })
+      )
     )
     expect(box('Trigger price')).toHaveValue(88.05)
     await waitFor(() => expect(send()).toBeEnabled())
@@ -630,5 +634,69 @@ describe('a change on its way (v0.24.0 phone review M1)', () => {
     expect(send()).toBeDisabled()
     fireEvent.submit(send().closest('form') as HTMLFormElement)
     expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+  })
+})
+
+// v0.26.0 (F4 of the v0.25.0 review): the phone changes a stop while the laptop has its Modify open.
+describe('a change made in another tab or on another device', () => {
+  const CHANGED = { ...STOP, price: 89, trigger_price: 90 } as Order
+
+  it('holds this sheet until the book shows it, then fills the boxes not typed in and says so', async () => {
+    const tap = userEvent.setup()
+    act(() => settleModifyMarks(false, [STOP]))
+    const view = render(<Page order={STOP} orders={[STOP]} />)
+    await tap.click(await step('Quantity up by 1 lot (65)'))
+    expect(send()).toBeEnabled()
+
+    act(() => noteModifyPushed(false, 'S1'))
+    expect(within(sheet()).getByTestId('modify-unconfirmed')).toHaveTextContent(
+      'Just changed from another tab, device or strategy: the new figures show here in a moment. Wait for them before changing it again.'
+    )
+    expect(send()).toBeDisabled()
+    fireEvent.click(send())
+    expect(api.modifyOrder).not.toHaveBeenCalled()
+
+    act(() => settleModifyMarks(false, [CHANGED]))
+    view.rerender(<Page order={STOP} orders={[CHANGED]} />)
+    expect(within(sheet()).queryByTestId('modify-unconfirmed')).toBeNull()
+    expect(within(sheet()).getByTestId('modify-moved')).toHaveTextContent(
+      'This order changed while this was open. It is now 65 at 89.00, trigger 90.00. Check the boxes before you send.'
+    )
+    expect(box('Trigger price')).toHaveValue(90)
+    expect(box('Price')).toHaveValue(89)
+    // Typed here: kept.
+    expect(box('Quantity')).toHaveValue(130)
+
+    // What is sent carries the other device's price and trigger, not the ones from the opening.
+    await tap.click(send())
+    expect(api.modifyOrder).toHaveBeenCalledTimes(1)
+    expect(api.modifyOrder.mock.calls[0]).toContainEqual(
+      expect.objectContaining({ quantity: 130, price: 89, trigger_price: 90 })
+    )
+  })
+
+  it('keeps a price typed here, and waits for an edit when none was made', async () => {
+    const tap = userEvent.setup()
+    const view = render(<Page order={STOP} orders={[STOP]} />)
+    await tap.click(await step('Trigger price up by 0.05'))
+    view.rerender(<Page order={STOP} orders={[CHANGED]} />)
+    expect(box('Trigger price')).toHaveValue(88.05)
+    expect(box('Price')).toHaveValue(89)
+    view.unmount()
+
+    const plain = render(<Page order={STOP} orders={[STOP]} />)
+    await step('Trigger price up by 0.05')
+    plain.rerender(<Page order={STOP} orders={[CHANGED]} />)
+    expect(box('Trigger price')).toHaveValue(90)
+    expect(send()).toBeDisabled()
+    expect(within(sheet()).getByTestId('modify-hint')).toHaveTextContent(
+      'Change the trigger, price or quantity first.'
+    )
+  })
+
+  it('says nothing of a change while nothing changed', async () => {
+    render(<Page order={STOP} orders={[STOP]} />)
+    await step('Trigger price up by 0.05')
+    expect(within(sheet()).queryByTestId('modify-moved')).toBeNull()
   })
 })

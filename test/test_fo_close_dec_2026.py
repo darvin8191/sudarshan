@@ -98,7 +98,9 @@ def test_an_untouched_1540_moves_to_1545(calendar):
     _store(calendar, "NFO", H1540, "15:40")
     _store(calendar, "BFO", H1540, "15:40")
     window = calendar.get_effective_session_window(MONDAY, "NFO")
-    assert window["end_ms"] - window["start_ms"] == H1540 - H0915
+    # SUDARSHAN: a row that holds a shipped close reads the exchange's close of the day asked for
+    # (sudarshan/regimes.py), so this Monday reads 15:45 before the row moves too.
+    assert window["end_ms"] - window["start_ms"] == H1545 - H0915
 
     assert calendar.migrate_fo_close_dec_2026() == [("NFO", "update"), ("BFO", "update")]
 

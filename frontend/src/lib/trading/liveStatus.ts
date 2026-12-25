@@ -21,6 +21,8 @@
  * (prices growing old, or the session opening or closing). Nothing here polls.
  */
 import { type FeedLine, feedLine, firstConnectDue, sameFeedState } from '@/sudarshan/dashboard/live'
+import { istDay } from './dayWatch'
+import type { LastClosingWindow } from './instrumentSession'
 import { type ClosingWindow, FLOW_GAP_SEC, type SessionHours } from './liveBars'
 
 /** How prices are reaching the chart. */
@@ -113,6 +115,18 @@ const dayAndClock = new Intl.DateTimeFormat('en-IN', {
   minute: '2-digit',
   hourCycle: 'h23',
 })
+const weekdayAndDate = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+})
+
+/** "at 15:44:49" of the same day, "on Mon, 14 Dec at 15:44:49" of an earlier one (v0.26.0). */
+function sentWords(at: number, now: number): string {
+  const time = `at ${clockSeconds.format(new Date(at))}`
+  return istDay(at) === istDay(now) ? time : `on ${weekdayAndDate.format(new Date(at))} ${time}`
+}
 
 /**
  * One sentence on what the marker means and what happens next, for its
@@ -150,7 +164,7 @@ export function liveDetail(status: LiveStatus, now = Date.now()): string {
       if (line.stoppedAt !== undefined)
         return `This contract stopped trading at ${clock.format(new Date(line.stoppedAt))}, its expiry day's stop. The last price shown is its last trade.`
       if (line.closingAt !== undefined)
-        return `The market has closed. The price is the closing value, sent at ${clockSeconds.format(new Date(line.closingAt))}.${
+        return `The market has closed. The price is the closing value, sent ${sentWords(line.closingAt, now)}.${
           status.opensAt === null ? '' : ` Opens ${opensAtWords(status.opensAt, now)}.`
         }`
       if (line.preOpenUntil !== undefined)
@@ -213,6 +227,8 @@ export class LiveStatusTracker {
   private stopsAt: number | null = null
   /** SUDARSHAN (v0.25.0): an index's closing window today, UTC seconds, from the server. */
   private closing: ClosingWindow | null = null
+  /** SUDARSHAN (v0.26.0): the last session's, whose value stands until the next pre-open. */
+  private earlier: LastClosingWindow | null = null
   /** The exchange's time of the last closing value the stream sent, UTC seconds. */
   private closingAt: number | null = null
   /** The exchange's time of the last price the stream sent, UTC seconds. */
@@ -232,6 +248,7 @@ export class LiveStatusTracker {
     this.exchange = exchange
     this.stopsAt = null
     this.closing = null
+    this.earlier = null
     this.closingAt = null
     this.lastStreamTime = null
     this.lastTickAt = null
@@ -260,30 +277,40 @@ export class LiveStatusTracker {
   /**
    * SUDARSHAN (v0.25.0): an index's closing window today, from the server: from the cash close
    * its values are its closing value. They never make the market open (NSE sends them a few
-   * seconds apart, which reads as trading), and the line says when the last one came.
+   * seconds apart, which reads as trading), and the line says when the last one came. `earlier`
+   * (v0.26.0) is the last session's window: after midnight, the next morning, a weekend or a
+   * holiday its value still stands, and the line says so with its day.
    */
-  setClosing(window: ClosingWindow | null): void {
-    const same =
-      window !== null &&
-      this.closing !== null &&
-      window.from === this.closing.from &&
-      window.until === this.closing.until
+  setClosing(window: ClosingWindow | null, earlier: LastClosingWindow | null = null): void {
     this.closing = window
-    if (!same) {
+    this.earlier = earlier
+    if (this.closingAt === null || this.windowOf(this.closingAt) === null) {
       const last = this.lastStreamTime
-      this.closingAt =
-        window !== null && last !== null && last >= window.from && last <= window.until
-          ? last
-          : null
+      this.closingAt = last !== null && this.windowOf(last) !== null ? last : null
     }
     this.update()
   }
 
-  /** On the closing window's own day, from the cash close on: the index's market has closed. */
+  /** SUDARSHAN (v0.26.0): the closing window an instant lies in, today's or the last session's. */
+  private windowOf(at: number): ClosingWindow | null {
+    for (const window of [this.closing, this.earlier])
+      if (window !== null && at >= window.from && at <= window.until) return window
+    return null
+  }
+
+  /** On a closing window's own day, from the cash close on: the index's market has closed. */
   private afterClose(at: number): boolean {
-    const window = this.closing
-    if (window === null || at < window.from) return false
-    return Math.floor((at + 19_800) / 86_400) === Math.floor((window.from + 19_800) / 86_400)
+    return [this.closing, this.earlier].some(
+      (window) =>
+        window !== null && at >= window.from && istDay(at * 1000) === istDay(window.from * 1000)
+    )
+  }
+
+  /** SUDARSHAN (v0.26.0): the last session's closing value stands: no later session has begun. */
+  private stands(at: number): boolean {
+    const earlier = this.earlier
+    if (earlier === null || earlier.holdsUntil === null) return false
+    return at >= earlier.from && at < earlier.holdsUntil
   }
 
   setTransport(transport: LiveTransport): void {
@@ -311,8 +338,7 @@ export class LiveStatusTracker {
       this.lastTickTime = time
       if (fromStream) {
         this.lastStreamTime = time
-        const window = this.closing
-        if (window !== null && time >= window.from && time <= window.until) this.closingAt = time
+        if (this.windowOf(time) !== null) this.closingAt = time
       }
     }
     if (fromStream && typeof tradeTime === 'number' && Number.isFinite(tradeTime)) {
@@ -343,7 +369,15 @@ export class LiveStatusTracker {
     // SUDARSHAN (v0.25.0): after an index's cash close the server's window says it has closed,
     // unless the calendar lists a session in force now (a special session later that day).
     const closed = this.afterClose(now / 1000) && calendarOpen !== true
-    const marketOpen = closed ? false : this.flowing(now, staleMs) ? true : calendarOpen
+    // SUDARSHAN (v0.26.0): so does its last session's, until the next session's pre-open.
+    const stands = !closed && this.stands(now / 1000) && calendarOpen !== true
+    const marketOpen = closed
+      ? false
+      : this.flowing(now, staleMs)
+        ? true
+        : stands
+          ? false
+          : calendarOpen
     const stopped = this.stopsAt !== null && now >= this.stopsAt * 1000
     let line: FeedLine = stopped
       ? { kind: 'closed', stoppedAt: (this.stopsAt as number) * 1000 }
@@ -356,8 +390,11 @@ export class LiveStatusTracker {
           polling: this.transport === 'polling',
           staleMs,
         })
-    if (closed && !stopped && this.closingAt !== null)
-      line = { kind: 'closed', closingAt: this.closingAt * 1000 }
+    const valueAt = this.closingAt
+    const window = closed ? this.closing : stands ? this.earlier : null
+    if (line.kind === 'closed' && !stopped && valueAt !== null && window !== null)
+      if (valueAt >= window.from && valueAt <= window.until)
+        line = { kind: 'closed', closingAt: valueAt * 1000 }
     let opensAt: number | null = null
     if (line.kind === 'closed' && !stopped && this.calendar) {
       const next = this.calendar.sessionFrom?.(now / 1000)
@@ -428,6 +465,8 @@ export class LiveStatusTracker {
     if (typeof changesAt === 'number' && Number.isFinite(changesAt))
       waits.push(changesAt * 1000 - now + 1)
     if (this.stopsAt !== null) waits.push(this.stopsAt * 1000 - now + 1)
+    // SUDARSHAN (v0.26.0): the last session's closing value stands until the next pre-open.
+    if (this.earlier?.holdsUntil) waits.push(this.earlier.holdsUntil * 1000 - now + 1)
     // The pre-open starts on its own clock (phone review L2), not at a calendar edge.
     const preOpen = this.preOpenFrom(status.opensAt)
     if (preOpen !== null) waits.push(preOpen * 1000 - now + 1)

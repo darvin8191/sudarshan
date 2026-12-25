@@ -1,12 +1,13 @@
 {
  "master": {
-  "about": "Rows in the master's own form (symbol, exchange, lot size, expiry), written by hand for these tests from the published expiry days: NIFTY and BANKNIFTY monthly on the last Tuesday (24 Nov and 29 Dec 2026), January's moved from Tue 26 Jan 2027 (Republic Day) to Mon 25 Jan, SENSEX on the last Thursday. Not cut from a server's export. Options: NIFTY weekly on Tuesdays (17 Nov, 1, 8 and 15 Dec 2026, 19 Jan 2027) with the monthly days above, RELIANCE monthly, SENSEX weekly on a Thursday; every listed strike has a call and a put, but for the one named in options_not_listed.",
+  "about": "Rows in the master's own form (symbol, exchange, lot size, expiry), written by hand for these tests from the published expiry days: NIFTY and BANKNIFTY monthly on the last Tuesday (24 Nov and 29 Dec 2026), January's moved from Tue 26 Jan 2027 (Republic Day) to Mon 25 Jan, SENSEX on the last Thursday. Stocks have futures on NSE (the last Tuesday) and on BSE (the last Thursday), so one name has two expiry lists. Not cut from a server's export. Options: NIFTY weekly on Tuesdays (17 Nov, 1, 8 and 15 Dec 2026, 19 Jan 2027) with the monthly days above, RELIANCE monthly, SENSEX weekly on a Thursday; every listed strike has a call and a put, but for the one named in options_not_listed.",
   "symbols": {
    "NSE": [
     "RELIANCE",
     "M&M",
     "BAJAJ-AUTO",
-    "SBIN"
+    "SBIN",
+    "TECHM"
    ],
    "BSE": [
     "RELIANCE"
@@ -15,10 +16,13 @@
     "NIFTY",
     "BANKNIFTY",
     "FINNIFTY",
-    "MIDCPNIFTY"
+    "MIDCPNIFTY",
+    "NIFTYNXT50"
    ],
    "BSE_INDEX": [
-    "SENSEX"
+    "SENSEX",
+    "BANKEX",
+    "SENSEX50"
    ],
    "NFO": [
     "NIFTY24NOV26FUT",
@@ -30,34 +34,94 @@
     "RELIANCE29DEC26FUT",
     "NIFTY24NOV2625000CE",
     "NIFTY24NOV2625000PE",
-    "NIFTY24NOV2624950.5CE"
+    "NIFTY24NOV2624950.5CE",
+    "FINNIFTY24NOV26FUT",
+    "FINNIFTY29DEC26FUT",
+    "MIDCPNIFTY24NOV26FUT",
+    "MIDCPNIFTY29DEC26FUT",
+    "NIFTYNXT5024NOV26FUT",
+    "NIFTYNXT5029DEC26FUT",
+    "M&M24NOV26FUT",
+    "M&M29DEC26FUT",
+    "BAJAJ-AUTO24NOV26FUT",
+    "BAJAJ-AUTO29DEC26FUT",
+    "TECHM24NOV26FUT",
+    "TECHM29DEC26FUT",
+    "BAJAJ-AUTO24NOV269000CE",
+    "M&M24NOV263500PE"
    ],
    "BFO": [
     "SENSEX26NOV26FUT",
-    "SENSEX31DEC26FUT"
+    "SENSEX31DEC26FUT",
+    "BANKEX26NOV26FUT",
+    "BANKEX31DEC26FUT",
+    "SENSEX5026NOV26FUT",
+    "SENSEX5031DEC26FUT",
+    "RELIANCE26NOV26FUT",
+    "RELIANCE31DEC26FUT"
    ]
   },
   "futures": {
-   "NIFTY": [
-    "2026-11-24",
-    "2026-12-29",
-    "2027-01-25"
-   ],
-   "BANKNIFTY": [
-    "2026-11-24",
-    "2026-12-29"
-   ],
-   "RELIANCE": [
-    "2026-11-24",
-    "2026-12-29"
-   ],
-   "SENSEX": [
-    "2026-11-26",
-    "2026-12-31"
-   ],
-   "FINNIFTY": [
-    "2026-11-24"
-   ]
+   "NFO": {
+    "NIFTY": [
+     "2026-11-24",
+     "2026-12-29",
+     "2027-01-25"
+    ],
+    "BANKNIFTY": [
+     "2026-11-24",
+     "2026-12-29"
+    ],
+    "RELIANCE": [
+     "2026-11-24",
+     "2026-12-29"
+    ],
+    "FINNIFTY": [
+     "2026-11-24",
+     "2026-12-29"
+    ],
+    "MIDCPNIFTY": [
+     "2026-11-24",
+     "2026-12-29"
+    ],
+    "NIFTYNXT50": [
+     "2026-11-24",
+     "2026-12-29"
+    ],
+    "M&M": [
+     "2026-11-24",
+     "2026-12-29"
+    ],
+    "BAJAJ-AUTO": [
+     "2026-11-24",
+     "2026-12-29"
+    ],
+    "TECHM": [
+     "2026-11-24",
+     "2026-12-29"
+    ],
+    "NEWCO": [
+     "2026-11-24"
+    ]
+   },
+   "BFO": {
+    "SENSEX": [
+     "2026-11-26",
+     "2026-12-31"
+    ],
+    "BANKEX": [
+     "2026-11-26",
+     "2026-12-31"
+    ],
+    "SENSEX50": [
+     "2026-11-26",
+     "2026-12-31"
+    ],
+    "RELIANCE": [
+     "2026-11-26",
+     "2026-12-31"
+    ]
+   }
   },
   "lots": {
    "NIFTY": 65,
@@ -71,7 +135,9 @@
    "FINNIFTY",
    "MIDCPNIFTY",
    "SENSEX",
-   "BANKEX"
+   "BANKEX",
+   "NIFTYNXT50",
+   "SENSEX50"
   ],
   "options": {
    "NIFTY": {
@@ -562,7 +628,7 @@
    "name": "the master lists the expiry but not the contract yet",
    "strategy": {
     "kind": "future",
-    "underlying": "FINNIFTY",
+    "underlying": "NEWCO",
     "exchange": "NFO",
     "expiry_rule": "month",
     "product": "MIS"
@@ -571,7 +637,7 @@
    "entering": true,
    "expect": {
     "unmapped": "not_listed",
-    "what": "FINNIFTY24NOV26FUT"
+    "what": "NEWCO24NOV26FUT"
    }
   },
   {
@@ -757,7 +823,7 @@
    "strategy": {
     "kind": "same",
     "chart": "NSE:NIFTY1!",
-    "exchange": "NSE",
+    "exchange": "NFO",
     "expiry_rule": null,
     "product": "MIS"
    },
@@ -773,7 +839,7 @@
    "strategy": {
     "kind": "same",
     "chart": "NSE:NIFTY2!",
-    "exchange": "NSE",
+    "exchange": "NFO",
     "expiry_rule": null,
     "product": "MIS"
    },
@@ -789,7 +855,7 @@
    "strategy": {
     "kind": "same",
     "chart": "NSE:NIFTY1!",
-    "exchange": "NSE",
+    "exchange": "NFO",
     "expiry_rule": null,
     "product": "MIS"
    },
@@ -805,7 +871,7 @@
    "strategy": {
     "kind": "same",
     "chart": "NSE:BANKNIFTY1!",
-    "exchange": "NSE",
+    "exchange": "NFO",
     "expiry_rule": null,
     "product": "MIS"
    },
@@ -818,51 +884,701 @@
    }
   },
   {
-   "name": "a stock's future by its chart name is not checked yet",
+   "name": "a stock's future, this month's, on NSE's own expiry day and not BSE's",
    "strategy": {
     "kind": "same",
     "chart": "NSE:RELIANCE1!",
-    "exchange": "NSE",
+    "exchange": "NFO",
     "expiry_rule": null,
     "product": "MIS"
    },
    "now": "2026-11-16 10:00:00",
    "entering": true,
    "expect": {
-    "unmapped": "unchecked",
-    "what": "NSE:RELIANCE1!"
+    "exchange": "NFO",
+    "symbol": "RELIANCE24NOV26FUT",
+    "expiry": "2026-11-24",
+    "underlying": "RELIANCE",
+    "stop": "2026-11-24 15:40:00"
    }
   },
   {
-   "name": "a BSE future by its chart name is not checked yet",
+   "name": "a stock's future, next month's",
    "strategy": {
     "kind": "same",
-    "chart": "BSE:SENSEX1!",
-    "exchange": "BSE",
+    "chart": "NSE:RELIANCE2!",
+    "exchange": "NFO",
     "expiry_rule": null,
     "product": "MIS"
    },
    "now": "2026-11-16 10:00:00",
    "entering": true,
    "expect": {
-    "unmapped": "unchecked",
-    "what": "BSE:SENSEX1!"
+    "exchange": "NFO",
+    "symbol": "RELIANCE29DEC26FUT"
    }
   },
   {
-   "name": "an index future whose chart name differs from its root is not checked yet",
+   "name": "a stock's future moves on at its stop, at 15:40 while the old hours last",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:RELIANCE1!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-24 15:40:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "RELIANCE29DEC26FUT"
+   }
+  },
+  {
+   "name": "a stock's future trades to 15:45 on an expiry day from 7 Dec 2026",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:RELIANCE1!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-12-29 15:29:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "RELIANCE29DEC26FUT",
+    "stop": "2026-12-29 15:45:00",
+    "expires_today": true
+   }
+  },
+  {
+   "name": "a carry position in a stock's future opens in the next month's on expiry day",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:RELIANCE1!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "NRML",
+    "roll_on_expiry_day": true
+   },
+   "now": "2026-11-24 09:20:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "RELIANCE29DEC26FUT"
+   }
+  },
+  {
+   "name": "M_M1! is M&M's future",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:M_M1!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "M&M24NOV26FUT",
+    "underlying": "M&M"
+   }
+  },
+  {
+   "name": "M&M1! as an owner may type it",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:M&M1!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "M&M24NOV26FUT"
+   }
+  },
+  {
+   "name": "BAJAJ_AUTO2! is BAJAJ-AUTO's future",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:BAJAJ_AUTO2!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "BAJAJ-AUTO29DEC26FUT",
+    "underlying": "BAJAJ-AUTO"
+   }
+  },
+  {
+   "name": "FINNIFTY1! by its own root",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:FINNIFTY1!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "FINNIFTY24NOV26FUT"
+   }
+  },
+  {
+   "name": "the FINNIFTY future by the index's chart name",
    "strategy": {
     "kind": "same",
     "chart": "NSE:CNXFINANCE1!",
-    "exchange": "NSE",
+    "exchange": "NFO",
     "expiry_rule": null,
     "product": "MIS"
    },
    "now": "2026-11-16 10:00:00",
    "entering": true,
    "expect": {
-    "unmapped": "unchecked",
-    "what": "NSE:CNXFINANCE1!"
+    "exchange": "NFO",
+    "symbol": "FINNIFTY24NOV26FUT"
+   }
+  },
+  {
+   "name": "MIDCPNIFTY1!",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:MIDCPNIFTY1!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "MIDCPNIFTY24NOV26FUT"
+   }
+  },
+  {
+   "name": "NIFTYNXT501! ends in a digit of its own",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYNXT501!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "NIFTYNXT5024NOV26FUT",
+    "underlying": "NIFTYNXT50"
+   }
+  },
+  {
+   "name": "NIFTYNXT502!",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYNXT502!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "NIFTYNXT5029DEC26FUT"
+   }
+  },
+  {
+   "name": "a share with no futures",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:SBIN1!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "no_expiry",
+    "what": "SBIN"
+   }
+  },
+  {
+   "name": "BSX1! is SENSEX's future",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:BSX1!",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "BFO",
+    "symbol": "SENSEX26NOV26FUT",
+    "underlying": "SENSEX",
+    "stop": "2026-11-26 15:40:00"
+   }
+  },
+  {
+   "name": "BSX2!",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:BSX2!",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "BFO",
+    "symbol": "SENSEX31DEC26FUT"
+   }
+  },
+  {
+   "name": "BKX1! is BANKEX's future",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:BKX1!",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "BFO",
+    "symbol": "BANKEX26NOV26FUT"
+   }
+  },
+  {
+   "name": "SX501! is SENSEX 50's future",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:SX501!",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "BFO",
+    "symbol": "SENSEX5026NOV26FUT",
+    "underlying": "SENSEX50"
+   }
+  },
+  {
+   "name": "the SENSEX future by the index's own name",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:SENSEX1!",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "BFO",
+    "symbol": "SENSEX26NOV26FUT"
+   }
+  },
+  {
+   "name": "a BSE index future stops at 15:30 on an expiry day from 7 Dec 2026",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:BSX1!",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-12-31 15:20:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "too_close",
+    "what": "SENSEX31DEC26FUT",
+    "stop": "2026-12-31 15:30:00"
+   }
+  },
+  {
+   "name": "a BSE share's future, under a code of BSE's",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:RELI1!",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "unread",
+    "what": "BSE:RELI1!"
+   }
+  },
+  {
+   "name": "a BSE share's future is not guessed from the share's name",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:RELIANCE1!",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "unread",
+    "what": "BSE:RELIANCE1!"
+   }
+  },
+  {
+   "name": "a dated BSE share's future, under a code",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:RELIZ2026",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "unread",
+    "what": "BSE:RELIZ2026"
+   }
+  },
+  {
+   "name": "a dated future",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYZ2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "NIFTY29DEC26FUT",
+    "expiry": "2026-12-29",
+    "underlying": "NIFTY",
+    "expires_today": false
+   }
+  },
+  {
+   "name": "a dated future of a stock",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:RELIANCEX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "RELIANCE24NOV26FUT"
+   }
+  },
+  {
+   "name": "TECHMZ2026 is TECHM and the letter Z",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:TECHMZ2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "TECHM29DEC26FUT"
+   }
+  },
+  {
+   "name": "M_MZ2026 is M&M's",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:M_MZ2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "M&M29DEC26FUT",
+    "underlying": "M&M"
+   }
+  },
+  {
+   "name": "NIFTYF2027 follows the list when a holiday moves the day",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYF2027",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "NIFTY25JAN27FUT"
+   }
+  },
+  {
+   "name": "a dated BSE index future",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:BSXZ2026",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "BFO",
+    "symbol": "SENSEX31DEC26FUT"
+   }
+  },
+  {
+   "name": "SX50X2026 ends in digits of its own",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:SX50X2026",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "BFO",
+    "symbol": "SENSEX5026NOV26FUT"
+   }
+  },
+  {
+   "name": "a dated future of a month gone by",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYV2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "expired",
+    "what": "NSE:NIFTYV2026"
+   }
+  },
+  {
+   "name": "a dated future past its stop never becomes the next month's",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-24 15:40:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "expired",
+    "what": "NSE:NIFTYX2026"
+   }
+  },
+  {
+   "name": "a dated future this month whose contract the list has dropped",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:RELIANCEX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-25 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "expired",
+    "what": "NSE:RELIANCEX2026"
+   }
+  },
+  {
+   "name": "a dated future the list does not have yet",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYH2027",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "not_yet",
+    "what": "NSE:NIFTYH2027"
+   }
+  },
+  {
+   "name": "a dated future of a share with none",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:SBINZ2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "no_expiry",
+    "what": "SBIN"
+   }
+  },
+  {
+   "name": "a dated future on its last day, intraday",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-24 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "NIFTY24NOV26FUT",
+    "expires_today": true
+   }
+  },
+  {
+   "name": "a dated future on its last day, carry",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "NRML",
+    "roll_on_expiry_day": true
+   },
+   "now": "2026-11-24 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "last_day",
+    "what": "NSE:NIFTYX2026"
+   }
+  },
+  {
+   "name": "a dated future the day before its last, carry",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "NRML",
+    "roll_on_expiry_day": true
+   },
+   "now": "2026-11-23 15:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "NIFTY24NOV26FUT"
+   }
+  },
+  {
+   "name": "a dated future on its last day, carry, an exit",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "NRML",
+    "roll_on_expiry_day": true
+   },
+   "now": "2026-11-24 10:00:00",
+   "entering": false,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "NIFTY24NOV26FUT"
+   }
+  },
+  {
+   "name": "a dated future on its last day, carry, by the owner's own choice",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "NRML",
+    "roll_on_expiry_day": false
+   },
+   "now": "2026-11-24 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "NIFTY24NOV26FUT"
+   }
+  },
+  {
+   "name": "a dated future too close to its stop",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-24 15:30:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "too_close",
+    "what": "NIFTY24NOV26FUT",
+    "stop": "2026-11-24 15:40:00"
+   }
+  },
+  {
+   "name": "a dated future on a special session day stops with it",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTYX2026",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-24 14:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "expired",
+    "what": "NSE:NIFTYX2026"
+   },
+   "closes": {
+    "2026-11-24": "2026-11-24 13:30:00"
    }
   },
   {
@@ -949,19 +1665,101 @@
    }
   },
   {
-   "name": "a BSE option by its chart name is not checked yet",
+   "name": "a stock's option by its chart name",
    "strategy": {
     "kind": "same",
-    "chart": "BSE:SENSEX261126C80000",
-    "exchange": "BSE",
+    "chart": "NSE:BAJAJ_AUTO261124C9000",
+    "exchange": "NFO",
     "expiry_rule": null,
     "product": "MIS"
    },
    "now": "2026-11-16 10:00:00",
    "entering": true,
    "expect": {
-    "unmapped": "unchecked",
+    "exchange": "NFO",
+    "symbol": "BAJAJ-AUTO24NOV269000CE",
+    "underlying": "BAJAJ-AUTO"
+   }
+  },
+  {
+   "name": "M_M's option",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:M_M261124P3500",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "exchange": "NFO",
+    "symbol": "M&M24NOV263500PE",
+    "underlying": "M&M"
+   }
+  },
+  {
+   "name": "an option of a stock the list does not have",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:M_M261124P3600",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "not_listed",
+    "what": "M_M24NOV263600PE"
+   }
+  },
+  {
+   "name": "an option whose digits are no date",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTY261324C25000",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "unknown",
+    "what": "NSE:NIFTY261324C25000"
+   }
+  },
+  {
+   "name": "a BSE option's chart name is not read",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:SENSEX261126C80000",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "unread",
     "what": "BSE:SENSEX261126C80000"
+   }
+  },
+  {
+   "name": "a BSE option's chart name is not read under BSE's code either",
+   "strategy": {
+    "kind": "same",
+    "chart": "BSE:BSX261126C80000",
+    "exchange": "BFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "unread",
+    "what": "BSE:BSX261126C80000"
    }
   },
   {
@@ -977,6 +1775,38 @@
    "entering": true,
    "expect": {
     "unmapped": "commodity"
+   }
+  },
+  {
+   "name": "a chart of another country",
+   "strategy": {
+    "kind": "same",
+    "chart": "NYMEX:CL1!",
+    "exchange": "NSE",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "unknown",
+    "what": "NYMEX:CL1!"
+   }
+  },
+  {
+   "name": "a third continuous future is no form of TradingView's here",
+   "strategy": {
+    "kind": "same",
+    "chart": "NSE:NIFTY3!",
+    "exchange": "NFO",
+    "expiry_rule": null,
+    "product": "MIS"
+   },
+   "now": "2026-11-16 10:00:00",
+   "entering": true,
+   "expect": {
+    "unmapped": "unknown",
+    "what": "NSE:NIFTY3!"
    }
   },
   {
@@ -2056,5 +2886,90 @@
     "figure": 65
    }
   }
- ]
+ ],
+ "in_lots": {
+  "about": "Whether a chart is sized in lots (a future or an option) or in shares. The form on the page asks for lots or shares by the same rule (StrategySheet.tsx, inLots), and both sides read this list.",
+  "charts": [
+   [
+    "NSE:RELIANCE",
+    false
+   ],
+   [
+    "BSE:RELIANCE",
+    false
+   ],
+   [
+    "NSE:M_M",
+    false
+   ],
+   [
+    "NSE:BAJAJ_AUTO",
+    false
+   ],
+   [
+    "NSE:RELIANCE1!",
+    true
+   ],
+   [
+    "NSE:RELIANCE2!",
+    true
+   ],
+   [
+    "NSE:M_M1!",
+    true
+   ],
+   [
+    "NSE:NIFTYNXT501!",
+    true
+   ],
+   [
+    "BSE:BSX1!",
+    true
+   ],
+   [
+    "BSE:SX502!",
+    true
+   ],
+   [
+    "BSE:RELI1!",
+    true
+   ],
+   [
+    "NSE:NIFTYZ2026",
+    true
+   ],
+   [
+    "NSE:TECHMF2027",
+    true
+   ],
+   [
+    "BSE:BSXH2027",
+    true
+   ],
+   [
+    "NSE:NIFTYA2027",
+    false
+   ],
+   [
+    "NSE:NIFTYZ26",
+    false
+   ],
+   [
+    "NSE:NIFTY261124C25000",
+    true
+   ],
+   [
+    "NSE:NIFTY261124P24950.5",
+    true
+   ],
+   [
+    "BSE:SENSEX261126C80000",
+    true
+   ],
+   [
+    "NSE:NIFTY3!",
+    false
+   ]
+  ]
+ }
 }

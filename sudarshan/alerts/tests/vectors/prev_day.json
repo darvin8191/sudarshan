@@ -1,0 +1,21 @@
+{
+  "about": "Golden vectors for market/kinds/prev_day.py (M10.2 type 2b, kind prev_day). Monday 7 Dec 2026 left 'previous' (its high, low and close); 'trades' are Tuesday's prices, one a minute from 09:15. 'set' is when the alert was set: before that open, or after the first trade ('during'). 'fires' are [trade index, way, price]; an alert at candle close is on 5-minute candles, and its fires are [candle index, way, closing price].",
+  "break": [
+    {"id": "B1", "why": "equal is not a break; it fires again only after it has been back inside", "what": "high", "frequency": "every_time", "previous": [100, 90, 95], "trades": [99.95, 100, 100.05, 100.3, 99.9, 100.1], "fires": [[2, "up", 100.05], [5, "up", 100.1]]},
+    {"id": "B2", "why": "once a day, the kind's own default", "what": "high", "previous": [100, 90, 95], "trades": [99.95, 100, 100.05, 100.3, 99.9, 100.1], "fires": [[2, "up", 100.05]]},
+    {"id": "B3", "why": "the low, the other way round", "what": "low", "frequency": "every_time", "previous": [100, 90, 95], "trades": [90.05, 90, 89.95, 90, 89.9], "fires": [[2, "down", 89.95], [4, "down", 89.9]]},
+    {"id": "B4", "why": "an open beyond the high is a break: the first trade counts as coming from inside", "what": "high", "previous": [100, 90, 95], "trades": [101, 102, 99, 103], "fires": [[0, "up", 101]]},
+    {"id": "B5", "why": "broken before the alert was set: not told, until it has been back inside", "what": "high", "set": "during", "previous": [100, 90, 95], "trades": [101, 102, 101.5, 99.9, 100.2], "fires": [[4, "up", 100.2]]},
+    {"id": "B6", "why": "set during the day, below the high: its first break is told", "what": "high", "set": "during", "previous": [100, 90, 95], "trades": [98, 99, 100.05], "fires": [[2, "up", 100.05]]},
+    {"id": "B7", "why": "a high of 99.99 is broken at 100.00, one paisa above it", "what": "high", "previous": [99.99, 90, 95], "trades": [99.98, 99.99, 100], "fires": [[2, "up", 100]]},
+    {"id": "B8", "why": "the previous close from below: at or above it is above, as a price level is", "what": "close", "direction": "above", "frequency": "every_time", "previous": [100, 90, 95], "trades": [94, 95, 94.95, 96], "fires": [[1, "up", 95], [3, "up", 96]]},
+    {"id": "B9", "why": "an open above the previous close is no crossing of it; coming back under it is", "what": "close", "direction": "either", "frequency": "every_time", "previous": [100, 90, 95], "trades": [97, 98, 94.9, 95.1], "fires": [[2, "down", 94.9], [3, "up", 95.1]]},
+    {"id": "B10", "why": "the way that was not asked for", "what": "close", "direction": "below", "frequency": "every_time", "previous": [100, 90, 95], "trades": [94, 96, 94], "fires": [[2, "down", 94]]}
+  ],
+  "close": [
+    {"id": "C1", "why": "the first candle trades above the high and closes back under it: only the second candle's close is above", "what": "high", "previous": [100, 90, 95], "trades": [99, 101, 102, 100.5, 99.5, 99, 100, 101, 100.5, 100.2], "fires": [[1, "up", 100.2]]},
+    {"id": "C2", "why": "the first candle already closes above the high", "what": "high", "previous": [100, 90, 95], "trades": [99, 101, 102, 100.5, 100.5, 101, 101, 101, 101, 101], "fires": [[0, "up", 100.5]]},
+    {"id": "C3", "why": "the day opened under the previous close and the first candle closed over it", "what": "close", "direction": "above", "previous": [100, 90, 95], "trades": [94, 94.5, 95, 95.5, 96, 96, 96, 96, 96, 96], "fires": [[0, "up", 96]]},
+    {"id": "C4", "why": "it opened over the previous close, and only the second candle closes under it", "what": "close", "direction": "below", "previous": [100, 90, 95], "trades": [96, 94, 94, 95.2, 95.2, 95, 94, 94, 94, 94.8], "fires": [[1, "down", 94.8]]}
+  ]
+}

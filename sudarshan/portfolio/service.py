@@ -30,6 +30,7 @@ from typing import Any
 from sudarshan.ops.release import installed_release
 from sudarshan.tasks import cancel_and_wait
 from sudarshan.vault import (
+    PORTFOLIO_ALERTS_API_INFO,
     PORTFOLIO_API_INFO,
     PORTFOLIO_FAMILY_API_INFO,
     PORTFOLIO_JOURNAL_API_INFO,
@@ -102,6 +103,7 @@ class Service:
         journal_fernet=None,
         watch_fernet=None,
         screener_fernet=None,
+        alerts_fernet=None,
     ):
         self.settings = settings
         #: The seal of the watchlists' internal route (watchlists.py, GA8.1); None: not read.
@@ -109,7 +111,7 @@ class Service:
         self.enabled = settings.enabled
         self.api = PortfolioApi(
             self, fernet, family_fernet=family_fernet, journal_fernet=journal_fernet,
-            screener_fernet=screener_fernet,
+            screener_fernet=screener_fernet, alerts_fernet=alerts_fernet,
         )  # fmt: skip
         self.store: Any = None
         #: Why the portfolio is off when the switch is on (a newer file, a store that will not
@@ -360,6 +362,7 @@ def main() -> int:
             journal_fernet=fernet_for(pepper, PORTFOLIO_JOURNAL_API_INFO),
             watch_fernet=fernet_for(pepper, WATCHLISTS_INTERNAL_INFO),
             screener_fernet=fernet_for(pepper, PORTFOLIO_SCREENER_API_INFO),
+            alerts_fernet=fernet_for(pepper, PORTFOLIO_ALERTS_API_INFO),  # M10.2
         )
         asyncio.run(_serve(service))
     except Exception:  # a bug: systemd restarts it

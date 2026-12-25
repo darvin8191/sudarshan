@@ -387,6 +387,9 @@ export function ExecuteBasketDialog({
               rows.map((r, idx) => {
                 const result = results?.find((x) => x.symbol === r.symbol)
                 const priceErrorId = `basket-limit-price-error-${idx}`
+                // SUDARSHAN v0.26.0: said only while this leg's price is asked for: one sent at the
+                // market, or left out, said its price was wrong.
+                const needsPrice = pricetype === 'LIMIT' && r.include && r.price === null
                 return (
                   <div
                     key={r.legId}
@@ -479,8 +482,8 @@ export function ExecuteBasketDialog({
                     <Input
                       type="number"
                       aria-label={`Limit price for ${r.symbol}`}
-                      aria-invalid={r.price === null}
-                      aria-describedby={r.price === null ? priceErrorId : undefined}
+                      aria-invalid={needsPrice}
+                      aria-describedby={needsPrice ? priceErrorId : undefined}
                       min={0}
                       step={r.tickSize}
                       value={r.price ?? ''}
@@ -493,13 +496,17 @@ export function ExecuteBasketDialog({
                       placeholder={pricetype === 'MARKET' ? 'MKT' : '0.00'}
                       className="h-11 text-right font-mono text-sm max-sm:col-start-4 max-sm:row-start-2 md:h-8"
                     />
-                    {r.price === null && (
+                    {needsPrice && (
                       <span
                         id={priceErrorId}
                         role="alert"
                         className="col-span-full text-xs leading-4 text-loss"
                       >
-                        {r.symbol}: price is outside the supported tick range
+                        {/* SUDARSHAN v0.26.0: what to do, across the row ("<code>: price is outside
+                            the supported tick range" before, a word a line in the tick box's 32 px).
+                            The row itself names the leg. */}
+                        This leg has no limit price it can be sent with. Enter one above 0, or
+                        choose MKT.
                       </span>
                     )}
                   </div>

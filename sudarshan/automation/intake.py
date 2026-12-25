@@ -11,7 +11,8 @@
 7. **the claim**: holding the strategy's lock, the strategy and its state are read again, the
    rules are asked again, and the alert's row is written. The unique index on (strategy, claim)
    is the check and the marker in one statement, and the row is written before anything is sent;
-8. the contract, the size and where the order goes (symbols.py, rules.pipe);
+8. the exchange's hours (hours.py: nothing is sent while it is closed), the contract, the size and
+   where the order goes (symbols.py, rules.pipe);
 9. the order, still holding the lock, and its answer on the row.
 
 The caller is never read from, or depended on, after its body is in: TradingView hangs up after
@@ -31,7 +32,7 @@ from utils.keyed_locks import KeyedLocks, LockBusy
 from utils.logging import get_logger
 from utils.thread_safe_cache import LockedTTLCache
 
-from . import contract, flag, payload, rules, symbols, words
+from . import contract, flag, hours, payload, rules, symbols, words
 from . import model as m
 from .desk import Desk, senders
 
@@ -160,6 +161,71 @@ def _refuse(verdict: str, sentence: str, target: int, tell: str | None = None, *
     return Plan(verdict, sentence, target, tell=tell or verdict, **more)
 
 
+def _exchange_now(
+    strategy: m.Strategy, state: m.State, alert: m.Alert, desk: Desk, now_ms: int
+) -> hours.Session:
+    """The session of the exchange the alert's order would go to: the held contract's, or the one
+    the strategy trades. Open when it is open at any of the alert's moments (rules.moments)."""
+    exchange = (state.held_exchange if state.held_symbol else None) or strategy.exchange
+    found = [desk.session(exchange, at_ms) for at_ms in rules.moments(alert, now_ms)]
+    return next((session for session in found if session.is_open), found[0])
+
+
+def _market_closed(
+    strategy: m.Strategy, state: m.State, alert: m.Alert, target: int, session: hours.Session,
+    notes: list[str], tells: list[tuple[str, str]],
+) -> Plan | None:  # fmt: skip
+    """The refusal of an alert whose exchange does not trade now, or ``None`` when it may go on.
+
+    Nothing is sent while the exchange is closed, an exit included: Upstox refuses a market order
+    placed then, and one kept back for the next open would close a position hours after its alert
+    with nobody asked. An exit is never lost silently instead: its line says that the position is
+    still open and what the owner has to do, he is told on Telegram, and the strategy's card says
+    it until an alert is applied or the position is closed.
+
+    Told: every alert after which the chart and the position differ, or agree again. Of the others
+    the first of each closed time, so a chart that trades at night does not tell every one.
+
+    When the calendar cannot be read only an exit goes on: a closed market refuses it, and a held
+    position is not kept open on a guess."""
+    name = strategy.name
+    held = (state.held_symbol, state.held_side) if state.held_symbol else (None, None)
+    if session.is_open is None:
+        if target == 0:
+            return None
+        said = words.hours_unread(name, target, *held)
+        tells.append(("hours_unread", said))
+        return Plan("order_refused", " ".join([*notes, said]), target, tells=tuple(tells))
+    points = rules.held_points(strategy, state)
+    said = words.market_closed(
+        name, target, session, alert.fired_s, *held, points,
+        intraday=strategy.product == "MIS", scaled=strategy.size_mode == m.SCALED,
+    )  # fmt: skip
+    closed_until = session.next_open_ms or 0
+    first = state.told_closed_ms != closed_until
+    differs = points != 0 and target != points
+    if differs and (first or state.unsent_target != target):
+        tells.append(("exit_unsent", said))
+    elif points != 0 and not differs and state.unsent_target not in (None, points):
+        tells.append(("unsent_over", said))
+    elif not differs and first:
+        tells.append(("market_closed", f"{said} {words.later_ones()}"))
+    return Plan(
+        "market_closed",
+        " ".join([*notes, said]),
+        target,
+        tells=tuple(tells),
+        state_values={
+            "unsent_target": target,
+            "unsent_ms": session.at_ms,
+            "told_closed_ms": closed_until,
+        },
+        # Not counted towards the day's cap: nothing can come of these alerts, and a night of them
+        # must not use up the day that follows.
+        counts=False,
+    )
+
+
 def plan(
     strategy: m.Strategy,
     state: m.State,
@@ -169,8 +235,12 @@ def plan(
     stage: str,
     claimed: bool = False,
     waited: bool = True,
+    any_hour: bool = False,
 ) -> Plan:
-    """What to do with one alert, on rows read holding the strategy's lock. No writes."""
+    """What to do with one alert, on rows read holding the strategy's lock. No writes.
+
+    ``any_hour`` leaves the exchange's hours out: the page's Check sheet, most used while the market
+    is closed, says what an alert would do in market hours."""
     name, now = strategy.name, desk.now()
     now_ms, day = int(now * 1000), symbols.india_date(int(now * 1000))
     if claimed:
@@ -208,6 +278,15 @@ def plan(
     target = decision.target
     if decision.wait:
         return Plan(None, target=target, notes=("wait",), counts=False)
+    tells: list[tuple[str, str]] = [(cleared, note) for note in notes]
+    acts = target != 0 or state.held_symbol is not None  # a flat alert with nothing held does not
+    late_here = decision.verdict == "late" and (decision.late_s or 0) > 0
+    if acts and not any_hour and (decision.verdict is None or late_here):
+        session = _exchange_now(strategy, state, alert, desk, now_ms)
+        if session.is_open is False or (session.is_open is None and not late_here):
+            shut = _market_closed(strategy, state, alert, target, session, notes, tells)
+            if shut is not None:
+                return replace(shut, state_values={**state_values, **shut.state_values})
     cap_values: dict[str, Any] = {}
     if decision.capped_now:
         cap_values = {"state": m.EXITS_ONLY, "stopped_why": "too many alerts today"}
@@ -229,7 +308,6 @@ def plan(
     if decision.verdict == "late":
         said = words.late(name, target, decision.late_s or 0, state.last_target)
         return _refuse("late", said, target, **common)
-    tells: list[tuple[str, str]] = [(cleared, note) for note in notes]
     if decision.capped_now:
         notes.append(words.capped(name, strategy.max_alerts_day))
         tells.append(("capped", notes[-1]))
@@ -261,7 +339,9 @@ def plan(
         if steps.verdict == rules.NO_ACTION:
             # Nothing held and nothing to close: the state says flat. An option that expired
             # since is said first.
-            state_values.update(last_target=0, last_fired_s=rules.mark_of(alert, now_ms))
+            state_values.update(
+                last_target=0, last_fired_s=rules.mark_of(alert, now_ms), **rules.NOTHING_UNSENT
+            )
             said = " ".join([*notes, steps.sentence])
             return replace(steps, sentence=said, tell=tells[0][0] if tells else None, **common)
         return replace(steps, **common)
@@ -287,6 +367,7 @@ _NOTHING_HELD: dict[str, Any] = {
     "held_side": None,
     "held_since_ms": None,
     "last_target": 0,
+    **rules.NOTHING_UNSENT,
 }
 _NO_KEY = "No API key is set up in the app. Make one under API Key, then try again."
 
@@ -296,10 +377,14 @@ def _closes(desk: Desk, symbol: str | None, exchange: str | None) -> dict[str, i
     return desk.closes([found[1]], exchange or "NFO") if found else {}
 
 
-def _resolve(strategy: m.Strategy, desk: Desk, now_ms: int, indices, entering: bool, target=1):
+def resolve(strategy: m.Strategy, desk: Desk, now_ms: int, indices, entering: bool, target=1,
+            price: float | None = None):  # fmt: skip
+    """The contract the strategy trades now, from the desk's readers. ``price`` stands in for an
+    option's underlying price where the strike does not matter (readiness.py); without it the
+    price is asked for."""
     if strategy.kind == m.OPTION:
         underlying, exchange = strategy.underlying, strategy.exchange
-        expiries = desk.option_expiries(underlying)
+        expiries = desk.option_expiries(underlying, exchange)
         return symbols.resolve(
             strategy,
             now_ms,
@@ -309,16 +394,18 @@ def _resolve(strategy: m.Strategy, desk: Desk, now_ms: int, indices, entering: b
             closes=desk.closes(list(expiries), exchange) if expiries else {},
             entering=entering,
             target=target,
-            strikes_of=lambda iso: desk.strikes(underlying, iso),
-            price=desk.underlying_price(underlying, exchange) if expiries else None,
+            strikes_of=lambda iso: desk.strikes(underlying, iso, exchange),
+            price=price or (desk.underlying_price(underlying, exchange) if expiries else None),
         )
-    underlying = symbols.futures_underlying(strategy)
-    expiries = desk.future_expiries(underlying) if underlying else []
     exchange = strategy.exchange or "NFO"
+    underlying, expiries = symbols.listed_future(
+        strategy, lambda name: desk.future_expiries(name, exchange)
+    )
     return symbols.resolve(
         strategy,
         now_ms,
         known=desk.known,
+        underlying=underlying,
         expiries=expiries,
         indices=indices,
         closes=desk.closes(list(expiries), exchange) if expiries else {},
@@ -351,7 +438,7 @@ def _steps(strategy, state, target: int, desk: Desk, now_ms: int, indices, size=
         if isinstance(quantity, Plan):
             return replace(quantity, target=target)
         return (_step(strategy, *held, target, quantity, None),)
-    found = _resolve(strategy, desk, now_ms, indices, entering=True, target=target)
+    found = resolve(strategy, desk, now_ms, indices, entering=True, target=target)
     if isinstance(found, symbols.Unmapped):
         if found.reason == "too_close":
             said = words.too_close(name, found.what, (found.stop_ms or 0) // 1000)
@@ -431,11 +518,14 @@ def check(strategy_id: int, body: str | bytes, desk: Desk | None = None, store=N
         said = words.bad_message(strategy.name, bad.reason, bad.what)
         return {"verdict": "bad_message", "sentence": said, "order": None}
     stage = flag.stage() if flag.stage() != flag.OFF else flag.SANDBOX
-    made = plan(strategy, state, alert, desk, stage=stage)
+    made = plan(strategy, state, alert, desk, stage=stage, any_hour=True)
     if made.verdict is not None:
         return {"verdict": made.verdict, "sentence": made.sentence, "order": None}
     last = made.steps[-1]
     said = " ".join([_would(strategy, made), *made.notes])
+    session = _exchange_now(strategy, state, alert, desk, int(desk.now() * 1000))
+    if session.is_open is False:
+        said = f"{said} {words.not_now(session)}"
     return {"verdict": "sent", "sentence": said, "order": dict(last.order)}
 
 
@@ -609,6 +699,8 @@ def _claim_and_send(known: m.Strategy, token, alert, row, desk, store, stage) ->
         return _out(ALREADY, verdict="repeat", sentence=said)
     if chosen.verdict is not None:
         _after(desk, strategy, chosen.verdict, chosen.sentence, chosen.tell)
+        for reason, said in chosen.tells:
+            _tell(desk, strategy, reason, said)
         return _out(HANDLED, verdict=chosen.verdict, sentence=chosen.sentence, alert_id=alert_id)
     try:
         return _send(strategy, _may_hold(strategy, state, unread), alert, alert_id, chosen, row,
@@ -700,6 +792,10 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
                 sentence = words.cut_to_exit(name, step.symbol, said)
         elif verdict == rules.NO_ACTION:
             sentence = words.no_action(name, step.target, step.quantity, step.symbol, flat_found)
+            lost = _delivered_not_sold(strategy, step, flat_found, chosen.analyze, api_key, desk)
+            if lost:
+                sentence = lost
+                tells.append(("exit_in_holdings", lost))
         elif verdict == rules.ORDER_REFUSED:
             sentence = words.order_refused(name, said)
         else:
@@ -744,6 +840,32 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
             continue  # nothing was bought, so there is nothing that expires today
         _tell(desk, strategy, reason, said)
     return _out(HANDLED, verdict=verdict, sentence=sentence, alert_id=alert_id)
+
+
+def _delivered_not_sold(
+    strategy: m.Strategy, step: Step, flat_found: bool, analyze: bool | None, api_key: str,
+    desk: Desk,
+) -> str | None:  # fmt: skip
+    """What to say when a Delivery (CNC) strategy's exit found no position, or ``None`` when the
+    share is truly gone. A share bought for delivery is a position only on the day it is bought;
+    from the next day it is a holding, the smart order finds nothing to close, and the exit would
+    be lost without a word. Nothing is sold here: the owner is told, on the alert's line and on
+    Telegram, that the shares are in Holdings and were not sold. Holdings that cannot be read are
+    said so. Only reads, and only for such an exit."""
+    if strategy.product != "CNC" or step.target != 0 or not flat_found:
+        return None
+    mode = m.SANDBOX if analyze else m.LIVE
+    try:
+        held = desk.holdings(api_key, bool(analyze))
+    except Exception:
+        logger.exception("Automation: the holdings could not be read after an exit")
+        held = None
+    if held is None:
+        return words.exit_holdings_unread(strategy.name, step.symbol, mode)
+    quantity = held.get((step.exchange, step.symbol), 0)
+    if quantity > 0:
+        return words.exit_in_holdings(strategy.name, quantity, step.symbol, mode)
+    return None
 
 
 #: Answers that could not be written, by strategy, until a later write takes them: exactly what

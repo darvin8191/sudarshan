@@ -16,6 +16,7 @@ import {
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
 import { PortfolioError, portfolioCall, problemOf } from '../api'
+import { FoCard } from '../fo/FoCard'
 import { CustomizeSheet } from '../sheets/CustomizeSheet'
 import { PriceSheet, type PriceTarget } from '../sheets/PriceSheet'
 import { SECONDARY } from '../sheets/TabFields'
@@ -431,6 +432,11 @@ export function TabOverview({
     <>
       <MarketCalendarSource key={day} onChange={setMarket} />
       {body}
+      {/* v0.26.0: F&O is a class of its own, under the holdings and in none of their figures. A day
+          in the past has none: it is worked out as it stands today. */}
+      {data && data.as_of === null && !tab.archived && (
+        <FoCard tabId={tab.id} accounts={accounts} marketOpen={isOpen} />
+      )}
       <PriceSheet open={pricing !== null} onClose={() => setPricing(null)} target={pricing} />
       {data && (
         <CustomizeSheet

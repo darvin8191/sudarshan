@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from guard_world import both
 from test_guard_gate import (  # noqa: F401 - clock: the fake clock fixture
     CE,
     JOIN_S,
@@ -49,7 +50,7 @@ def day(risk_store, monkeypatch):
     fresh.set_state(KillSwitchState())
     monkeypatch.setattr(gate, "GATE", fresh)
     monkeypatch.setenv(flag.ENV, "on")
-    risk_store.save_settings("owner", daily_loss_limit=LIMIT)
+    risk_store.save_settings("owner", **both(daily_loss_limit=LIMIT))
     monkeypatch.setattr(fresh, "_in_session", lambda exchange, at: OPEN["session"])
     OPEN["session"] = True
     told: list[str] = []
@@ -96,7 +97,9 @@ def test_once_locked_an_exit_goes_and_the_lock_holds_whatever_follows(day):
     assert upstox.place(order("SELL"), "token")[2] == "OID0"  # the exit of the CE long
     day.book.rows = [day_row(CE, 0, 1500.0, 0.0)]  # the day recovers: the lock stays
     refused_message(upstox.place(order("BUY", symbol=PE), "token"))
-    day.store.save_settings("owner", daily_loss_limit=None)  # turned off: today stays locked
+    day.store.save_settings(
+        "owner", **both(daily_loss_limit=None)
+    )  # turned off: today stays locked
     refused_message(upstox.place(order("BUY", symbol=PE), "token"))
     OPEN["session"] = False  # after the close: an evening order is refused too
     refused_message(upstox.place(order("BUY", symbol=PE), "token"))
@@ -418,7 +421,7 @@ def test_the_kill_switch_is_said_before_the_daily_limit(day):
 
 def test_without_a_limit_nothing_more_is_read(day):
     """No limit and no lock today: an order costs the gate no read at all."""
-    day.store.save_settings("owner", daily_loss_limit=None)
+    day.store.save_settings("owner", **both(daily_loss_limit=None))
     upstox = broker()
     assert upstox.place(order("BUY", symbol=PE), "token")[2] == "OID0"
     assert day.book.calls == []

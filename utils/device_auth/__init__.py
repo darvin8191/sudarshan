@@ -43,7 +43,7 @@ def device_auth_enabled(*, fresh: bool = False) -> bool:
 
 
 def device_write_enabled() -> bool:
-    """The admin's "Allow devices to trade": on unless turned off; off makes Trading not grantable."""
+    """The admin's "Allow devices to trade": off until turned on; off makes Trading not grantable."""
     return _settings().write_enabled
 
 

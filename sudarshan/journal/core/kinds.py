@@ -53,6 +53,10 @@ PRINCIPALS = {
 }
 #: The largest sealed request each purpose takes (cross-design X9), checked before it is opened.
 SEAL_LIMITS = {"api": 64 * 1024, "delivery": 16 * 1024, "nudge": 4 * 1024, "family": 4 * 1024}
+#: A picture (M14.4) is base64 twice on its way in, in the JSON and in the seal: the one op that
+#: carries one takes this much under the owner's purpose, and every other op stays at 64 KiB.
+PHOTO_SEAL_BYTES = 800 * 1024
+OP_SEAL_LIMITS = {"photo_add": PHOTO_SEAL_BYTES}
 #: The largest answer the API gives: a report's file, base64 inside the envelope (design 7.2).
 ANSWER_MAX_BYTES = 8 * 1024 * 1024
 #: The largest stored file ``report_file`` answers: its base64 (4 bytes for every 3) with 64 KiB
@@ -83,6 +87,15 @@ LIMITS = {
     "claims": 50,
     "beta_days": 60,
     "beta_min_days": 20,
+    # M14.4: pictures on a trade. The phone makes each one smaller before it is sent; the total is
+    # small because every nightly archive holds journal.db, pictures and all (50 archives of 100 MB
+    # are half of the backups' 10 GB).
+    "photos_per_trade": 4,
+    "photo_side": 2_048,
+    "photo_bytes": 400 * 1024,
+    "photos_total_mb": 100,
+    # J2: a group of results with fewer trades than this is marked as too few to go by.
+    "few_trades": 20,
 }
 #: A fill with no placement row after this long came from outside OpenAlgo (design 3.3).
 OUTSIDE_ORDER_WAIT_S = 60
@@ -92,9 +105,11 @@ MODES = ("live", "sandbox")
 ACTIONS = ("BUY", "SELL")
 SIDES = ("long", "short")
 #: ``unmatched``: a position the journal did not see opened (held before its first fill of the
-#: instrument), so its entry and its result are not known here; ``expired``: an open contract
-#: whose own expiry day has passed with no closing fill (an expiry has none). Neither is shown as
-#: a position, priced live, claimed at the feed or counted in a figure (review B1).
+#: instrument), so its entry and its result are not known here until the owner types what it was
+#: opened at; ``expired``: an open contract whose own expiry day has passed with no closing fill
+#: (an expiry has none), its result known once its settlement value is. Neither is shown as a
+#: position, priced live or claimed at the feed, and each is counted in a figure only once it
+#: has a result (review B1, v0.26.0).
 TRIP_STATUSES = ("open", "closed", "orphan", "unmatched", "expired")
 LEG_ROLES = ("entry", "exit")
 #: MIS and I are intraday; NRML, CNC and D are one carry class (Upstox maps D to CNC).
@@ -116,7 +131,14 @@ SURFACES = (
     "unknown",
 )
 EXCURSION_SOURCES = ("recording", "candles", "none")
+#: Where an expiry's settlement value came from: the owner typed it, the official close, or the
+#: last half hour's average of what the server recorded (``core/settle.py``).
+SETTLE_SOURCES = ("owner", "close", "half_hour")
+#: Which value an expiry day's contracts settle on, by the rule of that day.
+SETTLE_BASES = ("close", "half_hour")
 MOODS = ("planned", "calm", "rushed", "fomo", "revenge", "tired")
+#: A picture on a trade: one from the owner's phone, or SUDARSHAN's own chart as he saw it.
+PHOTO_KINDS = ("photo", "chart")
 TAG_KINDS = ("mistake", "label")
 TAG_COLOURS = ("brand", "gold", "info", "neutral", "loss")
 REPORT_KINDS = ("brief", "eod", "weekly", "monthly", "fy", "records")
@@ -173,6 +195,9 @@ OP_NAMES = (
     "trips",
     "trip_get",
     "trip_update",
+    "photo_add",
+    "photo_get",
+    "photo_remove",
     "tags_list",
     "tag_create",
     "tag_update",
@@ -197,7 +222,9 @@ OP_NAMES = (
     "nudge",
 )
 #: Classes of op and what the bridge lets through a minute (design 7.3).
-LIMITS_PER_MIN = {"read": 120, "write": 60, "download": 20, "reconcile": 2}
+LIMITS_PER_MIN = {
+    "read": 120, "write": 60, "download": 20, "reconcile": 2, "upload": 20, "picture": 120,
+}  # fmt: skip
 
 PRIMITIVES = ("string", "int", "number", "bool")
 ENUMS = {
@@ -210,7 +237,10 @@ ENUMS = {
     "FillSource": FILL_SOURCES,
     "Surface": SURFACES,
     "ExcursionSource": EXCURSION_SOURCES,
+    "SettleSource": SETTLE_SOURCES,
+    "SettleBasis": SETTLE_BASES,
     "Mood": MOODS,
+    "PhotoKind": PHOTO_KINDS,
     "TagKind": TAG_KINDS,
     "TagColour": TAG_COLOURS,
     "ReportKind": REPORT_KINDS,
@@ -241,7 +271,13 @@ RECORDS = {
     "own_expiry_day:bool, index_expiry_day:bool, risk_paise:int|null, mae_paise:int|null, "
     "mfe_paise:int|null, mae_ms:int|null, mfe_ms:int|null, excursion_source:ExcursionSource, "
     "excursion_note:string|null, version:int, charges_modelled:bool, "
-    "charges_actual_basis:ChargeBasis|null",
+    "charges_actual_basis:ChargeBasis|null, "
+    # Units held before the journal's first fill of it, and the owner's own entry for them.
+    "held_qty:int, own_open_u:int|null, own_open_day:int|null, "
+    # The day its contract ended at expiry with units left, what a unit was worth then (from the
+    # underlying's settlement value), where that value came from and whether it is an estimate.
+    "expired_day:int|null, settle_u:int|null, settle_level_u:int|null, "
+    "settle_source:SettleSource|null, settle_estimated:bool",
     "TripNote": "round_trip_id:int, notes:string, mistakes:int[], checklist:string, "
     "mood:Mood|null, version:int",
     "Tag": "id:int, kind:TagKind, name:string, colour:TagColour, archived:bool, version:int",
@@ -315,7 +351,7 @@ RECORDS = {
     "turnover_paise:int, day:int, rate_card:RateCard, left_out:string[]",
     "Analytics": "metrics:Metrics, hold:HoldBucketRow[], calendar:Calendar, equity:Equity, "
     "heat:HeatCell[], by_strategy:BlockRow[], by_tag:BlockRow[], by_playbook:BlockRow[], "
-    "expiry:ExpirySplit, beta:Beta|null",
+    "expiry:ExpirySplit, beta:Beta|null, by_regime:RegimeSplit|null",
     # ``period_key``: 20261109 for a day, 2026W45 a week, 202610 a month, FY2627 a year;
     # ``reason``: why the last delivery did not send it whole, in the owner's words.
     "Report": "id:int, kind:ReportKind, period_key:string, built_ms:int, status:ReportStatus, "
@@ -358,6 +394,14 @@ RECORDS = {
     # The levels the owner typed (null: not set), and which of them have spoken today.
     "DayLevels": "loss_paise:int|null, profit_paise:int|null, giveback_pct:int|null, "
     "giveback_floor_paise:int|null, version:int, spoken:LevelName[]",
+    # What a trade held to expiry settles on, for its sheet: ``left_qty`` the units that ended
+    # there, ``server_u`` the value the server has (an estimate when ``server_estimated``),
+    # ``owner_u`` the owner's own, ``others`` how many other trades the value serves,
+    # ``exercise_paise`` the estimate of what the exercise is charged, ``delivery`` whether the
+    # contract is a stock's, which settles by delivery of the shares.
+    "Settlement": "underlying:string, day:int, basis:SettleBasis, left_qty:int, "
+    "server_u:int|null, server_estimated:bool, owner_u:int|null, others:int, "
+    "exercise_paise:int|null, delivery:bool",
     "State": "enabled:bool, fills_today:int, open_trips:int, last_reconcile_ms:int|null, "
     "limits:Limits",
     "Limits": ", ".join(f"{k}:int" for k in LIMITS),
@@ -370,6 +414,19 @@ RECORDS = {
     "OrderRef": "order_id:string, strategy:string|null, surface:Surface, pricetype:string|null, "
     "placed_ms:int|null, rtt_ms:int|null, total_latency_ms:int|null",
 }
+# TRINETRA's regime at a trade's entry (J1): the index it was read for, and, when a fresh reading
+# stood then (``known``), its label in TRINETRA's own words, its bias (bull, bear or neutral) and
+# its confidence as "0.71". Null in ``TripDetail`` while the TRINETRA view is switched off.
+RECORDS["TripContext"] = (
+    "instrument:string, known:bool, label:string|null, bias:string|null, confidence:string|null"
+)
+# The results by that regime (J2): the largest group first, the trades with no reading counted
+# apart, and the count under which a group says little. Null while the view is switched off.
+RECORDS["RegimeSplit"] = "rows:BlockRow[], without:int, few:int"
+# A picture on a trade (M14.4), without its bytes: the page shows it from the bridge's own address.
+RECORDS["Photo"] = "id:int, kind:PhotoKind, width:int, height:int, bytes:int, created_ms:int"
+# The picture itself, checked against its digest by the bridge before a byte is sent on.
+RECORDS["PhotoFile"] = "id:int, file_mime:string, file_sha256:string, file_b64:string"
 #: ``trip_get``'s answer: the trip, its legs, the owner's note and its orders' references.
 # A row of the trades list: the trip and its mistake tags (the ids of its note's ``mistakes``).
 RECORDS["TripRow"] = RECORDS["Trip"] + ", mistakes:int[]"
@@ -386,7 +443,8 @@ RECORDS["TripFill"] = RECORDS["Fill"] + ", trip_qty:int"
 RECORDS["TripDetail"] = RECORDS["Trip"] + (
     ", legs:TripLeg[], fills:TripFill[], note:TripNote|null, excursion:Excursion|null, "
     "charges:ChargeEstimate|null, latency_ms:int|null, orders:OrderRef[], "
-    "charges_actual:ChargeActual|null, charges_note?:string|null"
+    "charges_actual:ChargeActual|null, charges_note?:string|null, settlement:Settlement|null, "
+    "photos:Photo[], context:TripContext|null"
 )
 
 
@@ -471,9 +529,15 @@ OPS = (
         "write",
         "id:int, version:int, strategy_override?:string|null, setup_id?:int|null, "
         "risk_paise?:int|null, notes?:string, mistakes?:int[], checklist?:string, "
-        "mood?:Mood|null",
+        "mood?:Mood|null, own_open_u?:int|null, own_open_day?:int|null, settle_level_u?:int|null",
         "Done",
     ),
+    # M14.4: pictures on a trade. ``photo_add``'s id is the trade's; the other two take the
+    # picture's own. The bridge answers ``photo_get`` with the picture itself.
+    OpSpec("photo_add", "POST", "/trips/<id>/photos", "upload",
+           "id:int, kind:PhotoKind, image_b64:string, request_id?:string", "Photo"),
+    OpSpec("photo_get", "GET", "/photos/<id>", "picture", "id:int", "PhotoFile"),
+    OpSpec("photo_remove", "DELETE", "/photos/<id>", "write", "id:int", "Done"),
     OpSpec("tags_list", "GET", "/tags", "read", "", "Tag[]"),
     OpSpec("tag_create", "POST", "/tags", "write", "kind:TagKind, name:string, "
            "colour?:TagColour, request_id?:string", "Done"),

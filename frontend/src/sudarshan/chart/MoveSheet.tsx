@@ -10,6 +10,7 @@
  * does.
  */
 import { cn } from '@/lib/utils'
+import { describe } from '@/sudarshan/books/cards/format'
 import {
   ACTION,
   ActionWords,
@@ -18,7 +19,6 @@ import {
   WarningLine,
 } from '@/sudarshan/books/cards/parts'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe } from '@/sudarshan/watchlist/rows'
 import type { MoveAsk } from './useLineDrag'
 
 export function MoveSheet({

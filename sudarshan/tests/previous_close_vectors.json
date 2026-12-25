@@ -1,0 +1,472 @@
+{
+  "about": "What the price feed's previous close names (`frames`: the session it is the base of, and `close_of`, the trading day whose close it is), run by sudarshan/journal/periods.py cp_close and frontend/src/sudarshan/live/sessionBase.ts; and the change a row shows from it through a day (`days`), run by the phone. Times are epoch milliseconds; every price is invented; December 2026, Monday the 14th to Monday the 21st, no holiday.",
+  "frames": [
+    {
+      "name": "in the session it is the close of the trading day before",
+      "at": 1797481800000,
+      "traded_at": 1797481798000,
+      "level": 25920.4,
+      "prev_close": 25840.0,
+      "open": true,
+      "session": "2026-12-17",
+      "close_of": "2026-12-16"
+    },
+    {
+      "name": "on a Monday it is Friday's close",
+      "at": 1797827400000,
+      "traded_at": 1797827398000,
+      "level": 26010.0,
+      "prev_close": 25931.5,
+      "open": true,
+      "session": "2026-12-21",
+      "close_of": "2026-12-18"
+    },
+    {
+      "name": "in the session a price standing on it is a true 0.00%",
+      "at": 1797485400000,
+      "traded_at": 1797485280000,
+      "level": 412.5,
+      "prev_close": 412.5,
+      "open": true,
+      "session": "2026-12-17",
+      "close_of": "2026-12-16"
+    },
+    {
+      "name": "a share that has not traded today: the open market's field is today's base",
+      "at": 1797485400000,
+      "traded_at": 1797414600000,
+      "level": 88.1,
+      "prev_close": 88.25,
+      "open": true,
+      "session": "2026-12-17",
+      "close_of": null,
+      "note": "The trade is Wednesday's, so its own day cannot tell; Python's rule names the day before the trade."
+    },
+    {
+      "name": "after the close, not moved on yet: still the close before the session",
+      "at": 1797502320000,
+      "traded_at": 1797502260000,
+      "level": 25931.5,
+      "prev_close": 25840.0,
+      "open": false,
+      "session": "2026-12-17",
+      "close_of": "2026-12-16"
+    },
+    {
+      "name": "after the close, moved on to the session's own close: it says nothing",
+      "at": 1797502800000,
+      "traded_at": 1797502489000,
+      "level": 13.42,
+      "prev_close": 13.42,
+      "open": false,
+      "session": null,
+      "close_of": null
+    },
+    {
+      "name": "the next morning before 09:00 it is still the close before that session",
+      "at": 1797564000000,
+      "traded_at": 1797502489000,
+      "level": 25931.5,
+      "prev_close": 25840.0,
+      "open": false,
+      "session": "2026-12-17",
+      "close_of": "2026-12-16"
+    },
+    {
+      "name": "on a weekend too",
+      "at": 1797658200000,
+      "traded_at": 1797588889000,
+      "level": 25990.0,
+      "prev_close": 25931.5,
+      "open": false,
+      "session": "2026-12-18",
+      "close_of": "2026-12-17"
+    },
+    {
+      "name": "in the pre-open, a price of that morning: yesterday's close",
+      "at": 1797564900000,
+      "traded_at": 1797564898000,
+      "level": 25960.0,
+      "prev_close": 25931.5,
+      "open": false,
+      "session": "2026-12-18",
+      "close_of": "2026-12-17"
+    },
+    {
+      "name": "in the pre-open, a price of that morning standing on it: a true 0.00%",
+      "at": 1797565140000,
+      "traded_at": 1797565080000,
+      "level": 412.5,
+      "prev_close": 412.5,
+      "open": false,
+      "session": "2026-12-18",
+      "close_of": "2026-12-17"
+    },
+    {
+      "name": "in the pre-open the field has moved on and the price has not: it says nothing",
+      "at": 1797564900000,
+      "traded_at": 1797501598000,
+      "level": 88.1,
+      "prev_close": 88.25,
+      "open": false,
+      "session": null,
+      "close_of": null
+    },
+    {
+      "name": "INDIA VIX in the pre-open: the field is its own last value",
+      "at": 1797564900000,
+      "traded_at": 1797502489000,
+      "level": 13.42,
+      "prev_close": 13.42,
+      "open": false,
+      "session": null,
+      "close_of": null
+    },
+    {
+      "name": "a quote read while the exchange trades",
+      "at": 1797481800000,
+      "traded_at": null,
+      "level": 25920.4,
+      "prev_close": 25840.0,
+      "open": true,
+      "session": "2026-12-17",
+      "close_of": null,
+      "note": "A quote carries no trade time."
+    },
+    {
+      "name": "a quote read after the close names no session",
+      "at": 1797510600000,
+      "traded_at": null,
+      "level": 25931.5,
+      "prev_close": 25840.0,
+      "open": false,
+      "session": null,
+      "close_of": null
+    },
+    {
+      "name": "a quote after the close carries 0",
+      "at": 1797510600000,
+      "traded_at": null,
+      "level": 25931.5,
+      "prev_close": 0,
+      "open": false,
+      "session": null,
+      "close_of": null
+    },
+    {
+      "name": "no previous close at all",
+      "at": 1797481800000,
+      "traded_at": 1797481798000,
+      "level": 25920.4,
+      "prev_close": null,
+      "open": true,
+      "session": null,
+      "close_of": null
+    },
+    {
+      "name": "hours not known yet: taken for the trade's own session",
+      "at": 1797481800000,
+      "traded_at": 1797481798000,
+      "level": 25920.4,
+      "prev_close": 25840.0,
+      "open": null,
+      "session": "2026-12-17",
+      "close_of": "2026-12-16"
+    },
+    {
+      "name": "hours not known yet and the price stands on it: it says nothing yet",
+      "at": 1797481800000,
+      "traded_at": 1797481798000,
+      "level": 25840.0,
+      "prev_close": 25840.0,
+      "open": null,
+      "session": null,
+      "close_of": null
+    }
+  ],
+  "days": [
+    {
+      "name": "a share followed through the day keeps its change after the close, overnight and until it trades again",
+      "symbol": "SBIN",
+      "exchange": "NSE",
+      "steps": [
+        {
+          "at": 1797501540000,
+          "open": true,
+          "traded_at": 1797501539000,
+          "level": 824.0,
+          "prev_close": 800.0,
+          "change_percent": 3.0,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797502800000,
+          "open": false,
+          "traded_at": 1797502489000,
+          "level": 824.0,
+          "prev_close": 824.0,
+          "change_percent": 3.0,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797517800000,
+          "open": false,
+          "traded_at": 1797502489000,
+          "level": 824.0,
+          "prev_close": 0,
+          "change_percent": 3.0,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797564000000,
+          "open": false,
+          "traded_at": 1797502489000,
+          "level": 824.0,
+          "prev_close": 824.0,
+          "change_percent": 3.0,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797564900000,
+          "open": false,
+          "traded_at": 1797502489000,
+          "level": 824.0,
+          "prev_close": 824.0,
+          "change_percent": 3.0,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797565140000,
+          "open": false,
+          "traded_at": 1797565080000,
+          "level": 836.36,
+          "prev_close": 824.0,
+          "change_percent": 1.5,
+          "session": "2026-12-18",
+          "ask": false
+        },
+        {
+          "at": 1797565560000,
+          "open": true,
+          "traded_at": 1797565559000,
+          "level": 828.12,
+          "prev_close": 824.0,
+          "change_percent": 0.5,
+          "session": "2026-12-18",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "a share first seen after the close, the field moved on to its official close: no change until the candles settle it",
+      "symbol": "TCS",
+      "exchange": "NSE",
+      "steps": [
+        {
+          "at": 1797517800000,
+          "open": false,
+          "traded_at": 1797501598000,
+          "level": 3500.0,
+          "prev_close": 3500.0,
+          "change_percent": null,
+          "session": "2026-12-17",
+          "ask": true
+        },
+        {
+          "candles": [
+            [
+              "2026-12-15",
+              3300.0
+            ],
+            [
+              "2026-12-16",
+              3400.0
+            ]
+          ]
+        },
+        {
+          "at": 1797517860000,
+          "open": false,
+          "traded_at": 1797501598000,
+          "level": 3500.0,
+          "prev_close": 3500.0,
+          "change_percent": 2.9412,
+          "session": "2026-12-17",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "the official close of a share outside F&O is not its last trade: a small wrong change is settled by the candles",
+      "symbol": "SMALLCO",
+      "exchange": "NSE",
+      "steps": [
+        {
+          "at": 1797517800000,
+          "open": false,
+          "traded_at": 1797501598000,
+          "level": 101.0,
+          "prev_close": 101.2,
+          "change_percent": -0.1976,
+          "session": "2026-12-17",
+          "ask": true
+        },
+        {
+          "candles": [
+            [
+              "2026-12-16",
+              98.0
+            ]
+          ]
+        },
+        {
+          "at": 1797517860000,
+          "open": false,
+          "traded_at": 1797501598000,
+          "level": 101.0,
+          "prev_close": 101.2,
+          "change_percent": 3.0612,
+          "session": "2026-12-17",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "a share with no trade today: 0.00% in the session, and after it",
+      "symbol": "QUIETCO",
+      "exchange": "NSE",
+      "steps": [
+        {
+          "at": 1797414600000,
+          "open": true,
+          "traded_at": 1797414540000,
+          "level": 55.0,
+          "prev_close": 50.0,
+          "change_percent": 10.0,
+          "session": "2026-12-16",
+          "ask": false
+        },
+        {
+          "at": 1797485400000,
+          "open": true,
+          "traded_at": 1797414540000,
+          "level": 55.0,
+          "prev_close": 55.0,
+          "change_percent": 0.0,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797517800000,
+          "open": false,
+          "traded_at": 1797414540000,
+          "level": 55.0,
+          "prev_close": 55.0,
+          "change_percent": 0.0,
+          "session": "2026-12-17",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "the field moving on to the price before the session's end never replaces the base",
+      "symbol": "INDIAVIX",
+      "exchange": "NSE_INDEX",
+      "steps": [
+        {
+          "at": 1797501000000,
+          "open": true,
+          "traded_at": 1797500999000,
+          "level": 13.5,
+          "prev_close": 13.0,
+          "change_percent": 3.8462,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797501540000,
+          "open": true,
+          "traded_at": 1797501539000,
+          "level": 13.42,
+          "prev_close": 13.42,
+          "change_percent": 3.2308,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797502560000,
+          "open": false,
+          "traded_at": 1797502489000,
+          "level": 13.42,
+          "prev_close": 13.42,
+          "change_percent": 3.2308,
+          "session": "2026-12-17",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "a corrected field in the session is taken",
+      "symbol": "INFY",
+      "exchange": "NSE",
+      "steps": [
+        {
+          "at": 1797479105000,
+          "open": true,
+          "traded_at": 1797479104000,
+          "level": 1530.0,
+          "prev_close": 1490.0,
+          "change_percent": 2.6846,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797479160000,
+          "open": true,
+          "traded_at": 1797479159000,
+          "level": 1530.0,
+          "prev_close": 1500.0,
+          "change_percent": 2.0,
+          "session": "2026-12-17",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "a quote alone while the exchange trades, then its frame",
+      "symbol": "WIPRO",
+      "exchange": "NSE",
+      "steps": [
+        {
+          "at": 1797481800000,
+          "open": true,
+          "traded_at": null,
+          "level": null,
+          "prev_close": null,
+          "change_percent": 1.0,
+          "session": "2026-12-17",
+          "ask": false,
+          "quote": {
+            "ltp": 252.5,
+            "prev_close": 250.0
+          }
+        },
+        {
+          "at": 1797481860000,
+          "open": true,
+          "traded_at": 1797481859000,
+          "level": 255.0,
+          "prev_close": 250.0,
+          "change_percent": 2.0,
+          "session": "2026-12-17",
+          "ask": false
+        }
+      ]
+    }
+  ]
+}

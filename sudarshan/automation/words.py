@@ -10,12 +10,18 @@ from __future__ import annotations
 
 import re
 
+from . import chart as charts
+from . import hours, rules
 from . import model as m
 
 _MONTHS = {
     "JAN": "Jan", "FEB": "Feb", "MAR": "Mar", "APR": "Apr", "MAY": "May", "JUN": "Jun",
     "JUL": "Jul", "AUG": "Aug", "SEP": "Sep", "OCT": "Oct", "NOV": "Nov", "DEC": "Dec",
 }  # fmt: skip
+_MONTH_NAMES = (
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December",
+)  # fmt: skip
 _CONTRACT = re.compile(r"([A-Z0-9&-]+?)(\d{2})([A-Z]{3})(\d{2})(?:FUT|(\d+(?:\.\d+)?)(CE|PE))")
 _INDIA_S = 19_800  # +5:30
 _SIDE = {1: "long", -1: "short", 0: "flat"}
@@ -92,9 +98,147 @@ def trades(strategy: m.Strategy) -> str:
         what = (
             contract_name(strategy.underlying) if strategy.kind == m.SAME else strategy.underlying
         )
-        if strategy.kind == m.SAME and strategy.chart:
-            what = strategy.chart.split(":", 1)[1]
+        named = charts.read(strategy.chart) if strategy.kind == m.SAME else None
+        if named is not None and named.month:
+            what = f"{strategy.underlying} future, {_month_year(named.month)}"
+        elif named is not None:
+            what = named.ticker
     return f"{what} · {product_name(strategy.product)} · {size}"
+
+
+# ---- the market's hours (hours.py) ---------------------------------------------------------------
+
+#: Each exchange as the dashboard's market hours name it.
+EXCHANGES = {
+    "NSE": "NSE cash",
+    "BSE": "BSE cash",
+    "NFO": "NSE F&O",
+    "BFO": "BSE F&O",
+    "MCX": "MCX",
+}
+
+
+def moment(at_ms: int, now_ms: int) -> str:
+    """A moment as a trader says it: ``09:15`` today, ``09:15 on Thu 24 Dec`` on another day."""
+    at = hours.india(at_ms)
+    if at.date() == hours.india(now_ms).date():
+        return f"{at:%H:%M}"
+    return f"{at:%H:%M} on {at:%a} {at.day} {at:%b}"
+
+
+def shut(session: hours.Session) -> str:
+    """Why the exchange is closed and when it opens: ``NSE F&O closed at 15:45 and opens at 09:15
+    on Thu 24 Dec``."""
+    who = EXCHANGES.get(session.exchange, session.exchange)
+    then = ""
+    if session.next_open_ms is not None:
+        then = f"opens at {moment(session.next_open_ms, session.at_ms)}"
+    if session.ended:
+        why = f"closed at {moment(session.closes_ms, session.at_ms)}"
+    elif session.opens_ms is not None:  # before today's open
+        return f"{who} {then}"
+    else:
+        day = _plain(session.holiday) or f"{hours.india(session.at_ms):%A}"
+        why = f"is closed today ({day})"
+    return f"{who} {why} and {then}" if then else f"{who} {why}"
+
+
+def market_closed(name: str, target: int, session: hours.Session, fired_s: int,
+                  symbol: str | None = None, side_: str | None = None, points: int = 0,
+                  intraday: bool = False, scaled: bool = False) -> str:  # fmt: skip
+    """An alert that came while its exchange was closed. Nothing was sent, and nothing is sent
+    later: what the owner has to do himself is said.
+
+    ``symbol`` and ``side_`` are what the strategy holds (none: nothing); ``points`` is the way that
+    position points on the chart (+1 long, -1 short; an option strategy's put is short)."""
+    came = f"{'an' if target == 0 else 'a'} {_what(target)} alert"
+    if session.ended and session.opens_ms <= fired_s * 1000 < session.closes_ms:
+        # Fired inside the session and here after it: the two times say how close it was.
+        came += (
+            f" fired at {clock(fired_s)} came at {clock(session.at_ms // 1000)}, after the close,"
+        )
+    else:
+        came += " came while the market was closed"
+    first, when = f"{name}: {came} and was not sent.", f"{shut(session)}."
+    then = "then" if session.next_open_ms is not None else "when it opens"
+    if symbol is None:
+        return f"{first} {when} Enter by hand {then} if you still want it."
+    held = contract_name(symbol)
+    if points == (target > 0) - (target < 0):
+        more = (
+            f" The chart's size may have changed: check it in Positions {then}." if scaled else ""
+        )  # with a fixed size the position is already what the chart says
+        return f"{first} {when} {name} already holds {side_} {held}.{more}"
+    if intraday and session.ended:
+        return (
+            f"{first} {when} {held} was intraday, and intraday positions are closed before the "
+            "session ends. Check Positions: if it is still open, close it there."
+        )
+    if target == 0:
+        return (
+            f"{first} {name} still holds {side_} {held}. {when} Close it yourself in Positions "
+            f"{then}: SUDARSHAN does not send this exit later."
+        )
+    return (
+        f"{first} The chart says {side(target)} and {name} still holds {side_} {held}. {when} Set "
+        f"the position by hand {then}: SUDARSHAN does not send this alert later."
+    )
+
+
+def later_ones() -> str:
+    """Said on Telegram with the first entry refused while the market is closed."""
+    return "Other entry alerts until it opens are only in the Log."
+
+
+def hours_unread(
+    name: str, target: int, symbol: str | None = None, side_: str | None = None
+) -> str:
+    """The market's hours could not be read: an order that opens, adds or reverses is not sent on
+    a guess. An exit is: a closed market refuses it, and that is said."""
+    said = (
+        f"{name}: the market's hours could not be read, so its {_what(target)} alert was not sent."
+    )
+    if symbol is None:
+        return f"{said} Enter by hand if the market is open and you still want it."
+    return (
+        f"{said} {name} still holds {side_} {contract_name(symbol)}. Set the position by hand if "
+        "the market is open."
+    )
+
+
+def not_now(session: hours.Session) -> str:
+    """The Check sheet's line while the exchange is closed. What the pasted alert would do is
+    said as in market hours."""
+    return f"{shut(session)}. An alert that comes before that is not sent."
+
+
+def unsent(name: str, target: int, at_ms: int, now_ms: int, symbol: str, side_: str,
+           intraday: bool = False) -> str:  # fmt: skip
+    """The card's line while a position stands that the chart no longer has."""
+    what = f"{'An' if target == 0 else 'A'} {_what(target)} alert"
+    first = f"{what} came at {moment(at_ms, now_ms)} while the market was closed and was not sent."
+    held = contract_name(symbol)
+    if intraday:
+        return (
+            f"{first} {held} was intraday, and intraday positions are closed before the session "
+            "ends. If it is still open, close it in Positions."
+        )
+    do = "Close it yourself in Positions" if target == 0 else "Set it by hand in Positions"
+    return f"{first} {name} still holds {side_} {held}. {do}."
+
+
+def unsent_short(target: int) -> str:
+    """The same, in ``/auto``'s one line for a strategy."""
+    article = "an" if target == 0 else "a"
+    return (
+        f"{article} {_what(target)} alert came while the market was closed and was not sent: "
+        "check Positions"
+    )
+
+
+def _plain(text: str) -> str:
+    """The calendar's own name for a day, as one short line."""
+    return " ".join(re.sub(r"[^\w ,.'()/&-]|_", " ", str(text or "")).split())[:60]
 
 
 # ---- one alert's verdict ------------------------------------------------------------------------
@@ -192,7 +336,44 @@ def delayed_chart(name: str) -> str:
     )
 
 
+def _unread(chart: str) -> tuple[str, str]:
+    """Why a chart's name is not read, and what to choose in its place."""
+    named = charts.read(chart)
+    if named is not None and named.form == charts.OPTION:
+        return (
+            f"SUDARSHAN cannot read the chart name of a BSE option yet ({chart}).",
+            "Choose An option as what the strategy trades, and name its index, such as SENSEX, and "
+            "BFO: a long alert then buys a call and a short one a put.",
+        )
+    return (
+        f"SUDARSHAN cannot tell whose future {chart} is, because BSE's charts name a share by a "
+        "code.",
+        "Choose A future as what the strategy trades, and name the share, such as RELIANCE, and "
+        "BFO.",
+    )
+
+
+def unread_chart(chart: str) -> str:
+    """The refusal to save a strategy on a chart whose name is not read."""
+    return " ".join(_unread(chart))
+
+
+def _month_year(month: str) -> str:
+    """``2026-12`` as ``December 2026``."""
+    return f"{_MONTH_NAMES[int(month[5:]) - 1]} {month[:4]}"
+
+
+def _months_future(chart: str) -> tuple[str, str]:
+    """A dated chart's contract as a trader says it, and the chart that moves on by itself:
+    ``NSE:NIFTYZ2026`` is ``the December 2026 future of NIFTY`` and ``NSE:NIFTY1!``."""
+    named = charts.read(chart)
+    if named is None or named.month is None:
+        return f"the future {chart}", "that ends in 1!"
+    return f"the {_month_year(named.month)} future of {named.name}", named.follows
+
+
 def not_mapped(name: str, reason: str, what: str = "") -> str:
+    future, follows = _months_future(what)
     said = {
         "unknown": (
             f"TradingView sent {what}, which SUDARSHAN cannot match to a contract. Nothing was "
@@ -205,7 +386,10 @@ def not_mapped(name: str, reason: str, what: str = "") -> str:
         "not_listed": (
             f"{contract_name(what)} is not in today's contract list yet. Nothing was sent."
         ),
-        "no_expiry": (f"no open {what} future is in today's contract list. Nothing was sent."),
+        "no_expiry": (
+            f"no open {what} future is in today's contract list. Nothing was sent. Check the name "
+            f"in the strategy, and that {what} still has futures."
+        ),
         "no_option_expiry": (
             f"no open {what} option expiry is in today's contract list. Nothing was sent."
         ),
@@ -226,9 +410,19 @@ def not_mapped(name: str, reason: str, what: str = "") -> str:
             f"{what} is an index and cannot be traded itself. Nothing was sent. Open the strategy "
             "and choose its future as what it trades."
         ),
-        "unchecked": (
-            f"TradingView sent {what}, a future whose name SUDARSHAN has not checked yet. Nothing "
-            "was sent. Open the strategy and name the underlying whose future it trades."
+        "unread": " Nothing was sent. Open the strategy. ".join(_unread(what)),
+        "expired": (
+            f"{future} has stopped trading. Nothing was sent. Put the alert on the chart {follows}, "
+            "which moves to the next month by itself, and write that chart in the strategy."
+        ),
+        "not_yet": (
+            f"{future} is not in today's contract list yet. Nothing was sent. Until it is, put the "
+            f"alert on the chart {follows} and write that chart in the strategy."
+        ),
+        "last_day": (
+            f"{future} stops trading today, and a carry position is not opened in it on its last "
+            f"day. Nothing was sent. Put the alert on the chart {follows} and write that chart in "
+            "the strategy: from the expiry day on it trades the next month's future."
         ),
     }
     return f"{name}: {said.get(reason, said['unknown'])}"
@@ -466,6 +660,137 @@ def day_closed(symbol: str, yesterday: bool) -> str:
     )
 
 
+# ---- the step before Live (readiness.py) ---------------------------------------------------------
+
+#: Why alerts sent nothing, for "2 came late": after a count.
+_REFUSED = {
+    "late": "came late",
+    "market_closed": "came while the market was closed",
+    "out_of_order": "came after a newer one",
+    "not_mapped": "named no contract that could be traded",
+    "not_sized": "gave no size that could be traded",
+    "mode_refused": "met a mode of the app that automation does not use",
+    "capped": "came after the day's most alerts",
+    "order_refused": "had their order refused",
+    "bad_message": "could not be read",
+}
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def ready_days(days: int, option: bool = False) -> str:
+    said = f"It sent orders on {_count(days, 'market day', 'market days')}"
+    if days >= rules.SOUND_DAYS:
+        return f"{said}."
+    more = f"Let it run there for {rules.SOUND_DAYS} or more"
+    more += ", an expiry day among them." if option else "."
+    if days == 0:
+        return f"It has sent no order in the Sandbox yet. {more}"
+    return f"{said} so far. {more}"
+
+
+def ready_exits(exits: int) -> str:
+    if exits:
+        return f"Its exit alert works: {_count(exits, 'exit', 'exits')} sent."
+    return (
+        "No exit alert of it has closed a position yet. See one work first: an exit that does not "
+        "come leaves a real position open."
+    )
+
+
+def ready_refused(refusals: dict[str, int]) -> str:
+    """``refusals``: how many alerts sent nothing, by the reason's key."""
+    if not refusals:
+        return "No alert was refused."
+    total = sum(refusals.values())
+    parts = [f"{count} {_REFUSED[key]}" for key, count in refusals.items()]
+    return f"{_count(total, 'alert', 'alerts')} sent nothing: {', '.join(parts)}. Read each in the Log."
+
+
+def ready_not_confirmed(count: int) -> str:
+    which, became = ("order was", "it") if count == 1 else ("orders were", "them")
+    return f"{count} {which} not confirmed. See in the Log what became of {became}."
+
+
+def ready_guard(guarded: bool) -> str:
+    if guarded:
+        return "The risk guard covers Live orders: your limits and the kill switch apply to it."
+    return (
+        "The risk guard does not cover Live orders yet, so no daily loss limit would stop this "
+        "strategy. Live waits for it."
+    )
+
+
+READY_KILL_SWITCH = (
+    "The kill switch is on. While it is, only exits go. Turn it off on the Risk page first."
+)
+READY_ANALYZE = (
+    "The app is in Analyze mode. While it is, a Live strategy's entries are not sent; its exits go "
+    "to Upstox."
+)
+READY_SEMI_AUTO = (
+    "Order mode is Semi-Auto, which automation does not use: every alert of it would be refused. "
+    "Set order mode to Auto."
+)
+READY_MODE_UNREAD = (
+    "The app could not read its order mode (Auto or Semi-Auto) just now, and every alert is "
+    "refused until it can. Open the Action Center page and choose Auto there, then read this "
+    "again."
+)
+
+
+def live_orders(strategy: m.Strategy, symbol: str | None, lot: int | None) -> list[str]:
+    """What a strategy's orders are in Live: the size, the contract, the product. ``symbol`` and
+    ``lot`` are the contract an entry takes today and its lot size, when they are known."""
+    product = {"MIS": "Intraday (MIS)", "NRML": "Carry (NRML)", "CNC": "Delivery (CNC)"}.get(
+        strategy.product, strategy.product
+    )
+    how = f"{product}, at the market price"
+    if strategy.kind == m.OPTION:
+        size = _count(strategy.lots or 0, "lot", "lots")
+        units = f" ({strategy.lots * lot})" if lot and strategy.lots else ""
+        return [
+            f"Each entry buys {size}{units} of a {strategy.underlying} option, {how}: a call for a "
+            "long alert, a put for a short one. It never sells an option to open."
+        ]
+    what = contract_name(symbol) if symbol else trades(strategy).split(" · ")[0]
+    in_lots = strategy.exchange in ("NFO", "BFO")
+    if strategy.size_mode == m.SCALED:
+        most = strategy.max_lots or 0
+        cap = _count(most, "lot", "lots") if in_lots else _count(most, "share", "shares")
+        units = f" ({most * lot})" if in_lots and lot else ""
+        return [
+            f"Each order is the chart's size times {strategy.multiplier:g}, at most {cap}{units} of "
+            f"{what}, {how}."
+        ]
+    if in_lots:
+        quantity = strategy.lots * lot if lot and strategy.lots else None
+        units = f" ({quantity})" if quantity else ""
+        said = [
+            f"Each entry is {_count(strategy.lots or 0, 'lot', 'lots')}{units} of {what}, {how}."
+        ]
+    else:
+        quantity = strategy.quantity
+        said = [f"Each entry is {_count(quantity or 0, 'share', 'shares')} of {what}, {how}."]
+    if strategy.direction == m.BOTH and quantity:
+        said.append(
+            f"An alert that turns it the other way sends {2 * quantity} in one order: {quantity} "
+            f"to close and {quantity} to open."
+        )
+    return said
+
+
+def live_next(name: str, state: str) -> str:
+    """What setting it to Live changes at once."""
+    if state == m.STOPPED:
+        return f"{name} is Stopped: nothing goes to Upstox until you start it, with your phrase."
+    if state == m.EXITS_ONLY:
+        return f"{name} is Stopped for new entries: nothing is bought or sold until you start it."
+    return f"{name} is Active: its next alert in market hours goes to Upstox, with real money."
+
+
 def _service(said: str) -> str:
     """The order service's own sentence, passed on; never a code or a brace."""
     text = " ".join(str(said or "").split())[:300]
@@ -490,6 +815,95 @@ def mode_changed(name: str, mode: str, surface: str) -> str:
 
 def new_link(name: str, surface: str) -> str:
     return f"{name} has a new alert link. The old one no longer works. Changed from {surface}."
+
+
+def deleted(name: str) -> str:
+    return (
+        f"{name} is deleted. Its alert link no longer works, so remove its alert in TradingView "
+        "too. Its log is kept."
+    )
+
+
+def delete_holds(name: str, symbol: str, side_: str, mode: str) -> str:
+    """Why a strategy with an open position stays: no alert would ever close it."""
+    where = "at Upstox" if mode == m.LIVE else "in the Sandbox"
+    return (
+        f"{name} was not deleted: it holds {contract_name(symbol)} {side_} {where}, and with "
+        f"{name} gone no alert would close it. Close it in Positions first."
+    )
+
+
+def delete_unread(name: str) -> str:
+    return (
+        f"{name} was not deleted: whether its position is closed could not be read just now. Look "
+        "at Positions, and try again in a minute."
+    )
+
+
+def delete_working(name: str, symbol: str) -> str:
+    """An order of today has not filled: a fill after the delete is a position nobody closes."""
+    return (
+        f"{name} was not deleted: its order for {contract_name(symbol)} is still open and could "
+        f"fill, and with {name} gone no alert would close that position. Cancel it in Orders first."
+    )
+
+
+def delete_unsure(name: str, symbol: str) -> str:
+    return (
+        f"{name} was not deleted: whether its order for {contract_name(symbol)} today can still "
+        "fill could not be read. Check Orders and Positions, then try again. From tomorrow it can "
+        "be deleted: an order ends with its day."
+    )
+
+
+def name_deleted_today(name: str) -> str:
+    return (
+        f"A strategy named {name} was deleted today, and its trades of today are in the journal "
+        "under that name. Choose another name now; from tomorrow this one can be used again."
+    )
+
+
+def _where(mode: str) -> str:
+    return "at Upstox" if mode == m.LIVE else "in the Sandbox"
+
+
+def delete_shares_unread(name: str, mode: str) -> str:
+    return (
+        f"{name} was not deleted: your Holdings {_where(mode)} could not be read just now, so it "
+        "is not known whether shares it bought are still there. Look at Holdings, and try again "
+        "in a minute."
+    )
+
+
+def delete_leaves_shares(name: str, shares: list[tuple]) -> list[str]:
+    """What a deleted Delivery strategy leaves: (quantity, symbol, mode) in Holdings. Said with the
+    delete, on the page and on Telegram, so the shares are never left without a word."""
+    if not shares:
+        return []
+    listed = ", ".join(f"{quantity} {symbol} {_where(mode)}" for quantity, symbol, mode in shares)
+    return [
+        f"Your Holdings show {listed}. They stay: deleting {name} sold nothing, and no alert will "
+        "sell them. Sell them yourself from Holdings when you want them sold."
+    ]
+
+
+def exit_in_holdings(name: str, quantity: int, symbol: str, mode: str) -> str:
+    """An exit alert of a Delivery strategy that found no position while the share is a holding."""
+    return (
+        f"{name}'s exit was not sent, and nothing was sold: {quantity} {symbol} are in your "
+        f"Holdings {_where(mode)}, and an alert does not sell a holding. A share bought for "
+        "delivery can be sold by its alert only on the day it was bought. Sell it yourself from "
+        f"Holdings if you want it sold. {name} now reads as holding nothing."
+    )
+
+
+def exit_holdings_unread(name: str, symbol: str, mode: str) -> str:
+    return (
+        f"{name}'s exit was not sent: there is no open position in {symbol} today, and your "
+        f"Holdings {_where(mode)} could not be read. If {symbol} is in Holdings it was not sold: "
+        "an alert does not sell a holding. Look at Holdings, and sell it yourself if you want it "
+        f"sold. {name} now reads as holding nothing."
+    )
 
 
 def contract_taken(name: str, other: str) -> str:

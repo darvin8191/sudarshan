@@ -402,6 +402,10 @@ def create_app():
     app.register_blueprint(agent_transfer_bp)
     app.register_blueprint(agent_views_bp)  # Data and values of Agent chat views
     app.register_blueprint(agent_backtests_bp)  # The agent's backtest files
+    # SUDARSHAN M17.9: its clock starts once the agent is set up, without a restart
+    from sudarshan.assistant import agent_clock as sudarshan_agent_clock
+
+    app.after_request(sudarshan_agent_clock.after_request)
     app.register_blueprint(broker_credentials_bp)  # Register Broker credentials blueprint
     app.register_blueprint(broker_config_bp)  # Broker Configuration and Select Broker
     app.register_blueprint(system_permissions_bp)  # Register System permissions blueprint
@@ -1053,9 +1057,11 @@ def setup_environment(app):
                     start_unattended_turn,
                 )
                 from services.agent import chat_bridge
-                from services.agent import clock as agent_clock
 
-                agent_clock.start(app, start_unattended_turn, background_engine)
+                # SUDARSHAN M17.9: only once the agent is set up (sudarshan/assistant/agent_clock.py)
+                from sudarshan.assistant import agent_clock
+
+                agent_clock.start_once_set_up(app, start_unattended_turn, background_engine)
                 chat_bridge.connect(
                     app, start_channel_turn, start_channel_resume, queue_channel_message
                 )

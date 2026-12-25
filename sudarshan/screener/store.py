@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import MetaData, Table, delete, event, func, insert, select, update
+from sqlalchemy import MetaData, Table, and_, delete, event, func, insert, not_, select, update
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -51,6 +51,7 @@ from database.engine_factory import create_db_engine
 from . import migrations
 from .contract import EVENT_DASHBOARD
 from .migrations import SchemaTooNew
+from .record import NEAR
 
 log = logging.getLogger("sudarshan.screener")
 
@@ -1336,10 +1337,38 @@ class Tx:
 
     # ---- the day's closing record (M9.25, record.py) ----
     def oi_of_session(self, session: int) -> dict[str, int]:
-        """Each recorded key's open interest of one session: yesterday's OI for a run."""
+        """Each recorded contract's open interest of one session: yesterday's OI for a run."""
         t = self._t("oi_daily")
-        found = self.conn.execute(select(t.c.key, t.c.oi).where(t.c.session == session))
+        found = self.conn.execute(
+            select(t.c.key, t.c.oi).where(t.c.session == session, _contract(t))
+        )
         return {key: int(oi) for key, oi in found}
+
+    def oi_near(self, before: int) -> dict[str, tuple[int, ...]]:
+        """Each underlying's nearest future's closing open interest on the sessions recorded before
+        ``before``, for a percentile (their order is not kept). One row an underlying comes back,
+        not one a day: 210 of them for 120 sessions."""
+        t = self._t("oi_daily")
+        found = self.conn.execute(
+            select(t.c.key, func.group_concat(t.c.oi))
+            .where(_near(t), t.c.session < before)
+            .group_by(t.c.key)
+        )
+        return {key[len(NEAR) :]: tuple(map(int, days.split(","))) for key, days in found}
+
+    def oi_near_fill(self, names: Mapping[str, str], before: int) -> int:
+        """The sessions recorded before this release kept (no ``near:`` row at all) filled from
+        the rows of today's nearest futures (``names``: key to underlying): each has been its
+        underlying's nearest since the last expiry, and those days are recorded under its key. A
+        day a figure is missing from is left as it is. Rows written; none once it has run."""
+        t = self._t("oi_daily")
+        have = select(t.c.session).where(_near(t))
+        rows = self._all(
+            select(t).where(
+                t.c.session < before, t.c.session.not_in(have), t.c.key.in_(list(names))
+            )
+        )
+        return self.daily_put("oi_daily", [{**r, "key": NEAR + names[r["key"]]} for r in rows])
 
     def oi_session_before(self, session: int) -> int | None:
         """The newest session the record holds before ``session`` (today), through its index:
@@ -1350,10 +1379,12 @@ class Tx:
         ).scalar()
 
     def oi_rows(self, session: int) -> list[dict[str, Any]]:
-        """One session's rows: each key's open interest and when its frame came in."""
+        """One session's contracts: each key's open interest and when its frame came in."""
         t = self._t("oi_daily")
         return self._all(
-            select(t.c.key, t.c.oi, t.c.at).where(t.c.session == session).order_by(t.c.key)
+            select(t.c.key, t.c.oi, t.c.at)
+            .where(t.c.session == session, _contract(t))
+            .order_by(t.c.key)
         )
 
     def vix_put(self, session: int, vix: str | None) -> int:
@@ -1585,6 +1616,17 @@ class ScreenerStore:
                 "outbox_pending": tx.outbox_count("pending"),
             },
         )
+
+
+def _near(t):
+    """The ``oi_daily`` rows of an underlying's nearest future (record.near_rows): a range of the
+    primary key, so no table is scanned for them."""
+    return and_(t.c.key >= NEAR, t.c.key < NEAR[:-1] + chr(ord(NEAR[-1]) + 1))
+
+
+def _contract(t):
+    """The ``oi_daily`` rows of contracts."""
+    return not_(_near(t))
 
 
 def _session_of(at: int) -> int:

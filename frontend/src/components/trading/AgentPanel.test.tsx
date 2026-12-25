@@ -862,7 +862,7 @@ describe('AgentPanel draws and edits the built-in bot', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Ava' }))
     const panel = await screen.findByRole('complementary', { name: 'Ava' })
-    await user.click(within(panel).getByRole('switch', { name: 'Trade on paper' }))
+    await user.click(within(panel).getByRole('switch', { name: 'Trade in the Sandbox' }))
     await user.click(within(panel).getByRole('button', { name: 'Settings' }))
 
     await waitFor(() => expect(saved).toEqual([['builtin', { paper: true }]]))

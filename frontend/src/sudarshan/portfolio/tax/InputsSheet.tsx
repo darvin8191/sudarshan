@@ -2,7 +2,8 @@
 // decisions 5, 7, 8, 9): losses brought forward from his filed returns beside SUDARSHAN's own
 // figure, the prices of 31 Jan 2018 of the old holdings the paper lists, days marked as delivery,
 // purchases from before Upstox's records, buyback tenders, his readings of the open rules,
-// and how each account counts (an account of his own tabs can be set as not for tax). Nothing is
+// how each account counts (an account of his own tabs can be set as not for tax), and which ETFs
+// he counts as equity ones (v0.26.0; the kinds never taxed like shares say why instead). Nothing is
 // saved before its dry run has said, in the service's sentences, what it changes in the year on
 // screen; a changed field asks for the dry run again.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -23,6 +24,9 @@ import {
   countedAccounts,
   type Draft,
   draftOf,
+  ETF_WORDS,
+  etfDraft,
+  etfWords,
   FORM_TITLES,
   fmvWanted,
   type InputKind,
@@ -106,7 +110,13 @@ function Form({
   }
   const check = () =>
     send.run(async () => {
-      const result = await saveTaxInput({ ...args, dry_run: true, fy })
+      const result = await saveTaxInput({
+        ...args,
+        dry_run: true,
+        fy,
+        // A row that names no one (a price, an ETF's tag) is tried on this taxpayer's paper.
+        ...('member_id' in args.row ? {} : { member: inputs.member_id }),
+      })
       if (result.enabled) setEffect(result.data.effect)
     })
   const save = async () => {
@@ -118,9 +128,23 @@ function Form({
     if (await send.run(() => deleteTaxInput({ id, version, kind: draft.kind }))) onDone()
   }
   const running = fyOfDay(dayOfInstant(Date.now()))
+  const kept = draft.kind === 'equity_etf' && draft.id !== undefined
   return (
     <div className="flex flex-col gap-3">
       <h3 className="text-base font-bold">{FORM_TITLES[draft.kind]}</h3>
+      {draft.kind === 'equity_etf' && (
+        <>
+          <p className="flex flex-col">
+            <span className="text-[0.9375rem] font-semibold break-words">{fields.name}</span>
+            <span className="text-xs break-all text-[color:var(--text-tertiary)]">
+              {fields.isin}
+            </span>
+          </p>
+          <p className="text-sm text-[color:var(--text-secondary)]">
+            {kept ? ETF_WORDS.tagged : ETF_WORDS.about}
+          </p>
+        </>
+      )}
       {draft.kind === 'account_mode' && (
         <>
           <p className="text-[0.9375rem] font-semibold break-words">
@@ -297,7 +321,8 @@ function Form({
           </p>
         </section>
       )}
-      {effect === null ? (
+      {/* A tag that is kept has nothing to change: it is only taken off. */}
+      {kept ? null : effect === null ? (
         <button
           type="button"
           className={PRIMARY}
@@ -329,11 +354,11 @@ function Form({
             disabled={send.pending}
             onClick={() => void remove()}
           >
-            Yes, remove this entry
+            {kept ? 'Yes, remove the tag' : 'Yes, remove this entry'}
           </button>
         ) : (
           <button type="button" className={SECONDARY} onClick={() => setRemoving(true)}>
-            Remove this entry
+            {kept ? 'Remove the tag' : 'Remove this entry'}
           </button>
         ))}
     </div>
@@ -413,6 +438,7 @@ function Lists({
   const computed = inputs.carries.filter((row) => row.source === 'computed')
   const wanted = fmvWanted(pack, inputs)
   const names = new Map(inputs.accounts.map((a) => [a.id, a.name]))
+  const etfs = inputs.etfs ?? []
   return (
     <div className="flex flex-col gap-5">
       <Group kind="carry" empty={mine.length === 0} onAdd={() => onDraft(newDraft('carry'))}>
@@ -464,6 +490,27 @@ function Lists({
           />
         ))}
       </Group>
+      <section aria-label={FORM_TITLES.equity_etf} className="flex flex-col gap-1">
+        <h3 className="text-base font-bold">{FORM_TITLES.equity_etf}</h3>
+        <ul className="flex flex-col divide-y divide-[color:var(--divider)]">
+          {etfs.map((etf) => (
+            <Item
+              key={etf.isin}
+              title={etf.symbol ?? etf.name ?? etf.isin}
+              sub={etfWords(etf)}
+              figure={etf.id !== null ? 'Change' : etf.not_equity === null ? 'Tag' : undefined}
+              onOpen={
+                etf.id !== null || etf.not_equity === null
+                  ? () => onDraft(etfDraft(etf))
+                  : undefined
+              }
+            />
+          ))}
+        </ul>
+        <p className="text-xs text-[color:var(--text-tertiary)]">
+          {etfs.length === 0 ? ETF_WORDS.none : ETF_WORDS.never}
+        </p>
+      </section>
       <Group
         kind="day_override"
         empty={inputs.day_overrides.length === 0}
@@ -559,12 +606,15 @@ export function InputsSheet({
   pack,
   member,
   fy,
+  etf = null,
 }: {
   open: boolean
   onClose: () => void
   pack: TaxPack | undefined
   member: number | undefined
   fy: number
+  /** Opened to tag this ETF (its ISIN, from a sale outside the paper): its form comes first. */
+  etf?: string | null
 }) {
   const queries = useQueryClient()
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -584,6 +634,11 @@ export function InputsSheet({
   useEffect(() => {
     if (!open) setDraft(null)
   }, [open])
+  const asked = open && etf !== null ? inputs.data?.etfs?.find((e) => e.isin === etf) : undefined
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each ETF the sheet is opened on, never again when the list is read anew
+  useEffect(() => {
+    if (asked) setDraft(etfDraft(asked))
+  }, [asked?.isin])
   return (
     <BottomSheet
       open={open}

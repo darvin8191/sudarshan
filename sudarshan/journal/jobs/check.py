@@ -4,8 +4,10 @@ At the post-close session's end plus 5 minutes (16:05 on a normal day) the day's
 trades is read through the portfolio's journal purpose: a fill the live reads missed is added, a
 recorded one Upstox's list no longer holds is marked withdrawn, the day is paired again (the
 capture's hooks) and the day is marked checked, with what the check found in the owner's words.
-Every open trade whose contract can no longer trade (its expiry day passed, or an NSE or BSE
-derivative expiring today) is then marked ended at expiry (``book.expire_open``, review B1).
+Every trade whose contract can no longer trade (its expiry day passed, or an NSE or BSE derivative
+expiring today) then ends at its expiry with its result, when the settlement value is known
+(``settlement.end_and_settle``, review B1); the close at 15:50 did the same, and this one follows
+the fills this read corrected.
 The sandbox's fills are read from sandbox.db at the same time. A read that does not happen fails
 the run, which is asked again every 15 minutes until midnight; the 22:00 read follows whatever
 this one did. The day's charges estimate is worked out again from the corrected fills in the same
@@ -51,9 +53,9 @@ async def check_day(service: Any, today: int, now: int, late: bool) -> str:
     if live.state != "ok":
         raise JobFailed(f"The day's trades could not be read for the close check: {live.words}")
     sandbox = await capture.read_sandbox("sandbox_book")
-    from ..book import expire_open
+    from ..settlement import end_and_settle
 
-    expired = await expire_open(service, now)
+    expired, expiry_line = await end_and_settle(service, now)
     note = check_note(live)
 
     def write(tx):
@@ -72,7 +74,8 @@ async def check_day(service: Any, today: int, now: int, late: bool) -> str:
 
     # the day report already kept says what the check found; it is not sent again
     await build_eod(service, today, now, announce=False, create=False)
-    return f"live: {live.line()}; sandbox: {sandbox.line()}; {expired} ended at expiry"
+    return (f"live: {live.line()}; sandbox: {sandbox.line()}; "
+            f"{expiry_line + '; ' if expiry_line else ''}{expired} ended at expiry")  # fmt: skip
 
 
 def register_jobs() -> None:

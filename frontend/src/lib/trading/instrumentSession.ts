@@ -6,7 +6,7 @@
  *
  * - the window after the cash close in which a closing print belongs to the
  *   day's last candle (from 7 Dec 2026, a stock with futures and an index),
- *   and, until the next session's pre-open, the last session's (v0.25.0);
+ *   and, until today's cash close, the last session's (v0.25.0, v0.26.0);
  * - when an expiring contract stops trading on its expiry day (15:30 for an
  *   index contract from 7 Dec 2026).
  *
@@ -20,8 +20,8 @@ import type { ClosingWindow } from './liveBars'
 
 /**
  * SUDARSHAN (v0.25.0): the last session's closing window, in UTC seconds, which the server gives
- * while no later session has begun (after midnight, before the next pre-open, on a weekend or a
- * holiday): a chart opened then closes that session's last candle with its closing value.
+ * until today's cash close (after midnight, the next morning, on a weekend or a holiday): a chart
+ * opened then closes that session's last candle with its closing value (`closingValue.ts`).
  */
 export interface LastClosingWindow extends ClosingWindow {
   /** The day in India it belongs to. */
@@ -40,7 +40,7 @@ export interface InstrumentSession {
   stopsAt: number | null
   /** UTC seconds: a print stamped inside belongs to the day's last candle. */
   closing: ClosingWindow | null
-  /** The last session's window while no later session has begun, or null (v0.25.0). */
+  /** The last session's window, until today's cash close, or null (v0.25.0). */
   lastClosing: LastClosingWindow | null
   /**
    * SUDARSHAN B7 (M5.21): the expiry (YYYY-MM-DD) of a stock contract in its expiry week, which

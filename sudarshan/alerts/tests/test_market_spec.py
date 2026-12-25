@@ -83,7 +83,7 @@ def test_end_dates(ends, expected):
 @pytest.mark.parametrize(
     ("fields", "field", "words"),
     [
-        (SBIN | {"exchange": "MCX"} | price(), "instrument", "Market alerts work on NSE, BSE, NFO"),
+        (SBIN | {"exchange": "MCX"} | price(), "instrument", "MCX trades to 23:30, and to 23:55"),
         ({**SBIN, "instrument_key": "MCX_FO|1"} | price(), "instrument", "Market alerts work on"),
         ({**SBIN, "symbol": " "} | price(), "instrument", "Pick the instrument again"),
         ({**SBIN, "tick_size": None} | price(), "instrument", "has no tick size in the master"),

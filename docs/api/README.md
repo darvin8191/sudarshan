@@ -52,7 +52,7 @@ Content-Type: application/json
 | 403 | `insufficient_scope` | The device was not given this endpoint's permission (the `scope` in `WWW-Authenticate` names it); the endpoint is not for devices; Trading from devices is turned off; the account has no API key |
 | 400 | `invalid_request` | A device's body is not a JSON object |
 
-**Permissions (scope map).** Every one of the 77 method/path pairs below is mapped, and anything not mapped is refused: Trading (`write:orders`) 17, Account (`read:account`) 17, Market data (`read:market`) 25, any granted permission 1 (`POST /api/v1/ping`), and 17 not for devices whatever the token holds (`POST /api/v1/analyzer/toggle`, the Telegram bot's own endpoints, the four notify endpoints and `/api/v1/chart`). The full table is in [Scope map](../prd/device-auth.md#scope-map); the code is `utils/device_auth/api_scope_map.py`.
+**Permissions (scope map).** Every one of the 78 method/path pairs below is mapped, and anything not mapped is refused: Trading (`write:orders`) 17, Account (`read:account`) 17, Market data (`read:market`) 25, any granted permission 1 (`POST /api/v1/ping`), and 18 not for devices whatever the token holds (`POST /api/v1/analyzer/toggle`, the Telegram bot's own endpoints, the four notify endpoints, SUDARSHAN's `POST /api/v1/telegram/notify-file` and `/api/v1/chart`). The full table is in [Scope map](../prd/device-auth.md#scope-map); the code is `utils/device_auth/api_scope_map.py`.
 
 **The daily 03:00 logout never signs a device out.** After it, a device's call answers exactly as the same call with the API key does (for example `403` "Invalid openalgo apikey" while the broker is logged out) until the broker is logged in again on the OpenAlgo web; the device needs no new approval. A password change, Sign out on the Connected devices page and a pepper rotation do sign devices out.
 
@@ -87,7 +87,7 @@ The chart setup the web saves on `/trading` (studies and their settings, chart s
 
 ## Registered REST Inventory
 
-The current v1 surface contains **77 method/path pairs**. A resource with both GET and POST counts as two endpoints.
+The current v1 surface contains **78 method/path pairs**, SUDARSHAN's `POST /api/v1/telegram/notify-file` among them. A resource with both GET and POST counts as two endpoints.
 
 ### Order Management
 
@@ -265,13 +265,13 @@ Common status codes are:
 | 500 | Unhandled internal or broker error |
 | 502 | Place/smart order may have been sent but its broker response was lost; reconcile before retrying |
 | 501 | Active broker does not support the operation (for example live GTT) |
-| 503 | The account's order mode (Auto or Semi-Auto) could not be read; nothing was sent or queued |
+| 424 | The account's order mode (Auto or Semi-Auto) could not be read; nothing was sent or queued. SUDARSHAN: OpenAlgo answers 503, but here a 5xx says an order may have reached the broker |
 
 ### Order outcomes and retries
 
 A successful placement acknowledgement is not proof of a fill. Check the order book/status and trade book or order-update stream for execution. A transport failure after a write may mean the broker accepted the order: `/placeorder` and `/placesmartorder` return `502` with a message asking you to check the order book when the shared transport detects a lost response. Do not automatically resend that order. Basket and split calls report that message on the affected child result; inspect every child even when the batch request itself returns `200`.
 
-An order mode that cannot be read is refused before anything happens. Every order placement, modify, cancel, cancel-all, close-position and GTT request, and `/analyzer/toggle`, first reads whether the account is in Auto or Semi-Auto mode (in analyzer mode the modify, cancel and close requests skip that read). When the read fails, or the stored mode is neither, the request returns `503` with "OpenAlgo could not read whether this account needs your approval for orders, so nothing was sent. Try again in a moment." Nothing was sent to the broker or queued in the Action Center, so sending it again is safe.
+An order mode that cannot be read is refused before anything happens. Every order placement, modify, cancel, cancel-all, close-position and GTT request, and `/analyzer/toggle`, first reads whether the account is in Auto or Semi-Auto mode (in analyzer mode the modify, cancel and close requests skip that read). When the read fails, or the stored mode is neither, the request returns `424` with "OpenAlgo could not read whether this account needs your approval for orders, so nothing was sent. Try again in a moment." Nothing was sent to the broker or queued in the Action Center, so sending it again is safe.
 
 A gthread broker queue refusal is different: the request was refused before sending and returns `429`. The same status can also originate from a rate limiter or broker, so use the response message and endpoint context. No blanket retry guarantee or universal idempotency key is provided by this API.
 

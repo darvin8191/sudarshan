@@ -336,21 +336,6 @@ class ActiveSession(Base):
     )
 
 
-class SessionCutoff(Base):
-    """SUDARSHAN (review HIGH-2): when every session of a user was last ended at once.
-
-    A logout (which signs the broker out too) and a password change or reset end the session of
-    every device. Flask's session is a signed cookie the server cannot reach, so the server keeps
-    this moment instead, and a cookie that logged in before it is refused on its next request
-    (utils.session.session_ended_elsewhere). A later login is untouched, so a second device's
-    login never ends the first. One row per user, written over by each such ending.
-    """
-
-    __tablename__ = "session_cutoffs"
-    username = Column(String(255), primary_key=True)
-    valid_after = Column(DateTime(timezone=True), nullable=False)  # IST, as active_sessions
-
-
 class LoginAttempt(Base):
     """Records all login attempts (successful and failed) for security auditing."""
     __tablename__ = "login_attempts"
@@ -628,57 +613,11 @@ def clear_browser_sessions(username):
         logger.exception("Could not clear the browser session rows")
 
 
-#: SUDARSHAN (review HIGH-2): each user's SessionCutoff time (None for none), asked by every
-#: signed-in request. set_sessions_valid_after drops the entry after its commit, so a read that
-#: overlapped the write cannot store the old answer; the TTL bounds a write made elsewhere.
-session_cutoff_cache = LockedTTLCache(maxsize=64, ttl=60)
+#: SUDARSHAN (review HIGH-2): a failed read of the logout record is logged in full at most once
+#: every 10 minutes; every signed-in request asks, and would log it again.
+_revocation_read_warned = LockedTTLCache(maxsize=1, ttl=600)
 
 
-def _as_ist(value):
-    """A stored time as an aware IST datetime: SQLite keeps the IST wall-clock time without its
-    zone, as it does for active_sessions; other databases keep the zone."""
-    import pytz
-
-    ist = pytz.timezone("Asia/Kolkata")
-    return ist.localize(value) if value.tzinfo is None else value.astimezone(ist)
-
-
-def _load_sessions_valid_after(username):
-    try:
-        row = SessionCutoff.query.filter_by(username=username).first()
-    except Exception:
-        db_session.rollback()  # or the request's later reads fail on an aborted transaction
-        raise
-    return _as_ist(row.valid_after) if row is not None else None
-
-
-def get_sessions_valid_after(username):
-    """SUDARSHAN (review HIGH-2): when every session of ``username`` was last ended at once, as an
-    aware IST datetime, or None. Cached. Raises when it cannot be read; that is not cached, so the
-    next request reads again."""
-    return session_cutoff_cache.get_or_load(username, lambda: _load_sessions_valid_after(username))
-
-
-def set_sessions_valid_after(username, when):
-    """SUDARSHAN (review HIGH-2): record that every session of ``username`` that logged in before
-    ``when`` (an aware datetime) has ended. Returns False, logged, when it could not be stored."""
-    import pytz
-
-    when = when.astimezone(pytz.timezone("Asia/Kolkata"))
-    try:
-        row = SessionCutoff.query.filter_by(username=username).first()
-        if row is None:
-            db_session.add(SessionCutoff(username=username, valid_after=when))
-        else:
-            row.valid_after = when
-        db_session.commit()
-        return True
-    except Exception:
-        db_session.rollback()
-        logger.exception("Could not record the end of every session")
-        return False
-    finally:
-        session_cutoff_cache.invalidate(username)  # after the commit, never before
 def _revocations(username):
     """(revoked_at, pre_broker_revoked_at) of ``username``, each aware UTC or None.
 
@@ -697,7 +636,12 @@ def _revocations(username):
                 return (None, None)
             return (_aware(row.revoked_at), _aware(row.pre_broker_revoked_at))
         except Exception:
-            logger.exception("Could not read when sessions were last ended")
+            # SUDARSHAN (review HIGH-2): the request's later reads must not fail on an aborted
+            # transaction, and one line in full in 10 minutes says enough.
+            db_session.rollback()
+            if _revocation_read_warned.get("warned", MISSING) is MISSING:
+                _revocation_read_warned["warned"] = True
+                logger.exception("Could not read when sessions were last ended")
             return MISSING
 
     return _session_revocation_cache.get_or_load(

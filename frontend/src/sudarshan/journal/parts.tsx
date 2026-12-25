@@ -53,6 +53,19 @@ export function OutcomeWord({ paise, show = false }: { paise: number; show?: boo
 
 export { directionOf, TrendArrow }
 
+/** A part of a sheet under its own heading, read out by its name. */
+export function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section
+      aria-label={title}
+      className="flex flex-col gap-2 border-t border-[color:var(--divider)] pt-3"
+    >
+      <h3 className="text-[0.9375rem] font-bold">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
 /** A problem in a sentence with its next step, with an icon: never red alone. */
 export function Problem({ children }: { children: React.ReactNode }) {
   return (

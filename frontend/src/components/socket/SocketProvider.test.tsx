@@ -659,7 +659,8 @@ describe('Historify on the shared connection', () => {
     })
 
     expect(toasts.success).toHaveBeenCalledTimes(1)
-    expect(toasts.success).toHaveBeenCalledWith('BUY Order Placed for Symbol: SBIN, Order ID: 42')
+    // SUDARSHAN v0.26.0: in words, with no order id (hooks/useSocket.live.test.tsx).
+    expect(toasts.success).toHaveBeenCalledWith('Order placed: buy SBIN', { id: 'live-order:42' })
   })
 
   it('shows an Exit all that did not close everything as such, never as a success', async () => {

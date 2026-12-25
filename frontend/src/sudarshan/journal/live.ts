@@ -28,12 +28,32 @@ export function openQty(trip: Pick<Trip, 'entry_qty' | 'exit_qty'>): number {
  * Whether a position not in the figures is a trade the journal saw opened and did not see closed
  * (the service's `pairing.unclosed`): it ended holding more than its fills took off, because the
  * account no longer held it when the journal counted again. A position opened before the journal
- * ends with at least as much sold as the journal saw bought.
+ * ends with at least as much sold as the journal saw bought, or at its contract's expiry.
  */
 export function closingNotSeen(
-  trip: Pick<Trip, 'status' | 'closed_ms' | 'entry_qty' | 'exit_qty'>
+  trip: Pick<Trip, 'status' | 'closed_ms' | 'entry_qty' | 'exit_qty'> & {
+    expired_day?: number | null
+  }
 ): boolean {
-  return trip.status === 'unmatched' && trip.closed_ms !== null && trip.entry_qty > trip.exit_qty
+  return (
+    trip.status === 'unmatched' &&
+    trip.closed_ms !== null &&
+    (trip.expired_day ?? null) === null &&
+    trip.entry_qty > trip.exit_qty
+  )
+}
+
+/**
+ * How a trade that its fills did not finish ended, for its card among the closed ones; null for
+ * one closed by its fills.
+ */
+export function endWords(
+  trip: Pick<Trip, 'status'> & { expired_day?: number | null; settle_estimated?: boolean }
+): string | null {
+  if ((trip.expired_day ?? null) !== null) {
+    return trip.settle_estimated ? 'Held to expiry, value estimated' : 'Held to expiry'
+  }
+  return trip.status === 'unmatched' ? 'Opening price from you' : null
 }
 
 /** The P&L of `qty` open at `entryAvgU` when the last price is `ltpU`, in paise. */

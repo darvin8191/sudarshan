@@ -91,9 +91,12 @@ def equity_curve(
 
 def heat_map(trips: Iterable[Trip]) -> list[dict[str, int]]:
     """Net and count per (weekday, entry hour) in IST; weekday 0 is Monday. Empty cells are left
-    out, cells come in (weekday, hour) order. The 09:15-09:59 cell is hour 9, 15:00-15:40 is 15."""
+    out, cells come in (weekday, hour) order. The 09:15-09:59 cell is hour 9, 15:00-15:40 is 15.
+    A trade whose opening instant is not known (the owner typed its day) is in no cell."""
     cells: dict[tuple[int, int], dict[str, int]] = {}
     for trip in trips:
+        if trip.get("opened_ms") is None:
+            continue
         stamp = datetime.fromtimestamp(int(trip["opened_ms"]) // 1000, tz=money.IST)
         key = (stamp.weekday(), stamp.hour)
         cell = cells.setdefault(

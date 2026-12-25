@@ -56,7 +56,8 @@ NOT_CONFIRMED = (
 )
 ONLY_SCHEDULED = "Only its scheduled runs place orders; this run ran without them."
 BOT_MAY_NOT = "Its bot may not place orders: turn on May place orders in the bot's details first."
-PAPER_BOT = "Its bot trades on paper, and a routine's code cannot send orders to the sandbox."
+# SUDARSHAN M17.9: our word
+PAPER_BOT = "Its bot trades in the Sandbox, and a routine's code cannot send orders there."
 BOT_UNREAD = "Its bot could not be read, so its orders are refused."
 ROUTINE_UNREAD = "The routine could not be read, so its orders are refused."
 PAGE_HAS_NO_CODE = (

@@ -30,9 +30,10 @@ def _nothing_stored(monkeypatch, tmp_path):
 # --- switches -----------------------------------------------------------------
 
 
-def test_nothing_stored_is_off_with_trading_allowed():
+def test_nothing_stored_is_off_and_no_device_may_trade():
+    """SUDARSHAN M2.3: OpenAlgo ships "Allow devices to trade" on."""
     assert device_auth.device_auth_enabled() is False
-    assert device_auth.device_write_enabled() is True
+    assert device_auth.device_write_enabled() is False
     assert device_auth.device_auth_ready() == (False, "turned_off")
 
 
@@ -86,6 +87,7 @@ def test_a_failed_preparation_is_not_ready_until_one_succeeds():
 def test_the_mcp_scopes_keep_their_names_and_charts_is_device_sign_ins_own():
     from utils import mcp_tool_registry as mcp
 
+    store_device_settings(write_enabled=True)  # SUDARSHAN M2.3: it ships off
     assert scopes.grantable_names() == [
         mcp.SCOPE_READ_MARKET,
         mcp.SCOPE_READ_ACCOUNT,
@@ -158,6 +160,7 @@ def test_unknown_scopes_are_refused(raw):
 
 @pytest.mark.parametrize("raw", [None, "", "   "])
 def test_empty_request_gets_the_defaults(raw):
+    store_device_settings(write_enabled=True)  # SUDARSHAN M2.3: it ships off
     default = ["read:market", "read:account", "write:orders"]
     assert scopes.parse_requested(raw, default) == default
 
@@ -169,6 +172,7 @@ def test_defaults_drop_trading_when_writes_are_off():
 
 
 def test_parse_dedupes_and_keeps_catalogue_order():
+    store_device_settings(write_enabled=True)  # SUDARSHAN M2.3: it ships off
     got = scopes.parse_requested("write:orders read:market  read:market", [])
     assert got == ["read:market", "write:orders"]
 

@@ -102,6 +102,8 @@ MIGRATIONS = [
     ("migrate_qty_freeze_nov_2026.py", "NSE Index Freeze Limits (2 November 2026)"),
     ("migrate_muhurat_nov_2026.py", "Muhurat Trading Hours (8 November 2026)"),
     ("migrate_muhurat_2026.py", "Diwali Muhurat 2026 Published Timings"),
+    # SUDARSHAN M3.7: OpenAlgo seeds an empty calendar only, so a server set up before has no 2027
+    ("migrate_nse_holidays_2027.py", "SUDARSHAN NSE Trading Holidays 2027"),
     ("migrate_broker_keys.py", "Broker Keys, Session Sign-out, Broker Login State and API Plans"),
     ("migrate_alert_channels.py", "Alert Channels (/alerts, Slack and Discord webhooks)"),
     ("migrate_agent_needs_you.py", "Agent Inbox as Needs You, Routine Results in the Bot's Chat"),
@@ -112,8 +114,9 @@ MIGRATIONS = [
     ("migrate_sandbox_charges.py", "Sandbox Brokerage and Statutory Charges"),
     # SUDARSHAN M5.13: the risk layer's own file, db/sudarshan_risk.db
     ("migrate_sudarshan_risk.py", "SUDARSHAN Risk Layer (kill switch and order guards)"),
-    # SUDARSHAN review HIGH-2: a logout of every device ends every device's session
-    ("migrate_session_cutoffs.py", "SUDARSHAN Session Cutoffs (logout of every device)"),
+    # SUDARSHAN review HIGH-2: its own record of a logout of every device, folded into OpenAlgo's
+    # (session_revocations, from migrate_broker_keys.py above)
+    ("migrate_session_cutoffs.py", "SUDARSHAN One Record of a Logout of Every Device"),
     # SUDARSHAN M8.4: the watchlist store, db/sudarshan_watchlists.db. Listed, not required (L14).
     ("migrate_sudarshan_watchlists.py", "SUDARSHAN Watchlists v2 (sections, follow rows, flags)"),
     # SUDARSHAN M12.1: the automation's own file, db/sudarshan_automation.db

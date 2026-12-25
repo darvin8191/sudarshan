@@ -77,7 +77,7 @@ describe('a confirmation tapped twice in the same moment', () => {
     render(
       <Confirm
         open
-        title="Exit NIFTY 25900 CE?"
+        title="Exit NIFTY 25,900 CE?"
         description="Sells 65 (MIS) at market price."
         confirmLabel="Exit"
         onConfirm={onConfirm}
@@ -98,7 +98,7 @@ describe('a confirmation tapped twice in the same moment', () => {
     render(
       <Confirm
         open
-        title="Exit NIFTY 25900 CE?"
+        title="Exit NIFTY 25,900 CE?"
         description="Sells 65 (MIS) at market price."
         confirmLabel="Exit"
         onConfirm={onConfirm}

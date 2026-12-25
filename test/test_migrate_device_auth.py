@@ -204,7 +204,7 @@ def test_a_migrated_database_has_device_sign_in_off_with_trading_allowed(tmp_pat
     stored = _stored_settings(monkeypatch, db_file)
     assert stored.values() == {
         "enabled": False,
-        "write_enabled": True,
+        "write_enabled": False,  # SUDARSHAN M2.3: OpenAlgo ships it on
         "trusted_proxies": "local",
         "client_ip_header": "X-Real-IP",
     }

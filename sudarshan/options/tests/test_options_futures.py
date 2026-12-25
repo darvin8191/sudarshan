@@ -76,7 +76,7 @@ def world(monkeypatch, users):
                     by_symbol_exchange={(r.symbol, r.exchange): r for r in every},
                     by_token={r.token: r for r in every}, session_start=None)  # fmt: skip
 
-    monkeypatch.setattr(user_session, "session_ended_elsewhere", lambda: False)
+    monkeypatch.setattr(user_session, "sign_in_revoked", lambda: False)
     monkeypatch.setattr(master, "openalgo_snapshot", snap)
     monkeypatch.setattr(futures, "_closes", stops_of)
     monkeypatch.setattr(futures, "_indices", lambda: INDICES)

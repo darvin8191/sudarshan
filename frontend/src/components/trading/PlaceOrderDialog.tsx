@@ -53,7 +53,7 @@ import { SizeByRisk } from '@/sudarshan/ticket/SizeByRisk'
 import { entryOf } from '@/sudarshan/ticket/sizeHelper'
 // SUDARSHAN M20.2 (v0.17.0 phone review L5, N17.4): a contract in words above its code, which
 // breaks only between its parts.
-import { TicketTitleSymbol } from '@/sudarshan/ticket/TicketSymbol'
+import { contractInWords, TicketTitleSymbol } from '@/sudarshan/ticket/TicketSymbol'
 // SUDARSHAN (v0.23.0 review H1, L8): a Place that may have gone reads "not confirmed". Words only.
 import {
   sayTicketFailure,
@@ -264,9 +264,11 @@ export function orderLine(order: {
         order.usualExchange !== '' &&
         order.exchange !== order.usualExchange))
   const venue = elsewhere ? ` on ${order.exchange}` : ''
+  // v0.26.0: a contract in the title's words ("NIFTY 25,900 CE · 29 Dec"), never by its code.
+  const name = contractInWords(order.symbol, order.exchange ?? '') ?? order.symbol
   return {
     side: order.action,
-    rest: `${UNITS.format(order.quantity)}${lots} ${order.symbol}${venue} · ${type.toUpperCase()}${price}${trigger} · ${order.product}`,
+    rest: `${UNITS.format(order.quantity)}${lots} ${name}${venue} · ${type.toUpperCase()}${price}${trigger} · ${order.product}`,
   }
 }
 

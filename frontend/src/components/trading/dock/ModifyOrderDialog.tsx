@@ -5,7 +5,7 @@
  * takes the whole order and those are the parts that make it the same one.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,9 +18,11 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useThemeStore } from '@/stores/themeStore'
+import { movedWords, useFollowOrder } from '@/sudarshan/books/followOrder' // SUDARSHAN v0.26.0
 // SUDARSHAN M6.9 (v0.25.0): the hold on a second change of an order, in the Modify sheet's words.
 import { modifyHeldWords } from '@/sudarshan/books/modifyHold'
 import { modifyMark, useSentMarks } from '@/sudarshan/books/sent'
+import { priceDecimals } from '@/sudarshan/watchlist/rows'
 import type { DockOrder } from './blotter'
 import { SideTag } from './cells'
 
@@ -33,6 +35,8 @@ export interface ModifyValues {
 interface Props {
   /** The order being modified; null closes the dialog. */
   order: DockOrder | null
+  /** SUDARSHAN v0.26.0: that order as the book has it now, when it still lists it. */
+  inBook?: DockOrder | null
   onOpenChange(open: boolean): void
   /** Resolves true once the modification was accepted, which closes the dialog. */
   onSubmit(order: DockOrder, values: ModifyValues): Promise<boolean>
@@ -46,9 +50,11 @@ export function sendsTrigger(pricetype: string): boolean {
   return pricetype === 'SL' || pricetype === 'SL-M'
 }
 
-export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
+export function ModifyOrderDialog({ order, inBook, onOpenChange, onSubmit }: Props) {
   const [values, setValues] = useState<ModifyValues>({ quantity: 0, price: 0, trigger_price: 0 })
   const [busy, setBusy] = useState(false)
+  // SUDARSHAN v0.26.0: which opening of the form this is.
+  const opening = useRef(0)
 
   // Prefilled from the row each time a different order is opened. Done while
   // rendering, when the order differs from the last render's, so the dialog
@@ -65,6 +71,16 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
       setBusy(false)
     }
   }
+  // SUDARSHAN v0.26.0: counted once the form is on screen: the answer to a change sent from an
+  // earlier opening never closes this one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each order opened is one opening
+  useEffect(() => {
+    opening.current += 1
+  }, [order])
+
+  // SUDARSHAN v0.26.0: a form left open while the order changes (a first change landing, a change
+  // made on the phone) follows the book in every box not typed in, and says so below.
+  const moved = useFollowOrder(order, inBook, setValues)
 
   // SUDARSHAN M6.9 (v0.25.0): a change of this order on its way, or sent and not yet shown by
   // the book, from this dialog or any other screen: said, and Modify stays off until it settles.
@@ -82,11 +98,15 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
   const submit = async () => {
     if (!order || !valid || busy) return
     setBusy(true)
+    // SUDARSHAN v0.26.0: a late answer closes the form it was sent from, never one opened since.
+    const sentFrom = opening.current
+    const stillOpen = () => opening.current === sentFrom
     try {
-      const ok = await onSubmit(order, values)
-      if (ok) onOpenChange(false)
+      // SUDARSHAN v0.26.0: the order as the book has it now, which the hold on it is told from.
+      const ok = await onSubmit(inBook ?? order, values)
+      if (ok && stillOpen()) onOpenChange(false)
     } finally {
-      setBusy(false)
+      if (stillOpen()) setBusy(false)
     }
   }
 
@@ -156,6 +176,12 @@ export function ModifyOrderDialog({ order, onOpenChange, onSubmit }: Props) {
                 className="h-8 text-right font-mono tabular-nums"
               />
             </div>
+          )}
+          {/* SUDARSHAN v0.26.0: changed elsewhere while this was open: what it is now. */}
+          {moved && inBook && !busy && (
+            <output className="block text-xs text-[color:var(--warning-text)]">
+              {movedWords(inBook, priceDecimals(inBook.exchange))}
+            </output>
           )}
           {/* SUDARSHAN M6.9: why Modify waits. */}
           {held && (

@@ -125,6 +125,29 @@ def test_an_answer_that_may_have_placed_an_order_notes_the_hold(answer):
     assert exit_guard.EXITS.placed_lately("live") == {POSITION}
 
 
+def test_an_exit_refused_because_the_order_mode_was_not_read_goes_out_the_next_time(monkeypatch):
+    """v0.26.0: OpenAlgo 2.0.4 refuses an order while it cannot read whether the account needs an
+    approval, before anything is sent. It answers 503, and a 5xx reads here as "may have reached
+    the broker": a stop loss that met one locked read was then held for 150 seconds."""
+    import services.order_router_service as router
+    from database.order_mode import OrderMode
+
+    modes = [OrderMode.UNKNOWN, OrderMode.AUTO]
+    monkeypatch.setattr(router, "order_mode_for_api_key", lambda key: modes.pop(0))
+    sent = []
+
+    def send():
+        return router.hold_for_approval("key", {}, "placeorder") or (sent.append(X) or _ok())
+
+    ok, body, status = surface_exits.exit_once("live", *POSITION, send, lambda: {})
+    assert (ok, sent) == (False, []) and "so nothing was sent" in body["message"]
+    assert surface_exits.refused((ok, body, status))
+    assert surface_exits.not_confirmed((ok, body, status))[1] == body  # said as it is
+    assert exit_guard.EXITS.placed_lately("live") == set()
+    assert surface_exits.exit_once("live", *POSITION, send, lambda: {}) == _ok()
+    assert sent == [X]
+
+
 def test_a_send_that_raised_notes_the_hold_and_lets_the_claim_go():
     def send():
         raise RuntimeError("dropped after the send")

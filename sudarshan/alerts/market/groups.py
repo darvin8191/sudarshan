@@ -20,28 +20,48 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
+from sudarshan.alerts.market.evening import CURRENCY, MCX
+from sudarshan.alerts.market.sessions import FO_SEGMENTS, INDEX_SEGMENTS, SEGMENTS, segment_of
 from sudarshan.alerts.messages import quantity
 
-#: The kinds that make sense across many symbols (a price level is per symbol).
-KINDS = ("move", "day_break", "vwap")
+#: The kinds that make sense across many symbols: each symbol is held to its own day. A price level
+#: is per symbol, IV and delta an option's, and an indicator reads hundreds of candles for each.
+KINDS = ("move", "day_break", "vwap", "volume", "oi", "prev_day")
 
 RANKED = (
     "A ranked list changes with every read. Set the alert on a list or a built-in list instead."
 )
 NOT_A_LIST = "This kind of list cannot carry an alert. Set it on a list or a built-in list."
-PRICE_LEVEL = (
-    "A price level is per symbol. For a list, pick a % move, a day high or low break, or a VWAP "
-    "cross."
+_PICK = (
+    "For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP "
+    "cross, a volume spike or an open interest change."
 )
+PRICE_LEVEL = f"A price level is per symbol. {_PICK}"
+ONE_SYMBOL = f"This kind of alert is set on one symbol at a time. {_PICK}"
 NOT_READ = (
     "The list could not be read just now, so this alert keeps its last {n} symbols and asks again "
     "in a minute."
 )
 LEFT_OUT_FIXED = "ATM and strike rows change contract during the day and are left out: {n}."
 LEFT_OUT_OTHER = "Rows without a contract to follow are left out: {n}."
+LEFT_OUT_INDEX = "Indices have no traded volume and are left out: {n}."
+LEFT_OUT_NO_OI = "Only futures and options have open interest; the other rows are left out: {n}."
+LEFT_OUT_EVENING = (
+    "MCX and currency contracts trade after the price feed closes and are left out: {n}."
+)
+NOTHING = "This list has no symbols that alerts can follow yet. Add some, then set the alert."
+ONLY_INDICES = (
+    "This list holds only indices, which have no traded volume. Pick another alert or another list."
+)
+NO_CONTRACTS = (
+    "Only futures and options have open interest, and this list holds none. Pick another alert, or "
+    "a list with contracts."
+)
 SWITCHED_OFF = "The watchlist feature is switched off, so this alert keeps its last {n} symbols."
 LIST_DELETED = "The list {name} was deleted, so this alert stopped."
 OK, OFF, GONE = "ok", "off", "gone"
+#: Why a row the list holds cannot carry the group's alert (``why_left``).
+INDEX, NO_OI, EVENING, OTHER = "index", "no_oi", "evening", "other"
 
 
 class Row(NamedTuple):
@@ -88,6 +108,34 @@ class Fit(NamedTuple):
     words: str
 
 
+def kind_refusal(kind: Any) -> str | None:
+    """Why a kind of alert is not set on a list; None when it is."""
+    if kind in KINDS:
+        return None
+    return PRICE_LEVEL if kind == "price" else ONE_SYMBOL
+
+
+def why_left(kind: str, instrument_key: str) -> str:
+    """Why a row cannot carry an alert of ``kind``: a segment alerts do not follow yet
+    (evening.py), an index without volume, a share without open interest; anything else is a
+    contract that has ended, or a row that cannot be read."""
+    segment = segment_of(instrument_key)
+    if segment not in SEGMENTS:
+        return EVENING if segment == MCX or segment in CURRENCY else OTHER
+    if kind in ("volume", "vwap") and segment in INDEX_SEGMENTS:
+        return INDEX
+    if kind == "oi" and segment not in FO_SEGMENTS:
+        return NO_OI
+    return OTHER
+
+
+def nothing_words(why: Collection[str]) -> str:
+    """Why a list gives no alert at all, from why each of its rows was left."""
+    if why and set(why) == {NO_OI}:
+        return NO_CONTRACTS
+    return ONLY_INDICES if why and set(why) == {INDEX} else NOTHING
+
+
 def ref_refusal(ref: str) -> str | None:
     """Why a list reference cannot carry a group; None when it can."""
     kind = ref.partition(":")[0]
@@ -96,20 +144,20 @@ def ref_refusal(ref: str) -> str | None:
     return None if kind in ("list", "preset", "flag") else NOT_A_LIST
 
 
-def left_out_words(items: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
-    """The rows the route left out, in words: ATM and strike rows together, others apart."""
-    fixed = other = 0
-    for item in items:
-        if item.get("why") in ("atm", "strike"):
-            fixed += 1
-        else:
-            other += 1
-    out = []
-    if fixed:
-        out.append(LEFT_OUT_FIXED.format(n=quantity(fixed)))
-    if other:
-        out.append(LEFT_OUT_OTHER.format(n=quantity(other)))
-    return tuple(out)
+def left_out_words(
+    items: Iterable[Mapping[str, Any]], why: Collection[str] = ()
+) -> tuple[str, ...]:  # fmt: skip
+    """The rows left out, in words, one line a reason: those the route left out (ATM and strike
+    rows together, others apart) and those the group's kind has no figure for (``why_left``)."""
+    route = [item.get("why") in ("atm", "strike") for item in items]
+    counts = (
+        (LEFT_OUT_FIXED, sum(route)),
+        (LEFT_OUT_INDEX, sum(1 for each in why if each == INDEX)),
+        (LEFT_OUT_NO_OI, sum(1 for each in why if each == NO_OI)),
+        (LEFT_OUT_EVENING, sum(1 for each in why if each == EVENING)),
+        (LEFT_OUT_OTHER, len(route) - sum(route) + sum(1 for each in why if each == OTHER)),
+    )
+    return tuple(words.format(n=quantity(n)) for words, n in counts if n)
 
 
 def check(
@@ -190,11 +238,13 @@ def plan(
     state: str, rows: Sequence[Row], members: Sequence[Member],
     holders: Mapping[str, Collection[int]], *, name: str, active: bool,
     max_instruments: int, max_active: int, left_out: Iterable[Mapping[str, Any]] = (),
-    list_key: tuple[str | None, str | None] = (None, None),
+    list_key: tuple[str | None, str | None] = (None, None), why: Collection[str] = (),
 ) -> Plan:  # fmt: skip
     """What the sync does with the list's answer. ``state`` is ok, off (the feature is switched
     off: freeze, never an empty list or an error) or gone (the list was deleted: stop).
     ``list_key`` is the list's created_at as the group stored it and as the route says now.
+    ``rows`` are those the group's kind can follow (or already does), so one it cannot takes no
+    room of one it can; ``why`` is why each of the others was left (``why_left``).
     ``holders`` is every Active alert's instrument key -> alert ids; ``active`` is whether the
     group is Active (a Paused group adds without being held to the limits)."""
     if state == OFF:
@@ -222,6 +272,6 @@ def plan(
         admitted.append(row)
     covered = keep + len(admitted)
     ends = [r.valid_until for r in rows if r.valid_until is not None]
-    return Plan("sync", tuple(admitted), remove, freed, covered, total, left_out_words(left_out),
+    return Plan("sync", tuple(admitted), remove, freed, covered, total, left_out_words(left_out, why),
                 covers_words(covered, total, max_instruments, max_active),
                 min(ends) if ends else None)  # fmt: skip

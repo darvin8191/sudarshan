@@ -586,6 +586,79 @@
    }
   },
   {
+   "id": "B6-settlement-awaited",
+   "note": "the same call while the owner has not confirmed its settlement (None is given for it): not known, so listed and left out, never taken as worthless; the 65 sold before stay booked at 65 x 10 = +650",
+   "in": {
+    "trades": [
+     {
+      "taxpayer": 1,
+      "account": 1,
+      "day": 20260810,
+      "seq": 20,
+      "side": "BUY",
+      "segment": "FO",
+      "instrument": [
+       "NFO",
+       "NIFTY",
+       20260827,
+       245000000,
+       "CE"
+      ],
+      "qty_u": 130000000,
+      "price_u": 300000,
+      "amount_paise": 390000
+     },
+     {
+      "taxpayer": 1,
+      "account": 1,
+      "day": 20260811,
+      "seq": 21,
+      "side": "SELL",
+      "segment": "FO",
+      "instrument": [
+       "NFO",
+       "NIFTY",
+       20260827,
+       245000000,
+       "CE"
+      ],
+      "qty_u": 65000000,
+      "price_u": 400000,
+      "amount_paise": 260000
+     }
+    ],
+    "as_of_day": 20260901,
+    "settlements": [
+     [
+      [
+       "NFO",
+       "NIFTY",
+       20260827,
+       245000000,
+       "CE"
+      ],
+      null
+     ]
+    ]
+   },
+   "out": {
+    "realised": [
+     {
+      "kind": "options",
+      "open_day": 20260810,
+      "close_day": 20260811,
+      "qty_u": 65000000,
+      "buy_paise": 195000,
+      "sell_paise": 260000,
+      "pnl_paise": 65000,
+      "flag": null
+     }
+    ],
+    "unknown_settlement": 1,
+    "open": 0
+   }
+  },
+  {
    "id": "B7-short-expires",
    "note": "a put sold at 40 and never bought back: taken as worthless, the whole premium 2,600 is profit, flagged",
    "in": {
@@ -594,7 +667,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260811,
-      "seq": 20,
+      "seq": 22,
       "side": "SELL",
       "segment": "FO",
       "instrument": [
@@ -638,7 +711,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260803,
-      "seq": 21,
+      "seq": 23,
       "side": "BUY",
       "segment": "FO",
       "instrument": [
@@ -656,7 +729,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260804,
-      "seq": 22,
+      "seq": 24,
       "side": "SELL",
       "segment": "FO",
       "instrument": [
@@ -674,7 +747,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260805,
-      "seq": 23,
+      "seq": 25,
       "side": "BUY",
       "segment": "FO",
       "instrument": [
@@ -728,7 +801,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260811,
-      "seq": 24,
+      "seq": 26,
       "side": "BUY",
       "segment": "FO",
       "instrument": [
@@ -761,7 +834,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260803,
-      "seq": 25,
+      "seq": 27,
       "side": "BUY",
       "segment": "FO",
       "instrument": [
@@ -779,7 +852,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260804,
-      "seq": 26,
+      "seq": 28,
       "side": "BUY",
       "segment": "FO",
       "instrument": [
@@ -797,7 +870,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260805,
-      "seq": 27,
+      "seq": 29,
       "side": "SELL",
       "segment": "FO",
       "instrument": [
@@ -841,7 +914,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260803,
-      "seq": 28,
+      "seq": 30,
       "side": "BUY",
       "segment": "FO",
       "instrument": [
@@ -859,7 +932,7 @@
       "taxpayer": 1,
       "account": 2,
       "day": 20260804,
-      "seq": 29,
+      "seq": 31,
       "side": "SELL",
       "segment": "FO",
       "instrument": [
@@ -892,7 +965,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260803,
-      "seq": 30,
+      "seq": 32,
       "side": "BUY",
       "segment": "FO",
       "instrument": [
@@ -910,7 +983,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260804,
-      "seq": 31,
+      "seq": 33,
       "side": "SELL",
       "segment": "FO",
       "instrument": [
@@ -928,7 +1001,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260805,
-      "seq": 32,
+      "seq": 34,
       "side": "SELL",
       "segment": "FO",
       "instrument": [
@@ -946,7 +1019,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260806,
-      "seq": 33,
+      "seq": 35,
       "side": "SELL",
       "segment": "FO",
       "instrument": [
@@ -1010,7 +1083,7 @@
       "taxpayer": 1,
       "account": 1,
       "day": 20260803,
-      "seq": 34,
+      "seq": 36,
       "side": "BUY",
       "segment": "EQ",
       "instrument": "INE000A01010",

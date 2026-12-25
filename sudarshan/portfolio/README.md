@@ -208,6 +208,7 @@ two types, and a test holds this table, that map and `kinds.py` to each other.
 | `report_csv` | GET | `/reports/export.csv` | read | `kind:str, fy:int, segment:str` | `ReportCsvArgs` | `ExportFile` | P7 `tax`, download: Upstox's rows as read |
 | `ca_list` | GET | `/corporate-actions` | read | `scope:str, from:day, to:day, isin:str` | `CaListArgs` | `CaList` | P7 `insights` |
 | `ca_decide` | POST | `/corporate-actions/<id>` | write | | `CaDecideArgs` | `CaDecisionRow` | P7 `insights`: nothing changes a lot without it |
+| `ca_join` | POST | `/corporate-actions/<id>/join` | write | | `CaJoinArgs` | `CaJoinRow` | P7 `insights`: a share whose ISIN changed in a split joins its old purchases at Upstox, or is kept apart |
 | `dividends` | GET | `/dividends` | read | `fy:int, member:int` | `DividendsArgs` | `DividendsReport` | P7 `insights` |
 | `dividend_set` | POST | `/dividends/<id>` | write | | `DividendSetArgs` | `DividendLine` | P7 `insights` |
 | `calendar` | GET | `/calendar` | read | `from:day, to:day` | `CalendarArgs` | `CalendarReport` | P7 `insights` |
@@ -218,6 +219,11 @@ two types, and a test holds this table, that map and `kinds.py` to each other.
 | `goal_create` | POST | `/goals` | write | | `GoalCreateArgs` | `GoalsList` | P7 `goals` |
 | `goal_update` | PATCH | `/goals/<id>` | write | | `GoalUpdateArgs` | `GoalsList` | P7 `goals` |
 | `export_pdf` | GET | `/tabs/<id>/export.pdf` | read | `view:str` | `ExportArgs` | `ExportPdf` | P7 `goals`, download |
+| `fo_get` | GET | `/tabs/<id>/fo` | read | | `Targets` | `FoBook` | owner only: the tab's futures and options |
+| `fo_add` | POST | `/tabs/<id>/fo` | write | | `FoAddArgs` | `FoBook` | owner only; `request_id` |
+| `fo_change` | PATCH | `/fo/<id>` | write | | `FoChangeArgs` | `FoBook` | owner only; the entry replaces the old one |
+| `fo_delete` | DELETE | `/fo/<id>` | write | | `FoDeleteArgs` | `FoBook` | owner only |
+| `fo_settle` | PUT | `/fo/contracts/<id>/settlement` | write | | `FoSettleArgs` | `FoContract` | owner only; the settlement of an expired contract, null takes it back |
 
 The bridge builds all of these routes from one table (`OPS` in `kinds.py`), so a later op never
 means editing it. An op the service does not have yet answers `not_ready` ("This part of the
@@ -353,6 +359,7 @@ two exists in this release. Each purpose has its own principal and its own list 
 | family (`PORTFOLIO_FAMILY_API_INFO`) | `viewer:<member id>` | reads: `state`, `summary`, `tab_get`, `performance`, `upstox_book`, `upstox_history`, `shares_for_viewer` |
 | journal (`PORTFOLIO_JOURNAL_API_INFO`) | `sudarshan-journal` | reads: `trades_day`, `order_history`, `historical_trades`, `pnl_report` (part `charges` also for some days: `from`, `to`, both inside the year), `positions`, `holdings`, `funds`, `benchmark_closes`, and `tax_pack` (`fy`, `member`: the owner's own working paper, as `tax_get` answers it, behind `SUDARSHAN_TAX`) |
 | screener (`PORTFOLIO_SCREENER_API_INFO`, M9.13) | `sudarshan-screener` | `ex_dates` only, behind `SUDARSHAN_PORTFOLIO_INSIGHTS`: each share whose corporate actions were read cleanly in the last 15 days, with the kind and ex-date of its events from a week back to 400 days on (`corpactions.ex_dates`); public facts, no quantity, tab or decision |
+| market alerts (`PORTFOLIO_ALERTS_API_INFO`, M10.2) | `sudarshan-alerts` | `splits` only, behind `SUDARSHAN_PORTFOLIO_INSIGHTS`: the splits and bonuses the nightly read keeps, from a year back to a month on, with the ex-date and the ratio as Upstox writes it (`ops/split_ops.py`), so a price alert set before one stops on that morning; public facts only |
 
 * **Family scope** (`sharing.py`): built here, never taken from the caller. Tabs are the member's
   unexpired `tab_share` rows (the member's own row beats their role's) intersected with
@@ -426,6 +433,8 @@ two exists in this release. Each purpose has its own principal and its own list 
   confirmed its own write, so a half-done edit can only leave the member seeing less. "Every member"
   is a share for each role (`role:viewer`, `role:child`); a role share reaches a member once their
   floor names their role.
+* **Schema step 6** (v0.26.0) adds `tax_etf`, the ETFs the owner tagged as equity ones; one new
+  table, no row of any other touched.
 * **Schema step 5** (phase P7, one step for the whole phase) adds `owner_setting`, the tax inputs
   (`tax_opening_lot`, `tax_fmv`, `tax_carry`, `tax_day_override`, `tax_trade_mark`), Upstox's
   corporate actions (`ca_event`, `ca_read`: public facts, no principal) with the owner's
@@ -446,7 +455,7 @@ edits `kinds.py`, `ops/__init__.py` or `timers.py`.
 | switch (`.env`) | name | covers |
 |---|---|---|
 | `SUDARSHAN_TAX` | `tax` | `tax_get`, `tax_inputs`, `tax_input_set`, `tax_input_delete`, `tax_csv`, `report_csv`, `tax_pack` |
-| `SUDARSHAN_PORTFOLIO_INSIGHTS` | `insights` | `ca_list`, `ca_decide`, `dividends`, `dividend_set`, `calendar`, `risk`, `settings_get`, `settings_set`; the job `corporate_actions` |
+| `SUDARSHAN_PORTFOLIO_INSIGHTS` | `insights` | `ca_list`, `ca_decide`, `ca_join`, `dividends`, `dividend_set`, `calendar`, `risk`, `settings_get`, `settings_set`; the job `corporate_actions` |
 | `SUDARSHAN_PORTFOLIO_GOALS` | `goals` | `goals_list`, `goal_create`, `goal_update`, `export_pdf` |
 
 Each is off in code and set by the release that ships its part (`ops/deploy/openalgo-env.conf`).
@@ -467,6 +476,39 @@ row `holding` and `watchlist` and leaves out a share that is neither any more; i
 says when the lists were read, or why their shares are not shown (not read yet, Watchlists v2
 switched off, a night that could not read them, which keeps the last shares). No family op reads
 any of it.
+
+**Futures and options in the owner's own tabs** (`fo.py`, `ops/fo_ops.py`; v0.26.0, schema step 7
+`fo_contract` and `fo_entry`). A tab's ledger holds what is owned and never goes short, so F&O is
+kept beside it: nothing of it is in the tab's value, allocation, return, export, the risk view or a
+capital gain, and no family op reads it. The page shows it as a class of its own. A contract is an
+exchange (NFO or BFO; commodity and currency contracts are refused, their money is not quantity
+times price), an underlying, an expiry, a strike and a kind; its symbol is OpenAlgo's, made from
+those, and today's list of contracts gives its lot size and the key the feed prices it by. A
+contract no longer listed is entered with the lot size of the contract note and has no price. An
+entry buys or sells whole lots; what it opens or closes is worked out by the tax core's own pairing
+(`sudarshan.tax.business.pair`: first in, first out per account and contract, long and short), so
+what the tab books is what the paper counts. After the expiry (from 15:30 of its last day) what is
+still open waits for the settlement price the owner confirms: 0 for an option that expired
+worthless, never assumed. A settlement is the contract's, closes it in every tab and can be taken
+back. In the tax paper the entries of an account that counts by its ledger are non-speculative
+business income with their own charges; a contract still waiting is listed as unknown, an option
+too, and `inputs.missing` names it. The feed follows the open contracts (`PriceBook.follow`) and the
+closing record keeps each one's last price for when there is no tick.
+
+**Risk with the Upstox account** (`ops/risk_ops.py`, `upstox_risk.py`; in it since v0.26.0).
+`risk` answers one custom tab, the Upstox tab, or every custom tab and the Upstox account together
+(no `tab`). Nothing is read from Upstox for it: the account's shares are those of its newest
+closing record (each at a newer price when SUDARSHAN has one), its daily values are the records',
+and the money between two of them is the share trades the report reader kept. It counts from the
+first complete record, when what it held comes in as money, never as a gain. A day of a delivery
+trade, a day past the last read of the trades and a day on which a bonus or a split has not
+reached the account yet have no value of their own; without the trades read in full the account is
+left out of the fall and the swings, and its shares stay in the bars. A share that an own tab lists
+too (by ISIN, an old one included, in an account of the same member) is counted once, on the side
+that holds more units now, for the whole report; another member's demat is another holding.
+`upstox.words` says since when it counts, what is left out and why, and which shares are counted
+once; the emergency fund counts an Upstox holding of the class cash and never the money in the
+trading account. F&O and funds held at Upstox are in none of it.
 
 **The tax working paper** (`ops/tax_ops.py`, `tax_adapter.py`). `tax_get` is one taxpayer's
 year (a member; none is the owner, the first member) among the three Upstox keeps; anything older
@@ -491,11 +533,50 @@ Each sale in `capital_gains` (`schedule`, `needs_fmv`, `unknown_cost`, `exempt_b
 `name` beside its `isin`: the holding's own name (under each ISIN it has had), else the scrip name
 of Upstox's trade history, else null. The tax core knows a share by its ISIN only.
 
+**A share whose ISIN changed in a split** (v0.26.0; `joins.py`, schema step 8 `isin_join`). A split
+gives a company's shares a new ISIN: Upstox keeps the purchases under the old one and lists the
+sales under the new, so the old lots stay open and a sale of the new share has no purchase. `ca_list`
+offers the two as one share (`joins`, state `offered`) only where a split Upstox lists explains it
+and the account's records agree: the first nine characters of the ISIN the same (country, company,
+kind of security), the old one last traded before the ex-date and held no more, the new one neither
+held nor traded before it, and the units credited since equal to what one reading of the split makes
+of the units held the day before (the closing record's, else the lots of the trade history; the
+part of a share a company pays in cash left out). Two new ISINs at once, a share still held under
+the old one, trades not read in full or a split the owner left out of his lots: no offer. `ca_join`
+is his answer, `joined` or `left`, kept with a version and changed or taken back from it. Joining
+confirms the split for the Upstox account too, in the reading the units prove, unless he had
+confirmed it. The pair counts only while that split stands applied, since old purchases beside new
+sales with no split between them would give every sale a wrong cost.
+
+Joined, everything of the Upstox account from before the split counts under the new ISIN: trades,
+purchases entered, Upstox's pairs, days of delivery, tenders and the 31 Jan 2018 price in the paper;
+the lot check; the return of the account's shares. A bonus or a split Upstox lists under both ISINs
+is one event (`core.corpactions.groups`), and a dividend is expected once, under the ISIN held that
+day. The paper lists every sale under the new ISIN and says so where one was before the split, since
+Upstox's own report has it under the old. An own tab needs no answer: its entries hang on the
+asset, which follows the exchange's list to the new ISIN each morning (`resolver.reresolve`). Where
+the owner has an asset for the share, joining puts the old ISIN on it as an alias, and taking the
+answer back takes off only an alias that joining put there.
+
+**Equity ETFs** (v0.26.0; `etfs.py`, schema step 6 `tax_etf`). Nothing in an ISIN tells an equity ETF
+from a gold or liquid one, so an ETF's sale is listed and not computed until the owner tags that
+ISIN "Equity ETF (taxed like shares)" (`tax_input_set` kind `equity_etf`, row `isin`). The tag is a
+fact of the fund: it counts for every account and taxpayer and under each ISIN its holding has had.
+The core then works it out as a share (`tax/classify.EQUITY_ETF`): 12 months, the share rates, the
+31 Jan 2018 price, one yearly exemption with the shares, intraday first. The paper says how many
+holdings were counted this way, for the CA to confirm (`equity_etfs` and a note), marks each sale
+(`equity_etf`, a column in the CSV) and its lots join the lot check. An ETF whose name, symbol or
+class says gold, silver, liquid, bond or overseas (`tax/classify.etf_kind`, `etfs.KIND_OF_CLASS`)
+is never offered the tag and is refused with the reason; an ISIN neither the records nor today's
+list of shares names is refused too. `tax_inputs` lists every ETF the records know (`etfs`), a
+sale outside the paper says whether the tag may be offered (`etf`), and `upstox_allocation` carries
+the choice on each ETF held while the tax paper is on.
+
 `tax_input_set` keeps one input of a closed kind (`TAX_INPUT_KINDS`): a 31 Jan 2018 price (one
 per share), a purchase from before the records (it wins over Upstox's pair for that share), a loss
-brought forward (one per year, kind and source), a day of delivery, a buyback tender, the
-readings of the open rules (`owner_setting` `tax:<member id>`, saved from the version it was read
-at, 0 before the first save), or how an account counts (`account_mode`: row `member_id`,
+brought forward (one per year, kind and source), a day of delivery, a buyback tender, an equity
+ETF's tag, the readings of the open rules (`owner_setting` `tax:<member id>`, saved from the version
+it was read at, 0 before the first save), or how an account counts (`account_mode`: row `member_id`,
 `account_id`, `tax_mode` of `ledger` or `none`, saved from the account's version; the Upstox
 account is refused, the change is logged by ids, and `tax_input_delete` refuses the kind). Every field is checked and refused in a sentence naming it; a new
 row is made once per `request_id`; an existing one changes from its version. With `dry_run` it
@@ -523,9 +604,10 @@ reviewed list of structural keys: a new field cannot reach a viewer by being for
 
 `import_preview` takes the file as UTF-8 text (`text`), at most 900,000 bytes and 5,000 rows;
 the sheet checks both before it sends, and a bigger file is told in the `import_too_big` sentence
-and never sent. Text, not base64: the seal is base64 already, and base64 inside it would not fit
-2 MiB. If a file under the limit still seals to more than 2 MiB (every field quoted and then
-some), the bridge tells the same sentence. It stores the normalised rows, never
+and never sent. An Excel workbook (v0.26.0) is not text: the bridge knows one by its first bytes
+and passes it as base64 with `encoding: "base64"`, which seals to about 1.6 MB at the limit. If a
+file under the limit still seals to more than 2 MiB (every field quoted and then some), the bridge
+tells the same sentence. It stores the normalised rows, never
 the file, and answers the counts, the problem rows first in words, and the tab version it saw.
 `import_commit` writes them in one transaction if the tab version still matches. `import_discard`
 drops a preview, or removes a committed import's rows if the tab stays valid (otherwise it is
@@ -535,6 +617,35 @@ generic format, so that exporting a tab and importing the file into an empty tab
 portfolio gives the same entries, for every kind of holding a tab allows: a listed share is
 written and read by its symbol, exchange and ISIN, and a holding with no symbol (gold, a plot, a
 deposit, a fund kept without an ISIN) by its name.
+
+**The kinds of file** (`IMPORT_FORMATS`; `imports/`): the generic columns (`generic.py`), the
+Zerodha tradebook (`zerodha.py`), and since v0.26.0 the transactions a TradingView or a Trendlyne
+portfolio exports (`exports.py`). Each is a CSV or an Excel workbook with the same columns.
+
+**Excel** (`imports/xlsx.py`, the standard library only: no spreadsheet package is in the lock). The
+first visible sheet with something in it is read into the same CSV text and goes through the same
+reader; the answer says which sheet it was. Dates are written by the cell's number format, numbers
+to the 15 digits Excel keeps, a formula by its last result. The file is bounded before it is
+believed: parts are unpacked a piece at a time and given up past 24 MiB each or 32 MiB together, a
+part that declares a document type or an entity is refused, a sheet has at most 5,020 rows and 100
+columns, and no link is followed. An `.xls`, a workbook with a password and one that is not whole
+are refused in words.
+
+**Trendlyne and TradingView files.** Neither was checked against a real download: no file was at
+hand, and their help pages could not be read when this was written. So the columns are matched
+loosely (case, spaces, brackets and full stops ignored; the header may stand under up to 14 title
+rows) against the spellings in `exports.py`. What was assumed, to check against the owner's first
+real file:
+
+- TradingView: `Symbol, Side, Qty, Fill Price, Commission, Closing Time`, symbols with the exchange in
+  front (`NSE:RELIANCE`), `_` for `&` and `-`, cash rows as `$CASH`, days with the year first (a day
+  such as 03/04/2026 is asked for, not guessed).
+- Trendlyne: a name or NSE code, an ISIN where there is one, a transaction type, a date (day first), a
+  quantity, a price and charges, in any of the usual spellings.
+
+Only purchases and sales are taken; every other row is said in words. A file with no day or no price
+is a list of holdings and is refused with where to find the transactions: a purchase is never dated
+or priced for the owner. A column spelt another way is one more word in `exports.py`.
 
 What the entries file does not bring back, because it holds entries and nothing else:
 

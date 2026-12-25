@@ -253,7 +253,7 @@ describe('StrategyBuilder accessibility and mobile containment', () => {
     expect(price).toHaveAttribute('aria-invalid', 'true')
     const errorId = price.getAttribute('aria-describedby')
     expect(errorId).toBeTruthy()
-    expect(document.getElementById(errorId as string)).toHaveTextContent(/supported tick range/i)
+    expect(document.getElementById(errorId as string)).toHaveTextContent(/no limit price it can be sent with/i)
     expect(await axe(document.body)).toHaveNoViolations()
   })
 })

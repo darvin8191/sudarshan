@@ -149,9 +149,10 @@ SETTINGS_ROW_ID = 1
 
 #: Stored setting -> its value when nothing is stored (owner decision 2026-11-29:
 #: off on a fresh install and after an upgrade, until the admin turns it on).
+#: SUDARSHAN M2.3: a device that may trade is off too, until the owner allows it.
 SETTINGS_DEFAULTS = {
     "enabled": False,
-    "write_enabled": True,
+    "write_enabled": False,
     "trusted_proxies": "local",
     "client_ip_header": "X-Real-IP",
 }
@@ -164,7 +165,7 @@ class DeviceAuthSettings(Base):
 
     id = Column(Integer, primary_key=True)
     enabled = Column(Boolean, nullable=False, default=False)
-    write_enabled = Column(Boolean, nullable=False, default=True)
+    write_enabled = Column(Boolean, nullable=False, default=False)  # SUDARSHAN M2.3
     trusted_proxies = Column(String(512), nullable=False, default="local")
     client_ip_header = Column(String(64), nullable=False, default="X-Real-IP")
     updated_at = Column(DateTime, nullable=True)

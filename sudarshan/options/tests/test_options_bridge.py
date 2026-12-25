@@ -119,7 +119,7 @@ def upstox(monkeypatch, users):
 
     _, _, snap = world()
     fake, clock, token = FakeUpstox(), Clock(), {"now": TOKEN}
-    monkeypatch.setattr(user_session, "session_ended_elsewhere", lambda: False)
+    monkeypatch.setattr(user_session, "sign_in_revoked", lambda: False)
     monkeypatch.setattr(master, "openalgo_snapshot", lambda: snap)
     monkeypatch.setattr(chainsnap, "get_httpx_client", lambda: fake)
     monkeypatch.setattr(plugin_limiter, "apply_rate_limit", lambda category: None)

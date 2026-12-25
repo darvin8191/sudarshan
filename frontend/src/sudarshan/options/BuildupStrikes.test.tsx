@@ -133,7 +133,7 @@ describe('build-up by strike', () => {
       `/chart/NFO/${symbolOf(25_900, 'CE')}`
     )
     expect(document.querySelector('[data-buildup-record]')).toHaveTextContent(
-      "OI change is since the last session's close, as Upstox's chain gives it."
+      "OI change since the last session's close"
     )
   })
 
