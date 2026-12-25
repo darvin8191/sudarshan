@@ -788,7 +788,10 @@ def live_next(name: str, state: str) -> str:
         return f"{name} is Stopped: nothing goes to Upstox until you start it, with your phrase."
     if state == m.EXITS_ONLY:
         return f"{name} is Stopped for new entries: nothing is bought or sold until you start it."
-    return f"{name} is Active: its next alert in market hours goes to Upstox, with real money."
+    return (
+        f"Once Live, {name} stays Active: its next alert in market hours goes to Upstox, with real "
+        "money."
+    )
 
 
 def _service(said: str) -> str:
