@@ -488,7 +488,8 @@ straddle, PCR and max pain stay the nearest expiry's.
   to 15:45:05), or after the close (16:05, day and week candles only). Candles of every size start
   at 09:15. A size that does not divide the day leaves a short last candle (15:15 to 15:30 of 60
   minutes, 13:15 to 15:30 of 240), which is judged as it is and marked on that check: "short last
-  candle: 15 of 60 minutes".
+  candle: 15 of 60 minutes". Of 240-minute candles the screener keeps 126 (90 days): a cross fits
+  there with TEMA up to 13, ADX up to 12 and EMA up to 41, and a longer one is refused in words.
 
 - The event lines (M9.13). "Days to expiry" counts the sessions to a future's or an option's
   expiry, read from its symbol; an expiry on a holiday is the session before it. "Days to

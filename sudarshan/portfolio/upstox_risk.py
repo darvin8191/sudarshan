@@ -132,11 +132,12 @@ def read(tx: Tx, prices, listings: Mapping[str, Any], today: int, now: int) -> B
             unpriced += 1
             continue
         units = held["units"]
+        fresh = freshness.of_price(info, today=today, last_session_day=session)
         rows.append(
             {
                 "asset": serialize.asset_ref(ref),
                 "price": info,
-                "fresh": freshness.of_price(info, today=today, last_session_day=session).as_dict(),
+                "fresh": fresh.as_dict(),
                 "today_mode": valuation.today_mode("listed", info["basis"], info["day"], today),
                 "cas": False,
                 "auction_from": None,

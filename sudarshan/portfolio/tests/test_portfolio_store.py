@@ -316,7 +316,7 @@ def test_status_of_an_old_file_lists_the_pending_step_and_leaves_it(path, made, 
 
 def test_status_of_a_newer_file_says_so(path, made, capsys):
     made.close()
-    raw(path, "PRAGMA user_version = 7")
+    raw(path, f"PRAGMA user_version = {migrations.LATEST + 1}")
     assert migrate.main(["--status", "--path", str(path)]) == 2
     assert WORDS["newer"] in capsys.readouterr().out
 
