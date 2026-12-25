@@ -306,6 +306,7 @@ export function AlertFormSheet({
     errorOf,
     invalid,
     inputId,
+    price: ltp,
     pickInstrument: (symbol, exchange) =>
       isCovered(exchange) &&
       set({ instrument: { symbol, exchange, tick: tickOf(exchange, null) } }, 'instrument'),
@@ -464,7 +465,9 @@ export function AlertFormSheet({
         <Choices
           legend="Alert when"
           value={form.kind}
-          options={KINDS.map((kind) => ({ ...kind, off: kindOff(kind.value) }))}
+          options={KINDS.map((kind) => ({ ...kind, off: kindOff(kind.value) })).filter(
+            ({ value, off }) => off === undefined || !partOf(value)?.rare || value === form.kind
+          )}
           onPick={pickKind}
           error={errorOf('kind')}
           oneRow

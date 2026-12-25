@@ -12,6 +12,7 @@ import { MAX_PAIN, PCR } from './chain'
 import { INDICATOR } from './indicator'
 import { POSITION } from './position'
 import { PREV_DAY } from './prevDay'
+import { VIX_RANK } from './vixRank'
 
 /** One kind, `F` being what the form holds for it (typed text as typed). */
 export interface KindPart<F> {
@@ -34,6 +35,11 @@ export interface KindPart<F> {
   onceADay?: boolean
   /** Its own candles, for a kind judged on candles however often it fires. */
   candles?: Array<{ value: Candle; label: string }>
+  /**
+   * Set on a few instruments only: for any other it is not among the choices (unless it is the one
+   * picked), so the row and the reasons under it stay short.
+   */
+  rare?: boolean
   /** Why it is off for an instrument, in the service's words. */
   off?: (symbol: string, exchange: string) => string | undefined
   /** Why 'At candle close' is off for it, in the service's words. */
@@ -56,6 +62,7 @@ const PARTS = {
   position: held(POSITION),
   pcr: held(PCR),
   max_pain: held(MAX_PAIN),
+  vix_rank: held(VIX_RANK),
 } satisfies Partial<Record<AlertKind, KindPart<unknown>>>
 
 export type OwnKind = keyof typeof PARTS

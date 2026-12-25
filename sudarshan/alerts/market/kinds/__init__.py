@@ -12,6 +12,15 @@ conditions, engine, book or words: those read this registry.
 
 from __future__ import annotations
 
-from sudarshan.alerts.market.kinds import indicator, max_pain, pcr, position, prev_day
+from sudarshan.alerts.market.kinds import (
+    indicator,
+    max_pain,
+    pcr,
+    position,
+    prev_day,
+    vix_rank,
+)
 
-MODULES = {module.NAME: module for module in (indicator, prev_day, position, pcr, max_pain)}
+MODULES = {
+    module.NAME: module for module in (indicator, prev_day, position, pcr, max_pain, vix_rank)
+}

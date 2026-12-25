@@ -202,6 +202,8 @@ export interface KindFieldsProps<F> {
   /** The form's instrument, for a kind that picks it itself (a position); a list's form has none. */
   instrument?: { symbol: string; exchange: string } | null
   pickInstrument?: (symbol: string, exchange: string) => void
+  /** The instrument's last price, as the form shows it. */
+  price?: number | null
   /** An alert already set: what it is on stays. */
   editing?: boolean
 }

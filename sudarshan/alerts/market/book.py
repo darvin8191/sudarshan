@@ -451,7 +451,8 @@ class Book:
                 before, figure = (None, None) if got is None else (got.before, got.figure)
                 obs = Obs(value, at, today, up, down, k, start, end, due, before, figure)
             else:
-                obs = Obs(value, at, today, up, down)
+                before = None if got is None else got.before
+                obs = Obs(value, at, today, up, down, before=before)
             windowed = source == spikes.SOURCE and cond.extra[0] == spikes.WINDOW
             # the window way starts again after a pause, so nothing of it is seen "after" one
             breaks = () if windowed else pauses
@@ -460,7 +461,7 @@ class Book:
             out = step(alert, start_state, obs, now, market.previous, breaks)
             if chained:
                 out = _chain_note(out)
-            if got is not None and not (chained and alert.at_close):  # that fire has its candle's own
+            if got is not None:
                 out = _context(alert, old, out, got)
             elif out.fire is not None and source in figures.SOURCES:  # an IV or delta fire
                 out = out._replace(fire=out.fire._replace(price=paise(frame.get("ltp"))))
@@ -548,15 +549,17 @@ class Book:
             return False
         if day != state.session:
             state = new_session(state, day)
-        up, down = alert.cond.up, alert.cond.down
+        up, down, before = alert.cond.up, alert.cond.down, None
         if up is None:  # VWAP, or a day high or low: their level comes from today's frame
             got = conditions.edges(alert, state, frame, value, at, market, self.past)
             if got.__class__ is not conditions.Edges:
                 return False
             if alert.cond.mode == REACH and got.before is None:
                 return False  # set before today's open: its first trade is told, not taken as seen
-            value, up, down = got.value, got.up, got.down
+            value, up, down, before = got.value, got.up, got.down, got.before
         side = 0 if alert.cond.mode == BREAK else (-1 if value < up else (1 if value > down else 0))
+        if alert.cond.mode == CROSS and before is not None and before != side:
+            return False  # the value before this one is known, and was on another side: a crossing
         self._states[alert_id] = state._replace(side=side, ref=value, seen_at=at)
         self._changed[alert_id] = (alert.version, self._states[alert_id])
         return True
@@ -819,8 +822,9 @@ def _session_pauses(market: Market, segment: str) -> tuple:
 def _context(alert: Alert, old: State, out: Outcome, got: conditions.Edges) -> Outcome:
     """A condition's words on its fire (a % move's base, the high broken), and its notes."""
     if out.fire is not None and (got.base is not None or got.price is not None):
-        fire = out.fire._replace(base=got.base, price=got.price, figure=got.figure)
-        out = out._replace(fire=fire)
+        # a fire at a candle's close has the figure of that candle's own last value (engine.close)
+        figure = got.figure if out.fire.figure is None else out.fire.figure
+        out = out._replace(fire=out.fire._replace(base=got.base, price=got.price, figure=figure))
     derived = old.derived
     if (
         alert.kind == "move"

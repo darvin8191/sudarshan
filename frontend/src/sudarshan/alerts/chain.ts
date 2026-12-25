@@ -47,6 +47,7 @@ export const PCR: KindPart<PcrForm> = {
   params: ({ direction, level }) => ({ direction, level: ratioOf(level) ?? level.trim() }),
   problem: ({ level }) => (ratioOf(level) === null ? { field: 'level', text: RATIO_WORDS } : null),
   shown: () => ['direction', 'level'],
+  rare: true,
   off,
   note: () =>
     'Of the 21 strikes nearest the money, nearest expiry: puts’ open interest over calls’, every second from 09:15 to 15:30. The option chain page counts every strike, so its PCR can differ. If it is past the level already, it alerts when it comes back and crosses again.',
@@ -61,6 +62,7 @@ export const MAX_PAIN: KindPart<MaxPainParams> = {
   params: () => ({}),
   problem: () => null,
   shown: () => [],
+  rare: true,
   off,
   noClose:
     'Max pain is told once it has stood at another strike for 3 minutes, so ‘At candle close’ is not available for it.',

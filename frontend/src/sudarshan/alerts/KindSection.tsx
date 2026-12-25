@@ -28,6 +28,8 @@ export interface FormParts {
   inputId: (field: string) => string
   /** For a kind that picks its instrument itself: how, and whether the alert is set already. */
   pickInstrument?: (symbol: string, exchange: string) => void
+  /** The instrument's last price; a list's form has none. */
+  price?: number | null
   editing?: boolean
 }
 
@@ -40,6 +42,7 @@ export function KindSection({
   invalid,
   inputId,
   pickInstrument,
+  price,
   editing,
 }: FormParts) {
   const part = partOf(form.kind)
@@ -157,6 +160,7 @@ export function KindSection({
           inputId={inputId}
           instrument={form.instrument}
           pickInstrument={pickInstrument}
+          price={price}
           editing={editing}
         />
       )}

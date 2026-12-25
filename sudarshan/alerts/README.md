@@ -549,8 +549,9 @@ and one per alert (`order <id>: filled`); repeated problems at most once per 5 o
 Price, % move, day high or low, VWAP and time alerts the owner sets on the Alerts page, judged
 tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
 Two more kinds compare with the candles before now: an indicator (EMA, RSI) at a candle's close, and
-the previous day's high, low and close; one watches an open position's profit or loss; and two watch
-an index's option chain, its put-call ratio and its max pain (their own sections below).
+the previous day's high, low and close; one watches an open position's profit or loss; two watch an
+index's option chain, its put-call ratio and its max pain; and one India VIX's rank in its own last year
+(their own sections below).
 On a futures or option contract there are three more kinds, judged on the feed's own figures
 (`market/figures.py`, vectors in `tests/vectors/figures.json`): open interest up or down by a
 percent, or one of the four build-up states (the price against the previous close with open
@@ -922,6 +923,37 @@ over REST, but for the feed's own snapshot of an option it followed already.
 `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS`, from the moment it is saved; the form says so before that. A
 second alert on the same index adds none. The evening replay check does not judge them: a recording has no
 contract list.
+
+### IV rank: India VIX in its last year (M10.2, D9)
+
+"INDIAVIX rank in its last year crosses above 80", or its percentile (`market/kinds/vix_rank.py`, cases in
+`tests/vectors/vix_rank.json`). On India VIX only.
+
+**On which value.** The rank is where India VIX sits between the lowest and the highest close of the year,
+0 to 100; the percentile the share of the year's closes that were below it. Both are the whole numbers the
+IV tab shows, worked out step for step as it does (`frontend/src/sudarshan/options/volContext.ts`; the
+tests run that file's own cases). The year is the closes of the last 252 sessions before today, from India
+VIX's day candles in OpenAlgo's history, read from 09:05 each trading day, or at once for an alert set
+later (`market/warmup.py`); at least 60, and every message says how many and from what to what.
+
+**Of which time.** Every value India VIX sends between 09:15 and 15:30, at its own time, and its closing value
+after 15:30 as the day's last. The year stands for the whole day, so the level is a range of India VIX
+itself, and the card says it: "Rank 80 today: 18.42 or more · of its last 252 sessions (10.12 to 22.40)".
+
+**When it is told.** When it crosses the level. The day's first value is compared with yesterday's close, both
+against today's year, so an open past the level is told ("rank opened above 80") and a year that moved
+on by a day never makes a crossing of its own. Set, changed or resumed inside today's session with India VIX
+past the level, it waits for it to come back and cross again. Read only after the open, or after a pause, the
+message says from when it was checked, or names the pause.
+
+**When it is not judged**, and what the card says: "Waiting for India VIX's daily closes of the last year"
+until they are read (a read that fails is tried again after a growing wait); "Not checking: India VIX's
+history has 41 daily closes, and its place in the year needs 60"; "Not checking: India VIX's closes of
+the last year are all the same, so it has no rank".
+
+NIFTY's and BANKNIFTY's own IV rank is not among the alerts. It would be ranked against the ATM IV the
+screener records at each day's close (`screener/record.py`), which this service has no way to ask for,
+and which needs 20 sessions before it says anything. The screener's own screens can use it (`IV rank`).
 
 ### A price alert after a split or a bonus (M10.2)
 

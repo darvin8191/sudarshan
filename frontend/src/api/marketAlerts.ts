@@ -59,6 +59,7 @@ export type AlertKind =
   | 'position'
   | 'pcr'
   | 'max_pain'
+  | 'vix_rank'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -144,10 +145,18 @@ export interface PcrParams {
 }
 /** An index's max pain moving to another strike: nothing to choose. */
 export type MaxPainParams = Record<string, never>
+/** India VIX's rank or percentile in its own last year against a level (M10.2, D9). */
+export interface VixRankParams {
+  what: 'rank' | 'percentile'
+  direction: 'above' | 'below' | 'either'
+  /** A whole number, 1 to 99. */
+  level: number
+}
 export type Params =
   | PositionParams
   | PcrParams
   | MaxPainParams
+  | VixRankParams
   | VolumeParams
   | IndicatorParams
   | PrevDayParams

@@ -1,0 +1,29 @@
+{
+  "about": "India VIX's rank and percentile in its own last year (M10.2, D9, kind vix_rank). The figures themselves are held to the IV tab's cases (frontend/src/sudarshan/options/volContext.vectors.json, group 'year'). 'refusals' and 'typed' (text and the level stored, null when refused) are read by the phone's form too. 'level': closes as [close, sessions] runs, oldest first, and the India VIX that stands at a whole level: from, to (null: no such year). 'day': an alert through Tuesday 8 Dec 2026 on those closes: values as [time, India VIX], 'set' the time it was set when that was inside the session, and what is told: [time, way, the figure then, opened]. The year used by most cases is 126 closes at 10 and 126 at 20, so rank 80 stands from 17.95 to 18.04. A whole number is worked out in floating point as the tab does, so 19.95 there is still 99 (99.49999999999999).",
+  "refusals": { "instrument": "IV rank is India VIX's, against its own last year. Pick INDIAVIX.", "level": "Enter a whole number from 1 to 99." },
+  "typed": [["80", 80], ["1", 1], ["99", 99], [" 7 ", 7], ["0", null], ["100", null], ["50.5", null], ["", null], ["-5", null], ["8o", null]],
+  "level": [
+    { "name": "a rank is a range of India VIX, a half going up", "runs": [[10, 126], [20, 126]], "what": "rank", "level": 80, "want": [17.95, 18.04] },
+    { "name": "the lowest rank there is to ask for", "runs": [[10, 126], [20, 126]], "what": "rank", "level": 1, "want": [10.05, 10.14] },
+    { "name": "the highest", "runs": [[10, 126], [20, 126]], "what": "rank", "level": 99, "want": [19.85, 19.95] },
+    { "name": "only the last 252 closes count", "runs": [[5, 40], [40, 8], [12, 126], [18, 126]], "what": "rank", "level": 50, "want": [14.97, 15.03] },
+    { "name": "a percentile moves only past a close of the year", "runs": [[10, 100], [20, 100]], "what": "percentile", "level": 50, "want": [10.01, 20] },
+    { "name": "a percentile the year steps over: up from the next one, down from the one before", "runs": [[10, 100], [20, 100]], "what": "percentile", "level": 80, "want": [20.01, 20] },
+    { "name": "every close the same: no rank", "runs": [[15, 80]], "what": "rank", "level": 50, "want": null },
+    { "name": "every close the same still has a percentile", "runs": [[15, 80]], "what": "percentile", "level": 50, "want": [15.01, 15] }
+  ],
+  "day": [
+    { "name": "crosses above, at the first value of that whole rank", "runs": [[20, 126], [10, 126]], "level": 80, "direction": "above", "values": [["09:15", 17], ["10:00", 17.94], ["10:01", 17.95], ["10:02", 18.6]], "want": [["10:01", "above", 80, false]] },
+    { "name": "crosses below", "runs": [[10, 126], [20, 126]], "level": 20, "direction": "below", "values": [["09:15", 19], ["10:00", 12.05], ["10:01", 12.04], ["10:02", 10]], "want": [["10:01", "below", 20, false]] },
+    { "name": "opens past it: yesterday's close was not", "runs": [[20, 126], [10, 126]], "level": 80, "direction": "above", "values": [["09:15", 18.6], ["09:16", 18.7]], "want": [["09:15", "above", 86, true]] },
+    { "name": "yesterday's close was past it already: nothing new", "runs": [[10, 126], [20, 126]], "level": 80, "direction": "above", "values": [["09:15", 18.6], ["09:16", 18.7]], "want": [] },
+    { "name": "yesterday's close was past it, it comes back and goes again", "runs": [[10, 126], [20, 126]], "level": 80, "direction": "above", "values": [["09:15", 18.6], ["10:00", 17.5], ["11:00", 18]], "want": [["11:00", "above", 80, false]] },
+    { "name": "set today with India VIX past it: only its next crossing", "runs": [[20, 126], [10, 126]], "level": 80, "direction": "above", "set": "10:00", "values": [["10:01", 18.6], ["10:30", 17.5], ["11:00", 18.2]], "want": [["11:00", "above", 82, false]] },
+    { "name": "a new year's high moves the level, not the alert: the year alone never crosses it", "runs": [[10, 125], [20, 126], [35, 1]], "level": 80, "direction": "below", "values": [["09:15", 34], ["09:16", 33]], "want": [] },
+    { "name": "above the year's high is rank 100", "runs": [[20, 126], [10, 126]], "level": 99, "direction": "above", "values": [["09:15", 15], ["10:00", 26]], "want": [["10:00", "above", 100, false]] },
+    { "name": "its closing value after 15:30 is the day's last", "runs": [[20, 126], [10, 126]], "level": 80, "direction": "above", "values": [["15:29", 17.9], ["15:35", 18]], "want": [["15:35", "above", 80, false]] },
+    { "name": "a percentile", "what": "percentile", "runs": [[20, 100], [10, 100]], "level": 50, "direction": "either", "values": [["09:15", 9], ["10:00", 10.01], ["11:00", 21]], "want": [["10:00", "above", 50, false]] },
+    { "name": "59 closes are no year", "runs": [[20, 29], [10, 30]], "level": 80, "direction": "above", "values": [["09:15", 15], ["10:00", 19]], "want": [], "waits": "Not checking: India VIX's history has 59 daily closes, and its place in the year needs 60" },
+    { "name": "no rank in a year of one close", "runs": [[15, 80]], "level": 80, "direction": "above", "values": [["09:15", 15], ["10:00", 19]], "want": [], "waits": "Not checking: India VIX's closes of the last year are all the same, so it has no rank" }
+  ]
+}

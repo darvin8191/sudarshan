@@ -136,12 +136,19 @@ describe('a new alert on an index’s chain', () => {
     })
   })
 
-  it('is off for a share, saying where it is set', () => {
-    const { sheet } = renderForm({
-      prefill: { symbol: 'SBIN', exchange: 'NSE', tick: 0.05, price: 812.4 },
-    })
+  it('is not among a share’s choices', () => {
+    const share = { symbol: 'SBIN', exchange: 'NSE', tick: 0.05, price: 812.4 }
+    const { sheet } = renderForm({ prefill: share })
     for (const name of ['Put-call ratio', 'Max pain'])
-      expect(within(sheet).getByRole('button', { name })).toBeDisabled()
+      expect(within(sheet).queryByRole('button', { name })).toBeNull()
+    expect(within(sheet).queryByText(NOT_OFFERED)).toBeNull()
+  })
+
+  it('stays, off, when the instrument is changed to one that has none', () => {
+    const { sheet } = renderForm({
+      prefill: { symbol: 'SBIN', exchange: 'NSE', tick: 0.05, price: 812.4, kind: 'pcr' },
+    })
+    expect(within(sheet).getByRole('button', { name: 'Put-call ratio' })).toBeDisabled()
     expect(within(sheet).getByText(NOT_OFFERED)).toBeInTheDocument()
   })
 })

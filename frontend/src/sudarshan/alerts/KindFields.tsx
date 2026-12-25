@@ -6,6 +6,7 @@ import { IndicatorKind } from './IndicatorKind'
 import type { OwnKind } from './kinds'
 import { PositionKind } from './PositionKind'
 import { PrevDayKind } from './PrevDayKind'
+import { VixRankKind } from './VixRankKind'
 
 /** The registry draws every one the same way; only its own module knows what its fields hold. */
 const held = <F,>(fields: ComponentType<KindFieldsProps<F>>) =>
@@ -17,4 +18,5 @@ export const KIND_FIELDS: Record<OwnKind, ComponentType<KindFieldsProps<unknown>
   position: held(PositionKind),
   pcr: held(PcrKind),
   max_pain: held(MaxPainKind),
+  vix_rank: held(VixRankKind),
 }
