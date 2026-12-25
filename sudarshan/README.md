@@ -229,6 +229,26 @@ equal):
   adds it on the upgrade (`--status` shows what it would do). A date with an entry of yours on the
   Holidays page is left as you wrote it, and one you removed after the list came stays removed.
 
+Whether a year's list has come to a calendar is stored with it (one row of
+`market_holiday_exchanges` that belongs to no holiday, `LIST2027`, which nothing that reads the
+calendar sees; no table or column is added), written in the same transaction as the days. What a
+start or the migration does, the first time and every time after:
+
+| the calendar's 2027 before | what is done | 2027 after |
+|---|---|---|
+| none of the list's days | all ten added | the ten |
+| one or a few of its days typed by you, under any name (the list's own words too) | yours left as written, the rest added | the ten |
+| all ten typed by you | nothing added | your ten |
+| all ten, the list came | nothing | the ten |
+| some removed by you after it came | nothing: they stay out | the rest |
+| all ten removed by you after it came | nothing: they stay out | none |
+
+The add checks and inserts under SQLite's write lock (`BEGIN IMMEDIATE`), so the migration and a
+starting app at the same moment write each day once: the second waits, then finds them there.
+`sudarshan/tests/test_nse_holidays.py` runs every row at a start and by the migration, twice
+each, and two starters held at their first insert. An empty calendar is still left to OpenAlgo's
+seed, and no released version added the list without its mark.
+
 **2027** (NSE circular NSE/FAOP/78112 of 22 December 2026, F&O): 26 January, 10, 22 and 26 March,
 14, 15 and 19 April, 17 May, 16 June and 29 October. Three reports of that day agree with it on
 all ten weekdays, and on the nine holidays that fall on a weekend and close nothing extra: ANI's

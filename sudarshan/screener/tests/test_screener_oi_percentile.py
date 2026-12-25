@@ -26,6 +26,8 @@ from sudarshan.screener.store import KEEP_OI_SESSIONS, OWNER, open_read_only
 from sudarshan.screener.types import NO_DATA, SHORT_STORE, Why
 
 RELIANCE_FUT, SBIN_FUT = "NSE_FO|1", "NSE_FO|3"
+#: Each of today's nearest futures counts from October's first day (it expires in October).
+SINCE = {RELIANCE_FUT: 20261001, SBIN_FUT: 20261001}
 
 
 def sessions_before(day: str, n: int) -> list[int]:
@@ -85,7 +87,7 @@ def test_the_days_recorded_before_are_filled_from_the_contracts_still_listed(ope
     def fill(tx):
         for day in old:
             tx.daily_put("oi_daily", [row("NSE_FO|1", day, day % 100), row("NSE_FO|77", day, 5)])
-        return tx.oi_near_fill(names, 20261028)
+        return tx.oi_near_fill(names, 20261028, SINCE)
 
     assert opened.write(OWNER, fill) == 4
     near = opened.read(OWNER, lambda tx: tx.oi_near(20261028))
@@ -93,7 +95,45 @@ def test_the_days_recorded_before_are_filled_from_the_contracts_still_listed(ope
     assert sorted(near["RELIANCE"]) == sorted(day % 100 for day in old)
     # a day that has rows of its own is never filled again, not even for one it lacks
     opened.write(OWNER, lambda tx: tx.daily_put("oi_daily", [row("NSE_FO|3", old[-1], 9)]))
-    assert opened.write(OWNER, lambda tx: tx.oi_near_fill(names, 20261028)) == 0
+    assert opened.write(OWNER, lambda tx: tx.oi_near_fill(names, 20261028, SINCE)) == 0
+
+
+def test_days_before_the_last_expiry_are_not_filled_with_the_far_month(opened):  # noqa: F811
+    """Review 2. 30 sessions recorded before this release: NSE_FO|9 (November's future) was
+    RELIANCE's nearest for the first 25 and has expired; NSE_FO|1 (December's) was followed all
+    along by a screen on futures, as next month's then, and is the nearest from the expiry day."""
+    days = sessions_before("2026-12-28", 30)
+    expiry_day = days[25]
+
+    def before(tx):
+        for i, day in enumerate(days):
+            rows = [row("NSE_FO|1", day, 2_000 if i < 25 else 90_000)]  # the far month: small
+            if i < 25:
+                rows.append(row("NSE_FO|9", day, 100_000))  # the nearest then
+            tx.daily_put("oi_daily", rows)
+        return tx.oi_near_fill({"NSE_FO|1": "RELIANCE"}, 20261228, {"NSE_FO|1": expiry_day})
+
+    assert opened.write(OWNER, before) == 5
+    near = opened.read(OWNER, lambda tx: tx.oi_near(20261228))["RELIANCE"]
+    assert sorted(near) == [90_000] * 5, "never a day of next month's contract"
+    # five days are too few for a figure, so the screen waits in words instead of ranking wrong
+    assert options.percentile(near, 95_000) == Why(SHORT_STORE, (6, options.MIN_RANK_DAYS))
+    # a future the record cannot date is not filled at all
+    names = {"NSE_FO|1": "RELIANCE", "NSE_FO|3": "SBIN"}
+    opened.write(OWNER, lambda tx: tx.daily_put("oi_daily", [row("NSE_FO|3", days[0], 7)]))
+    assert opened.write(OWNER, lambda tx: tx.oi_near_fill(names, 20261228, {})) == 0
+
+
+def test_a_future_counts_from_the_first_day_of_the_month_it_expires_in():
+    class Listed:
+        def __init__(self, key, expiry):
+            self.key, self.expiry = key, expiry
+
+    listed = [Listed("NSE_FO|1", date(2026, 12, 29)), Listed("BSE_FO|2", date(2027, 1, 28)),
+              Listed("NSE_FO|4", None)]  # fmt: skip
+    assert record.near_since(listed) == {"NSE_FO|1": 20261201, "BSE_FO|2": 20270101}
+    # on an expiry day the set holds next month's contracts: nothing of this month is theirs
+    assert record.near_since([Listed("NSE_FO|1", date(2027, 1, 26))])["NSE_FO|1"] > 20261229
 
 
 def test_the_days_record_writes_them_and_the_next_day_reads_them(world):  # noqa: F811

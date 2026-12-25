@@ -4,9 +4,9 @@
 // above it, so the picture says what it is a year later. Nothing here can send an order.
 import { Check, ImagePlus, LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
+import { describe } from '@/sudarshan/books/cards/format'
 import { istTime } from '@/sudarshan/books/time'
 import { dayOfInstant } from '@/sudarshan/portfolio/days'
-import { describe } from '@/sudarshan/watchlist/rows'
 import { JournalError, problemOf } from './api'
 import { dayWords } from './live'
 import { type Outgoing, outgoing, PHOTO_WORDS, sendPicture, smaller } from './photos'
