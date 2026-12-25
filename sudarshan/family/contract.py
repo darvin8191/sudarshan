@@ -192,11 +192,11 @@ REGIME_FRESH = ("fresh", "stale", "stopped", "never")
 #: The words a reading's short label may be made of (``partmask.label``): a label with any other
 #: word, a number or a name in it is not passed on. Small letters; the owner adds to it here.
 REGIME_LABEL_WORDS = frozenset(
-    "accumulation and bear bearish bias bound breakdown breakout bull bullish buying choppy "
-    "compression consolidation correction dii distribution down downtrend expansion fading fii "
-    "flat high in likely low market mild mixed momentum neutral no of off on range ranging "
-    "recovery reversal risk selling sideways squeeze strong to trend trending unclear up uptrend "
-    "volatile volatility weak with".split()
+    "a accumulation and bear bearish bias bound breakdown breakout bull bullish buying choppy "
+    "compression consolidation correction dii distribution down downtrend downward expansion "
+    "fading fii flat high in lean leaning likely low market mild mixed momentum neutral no of off "
+    "on range ranging recovery reversal risk selling sideways squeeze strong the to trend "
+    "trending unclear up uptrend upward volatile volatility weak with".split()
 )
 CHAIN_INDICES = MEMBER_KINDS["chain"][0]
 #: What a leg's change in open interest is counted from (M11.12): yesterday's close, or the first

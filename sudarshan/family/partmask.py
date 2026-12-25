@@ -32,7 +32,8 @@ COUNTS = ("won", "lost", "flat")
 AMOUNTS = ("value_paise", "target_paise", "monthly_paise")
 LABEL_MAX = 40
 _WORD = re.compile(r"[A-Za-z]+")
-_SHAPE = re.compile(r"[A-Za-z]+(?:[ -][A-Za-z]+)*")
+#: Words set apart by a space, a hyphen or a comma and a space; nothing else.
+_SHAPE = re.compile(r"[A-Za-z]+(?:(?: |-|, )[A-Za-z]+)*")
 
 
 def journal(

@@ -434,6 +434,7 @@ def test_a_goals_rule(pnl, amounts, problem, percent, on_track, value):
 
 
 @pytest.mark.parametrize("words_", ["Trending up", "range bound", "Risk-off", "FII distribution",
+                                    "Range with a downward lean, volatile",
                                     "  Strong   uptrend "])  # fmt: skip
 def test_a_label_of_the_known_words_passes(words_):
     assert partmask.label(words_) == " ".join(words_.split())
@@ -441,7 +442,8 @@ def test_a_label_of_the_known_words_passes(words_):
 
 @pytest.mark.parametrize("text", ["Above 25000", "Buy NIFTY", "Trending up 71.5%", "up/down",
                                   "Trending\nup", "", " ", None, 5, ["up"], "up " * 14,
-                                  "Sell on rise", "INFY strong", "up - down"])  # fmt: skip
+                                  "Sell on rise", "INFY strong", "up - down",
+                                  "up,down", "up, 25000", ", up"])  # fmt: skip
 def test_a_label_with_anything_else_in_it_is_left_out(text):
     assert partmask.label(text) is None
 
