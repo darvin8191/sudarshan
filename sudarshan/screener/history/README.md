@@ -152,6 +152,12 @@ side, PCR and max pain over the whole chain (the day's closing record has them n
 every strike packed (`chain.unpack`). At most 400 strikes and 250 sessions, under 5 MB. A chain that
 did not come is asked for again the same evening only. No screen shows them yet.
 
+A chain call never holds the candles back. When the way there refuses one (the governor's share
+in use, a refused token, a route it does not take), the chains alone rest for as long as the
+whole pass would have, and the candles are asked next; a way that is closed to them as well says
+so to the first candle request, and then the pass rests. The chain is asked for again after its
+rest, the same evening.
+
 ## Storage
 
 Step 8 of `screener.db` (`schema.py`): `day_candle` (at most 620 sessions an instrument, about

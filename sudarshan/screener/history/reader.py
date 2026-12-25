@@ -207,12 +207,20 @@ class Reader:
         return PACE_S
 
     async def _chain(self, slot: Slot, now: int) -> bool:
-        """One of today's option chains, before anything else; whether one was asked for."""
+        """One of today's option chains, before anything else; whether one was asked for.
+
+        A refusal of the way there rests the chains alone, never the pass: the candles are asked
+        next, and a way that is closed to them too says so to the first one, which rests the pass
+        as ever. So a chain call that is refused evening after evening (a route the governor does
+        not take, a share of its own used up) holds no candle back."""
         await self.chains.begin(slot.target)
         try:
             asked = await self.chains.step(now)
         except gov.NoAnswer as exc:
-            self._rest(exc)
+            self.chains.rest(self.clock() + self._rest_ms(exc))
+            if exc.kind == gov.OFF:
+                self._switch_at = 0
+            self._say(exc)
             return True
         self.requests += asked
         return asked
@@ -346,11 +354,13 @@ class Reader:
 
     def _rest(self, exc: gov.NoAnswer) -> None:
         """The way there is closed: nobody is asked for a while."""
-        rest = min(max(exc.retry_ms, self.pause_ms(exc.kind)), QUIET_MAX_MS)
-        self._quiet_until = self.clock() + rest
+        self._quiet_until = self.clock() + self._rest_ms(exc)
         if exc.kind == gov.OFF:
             self._switch_at = 0  # asked again at once: it was switched off meanwhile
         self._say(exc)
+
+    def _rest_ms(self, exc: gov.NoAnswer) -> int:
+        return min(max(exc.retry_ms, self.pause_ms(exc.kind)), QUIET_MAX_MS)
 
     @staticmethod
     def pause_ms(kind: str) -> int:
