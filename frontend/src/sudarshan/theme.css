@@ -824,15 +824,23 @@ html[data-cvd='1'] {
   [data-slot='select-trigger'][data-size='sm'][class*='data-[size=sm]:h-11'] {
     height: 3rem;
   }
-  /* The Agent's settings and automations: their small buttons (Try again and Retry among them) are
-     28 px high, their search box 32, their tabs 36. */
-  [data-agent-page] [data-slot='button'][data-size='sm'],
-  [data-agent-page] [data-slot='button']:not([data-size]),
+  /* The Agent's settings and automations: their buttons (Try again and Retry among them) are 28 or
+     32 px high and as wide as their word, which a narrower font made 47; their search box is 32,
+     their tabs 36. The size tells a button: one that opens a menu has the menu's data-slot. A
+     name whose area is its whole row keeps its line. */
+  [data-agent-page]
+    :is(button, a):is([data-size='sm'], [data-size='default']):not([class*='after:inset-0']) {
+    min-width: 3rem;
+    min-height: 3rem;
+  }
   [data-agent-page] [data-slot='input'] {
     min-height: 3rem;
   }
   [data-agent-page] [data-slot='tabs-list'] {
     height: 3.0625rem;
+  }
+  [data-agent-page] [data-slot='tabs-trigger'] {
+    min-width: 3rem;
   }
   /* Pages whose switches and boxes stood 16 px high with no area around them. */
   [data-thumb-areas] :is([role='switch'], [role='checkbox']) {

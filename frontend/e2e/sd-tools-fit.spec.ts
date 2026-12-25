@@ -3,7 +3,8 @@
  * with Larger text. Sector Rotation and Strike Profile with figures: the page does not scroll
  * sideways, every control is a 48 dp target that stands on the screen from edge to edge, and a
  * sector's day count stays on one line. Seven more with nothing in them: no sideways scroll, a
- * switch or a box has a name and 48 dp around it, and what they cut can be read. Every value is
+ * switch or a box has a name and 48 dp around it, and what they cut can be read. The Agent's
+ * automations with none in them: every control is 48 dp, whatever its word. Every value is
  * synthetic, and nothing reaches a server.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-tools-fit.spec.ts
@@ -246,6 +247,18 @@ for (const screen of [
       hasTouch: true,
       isMobile: true,
     })
+    // Its buttons were as wide as their word, and one that opens a menu kept its 32 px.
+    test("the Agent's automations: every control is 48 dp, whatever its word", async ({ page }) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serveEmpty(page)
+      await page.goto('/agent/automations')
+      await expect(page.getByRole('button', { name: 'New automation' })).toBeVisible({ timeout: 20_000 })
+      expect(await misfits(page)).toEqual([])
+      // Next to nothing is written on them now: CI's narrower letters had made Retry 47 px wide.
+      await page.addStyleTag({ content: '[data-agent-page] :is(button, a) { font-size: 1px !important; }' })
+      expect(await misfits(page), 'as wide as its word').toEqual([])
+    })
+
     for (const [path, ready, whole] of [
       ['/logs/security', 'No banned IPs', '[role=tab]'],
       ['/logs/traffic', 'No traffic logs found', 'span:text-is("Total Requests")'],

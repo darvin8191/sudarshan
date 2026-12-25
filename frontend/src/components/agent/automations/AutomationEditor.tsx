@@ -245,7 +245,7 @@ function ResultsSection({ draft, set }: { draft: AutomationDraft; set: SetDraft 
             type="button"
             size="sm"
             variant="outline"
-            className="max-md:h-11"
+            className="max-md:h-11 max-md:min-w-11"
             onClick={reading.retry}
           >
             Retry

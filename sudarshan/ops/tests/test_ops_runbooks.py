@@ -6,6 +6,7 @@ command names to the code, and keep anything private out of a public repository.
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -81,10 +82,43 @@ def test_the_address_runbook_carries_the_shipped_order_rate():
     assert "`MCP_PUBLIC_URL`" in text
 
 
+def _bot_source() -> str:
+    return (REPO / "services" / "telegram_bot_service.py").read_text(encoding="utf-8")
+
+
+def _commands_of(source: str) -> set[str]:
+    """The commands the bot registers, from its own table, read as Python reads it.
+
+    A line with a comment after it counts, and one that is commented out does not.
+    """
+    build = [
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef) and node.name == "_build_application"
+    ]
+    assert len(build) == 1
+    assert "CommandHandler(command, callback)" in ast.unparse(build[0])
+    tables = [
+        node.value
+        for node in ast.walk(build[0])
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "commands"
+    ]
+    assert len(tables) == 1 and isinstance(tables[0], ast.Dict)
+    table = dict(zip(tables[0].keys, tables[0].values, strict=True))
+    return {name.value for name, does in table.items() if ast.unparse(does).startswith("self.cmd_")}
+
+
+def test_a_menu_line_with_no_command_behind_it_would_be_seen():
+    source = _bot_source()
+    line = '"orders": self.cmd_orderbook,'
+    assert source.count(line) == 1 and "orders" in _commands_of(source)
+    for without in ("", f"# {line}"):
+        assert "orders" not in _commands_of(source.replace(line, without))
+
+
 def test_the_bot_menu_lists_only_commands_the_bot_has():
     section = _section(SECTIONS[3])
-    bot = (REPO / "services" / "telegram_bot_service.py").read_text(encoding="utf-8")
-    handled = set(re.findall(r'^\s+"([a-z_]+)": self\.cmd_[a-z_]+,$', bot, re.M))
+    handled = _commands_of(_bot_source())
     menu = re.findall(r"^([a-z]+) - \S", section, re.M)
     assert len(menu) >= 10 and set(menu) <= handled, set(menu) - handled
     assert "killswitch" in menu
