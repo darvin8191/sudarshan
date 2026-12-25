@@ -1423,7 +1423,9 @@ If a phone is lost, or a session may have been copied:
 3. Put the new key into every TradingView alert (and into Amibroker and your strategies, if you
    use them). From now on an alert that still carries the old key is refused.
 4. If the lost phone had phone notifications on: menu, Phone notifications, and Remove beside it.
-   Signing out does not stop them, because they need no login to arrive.
+   Signing out does not stop them, because they need no login to arrive (the logout question says
+   so too). With Hide details on, which it is unless you turned it off, what still arrives there
+   names no instrument, quantity or price.
 
 A logout, a password change or a reset also ends the AI assistant's access at once (see "The AI
 assistant" below): its consent was given by a session that has now ended.

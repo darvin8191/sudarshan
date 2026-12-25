@@ -93,7 +93,10 @@ def test_a_fill_a_firing_and_a_notice_reach_the_phone_once(tmp_path, settings_fo
                 await wait_until(lambda: len(fake.seen) == 1 and len(notify.bodies) == 1)
                 alert, fire, said = firing()
                 out.market(alert, SimpleNamespace(claim=fire.claim, at=ms(clock)), said)
-                await wait_until(lambda: len(fake.seen) == 2)
+                # The outlet keeps a firing's id until its send has ended. Offered again before
+                # that, the repeat is dropped there and never reaches the service, whose count
+                # below would then wait for nothing: wait until nothing is waiting first.
+                await wait_until(lambda: len(fake.seen) == 2 and out.health()["waiting"] == 0)
                 out.market(alert, SimpleNamespace(claim=fire.claim, at=ms(clock)), said)
                 await wait_until(lambda: push.counts["repeat"] == 1)
                 svc.stop("test")

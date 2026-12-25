@@ -27,12 +27,20 @@ const text = (value) => (typeof value === 'string' ? value : '')
 /** The family view, in this browser too on a shared phone: never the owner's. */
 const isFamily = (path) => path === '/family' || path.startsWith('/family/')
 
-/** One of the owner's own pages on this origin, else the dashboard. */
+/**
+ * One of the owner's own pages on this origin, else the dashboard. `act` names a confirmation in
+ * the app (exit, cancel): a notification never opens one, so it is taken out here as well as
+ * refused by the server, however it is written (%61ct is act once the address is read).
+ */
 function pageOf(value) {
   try {
     const url = new URL(text(value), self.location.origin)
     const ours = url.origin === self.location.origin && text(value).startsWith('/')
-    if (ours && !isFamily(url.pathname)) return url.pathname + url.search
+    if (ours && !isFamily(url.pathname)) {
+      const acts = [...url.searchParams.keys()].filter((key) => key.trim().toLowerCase() === 'act')
+      for (const key of acts) url.searchParams.delete(key)
+      return url.pathname + url.search
+    }
   } catch (_unreadable) {
     // the dashboard, below
   }

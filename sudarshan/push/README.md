@@ -62,8 +62,11 @@ set `SUDARSHAN_PUSH='off'` and restart `sudarshan-push`.
 A notification is a short title and one line, with the rest in the app. **Hide details** is on from
 the start: a message that can hold your quantities, prices or P&L (fills and rejections, automation,
 reports) then says only what happened ("Order filled") and "Tap to see it in SUDARSHAN." The details
-do not go to the phone at all. Market alerts, screener results and server notices hold none of your
-money and are shown as they are: an alert names its instrument and level. It is one switch for all
+do not go to the phone at all. What you watch is hidden too (from v0.27.0): a market alert says only
+"Market alert" and a screener result only "Screener", with the same "Tap to see it in SUDARSHAN.";
+the instrument, the level and the screen's name show inside the app after the tap, and on Telegram
+as before. Server notices hold nothing of yours and are shown as they are. With Hide details off,
+an alert names its instrument and level on the phone. It is one switch for all
 your phones, and it applies whether the phone is locked or not, because Chrome does not tell the app
 which it is. Android has a lock-screen setting of its own for every app.
 
@@ -117,9 +120,12 @@ Google's notification service (Chrome) -> your phone -> a tap opens the page in 
   your phones, and the page's side cannot write a message.
 - **A phone's address and keys** stay in `push.db` (folder 700, file 600). The page, the log and
   `/health` know a phone by a mark, never by its address. No message's text is kept or logged.
-- **A tap never acts.** It opens a page; it never exits, cancels or confirms anything.
+- **A tap never acts.** It opens a page; it never exits, cancels or confirms anything. An address
+  that names a confirmation is refused by the service however it is written, and the phone's
+  worker takes that part out again before it opens anything.
 - **A lost phone**: Remove it in the list. Signing out does not stop its notifications, because they
   need no login to arrive ("Signing out every device, and a lost phone" in `sudarshan/README.md`).
+  The question you answer when you log out says so too.
 - **The worker** (`/owner-sw.js`) stands in front of no page: it has no fetch handler, caches nothing
   and is held to an address no page has. The family view's worker (`/sw.js`) is another file and is
   unchanged.

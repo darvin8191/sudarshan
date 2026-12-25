@@ -141,6 +141,34 @@ describe('a push', () => {
   })
 })
 
+describe('an address that names a confirmation', () => {
+  /** However `act` is written, it is `act` once the app reads the address: it never gets there. */
+  const WRITTEN = [
+    ['/positions?act=exitall', '/positions'],
+    ['/positions?%61ct=exitall', '/positions'],
+    ['/positions?row=7&%41CT=exit', '/positions?row=7'],
+    ['/orderbook?a%63t=cancelall&row=7', '/orderbook?row=7'],
+    ['/positions?+act=exitall', '/positions'],
+    ['/positions?act', '/positions'],
+    ['/orderbook?row=251117000000001', '/orderbook?row=251117000000001'],
+    ['/market-alerts?tab=history&fact=1', '/market-alerts?tab=history&fact=1'],
+  ] as const
+
+  it('is shown without it', async () => {
+    const world = boot()
+    for (const [url] of WRITTEN) await world.push({ ...PAYLOAD, url })
+    expect(world.shown.map((each) => each.options.data.url)).toEqual(WRITTEN.map((each) => each[1]))
+  })
+
+  it('is opened without it, even from a notification that was shown with it', async () => {
+    for (const [url, opens] of WRITTEN) {
+      const world = boot()
+      await world.tap(url)
+      expect(world.openWindow).toHaveBeenCalledWith(opens)
+    }
+  })
+})
+
 describe('a tap', () => {
   it('moves the window that is open: focused first, then told where to go', async () => {
     const world = boot([{ url: '/family/' }, { url: '/trading' }, { url: '/dashboard' }])
