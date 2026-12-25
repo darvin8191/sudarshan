@@ -127,6 +127,18 @@ as for any refusal, and shows the server's mode from then on.
   routes: the ten of the app's own pages, and `/api/v1/` placeorder, placesmartorder, basketorder,
   splitorder, optionsorder, optionsmultiorder and placegttorder. A cancel, a change and a close by API
   key are not among them: no page of the app uses them, and they answer 400 to a field they do not know.
+- **After such a refusal nothing goes for 1.5 seconds** (`turnScreen` in `namedMode.ts`, one clock
+  that every order button's request asks). The screen has just turned to the other mode, and the
+  second tap of the same finger sent the practice order it had refused to Upstox. A press in that
+  time answers with the same sentence, and the order ticket, the basket and the spread form close.
+  Quick order's own look at the mode starts the same clock. A question he has to answer again is
+  left as it is, and the kill switch never asks the clock.
+- **The `/trading` chart takes the server's word** (`chartFetch.ts`, `chartOrders`): every order, cancel
+  and change of its feed goes through that module and names its mode, so the feed's own look is off
+  (`verifyMode`). It answered first, in a program's words, and the chart stayed in the old mode.
+- **In Analyze a refusal of the app's own is said** (`saidBySandbox`): only what the sandbox itself
+  answered is left to its event. An exit already on its way, or a login that has ended, was said by
+  nobody in the dock and on the chart's x.
 - **Nobody else is touched.** A request without the field does, byte for byte, what v0.27.0 did on
   every route in every state (`test_books_route_matrix.py`; recorded on v0.27.0 in
   `vectors/unnamed_requests.json`).
@@ -138,7 +150,9 @@ as for any refusal, and shows the server's mode from then on.
 - **What an approval did is said** (`approved.py`), to the app's own page: why nothing was placed, or
   that it is not confirmed, or that only two of a basket's three went, where OpenAlgo says "execution
   failed" or "executed successfully". In the Approved list such an order says "Nothing sent" or "Not
-  confirmed".
+  confirmed". With no answer at all the page says that the order may have gone, and to look at Orders
+  first; it read "Failed to approve order". A second phone that approves the same order is told that
+  it was approved already (409), under every worker.
 
 ## A close that is approved later (M6.9, v0.28.0)
 
@@ -155,6 +169,7 @@ v0.27.0: 130 asked, nothing held, SELL 130 sent). Such an order is now kept as a
 | less | only that | "Approved. Only 65 of the 130 was still held, so 65 went out." |
 | nothing, or the other side | nothing | "Approved, but nothing was sent. NIFTY 25900 CE is no longer held as MIS." |
 | it cannot be read | nothing | "... could not be read just now. Use Exit in Positions if it is still open." |
+| Upstox's positions do not list it, though it was traded today | nothing | "... do not list NIFTY 25900 CE just now ... Look in the Upstox app, and close it there with a market order if it is still open." |
 | another exit is being placed, is not seen ended, or a market order works | nothing | that sentence |
 
 - **In Live** it is `surface_exits.exit_once`, with the terminal's own reader: the claim, the hold of
@@ -165,6 +180,11 @@ v0.27.0: 130 asked, nothing held, SELL 130 sent). Such an order is now kept as a
   "Nothing sent" in the Approved list, never waiting again. The claim is let go with it. So each
   approval reads the books for itself (`exit_once(fresh=True)`): what a close before it was refused
   for, up to 2 s ago, is never its answer, and its own refusal is nobody else's.
+- **Approve all sends the closes first** (`kept.closes_first`), the rest newest first as before,
+  whoever asks: an old Close whose position was exited by hand since found a newer buy of the
+  contract held, and sold it. With no close waiting its order is v0.27.0's.
+- **Open:** a close larger than one order may be, every part of it refused by Upstox, reads "not
+  confirmed", and Exit is then refused for up to 150 seconds though nothing went. Not new.
 - **Approved in the other mode it waits on**, whoever asked: the stop's close, which comes with no
   request, is kept with its mode too.
 - **The stop is left as it was**: the server's watch of a scalping stop counts a close that waits as

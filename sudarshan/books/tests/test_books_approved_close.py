@@ -141,7 +141,7 @@ def test_approve_all_sends_the_closes_first(world, pipe, named):
     from database.action_center_db import PendingOrder, db_session
 
     old = _close(world, pipe)
-    PendingOrder.query.filter_by(id=old).update({"created_at": datetime(2026, 12, 28, 10, 15)})
+    PendingOrder.query.filter_by(id=old).update({"created_at": datetime(2026, 12, 1, 10, 15)})
     db_session.commit()
     _hold(world, 0)
     entry = world.post("/scalping/api/order", expected_mode=pipe).get_json()["pending_order_id"]

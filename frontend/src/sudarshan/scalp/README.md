@@ -37,7 +37,9 @@ can disagree with it (`sudarshan/books/expected_mode.py`, which lists the places
 without the field goes exactly as before: outside platforms never send it.
 
 The refusal answers 412, not 409: the phone reads a 409 on an exit as "an earlier exit is still
-being placed" and would hold the row. Its body carries `mode_changed` and `platform_mode`.
+being placed" and would hold the row. Its body carries `mode_changed` and `platform_mode`. For 1.5
+seconds after it, and after this screen's own look has turned it, no order button sends anything
+(`turnScreen`, `books/namedMode.ts`): the second tap of a finger is not a decision in the new mode.
 
 ### Every order of the app's own pages names it now (v0.28.0)
 
