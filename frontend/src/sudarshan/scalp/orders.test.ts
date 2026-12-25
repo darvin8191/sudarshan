@@ -23,7 +23,15 @@ import {
   resetBuysForTests,
 } from './buys'
 import { isHalf, resetHalvesForTests } from './halves'
-import { exitHalf, exitPosition, exitPositions, MODE_MS, SEND_BY_MS, sendBuy } from './orders'
+import {
+  exitHalf,
+  exitPosition,
+  exitPositions,
+  HELD_READ_MS,
+  MODE_MS,
+  SEND_BY_MS,
+  sendBuy,
+} from './orders'
 
 vi.mock('@/api/trading', async (original) => ({
   ...(await original<typeof import('@/api/trading')>()),
@@ -106,6 +114,7 @@ beforeEach(() => {
   )
   useThemeStore.getState().setAppMode('live')
   for (const each of [place, close, closeLeg]) each.mockReset()
+  vi.mocked(tradingApi.getPositions).mockReset()
   const words: string[] = []
   for (const kind of ['success', 'error', 'warning'] as const)
     vi.spyOn(showToast, kind).mockImplementation((text) => {
@@ -137,6 +146,8 @@ describe('a buy', () => {
       pricetype: 'LIMIT',
       product: 'MIS',
       price: 102.9,
+      // The mode it was decided in: the server refuses it in the other one.
+      expected_mode: 'live',
     })
     expect(live()).toMatchObject({ phase: 'sent', orderid: 'A2' })
   })
@@ -230,6 +241,51 @@ describe('the app switched in the moment between the look at its mode and the se
     await tick()
     expect(said()).toEqual([expect.stringMatching(/it is a real order at Upstox/)])
     expect(useThemeStore.getState().appMode).toBe('live')
+    // Filed where it is: the screen now shows Live, and the buy is there, not lost with the sandbox.
+    expect(buysNow().sandbox).toBeNull()
+    expect(live()).toMatchObject({ phase: 'sent', orderid: 'A2', sandbox: false })
+  })
+
+  it('refused by the server because it was switched: said in its sentence, and the screen follows', async () => {
+    useThemeStore.getState().setAppMode('analyzer')
+    mode = analyze(true)
+    const switched = {
+      status: 'error',
+      message: 'The app was switched to Live meanwhile. Nothing was sent.',
+      mode_changed: true,
+      platform_mode: 'live',
+    }
+    place.mockImplementation(async () => {
+      mode = analyze(false) // switched as the order went
+      throw answered(412, switched)
+    })
+    void sendBuy(claim(CE, true), 'k')
+    await tick()
+    expect(place.mock.calls[0][0]).toMatchObject({ expected_mode: 'analyze' })
+    expect(buysNow().sandbox).toMatchObject({
+      phase: 'refused',
+      said: 'The app was switched to Live meanwhile. Nothing was sent.',
+    })
+    expect(useThemeStore.getState().appMode).toBe('live')
+  })
+
+  it('an exit refused for the same reason frees its row at once, and the screen follows', async () => {
+    close.mockImplementation(async () => {
+      mode = analyze(true)
+      throw answered(412, {
+        status: 'error',
+        message: 'The app was switched to Analyze mode meanwhile. Nothing was sent.',
+        mode_changed: true,
+        platform_mode: 'analyze',
+      })
+    })
+    const outcome = exitPosition(position(), false, () => {})
+    await tick()
+    expect(await outcome).toBe('refused')
+    expect(said()).toEqual(['The app was switched to Analyze mode meanwhile. Nothing was sent.'])
+    expect(exitMark(sentMarksNow(), false, idOf(position()))).toBeUndefined()
+    await tick()
+    expect(useThemeStore.getState().appMode).toBe('analyzer')
   })
 
   it('to Analyze: it is in the sandbox, and nothing is said when it went where it was meant to', async () => {
@@ -318,7 +374,7 @@ describe('an exit', () => {
     void exitPosition(position(), false, refresh)
     await tick(500)
     expect(close).toHaveBeenCalledTimes(1)
-    expect(close).toHaveBeenCalledWith(CE.symbol, 'NFO', 'MIS')
+    expect(close).toHaveBeenCalledWith(CE.symbol, 'NFO', 'MIS', 'live')
     expect(isHeld(exitMark(sentMarksNow(), false, idOf(position())))).toBe(true)
   })
 
@@ -396,6 +452,7 @@ describe('an exit of half', () => {
       action: 'SELL',
       quantity: 65,
       product: 'MIS',
+      expected_mode: 'live',
     })
     expect(close).not.toHaveBeenCalled()
     expect(isHalf(false, idOf(three))).toBe(true)
@@ -475,13 +532,61 @@ describe('an exit of half', () => {
     expect(closeLeg).toHaveBeenCalledTimes(2)
   })
 
-  it('in Live asks nothing more: the server sizes it', async () => {
+  it.each([
+    ['in the sandbox', true],
+    ['in Live', false],
+  ])('%s never closes all that is left: half of 260 is not sent when 130 are held', async (_where, sandbox) => {
+    const read = vi.mocked(tradingApi.getPositions)
+    if (sandbox) {
+      useThemeStore.getState().setAppMode('analyzer')
+      mode = analyze(true)
+    }
     closeLeg.mockResolvedValue({ status: 'success', orderid: 'B1' })
-    vi.mocked(tradingApi.getPositions).mockClear()
+    // The row showed 260 and its button "Exit half 130"; the other 130 went from another tab.
+    read.mockResolvedValue({ status: 'success', data: [position({ quantity: 130 })] } as never)
+    const gone = exitHalf(position({ quantity: 260 }), 65, sandbox, refresh, 'k')
+    await tick()
+    expect(await gone).toBe('refused')
+    expect(closeLeg).not.toHaveBeenCalled()
+    expect(said()[0]).toMatch(/This position has changed/)
+    expect(exitMark(sentMarksNow(), sandbox, idOf(position()))).toBeUndefined()
+  })
+
+  it('goes when more is held than the button named: its figure is then less than half', async () => {
+    const read = vi.mocked(tradingApi.getPositions)
+    closeLeg.mockResolvedValue({ status: 'success', orderid: 'B1' })
+    read.mockResolvedValue({ status: 'success', data: [position({ quantity: 260 })] } as never)
     void exitHalf(position(), 65, false, refresh, 'k')
     await tick()
     expect(closeLeg).toHaveBeenCalledTimes(1)
-    expect(tradingApi.getPositions).not.toHaveBeenCalled()
+    expect(closeLeg.mock.calls[0][0]).toMatchObject({ quantity: 65 })
+  })
+
+  it('in Live does not wait for a read of the positions that does not come', async () => {
+    vi.mocked(tradingApi.getPositions).mockImplementation(never)
+    closeLeg.mockResolvedValue({ status: 'success', orderid: 'B1' })
+    void exitHalf(position(), 65, false, refresh, 'k')
+    await tick(HELD_READ_MS - 100)
+    expect(closeLeg).not.toHaveBeenCalled()
+    await tick(200)
+    expect(closeLeg).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['in Live', false, 'live'],
+    ['in the sandbox', true, 'analyze'],
+  ])('%s names the mode it was decided in, and so does a whole exit', async (_where, sandbox, named) => {
+    if (sandbox) {
+      useThemeStore.getState().setAppMode('analyzer')
+      mode = analyze(true)
+    }
+    closeLeg.mockResolvedValue({ status: 'success', orderid: 'B1' })
+    close.mockResolvedValue({ status: 'success', orderid: 'B2' } as never)
+    void exitHalf(position(), 65, sandbox, refresh, 'k')
+    void exitPosition(position({ symbol: 'NIFTY17NOV2625900PE' }), sandbox, refresh)
+    await tick()
+    expect(closeLeg.mock.calls[0][0]).toMatchObject({ expected_mode: named })
+    expect(close).toHaveBeenCalledWith('NIFTY17NOV2625900PE', 'NFO', 'MIS', named)
   })
 
   it('split by the server counts the parts that went, and none of them is a refusal', async () => {
