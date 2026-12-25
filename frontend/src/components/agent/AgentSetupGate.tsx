@@ -92,13 +92,15 @@ export function AgentSetupGate({ compact = false, reason, className }: AgentSetu
       <p className={cn('leading-relaxed text-muted-foreground', compact ? 'text-xs' : 'text-sm')}>
         {reason ??
           (compact
-            ? 'Add a model and its API key before the agent can answer. Keys are stored encrypted in your own database.'
-            : 'Choose a model provider and add its API key to start using the agent. Keys are stored encrypted in your own database and are never written to a configuration file. A local provider is supported if you would rather nothing left this machine.')}
+            ? // SUDARSHAN M1.11: both in a trader's words, and that nothing here needs it
+              'To use it, pick an AI company and paste the key it gives you. The key is kept encrypted on your own server.'
+            : "This is OpenAlgo's own chat with an AI model. SUDARSHAN does not need it, and nothing runs until you set it up. To use it, pick an AI company and paste the key it gives you: the key is kept encrypted on your own server.")}
       </p>
       {/* The whole first-run path. A fresh install lands here, so it has to
           lead somewhere rather than describe a screen the operator cannot
           reach. */}
-      <Button asChild size={compact ? 'sm' : 'default'}>
+      {/* SUDARSHAN M1.11: 48 dp under a thumb (theme.css reads h-11 so below 48rem) */}
+      <Button asChild size={compact ? 'sm' : 'default'} className={compact ? '' : 'max-md:h-11'}>
         <Link to="/agent/config">
           Configure the agent
           <ArrowRight className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} aria-hidden />

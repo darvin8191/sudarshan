@@ -77,8 +77,9 @@ export interface NavItem {
 // Main navigation items shown in desktop navbar
 export const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'System' },
-  { href: '/orderbook', label: 'Orderbook', icon: ClipboardList, group: 'Trade' },
-  { href: '/tradebook', label: 'Tradebook', icon: FileText, collapseBelow: 'lg', group: 'Trade' },
+  // SUDARSHAN M1.11: Orders and Trades, the one name of each page in every menu, title and message.
+  { href: '/orderbook', label: 'Orders', icon: ClipboardList, group: 'Trade' },
+  { href: '/tradebook', label: 'Trades', icon: FileText, collapseBelow: 'lg', group: 'Trade' },
   { href: '/positions', label: 'Positions', icon: TrendingUp, group: 'Trade' },
   {
     href: '/trading',
@@ -94,7 +95,7 @@ export const navItems: NavItem[] = [
 ]
 
 // Items shown in mobile bottom navigation
-// SUDARSHAN M8.2: led by the watchlist, as a broker's app is; Tradebook moves to the menu.
+// SUDARSHAN M8.2: led by the watchlist, as a broker's app is; Trades moves to the menu.
 export const bottomNavItems: NavItem[] = [
   { href: '/watchlist', label: 'Watchlist', icon: Bookmark },
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },

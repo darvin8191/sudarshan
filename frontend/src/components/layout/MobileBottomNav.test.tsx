@@ -64,7 +64,7 @@ describe('MobileBottomNav', () => {
       expect(positionsLink).toHaveClass('text-primary')
     })
 
-    // SUDARSHAN M8.2: the bar leads with the watchlist; Tradebook is in the menu.
+    // SUDARSHAN M8.2: the bar leads with the watchlist; Trades is in the menu.
     it('highlights Watchlist when on the watchlist route', () => {
       renderWithRouter('/watchlist')
 

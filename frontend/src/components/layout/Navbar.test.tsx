@@ -162,7 +162,7 @@ describe('Navbar menu sheet groups', () => {
       'System',
     ])
     const trade = within(sheet).getByRole('navigation', { name: 'Trade' })
-    expect(within(trade).getByRole('link', { name: 'Tradebook' })).toBeVisible()
+    expect(within(trade).getByRole('link', { name: 'Trades' })).toBeVisible()
     const system = within(sheet).getByRole('navigation', { name: 'System' })
     const names = within(system)
       .getAllByRole('link')
@@ -259,12 +259,12 @@ describe('Navbar More menu', () => {
     expect(await moreMenuLabels()).toEqual(['Platforms', 'Strategies', 'Logs', 'Tools'])
   })
 
-  it('takes Tradebook and Trading as well below lg', async () => {
+  it('takes Trades and Trading as well below lg', async () => {
     screenWidth(800)
     renderNavbar('/dashboard')
 
     expect(await moreMenuLabels()).toEqual([
-      'Tradebook',
+      'Trades',
       'Trading',
       'Platforms',
       'Strategies',
@@ -279,7 +279,7 @@ describe('Navbar More menu', () => {
     expect(screen.getByRole('button', { name: 'More' })).toHaveClass('text-foreground')
     unmount()
 
-    // Tradebook is in the bar at this width, so More is not the current tab.
+    // Trades is in the bar at this width, so More is not the current tab.
     renderNavbar('/tradebook')
     expect(screen.getByRole('button', { name: 'More' })).not.toHaveClass('text-foreground')
   })

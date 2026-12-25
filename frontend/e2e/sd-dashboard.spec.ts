@@ -1071,3 +1071,62 @@ test.describe('the app bar at 320 x 800', () => {
     })
   }
 })
+
+// The phone review of v0.26.0 (M3.3): "NIFTY BA..." at 320 px. Every index on offer, in the strip of
+// three and in the narrower tiles of four and more; and the level starts where it did before the
+// name could shrink (the tile's edge and padding, a line of 1.03125rem, the 1 px gap).
+test.describe("the index tiles' names on a narrow phone", () => {
+  for (const { width, larger } of [
+    { width: 320, larger: false },
+    { width: 320, larger: true },
+    { width: 360, larger: false },
+    { width: 360, larger: true },
+  ])
+    for (const [strip, chosen, names] of [
+      ['three', ['NIFTY', 'BANKNIFTY', 'INDIAVIX'], ['NIFTY 50', 'NIFTY BANK', 'INDIA VIX']],
+      ['four', ['NIFTY', 'BANKNIFTY', 'INDIAVIX', 'SENSEX'], ['NIFTY 50', 'NIFTY BANK', 'INDIA VIX', 'SENSEX']],
+      [
+        'the long-named',
+        ['BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50', 'BANKEX'],
+        ['NIFTY BANK', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50', 'BANKEX'],
+      ],
+    ] as const)
+      test(`whole at ${width} px${larger ? ' with Larger text' : ''}: ${strip}`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height: 640 })
+        await keep(page, {
+          'sudarshan-dashboard-indices': JSON.stringify(chosen),
+          ...(larger ? LARGER : {}),
+        })
+        await serve(page, STATES[0])
+        await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
+        const list = page.getByTestId('index-strip')
+        await expect(list).toContainText('58,104.20')
+        await expect.poll(() => page.evaluate(async () => (await document.fonts.ready).status)).toBe('loaded')
+        const tiles = await list.evaluate((strip) =>
+          [...strip.querySelectorAll('li')].map((tile) => {
+            const line = tile.querySelector('span') as HTMLElement
+            const level = line.nextElementSibling as HTMLElement
+            const letters = document.createRange()
+            letters.selectNodeContents(line)
+            return {
+              name: line.textContent,
+              cut: letters.getBoundingClientRect().right - line.getBoundingClientRect().right,
+              level: level.getBoundingClientRect().top - tile.getBoundingClientRect().top,
+              px: Number.parseFloat(getComputedStyle(line).fontSize),
+            }
+          })
+        )
+        expect(tiles.map((tile) => tile.name)).toEqual(names)
+        expect(tiles.filter((tile) => tile.cut > 0), 'names cut').toEqual([])
+        const sizes = tiles.map((tile) => tile.px)
+        expect(Math.max(...sizes) - Math.min(...sizes), 'one size of letters in the strip').toBeLessThan(0.1)
+        expect(Math.min(...sizes), 'no smaller than the smallest text here').toBeGreaterThanOrEqual(10)
+        const rem = larger ? 18 : 16
+        for (const tile of tiles)
+          expect(Math.abs(tile.level - (2 + (0.625 + 1.03125) * rem)), `${tile.name}: where the level starts`).toBeLessThan(0.5)
+        const checks = await pageChecks(page)
+        expect(checks.sideways, 'no sideways scroll').toBe(false)
+        await list.scrollIntoViewIfNeeded()
+        await page.screenshot({ path: info.outputPath(`tiles-${width}${larger ? '-large' : ''}-${strip.replaceAll(' ', '-')}.png`) })
+      })
+})

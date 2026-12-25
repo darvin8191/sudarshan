@@ -27,6 +27,7 @@ import { type AuditRow, type RiskStage, type RiskStatus, riskApi } from '@/api/r
 import { useSocketContext } from '@/components/socket/SocketProvider'
 import { Button } from '@/components/ui/button'
 import { useBookOverlay } from '@/sudarshan/books/cards/useBookOverlay'
+import { type Heading, PAGE, PageHead, PageNotRead, PageReading } from '@/sudarshan/layout/PageHead'
 import { DailyCard } from '@/sudarshan/risk/DailyCard'
 import { noteKillSwitch } from '@/sudarshan/risk/killSwitch'
 import {
@@ -52,6 +53,11 @@ import {
 } from '@/sudarshan/risk/SettingsCards'
 import { TurnOnSheet } from '@/sudarshan/risk/TurnOnSheet'
 
+const HEADING: Heading = {
+  icon: ShieldAlert,
+  title: 'Risk',
+  lead: 'One switch that stops every new order, your own limits, and what the guard did.',
+}
 const CARD = 'rounded-[1.125rem] border bg-card px-4 py-4 shadow-[var(--shadow-card)] md:px-5'
 const TITLE = 'flex items-center gap-2 text-[1.0625rem] font-bold'
 
@@ -338,25 +344,12 @@ export default function Risk() {
     }
   }, [socket, queryClient])
 
-  if (status.isPending) {
-    return (
-      <output className="flex items-center justify-center py-16">
-        <Loader2 className="size-8 animate-spin text-muted-foreground" aria-hidden="true" />
-        <span className="sr-only">Loading the risk settings</span>
-      </output>
-    )
-  }
+  if (status.isPending) return <PageReading page={HEADING} words="Loading the risk settings" />
   if (status.isError || !status.data) {
     return (
-      <div className="flex flex-col gap-4 py-6">
-        <p role="alert" className="sd-risk-note">
-          <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          The risk settings could not be read. Try again in a few seconds.
-        </p>
-        <Button className="h-12" onClick={() => status.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <PageNotRead page={HEADING} onRetry={() => status.refetch()}>
+        The risk settings could not be read. Try again in a few seconds.
+      </PageNotRead>
     )
   }
 
@@ -365,16 +358,8 @@ export default function Risk() {
   // the server's minute, whatever the phone's clock says).
   const clockOffset = serverOffset(data.server_time, status.dataUpdatedAt)
   return (
-    <div className="flex flex-col gap-4 md:mx-auto md:max-w-2xl">
-      <div className="flex flex-col gap-1">
-        <h1 className="flex items-center gap-2 text-[1.75rem] leading-none font-bold md:text-[2rem]">
-          <ShieldAlert aria-hidden="true" className="size-7" />
-          Risk
-        </h1>
-        <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
-          One switch that stops every new order, your own limits, and what the guard did.
-        </p>
-      </div>
+    <div className={PAGE}>
+      <PageHead page={HEADING} />
       <KillSwitchCard
         status={data}
         onTurnOn={() => openSheet({ act: 'killswitch', row: null })}

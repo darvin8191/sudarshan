@@ -82,8 +82,8 @@ beforeEach(() => {
 describe('Auto login page', () => {
   it('shows the not-set-up state with labels, not colour alone', async () => {
     renderPage()
-    expect(await screen.findByRole('heading', { name: /Auto login/ })).toBeInTheDocument()
-    expect(screen.getByText('Off')).toBeInTheDocument()
+    expect(await screen.findByText('Off')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Auto login/ })).toBeInTheDocument()
     expect(screen.getByText('None while auto-login is off')).toBeInTheDocument()
     expect(screen.getByText('TOTP key: not saved')).toBeInTheDocument()
     expect(screen.getByText('PIN: not saved')).toBeInTheDocument()
@@ -111,7 +111,7 @@ describe('Auto login page', () => {
 
   it('explains where the TOTP key is, in English and in Gujarati', async () => {
     const { container } = renderPage()
-    await screen.findByRole('heading', { name: /Auto login/ })
+    await screen.findByText('Off')
     // The path Upstox's own help pages give (help-center articles 260343 and 260346).
     expect(
       screen.getByText(

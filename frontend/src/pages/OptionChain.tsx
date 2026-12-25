@@ -60,6 +60,7 @@ import { useNoHover } from '@/sudarshan/chart/usePhoneLayout'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { phoneChainPath, phoneWidthNow, WIDE_ON_PURPOSE } from '@/sudarshan/options/phoneChain'
 import { WideStrikeSheet } from '@/sudarshan/options/WideStrikeSheet'
+import { plainWords } from '@/sudarshan/plainWords' // SUDARSHAN M1.11
 // SUDARSHAN M8.2 (v0.25.0): the one ticket rule, and the positions it reads for what is held.
 import { heldTicket } from '@/sudarshan/ticket/held'
 import type { Product } from '@/sudarshan/ticket/productPref'
@@ -687,7 +688,9 @@ function WideOptionChain() {
           <h2 className="text-foreground mt-3 text-sm leading-5 font-semibold">
             The option chain did not load
           </h2>
-          <p className="text-text-2 mt-1 text-xs leading-4 [overflow-wrap:anywhere]">{error}</p>
+          <p className="text-text-2 mt-1 text-xs leading-4 [overflow-wrap:anywhere]">
+            {plainWords(error) /* SUDARSHAN M1.11 */}
+          </p>
           <Button variant="outline" onClick={handleRefresh} className="mt-4 max-md:h-11">
             <RefreshCw className="size-4" />
             Retry

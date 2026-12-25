@@ -211,7 +211,7 @@ def test_a_modify_cannot_rewrite_an_order_that_filled_meanwhile(monkeypatch):
     assert not ok and status == 400, response
     # SUDARSHAN v0.25.0: in words ("Cannot modify order in complete status" before).
     assert response["message"] == (
-        "This order has already filled, so nothing was changed. The fill is in the Trade Book."
+        "This order has already filled, so nothing was changed. The fill is in Trades."
     )
     state = _order(target)
     assert state["status"] == "complete"

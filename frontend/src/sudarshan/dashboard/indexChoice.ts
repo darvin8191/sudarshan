@@ -15,13 +15,26 @@ export const INDEX_CHOICES = [
   { symbol: 'BANKNIFTY', exchange: 'NSE_INDEX', label: 'NIFTY BANK' },
   { symbol: 'INDIAVIX', exchange: 'NSE_INDEX', label: 'INDIA VIX' },
   { symbol: 'SENSEX', exchange: 'BSE_INDEX', label: 'SENSEX' },
-  { symbol: 'FINNIFTY', exchange: 'NSE_INDEX', label: 'NIFTY FIN SERVICE' },
-  { symbol: 'MIDCPNIFTY', exchange: 'NSE_INDEX', label: 'NIFTY MIDCAP SELECT' },
-  { symbol: 'NIFTYNXT50', exchange: 'NSE_INDEX', label: 'NIFTY NEXT 50' },
+  { symbol: 'FINNIFTY', exchange: 'NSE_INDEX', label: 'NIFTY FIN SERVICE', tile: 'FINNIFTY' },
+  {
+    symbol: 'MIDCPNIFTY',
+    exchange: 'NSE_INDEX',
+    label: 'NIFTY MIDCAP SELECT',
+    tile: 'MIDCPNIFTY',
+  },
+  { symbol: 'NIFTYNXT50', exchange: 'NSE_INDEX', label: 'NIFTY NEXT 50', tile: 'NIFTYNXT50' },
   { symbol: 'BANKEX', exchange: 'BSE_INDEX', label: 'BANKEX' },
 ] as const
 
 export type IndexChoice = (typeof INDEX_CHOICES)[number]
+
+/**
+ * An index's name on its tile: ten letters at most, which is what a tile holds on the narrowest
+ * phone. Three have a longer name in Profile, Display; their tile has the one their contracts go
+ * by, as on every other screen.
+ */
+export const tileName = (choice: IndexChoice): string =>
+  'tile' in choice ? choice.tile : choice.label
 
 export const MAX_INDICES = 6
 export const DEFAULT_INDICES: readonly string[] = ['NIFTY', 'BANKNIFTY', 'INDIAVIX', 'SENSEX']

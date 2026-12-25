@@ -8628,7 +8628,8 @@ export class TradingTerminal {
         this.orderLines.delete(e.orderId)
       }
       if (e.status === 'rejected')
-        this.toast(`rejected: ${e.rejectionReason || 'see order book'}`, 'err')
+        // SUDARSHAN M1.11: Orders, the page's one name.
+        this.toast(`rejected: ${e.rejectionReason || 'see Orders'}`, 'err')
       if (e.status === 'complete')
         this.toast(
           `filled: ${e.action} ${e.quantity} @ ${this.fmt(e.averagePrice || e.price)}`,

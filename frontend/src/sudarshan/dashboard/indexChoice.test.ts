@@ -7,6 +7,7 @@ import {
   MAX_INDICES,
   resetDashboardIndicesForTests,
   setDashboardIndex,
+  tileName,
   useDashboardIndices,
 } from './indexChoice'
 
@@ -34,6 +35,21 @@ describe("the owner's choice of dashboard indices", () => {
     setDashboardIndex('INDIAVIX', false)
     setDashboardIndex('INDIAVIX', true)
     expect(now()).toEqual(['NIFTY', 'BANKNIFTY', 'INDIAVIX', 'SENSEX', 'FINNIFTY'])
+  })
+
+  // How wide ten letters are is measured on a phone's screen: e2e/sd-dashboard.spec.ts.
+  it('has a name for every tile that a 320 px phone shows whole', () => {
+    expect(INDEX_CHOICES.map(tileName)).toEqual([
+      'NIFTY 50',
+      'NIFTY BANK',
+      'INDIA VIX',
+      'SENSEX',
+      'FINNIFTY',
+      'MIDCPNIFTY',
+      'NIFTYNXT50',
+      'BANKEX',
+    ])
+    for (const choice of INDEX_CHOICES) expect(tileName(choice).length).toBeLessThanOrEqual(10)
   })
 
   it('refuses the seventh with a sentence, and changes nothing', () => {

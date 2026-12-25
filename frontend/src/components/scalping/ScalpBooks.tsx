@@ -483,11 +483,12 @@ export function ScalpBooks({
           <TabsTrigger value="positions" className={PHONE_TAB}>
             Positions
           </TabsTrigger>
+          {/* SUDARSHAN M1.11: Orders and Trades, as their pages are named. */}
           <TabsTrigger value="orders" className={PHONE_TAB}>
-            Order Book
+            Orders
           </TabsTrigger>
           <TabsTrigger value="trades" className={PHONE_TAB}>
-            Trade Book
+            Trades
           </TabsTrigger>
         </TabsList>
         {!phone && <div className="flex h-9 items-center">{totals}</div>}

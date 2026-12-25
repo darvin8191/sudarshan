@@ -752,7 +752,8 @@ export default function OrderBook() {
     // The wide book is one white card under the page's title; a phone's cards stand on the page.
     <div data-page-flush={phone ? undefined : true} className="flex min-w-0 flex-col">
       {/* The frame carries the title; the h1 stays for assistive technology. */}
-      <h1 className="sr-only">Order Book</h1>
+      {/* SUDARSHAN M1.11: the page's one name, as the menu has it. */}
+      <h1 className="sr-only">Orders</h1>
 
       <Tabs value={tab} onValueChange={setTab} className={phone ? 'gap-4' : 'gap-0'}>
         {phone ? (
