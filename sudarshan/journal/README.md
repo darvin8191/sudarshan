@@ -100,6 +100,14 @@ that arrives later (the 22:00 catch-up, the owner) puts that day's kept report r
 at its end; nothing is sent again. The tax working paper has its own rule for a contract held to
 expiry (`sudarshan/tax/business.py`: Upstox's own profit and loss pair, counted once).
 
+**A trade that expired before v0.26.0** carries the day it expired on and no closing instant (the
+older release wrote none). It ends at the instant its contract stopped trading whenever its result
+is asked for (`finish.apply`), so the value the owner types, or the one the night's job finds,
+finishes it like any other. Schema step 12 lists the instruments to pair again once after the
+upgrade (table `replay_due`; `book.replay_due`, run by the day's jobs before a trade is ended at
+an expiry): each such trade, and each running trade opened before the journal, whose `held_qty`
+step 9 could only put at the least it held (130 held, 65 sold and bought back, read as 65).
+
 Schema step 9 adds the columns and the table. Tests: `tests/test_journal_settle.py` (the rule),
 `tests/test_journal_expiry.py` (end to end).
 

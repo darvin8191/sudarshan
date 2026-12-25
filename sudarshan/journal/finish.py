@@ -205,6 +205,12 @@ def apply(tx: Any, trip_ids: Iterable[int], plan: str, now: int) -> int:
         trip = tx.get("round_trip", trip_id)
         if trip is None or trip["status"] not in STATES:
             continue
+        if trip.get("expired_day") is not None and trip.get("closed_ms") is None:
+            # Ended at expiry by a release that wrote no closing instant (before v0.26.0): it
+            # ended when its contract stopped trading, like any other.
+            ended = ended_at_expiry(trip, int(trip["expired_day"]))
+            tx.touch("round_trip", trip_id, ended, now)
+            trip = {**trip, **ended}
         values = finished(tx, trip, plan)
         count += values["net_paise"] is not None
         changed = {k: v for k, v in values.items() if trip.get(k) != v}

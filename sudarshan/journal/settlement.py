@@ -34,7 +34,7 @@ from typing import Any
 from sudarshan.alerts.market import sessions
 
 from . import actual, finish
-from .book import expire_open, plan_of
+from .book import expire_open, plan_of, replay_due
 from .core import settle
 from .core.money import ist_day, to_date, to_day
 from .core.words import plural
@@ -282,6 +282,10 @@ async def end_and_settle(service: Any, now: int) -> tuple[int, str]:
     """End the trades whose contract stopped trading and finish what can be finished; how many
     ended, and the job log's line. A fault in the look leaves the trades ended and unfinished,
     never the caller's day undone: it is looked again by the day's next job."""
+    try:
+        await replay_due(service, now)  # before a trade ends on what an upgrade left of it
+    except Exception:
+        log.exception("the instruments an upgrade left were not paired again; the next job does")
     ended = await expire_open(service, now)
     try:
         line = await settle_waiting(service, now)
