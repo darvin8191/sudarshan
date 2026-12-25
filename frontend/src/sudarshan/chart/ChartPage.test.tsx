@@ -27,6 +27,7 @@ const fakes = vi.hoisted(() => ({
     setStyle: ReturnType<typeof vi.fn>
     setStudies: ReturnType<typeof vi.fn>
     setTick: ReturnType<typeof vi.fn>
+    setDepthLevels: ReturnType<typeof vi.fn>
     legendRows: ReturnType<typeof vi.fn>
     destroy: ReturnType<typeof vi.fn>
     barAt: ReturnType<typeof vi.fn>
@@ -93,6 +94,7 @@ vi.mock('./phoneChart', () => ({
     setStyle = vi.fn(async () => {})
     setStudies = vi.fn(async (_set: Array<{ id: string }>) => {})
     setTick = vi.fn()
+    setDepthLevels = vi.fn()
     loadIndicatorTier = vi.fn(async () => true)
     loadMyScripts = vi.fn(async () => fakes.problems)
     catalogue = vi.fn(() => fakes.catalogue)
@@ -884,6 +886,16 @@ describe('the phone chart page at 390 px', () => {
     expect(rows[1]).toHaveTextContent('650100.00100.051,300')
     // An empty level the proxy pads with zeros is a dash, not a price of nothing.
     expect(rows[5]).toHaveTextContent('3,25099.80——')
+
+    // 30 levels are the chart's own stream asked for more, for as long as the sheet is open (D2).
+    expect(chart().setDepthLevels).not.toHaveBeenCalled()
+    await userEvent.click(within(sheet).getByRole('button', { name: '30 levels' }))
+    expect(chart().setDepthLevels.mock.calls).toEqual([[30]])
+    expect(within(sheet).getByText('Asking Upstox for 30 levels.')).toBeVisible()
+    emit((cb) => cb.onDepthLevels?.(5)) // the proxy's answer: Upstox gives no more
+    expect(await within(sheet).findByText('Upstox is sending 5 levels.')).toBeVisible()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(chart().setDepthLevels.mock.calls).toEqual([[30], [5]]))
   })
 
   it('greys the book and says why while prices are not real-time', async () => {

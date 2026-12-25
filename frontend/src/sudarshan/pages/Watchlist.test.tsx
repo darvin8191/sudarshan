@@ -1258,6 +1258,25 @@ describe('Watchlist sheet', () => {
     expect(feed.live()).toContain('NSE:SBIN:LTP')
   })
 
+  it('asks for 30 levels only while its button is on and the sheet is open (M8.2)', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const depths = () => feed.live().filter((key) => key === 'NSE:SBIN:Depth').length
+    const deep = () => screen.getByRole('button', { name: '30 levels' })
+    await openSheet(user, /^SBIN/, 'SBIN')
+    expect(depths()).toBe(1) // five levels, until asked for more
+    await user.click(deep())
+    expect(depths()).toBe(2)
+    await user.click(screen.getByRole('button', { name: '5 levels' }))
+    expect(depths()).toBe(1)
+    await user.click(deep())
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(depths()).toBe(0)
+    await openSheet(user, /^SBIN/, 'SBIN')
+    expect(deep()).toHaveAttribute('aria-pressed', 'false') // it opens on five again
+    expect(depths()).toBe(1)
+  })
+
   it('shows a book from an earlier visit only once a new one arrives', async () => {
     const user = userEvent.setup()
     renderPage()

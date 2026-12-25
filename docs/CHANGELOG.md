@@ -6,6 +6,32 @@ Each release adds a stanza here summarising what changed and who contributed.
 The full notes for a release, with commit SHAs and the reasoning behind each
 fix, live in [docs/releases](releases/).
 
+## [Unreleased]
+
+### orjson removed
+
+- **OpenAlgo no longer installs orjson**, which has known vulnerabilities, one
+  of them critical (GHSA-x24x-6cph-g679, GHSA-8w9h-qcf8-jg86, GHSA-xx49-6mph-j9xm), and no
+  fixed release. Only kaleido, which draws the Telegram `/chart` images, needed
+  it; kaleido 1.5.2 with choreographer 1.4.0 does not. The charts look the same.
+- **Upgrade from 2.0.4.4:** there is nothing to set. After the normal update
+  OpenAlgo no longer uses orjson. Docker, Windows, macOS and local installs also
+  remove it then; an Ubuntu server removes its leftover copy at the update after
+  that. A strategy of your own that imports orjson stops working once it is
+  removed: use Python's `json` instead.
+- **axios 1.22.0** (1.23.0 in SUDARSHAN) closes GHSA-6746-99mh-37fc and GHSA-26pv-57r2-4g6r in the web
+  pages. Two packages that only build them, domutils and postcss-selector-parser, are raised as well.
+
+### 30-level market depth on Upstox
+
+- With an **Upstox Plus** account, a request for 30-level depth (such as
+  `/websocket/test/30`) now streams 30 levels for NSE and NFO symbols, for up
+  to 50 symbols per connection. It used to stream 5.
+- Upstox sends 5 levels on BSE, BFO, MCX and CDS, so those stay at 5, as does
+  any symbol past the 50th. The subscribe reply says 5 in those cases.
+- Ordinary 5-level depth is unchanged. The fallback to 5 levels on an account
+  without Plus has not been checked on a real account.
+
 ## [2.0.4.4] - 2026-12-20
 
 ### v3 Look Release

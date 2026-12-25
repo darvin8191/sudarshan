@@ -115,6 +115,8 @@ export interface Heard {
   loads: ChartStateView[]
   closes: Array<number | null>
   depths: MarketDepth[]
+  /** The levels of depth the proxy granted, answer by answer (D2). */
+  levels: number[]
 }
 
 export function mountChart(options: { style?: ChartStyle } = {}): {
@@ -129,6 +131,7 @@ export function mountChart(options: { style?: ChartStyle } = {}): {
     loads: [],
     closes: [],
     depths: [],
+    levels: [],
   }
   const container = document.createElement('div')
   Object.defineProperty(container, 'clientWidth', { configurable: true, value: 360 })
@@ -147,6 +150,7 @@ export function mountChart(options: { style?: ChartStyle } = {}): {
       onLoad: (state) => heard.loads.push(state),
       onSessionClose: (at) => heard.closes.push(at),
       onDepth: (depth) => heard.depths.push(depth),
+      onDepthLevels: (levels) => heard.levels.push(levels),
     },
   })
   host.charts.push(chart)

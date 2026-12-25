@@ -15,6 +15,8 @@ export interface Prices {
   /** The five-level book (C9), and the open interest last carried, on a contract. */
   depth: MarketDepth | null
   oi: number | null
+  /** The server's answer to 30 levels of the book (D2): 30 or 5, null until it has come. */
+  granted: number | null
 }
 
 /** Runs a callback before the next paint, or soon where a page has no paints. */
@@ -31,7 +33,7 @@ const nextFrame: FrameScheduler = (run) => {
  * a burst of ticks between two paints renders the header once, at the last.
  */
 export class PriceStore {
-  private value: Prices = { tick: null, streamed: null, depth: null, oi: null }
+  private value: Prices = { tick: null, streamed: null, depth: null, oi: null, granted: null }
   private readonly listeners = new Set<() => void>()
   private readonly schedule: FrameScheduler
   private pending = false
@@ -63,6 +65,12 @@ export class PriceStore {
   /** The book, on each depth frame: drawn at the next frame with the price. */
   setDepth(depth: MarketDepth): void {
     this.value = { ...this.value, depth }
+    this.notify()
+  }
+
+  /** What the server granted a sheet that asked for 30 levels; null as it asks, or lets go. */
+  setGranted(granted: number | null): void {
+    this.value = { ...this.value, granted }
     this.notify()
   }
 

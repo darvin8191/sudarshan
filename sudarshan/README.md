@@ -188,6 +188,18 @@ OpenAlgo's `.sample.env` shipped from 8 Oct 2026, so an `.env` made from any of 
 and a list the owner wrote himself stays. An upstream merge that adds a broker to `.sample.env`
 adds the new list to the line; `test_deploy_env.py` fails until it does.
 
+## Python packages a release takes off the server (M0.1)
+
+`sudarshan-deploy` installs a release's `requirements-nginx.txt` with `uv pip install -r`, which adds
+and changes packages and never removes one. A package that must not stay is named, with the reason,
+in `ops/deploy/packages-out.conf` (one line each; orjson since v0.28.0). Inside the install, before
+OpenAlgo starts, the tool takes out those and nothing else, and only where they are installed and
+neither requirement list of the release asks for them. What went is noted as `name==version` in that
+install's backup folder (`packages-out.txt`), and a rollback installs it again. The tool that installs
+a release is the one the release before it brought, so a new line works from the install after, or at
+once with `sudarshan-deploy --redeploy`. `ops/tests/test_deploy_packages.py` also holds every locked
+package to a ready Linux ARM64 wheel for Python 3.12.
+
 ## NSE calendar lines that ship with a release (M0.1)
 
 Nobody edits the server's day files by hand either. `/etc/sudarshan/nse_holidays.txt` (days NSE is

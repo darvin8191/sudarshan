@@ -672,6 +672,14 @@ class ConnectionPool:
         with self.lock:
             # Already subscribed in this exact mode
             if sub_key in self.subscription_map:
+                # SUDARSHAN (M18.2): Depth at 5 or 30 levels is one key's mode at Upstox, so the
+                # adapter moves it, and says how many levels it is held at.
+                adapter = self.adapters[self.subscription_map[sub_key]]
+                if mode == 3 and getattr(adapter, "CHANGES_DEPTH", False):
+                    result = adapter.subscribe(symbol, exchange, mode, depth_level)
+                    if result.get("status") == "success":
+                        self.subscription_depths[sub_key] = depth_level
+                        return {**result, "connection": self.subscription_map[sub_key] + 1}
                 return {
                     "status": "success",
                     "message": f"Already subscribed to {symbol}.{exchange}",

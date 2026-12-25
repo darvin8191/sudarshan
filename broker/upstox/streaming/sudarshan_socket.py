@@ -3,7 +3,8 @@
 One Upstox key per symbol, in the mode its subscribers need. Upstox streams each
 instrument key in one mode per connection, while OpenAlgo subscribes a symbol in
 up to three modes (LTP, Quote, Depth), each with its own record in the adapter.
-LTP needs `ltpc`; Quote and Depth need `full`. The key must be streamed in the
+LTP needs `ltpc`; Quote and Depth need `full`, and Depth at 30 levels `full_d30`
+(NSE and NFO, at most 50 keys a connection). The key must be streamed in the
 highest mode any record needs, switched down when the last record needing more
 goes, and released only with its last record.
 
@@ -112,6 +113,14 @@ class AdapterSocketMixin:
     # sent it again.
     RELEASE_EVERY_MODE = True
 
+    # Read by ConnectionPool.subscribe: Depth of a symbol that has it already, asked for at
+    # other levels (5 or 30), is passed on here, because the levels are the key's Upstox mode.
+    CHANGES_DEPTH = True
+
+    # Connections that closed after 30 levels were asked for and before any came. The second in a
+    # row reads as Upstox refusing them (upstox_adapter._on_close).
+    _d30_lost = 0
+
     def _needed_modes(self) -> dict[str, str]:
         """{instrument key: the Upstox mode its records need}. Caller holds self.lock."""
         needed: dict[str, str] = {}
@@ -135,6 +144,49 @@ class AdapterSocketMixin:
             if key in needed:
                 grouped.setdefault(needed[key], []).append(key)
         return grouped
+
+    def _change_depth(self, correlation_id: str, exchange: str, requested: int) -> int | None:
+        """Hold a symbol's Depth record at `requested` levels: the levels granted, or None
+        when the symbol has no Depth record yet.
+
+        More levels go out with the next batch, as a new subscribe does; fewer switch the key
+        down at once, to what its other records still need, which frees its place among the 50.
+        """
+        with self.lock:
+            record = self.subscriptions.get(correlation_id)
+            if record is None:
+                return None
+            key, held = record["instrument_key"], record["depth_level"]
+            granted = self._grant_depth_level(key, exchange, requested)
+            record["depth_level"] = granted
+            if granted > held:
+                self.subscription_queue.append(record)
+        if granted > held:
+            self._start_batch_timer()
+        elif granted < held:
+            self._narrow_key(key)
+        return granted
+
+    def _settle_d30(self, keys: list[str], mode: str) -> None:
+        """After a send: what became of keys sent at 30 levels while the send was on its way.
+
+        The modes are read under the lock and sent outside it. A sheet that went back to five, or
+        closed, in between found the key still at five, or not held at all, and switched nothing;
+        the send then left the key at 30 levels with nobody asking for them.
+        """
+        for key in keys if mode == "full_d30" else ():
+            with self.lock:
+                wanted = key in self._needed_modes()
+            if wanted:
+                self._narrow_key(key)
+            else:
+                self.ws_client.unsubscribe([key])
+
+    def _wants_d30(self) -> bool:
+        """Whether any record still needs 30 levels: a close after the last one went is not
+        Upstox refusing them."""
+        with self.lock:
+            return "full_d30" in self._needed_modes().values()
 
     @property
     def feed_alive(self) -> bool:

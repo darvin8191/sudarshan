@@ -388,10 +388,13 @@ async function serve(
         return routes.refuse(route)
     }
   })
+  /** The levels of depth of each subscribe, in order. */
+  const asked: number[] = []
   await page.routeWebSocket(/\/proxy$/, (ws) => {
     sockets.push(ws)
     ws.onMessage((raw) => {
       const message = JSON.parse(String(raw)) as Record<string, unknown>
+      if (message.action === 'subscribe') asked.push(Number(message.depth))
       if (message.action === 'authenticate') ws.send(JSON.stringify({ type: 'auth', status: 'success' }))
       else if (message.action === 'ping')
         // The server's clock agrees with the page's.
@@ -414,6 +417,7 @@ async function serve(
     },
     sockets: () => sockets.length,
     sent,
+    asked,
   }
 }
 
@@ -3138,3 +3142,66 @@ for (const size of [
       await checkScreen(page)
     })
   })
+
+/**
+ * D2 (v0.28.0): the depth sheet at 5 and 30 levels. 30 are asked of the chart's own stream only while
+ * the sheet wants them; the totals and the larger side stand above the levels, in sight on the
+ * smallest phone; nothing is cut or scrolls sideways.
+ */
+for (const { viewport, larger } of [
+  { viewport: { width: 360, height: 800 }, larger: false },
+  { viewport: { width: 320, height: 640 }, larger: false },
+  { viewport: { width: 320, height: 640 }, larger: true },
+]) {
+  const size = `${viewport.width} x ${viewport.height}${larger ? ', Larger text' : ''}`
+  test.describe(`30 levels of depth on the chart at ${size} (D2)`, () => {
+    test.use({ viewport })
+
+    test('asks for them while the sheet wants them, and back for five when it closes', async ({ page }, info) => {
+      const contract = { symbol: 'NIFTY27OCT2625900CE', exchange: 'NFO', oi: 1_206_500 }
+      const served = await serve(page, { now: ist(10, 0, 30) })
+      if (larger) await keep(page, LARGER)
+      await open(page, `/chart/${contract.exchange}/${contract.symbol}`)
+      await page.clock.runFor(500)
+      const proxy = await socketOpened(served)
+      const play = async (levels: number, i: number) => {
+        const message = JSON.parse(frame(i, ist(10, 0, 31) + i * 1000, contract))
+        const side = (best: number, step: number, quantity: number) =>
+          Array.from({ length: levels }, (_, n) => ({ price: best + n * step, quantity: quantity * (n + 1), orders: 0 }))
+        message.data.depth = { buy: side(142.25, -0.05, 65), sell: side(142.3, 0.05, 130) }
+        proxy.send(JSON.stringify(message))
+        await page.clock.runFor(100)
+      }
+      await play(5, 0)
+      await page.getByTestId('depth-strip').click()
+      const sheet = page.getByRole('dialog', { name: 'Market depth' })
+      await settled(page, sheet)
+      expect(served.asked).toEqual([5])
+      await expect(sheet.getByRole('row')).toHaveCount(6)
+      await expect(sheet.getByText('More is offered in these 5 levels: 2 times what is bid.')).toBeVisible()
+      await page.screenshot({ path: info.outputPath('depth-5.png') })
+      await checkScreen(page)
+
+      await sheet.getByRole('button', { name: '30 levels' }).click()
+      expect(served.asked).toEqual([5, 30])
+      await expect(sheet.getByText('Asking Upstox for 30 levels.')).toBeVisible()
+      await play(30, 1)
+      await expect(sheet.getByRole('row')).toHaveCount(31)
+      await expect(sheet.getByText('More is offered in these 30 levels: 2 times what is bid.')).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: info.outputPath('depth-30.png') })
+      await checkScreen(page)
+      const wide = await sheet.evaluate((el) =>
+        [el, ...el.querySelectorAll<HTMLElement>('*')]
+          .filter((part) => part.clientWidth > 1 && part.scrollWidth > part.clientWidth + 1) // not read-only text
+          .map((part) => `${part.tagName} ${part.textContent?.slice(0, 40)}`)
+      )
+      expect(wide, 'parts of the sheet wider than their place').toEqual([])
+      await sheet.getByRole('row').last().scrollIntoViewIfNeeded()
+      await expect(sheet.getByRole('row').last()).toBeInViewport({ ratio: 1 })
+
+      await page.keyboard.press('Escape')
+      await expect(sheet).toHaveCount(0)
+      expect(served.asked).toEqual([5, 30, 5])
+    })
+  })
+}

@@ -71,7 +71,7 @@ const tap = async (name: 'BUY' | 'SELL') => {
   return orders.at(-1)
 }
 const pressed = () =>
-  within(sheet())
+  within(within(sheet()).getByRole('group', { name: 'The ticket opens with' }))
     .getAllByRole('button', { pressed: true })
     .map((button) => button.textContent)
 const line = () => document.querySelector('[data-held-line]')?.textContent ?? null

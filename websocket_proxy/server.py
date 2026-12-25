@@ -31,7 +31,10 @@ from .mode_utils import (
     normalize_mode_or_none,
 )
 from .port_check import find_available_port, is_port_in_use
-from .sudarshan_ext import SudarshanProxyMixin  # SUDARSHAN: linger, client outboxes (M18.2)
+from .sudarshan_ext import (  # SUDARSHAN: linger, client outboxes, depth levels (M18.2)
+    SudarshanProxyMixin,
+    five_levels,
+)
 
 # Initialize logger
 logger = get_logger("websocket_proxy")
@@ -1723,9 +1726,12 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
                 continue  # Skip invalid symbols
 
             # Subscribe to market data
-            response = adapter.subscribe(symbol, exchange, mode, depth_level)
+            # SUDARSHAN (M18.2): one key serves every screen, at the most levels one asks for
+            wanted = self._levels_wanted(client_id, (symbol, exchange, mode), depth_level)
+            response = adapter.subscribe(symbol, exchange, mode, wanted)
 
             if response.get("status") == "success":
+                self._note_levels(client_id, (symbol, exchange, mode), depth_level)  # SUDARSHAN
                 # Store the subscription
                 subscription_info = {
                     "symbol": symbol,
@@ -1751,7 +1757,7 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
                         "exchange": exchange,
                         "status": "success",
                         "mode": mode_str,
-                        "depth": response.get("actual_depth", depth_level),
+                        "depth": self._levels_told(depth_level, response),  # SUDARSHAN
                         "broker": broker_name,
                     }
                 )
@@ -1825,6 +1831,7 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
 
     def _drop_subscription_ownership(self, client_id, sub_key, stored_rows):
         """Commit an acknowledged local ownership release."""
+        self._note_levels(client_id, sub_key, None)  # SUDARSHAN (M18.2)
         owners = self.subscription_index.get(sub_key)
         if owners is not None:
             owners.discard(client_id)
@@ -1837,6 +1844,7 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
 
     def _purge_client_subscription_ownership(self, client_id):
         """Remove every local registry reference to a disconnected client."""
+        self._forget_levels(client_id)  # SUDARSHAN (M18.2)
         for sub_key, owners in list(self.subscription_index.items()):
             owners.discard(client_id)
             if not owners:
@@ -1870,6 +1878,7 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
             return True, None
 
         if owners - {client_id}:
+            self._leave_levels(client_id, adapter, sub_key)  # SUDARSHAN (M18.2)
             self._drop_subscription_ownership(client_id, sub_key, stored_rows)
             return True, None
 
@@ -2306,6 +2315,7 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
             for client_id, websocket in list(self.clients.items()):
                 if self.user_mapping.get(client_id) == user_id:
                     self._invalidated_clients.add(client_id)
+                    self._forget_levels(client_id)  # SUDARSHAN (M18.2): not on the new feed
                     aio.create_task(self._close_invalidated_client(client_id, websocket))
 
         except json.JSONDecodeError as e:
@@ -2554,7 +2564,7 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
                         "symbol": symbol,
                         "exchange": exchange,
                         "mode": mode,
-                        "data": market_data,
+                        "data": five_levels(market_data),  # SUDARSHAN (M18.2)
                     }
                     market_data_service = get_market_data_service()
                     market_data_service.process_market_data(mds_data)
@@ -2610,6 +2620,8 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
                     # Tag message with client's subscribed mode so frontend renders correctly
                     message = base_message.copy()
                     message["mode"] = client_mode
+                    if mode == 3:  # SUDARSHAN (M18.2): each screen its own number of levels
+                        message["data"] = self._own_book(client_id, sub_key, market_data)
                     message["broker"] = broker_name if broker_name != "unknown" else client_broker
 
                     stream = (topic_str, client_mode)  # SUDARSHAN (M18.2): ticks merge per stream

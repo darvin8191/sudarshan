@@ -7,7 +7,10 @@ reopens. After every step the layers must agree with what the screens own:
 - the pool tracks exactly the modes screens own, and the adapter no record beyond the pool's;
 - Upstox streams no key that no screen owns;
 - once the socket is open and no subscribe waits in the batch, Upstox streams every owned key,
-  in exactly the mode its owners need (`full` for Quote or Depth, `ltpc` for LTP alone).
+  in exactly the mode its owners need (`full_d30` while a screen asks for 30 levels, `full` for
+  Quote or Depth, `ltpc` for LTP alone).
+
+What a screen asked for last is its wish: Depth at 5 after Depth at 30 is a sheet that closed.
 
 Built from the re-review's model checker. Its reconnect sequences found a key releasing its
 last mode while the socket was closed: the release was refused, the pool kept the mode, and
@@ -37,7 +40,9 @@ KEYS = {
     ("CCC", "NSE"): "NSE_EQ|INE1",
 }
 A, B, C = ("AAA", "NFO"), ("BBB", "NFO"), ("CCC", "NSE")
-MODE_NAME = {1: "LTP", 2: "Quote", 3: "Depth"}
+DEEP = 4  # Depth at 30 levels: a step's mode here, mode 3 with depth 30 to the proxy
+MODE_NAME = {1: "LTP", 2: "Quote", 3: "Depth", DEEP: "Depth"}
+UPSTOX_MODE = {1: "ltpc", 2: "full", 3: "full", DEEP: "full_d30"}
 
 
 class World:
@@ -52,6 +57,7 @@ class World:
         self.pool = self.wrapper._pool
         self.proxy = lingering_proxy(monkeypatch, self.wrapper)
         self.history: list[tuple] = []
+        self.deep: set[tuple] = set()  # (client, instrument) of the screens that ask for 30
 
     # Steps --------------------------------------------------------------------------------
 
@@ -65,12 +71,17 @@ class World:
         if kind in ("sub", "unsub"):
             client_id, (symbol, exchange), mode = args
             request = {"symbols": [{"symbol": symbol, "exchange": exchange}]}
-            request |= {"mode": MODE_NAME[mode], "depth": 5}
+            request |= {"mode": MODE_NAME[mode], "depth": 30 if mode == DEEP else 5}
+            if mode >= 3:
+                self.deep.discard((client_id, args[1]))
+            if kind == "sub" and mode == DEEP:
+                self.deep.add((client_id, args[1]))
             if kind == "sub":
                 await self.proxy.subscribe_client(client_id, request)
             else:
                 await self.proxy.unsubscribe_client(client_id, request | {"action": "unsubscribe"})
         elif kind == "close":  # the screen goes, and comes straight back owning nothing
+            self.deep = {held for held in self.deep if held[0] != args[0]}
             await self.proxy.cleanup_client(args[0])
             await self.open(args[0])
         elif kind == "flush":  # the batch timer fires
@@ -100,7 +111,9 @@ class World:
         for symbol, exchange, mode in owned:
             key = KEYS[(symbol, exchange)]
             top[key] = max(top.get(key, 0), mode)
-        need = {key: "full" if mode >= 2 else "ltpc" for key, mode in top.items()}
+        for _client_id, instrument in self.deep:
+            top[KEYS[instrument]] = DEEP
+        need = {key: UPSTOX_MODE[mode] for key, mode in top.items()}
         state = (
             f"\nsteps={self.history}\nowned={sorted(owned)}\npool={sorted(pool)}"
             f"\nrecords={sorted(records)}\nheld={held}\nneed={need}"
@@ -111,6 +124,12 @@ class World:
         settled = self.adapter.ws_client._connected and not self.adapter.subscription_queue
         if settled:
             assert held == need, "Upstox does not stream exactly what screens need" + state
+        noted = {
+            (client_id, instrument)
+            for instrument, screens in self.proxy._deep_screens().items()
+            for client_id in screens
+        }
+        assert noted == self.deep, "the proxy's 30-level screens are not the ones" + state
 
 
 async def run(world: World, steps: list[tuple]) -> None:
@@ -151,6 +170,24 @@ NAMED = {
     "last mode released while the socket is closed": [
         ("sub", 1, A, 1), ("flush",), ("drop",), ("unsub", 1, A, 1), ("reopen",), ("flush",),
     ],
+    "a 30-level sheet over a watchlist row, opened and closed": [
+        ("sub", 1, A, 1), ("flush",), ("sub", 1, A, DEEP), ("flush",), ("unsub", 1, A, DEEP),
+        ("flush",), ("close", 1), ("flush",),
+    ],
+    "a chart at five levels, its sheet at 30 and back": [
+        ("sub", 1, A, 3), ("flush",), ("sub", 1, A, DEEP), ("flush",), ("sub", 1, A, 3), ("flush",),
+    ],
+    "two screens in Depth, the one at 30 closed": [
+        ("sub", 1, A, 3), ("flush",), ("sub", 2, A, DEEP), ("flush",), ("sub", 3, A, DEEP),
+        ("close", 2), ("flush",), ("close", 3), ("flush",), ("close", 1), ("flush",),
+    ],
+    "30 levels asked for and left while the socket is closed": [
+        ("sub", 1, A, 3), ("flush",), ("drop",), ("sub", 2, A, DEEP), ("reopen",), ("flush",),
+        ("drop",), ("close", 2), ("reopen",), ("flush",),
+    ],
+    "30 levels left before they were sent": [
+        ("sub", 1, A, 3), ("flush",), ("sub", 1, A, DEEP), ("sub", 1, A, 3), ("flush",),
+    ],
     "last screen closed while the socket is closed": [
         ("sub", 1, B, 3), ("sub", 2, C, 1), ("flush",), ("drop",), ("close", 1), ("close", 2),
         ("reopen",), ("flush",),
@@ -170,7 +207,7 @@ def random_steps(rng: random.Random, count: int, reconnects: bool) -> list[tuple
         kind, client_id = rng.choice(kinds), rng.randint(1, 3)
         if kind == "close":
             return ("close", client_id)
-        return (kind, client_id, rng.choice((A, B, C)), rng.randint(1, 3))
+        return (kind, client_id, rng.choice((A, B, C)), rng.randint(1, DEEP))
 
     steps: list[tuple] = []
     for _ in range(count):

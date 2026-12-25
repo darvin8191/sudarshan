@@ -3,6 +3,7 @@
 # Design (first version, deliberately simple): the code is checked out IN PLACE in APP_DIR
 # (git checkout -f of the tag), frontend/dist is replaced by the CI-built release asset,
 # Python deps are refreshed the same way the installer did it (uv pip -r requirements-nginx.txt),
+# the packages the release lists in sudarshan/ops/deploy/packages-out.conf are taken out (packages_out),
 # migrations run, openalgo restarts, health is checked. No releases/current symlink layout yet:
 # the systemd unit, nginx and the venv all point at APP_DIR, and changing that would touch the
 # live unit. Rollback = previous git ref + previous frontend/dist tarball + SQLite .backup copies.
@@ -1611,6 +1612,50 @@ as_svc timeout "${GIT_TIMEOUT}" git -C "${APP_DIR}" fetch --tags --quiet sudarsh
 as_svc git -C "${APP_DIR}" rev-parse -q --verify "refs/tags/${tag}^{commit}" > /dev/null || { log "tag ${tag} not found after fetch"; exit 1; }
 prev_ref="$(as_svc git -C "${APP_DIR}" rev-parse HEAD)"
 UV=(env UV_PYTHON_DOWNLOADS=never /usr/local/bin/uv pip install --quiet --python "${APP_DIR}/.venv/bin/python" -r "${APP_DIR}/requirements-nginx.txt")
+# ---- Python packages to take out. `uv pip install -r` adds and changes packages and never removes one, so one
+# OpenAlgo dropped for a hole nobody has fixed would stay, and what finds it installed would go on using it. The
+# release names each in PKG_LIST; nothing else is ever removed, and nothing is worked out from which package needs
+# which. A name is skipped when it is not installed or a requirement list of the release asks for it. What goes is
+# written first, as name==version, in this install's backup folder, and a rollback installs exactly that again.
+PKG_LIST="sudarshan/ops/deploy/packages-out.conf"
+UV_PIP=(env UV_PYTHON_DOWNLOADS=never /usr/local/bin/uv pip)
+pkg_names() {   # the names in the list on stdin, spelled as pip compares them, one a line
+    sed -nE 's/^[[:space:]]*([A-Za-z0-9][A-Za-z0-9._-]*).*/\1/p' | tr '[:upper:]' '[:lower:]' | sed -E 's/[._-]+/-/g'
+}
+release_names() {   # $1 = a list in the release: its names, read from the tag, not from the checked-out folder
+    as_svc git -C "${APP_DIR}" show "refs/tags/${tag}:$1" < /dev/null 2>/dev/null | pkg_names
+}
+packages_out() {   # never an error of the install: what cannot be read or taken out is logged and stays
+    (
+        set +eEu; trap - ERR
+        local py="${APP_DIR}/.venv/bin/python" asked name shown version
+        asked="$(release_names requirements-nginx.txt)"
+        if [[ -z "${asked}" ]]; then log "WARNING: packages: the list ${tag} asks for could not be read: none is taken out"; exit 0; fi
+        asked+=$'\n'"$(release_names sudarshan/requirements.txt)"
+        while IFS= read -r name; do
+            if grep -qxF -- "${name}" <<< "${asked}"; then log "packages: ${name} stays: ${tag} asks for it"; continue; fi
+            shown="$(as_svc "${UV_PIP[@]}" show --python "${py}" "${name}" < /dev/null 2>/dev/null)" || continue   # not installed
+            version="$(sed -nE 's/^Version:[[:space:]]*([0-9A-Za-z.+!_-]+)$/\1/p' <<< "${shown}")"
+            if [[ -z "${version}" ]] || ! echo "${name}==${version}" >> "${bdir}/packages-out.txt"; then
+                log "WARNING: packages: ${name} stays: its version could not be noted for a rollback"; continue
+            fi
+            if as_svc "${UV_PIP[@]}" uninstall --quiet --python "${py}" "${name}" < /dev/null; then
+                log "packages: took out ${name} ${version} (${PKG_LIST} says why)"
+            else
+                log "WARNING: packages: ${name} ${version} could not be taken out"
+            fi
+        done < <(release_names "${PKG_LIST}")
+    ) || true
+}
+packages_back() {   # from a rollback: what packages_out took out of this install, in the versions it had
+    [[ -s "${bdir}/packages-out.txt" ]] || return 0
+    local back; mapfile -t back < "${bdir}/packages-out.txt"
+    if as_svc "${UV_PIP[@]}" install --quiet --no-deps --python "${APP_DIR}/.venv/bin/python" "${back[@]}"; then
+        log "packages: put back ${back[*]}"
+    else
+        log "WARNING: packages: ${back[*]} could not be put back"
+    fi
+}
 ring_db_backup() {
     (
         set +eEu; trap - ERR
@@ -1694,6 +1739,7 @@ rollback() {
     systemctl stop "${SERVICE}"
     as_svc git -C "${APP_DIR}" checkout -f --detach "${prev_ref}"
     as_svc "${UV[@]}" || log "WARNING: re-installing the previous Python packages failed"
+    packages_back
     dist_put "${bdir}/frontend-dist-prev.tar.gz" || log "WARNING: the previous frontend could not be put back"
     for b in "${bdir}"/*.db; do
         [[ -f "${b}" ]] || continue
@@ -1772,6 +1818,7 @@ as_svc "${UV[@]}"
 if [[ -f "${APP_DIR}/sudarshan/requirements.txt" ]]; then
     as_svc env UV_PYTHON_DOWNLOADS=never /usr/local/bin/uv pip install --quiet --python "${APP_DIR}/.venv/bin/python" -r "${APP_DIR}/sudarshan/requirements.txt"
 fi
+packages_out
 # OpenAlgo's .env gets the settings this release lists (backed up first; a rollback puts it back)
 if ! env_sync apply "${env_conf}" "${ENV_FILE}" "${tmp}/env" "${bdir}/openalgo.env"; then log "updating ${ENV_FILE} failed"; ROLLBACK_WHY=settings; rollback; exit 1; fi
 # The day files get the calendar lines this release lists (the files it changes are backed up first,
