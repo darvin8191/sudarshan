@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0: small pieces the family's newer screens share: a row of chips to choose one of,
+// SUDARSHAN v0.27.0: small pieces the family's newer screens share: a row of chips to choose one of,
 // a line that says what a screen does not show and why, and the times and days as India writes them.
 import { Info } from 'lucide-react'
 import { cn } from '@/lib/utils'

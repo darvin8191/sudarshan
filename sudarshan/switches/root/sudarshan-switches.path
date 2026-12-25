@@ -2,6 +2,7 @@
 # The app (OpenAlgo, user sudarshan) leaves one small file that names a switch and says on or off;
 # systemd sees it and starts sudarshan-switches.service, which reads it as root, takes it away and
 # judges it by its own list. Nothing in the file is ever a path, a service or a command.
+# The service and the timer of the same name start and stop with it, so it is the one to turn off.
 # Installed once by the owner: sudarshan/switches/README.md, "Installing it, once". It is not one of
 # the units sudarshan-deploy installs: nothing it installs from a release may run as root.
 

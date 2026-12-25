@@ -1,5 +1,5 @@
 /**
- * The parts the owner switches on for one member of the family (v0.26.0), in a real browser at
+ * The parts the owner switches on for one member of the family (v0.27.0), in a real browser at
  * 360 x 800, in English and in Gujarati: each keeps the phone's width, its bottom bar on the
  * screen and its controls at 48 dp, speaks the member's language, and has nothing that could
  * send an order. Nothing reaches a server: every answer and every tick is a fixture here, and

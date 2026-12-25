@@ -279,6 +279,7 @@ def test_an_exit_tapped_while_a_leg_is_on_its_way_is_refused_and_held_after(monk
     in the same instant would be sized from books that do not show the leg: it is refused while
     the leg is being sent, and after it until the order book shows the leg's order ended."""
     upstox = world.live(monkeypatch)
+    upstox.held[SHORT_CE] = LOT
     place, seen = ("NFO", SHORT_CE, "NRML"), []
 
     def exit_tapped(sent):
@@ -299,14 +300,91 @@ def test_an_exit_tapped_while_a_leg_is_on_its_way_is_refused_and_held_after(monk
     assert exit_guard.hold_verdict("live", *place, {resting: "complete"}) is None  # and ended
 
 
-def test_a_leg_whose_answer_never_came_is_held_as_a_close_is(monkeypatch):
+def test_a_closing_leg_whose_answer_never_came_is_held_as_a_close_is(monkeypatch):
+    """65 of the bought leg's contract are held short: its buy closes them."""
     upstox = world.live(monkeypatch)
+    upstox.held[LONG_CE] = -LOT
     upstox.fate[LONG_CE] = world.TIMES_OUT
     answer, _status = legs.place(USER, asked(SPREAD))
     assert states(answer)[LONG_CE] == "unconfirmed" and len(upstox.posts) == 1
     assert ("NFO", LONG_CE, "NRML") in exit_guard.EXITS.placed_lately("live")
     said = exit_guard.hold_verdict("live", "NFO", LONG_CE, "NRML", {})
     assert said and "not confirmed" in said
+
+
+# ---- only a leg on the closing side notes a hold (the review of v0.27.0, finding 4) --------------
+
+
+def test_a_leg_that_adds_notes_no_hold_so_no_exit_waits_for_it(monkeypatch):
+    """Nothing is held of either contract: both legs open. Each noted a hold all the same, and
+    while its order rested every exit of that contract, the server watch's stop included, was
+    refused for "the earlier exit", which a buy that adds is not."""
+    upstox = world.live(monkeypatch)
+    upstox.fate[SHORT_CE] = world.RESTS  # a limit that waits: its order has not ended
+    answer, _status = legs.place(USER, asked(SPREAD))
+    assert upstox.sent == [("BUY", LONG_CE), ("SELL", SHORT_CE)] and answer["stopped"] == ""
+    assert exit_guard.EXITS.placed_lately("live") == set() and len(exit_guard.EXITS) == 0
+    resting = row_of(answer, SHORT_CE)["orderid"]
+    assert exit_guard.hold_verdict("live", "NFO", SHORT_CE, "NRML", {resting: "open"}) is None
+
+
+def test_a_leg_further_the_way_already_held_adds_and_one_the_other_way_closes(monkeypatch):
+    upstox = world.live(monkeypatch)
+    upstox.held = {LONG_CE: LOT, SHORT_CE: LOT}  # long both: the buy adds, the sell closes
+    legs.place(USER, asked(SPREAD))
+    assert exit_guard.EXITS.placed_lately("live") == {("NFO", SHORT_CE, "NRML")}
+
+
+def test_an_adding_leg_whose_answer_never_came_notes_no_hold(monkeypatch):
+    upstox = world.live(monkeypatch)
+    upstox.fate[LONG_CE] = world.TIMES_OUT
+    answer, _status = legs.place(USER, asked(SPREAD))
+    assert states(answer)[LONG_CE] == "unconfirmed" and len(upstox.posts) == 1
+    assert exit_guard.EXITS.placed_lately("live") == set()
+
+
+@pytest.mark.parametrize("why", ["the positions were not read", "its row is missing"])
+def test_a_leg_the_books_cannot_place_is_held_as_one_that_closes(monkeypatch, why):
+    """Unknown is never "it adds": a row Upstox does not list ten minutes after a fill of the
+    contract may hide what was carried from yesterday (fills.row_overdue)."""
+    upstox = world.live(monkeypatch)
+    if why == "its row is missing":
+        sent = {"quantity": LOT, "product": "D", "transaction_type": "SELL",
+                "instrument_token": world.TOKENS[LONG_CE]}  # fmt: skip
+        upstox.rows.append({"id": "OLD1", "sent": sent, "fate": world.FILLS, "at": 0.0,
+                            "symbol": LONG_CE, "ago": 600})  # fmt: skip
+        legs.place(USER, asked(SPREAD))
+        assert exit_guard.EXITS.placed_lately("live") == {("NFO", LONG_CE, "NRML")}
+    else:
+        real = legs._may_close
+        monkeypatch.setattr(upstox, "positions_fail", True)
+        seen = []
+        monkeypatch.setattr(legs, "_may_close", lambda leg, pipe: seen.append(real(leg, pipe))
+                            or seen[-1])  # fmt: skip
+        legs.place(USER, asked(SPREAD))
+        assert seen and all(seen)
+
+
+def test_the_books_are_read_before_the_claim_never_under_it(monkeypatch):
+    """No request waits on Upstox inside a position's claim that was not there before."""
+    upstox = world.live(monkeypatch)
+    real, under = legs.surface_exits.upstox_book, []
+
+    def read(token, broker, exchange, symbol, product, side):
+        under.append(len(exit_guard.EXITS))
+        return real(token, broker, exchange, symbol, product, side)
+
+    monkeypatch.setattr(legs.surface_exits, "upstox_book", read)
+    legs.place(USER, asked(SPREAD))
+    assert under == [0, 0] and len(upstox.posts) == 2
+
+
+def test_the_sandbox_reads_no_book_to_place_a_leg(monkeypatch, listed):
+    """Control: the sandbox notes no hold, so nothing is read to tell which way a leg trades."""
+    world.sandbox(monkeypatch, {LONG_CE: 120.0, SHORT_CE: 80.0})
+    monkeypatch.setattr(legs.surface_exits, "upstox_book", lambda *a: 1 / 0)
+    answer, _status = legs.place(USER, asked(SPREAD, mode="sandbox"))
+    assert set(states(answer).values()) == {"filled"}
 
 
 def test_a_refused_leg_leaves_no_hold_and_the_sandbox_none_at_all(monkeypatch, listed):
@@ -329,6 +407,7 @@ def test_a_leg_and_an_exit_released_together_never_both_go(monkeypatch):
     place = ("NFO", SHORT_CE, "NRML")
     for run in range(12):
         upstox = world.live(monkeypatch)
+        upstox.held[SHORT_CE] = LOT  # the position the Exit is for: the sold leg closes it
         monkeypatch.setattr(exit_guard, "EXITS", exit_guard.ExitsInFlight())
         meet, exits_sent, out = threading.Barrier(2), [], {}
         real_one = exit_guard.EXITS.one

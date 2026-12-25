@@ -123,6 +123,7 @@ NOTICE_TITLES = {
     "signals_back": "TRINETRA is back",
     # D25: a change from the Features page (sudarshan/switches)
     "switch_done": "A feature was turned on or off",
+    "switch_waits": "A change waits for the market's close",
     "switch_put_back": "A change was put back",
     "switch_failed": "A change went wrong",
     "switch_odd": "A setting was asked for",

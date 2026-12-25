@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M20.6): the switches of one member beyond the books and the lists, on that
+// SUDARSHAN v0.27.0 (M20.6): the switches of one member beyond the books and the lists, on that
 // member's sheet (`memberParts.ts`). Each is one share row for this member alone, made and taken
 // away at its own version, and works the moment it is tapped: there is no Save. OpenAlgo notes it
 // as it passes, and the member's phone shows the part only while both agree.

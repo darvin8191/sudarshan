@@ -23,7 +23,10 @@ Two things are added to ``exit_once``'s reading of the books, both under its cla
 * the owner's **own** stop or target resting on the closing side is cancelled first, through the
   app's own cancel, and the books are read once more: the exit goes when they show it gone, is
   sized on what is held then (so one that filled while it was being cancelled is not sold a
-  second time), and is not sent while it still rests (L15 to L18, ``own_orders.py``);
+  second time), and is not sent while it still rests (L15 to L18, ``own_orders.py``). Nothing of
+  his is cancelled for an exit that is known not to go now (L21): every reason to send nothing
+  that can be known beforehand is asked before the first cancel, under the same claim, so no
+  hold can be noted between the question and the cancel;
 * a closing order that is not his to cancel (a strategy's, a GTT's leg) and is already the exit
   (a stop that triggered or whose trigger the price has reached, a limit the price has reached)
   counts as working for what it covers: nothing is sent beside it, and when it covers less than
@@ -364,14 +367,22 @@ def _sandbox_filled(user_id: str, ids: list[str]) -> int | None:
     return sum(int(row.filled_quantity or 0) for row in rows)
 
 
-def _own_exit_in_sandbox(user_id: str, ask: dict, side: str, price: float | None) -> str:
-    """The owner's own sandbox orders that are already the exit at ``price``, in words; "" when
-    there is none (L7)."""
+def _own_exit_in_sandbox(
+    user_id: str, ask: dict, side: str, price: float | None, held: int | None = None
+) -> str:
+    """The sandbox orders that are already the exit at ``price``, in words; "" when there is
+    none (L7). With ``held`` (a count): only those the server would not cancel first
+    (``_his_in_sandbox``), which is asked before anything of the owner's is cancelled (L21)."""
+    spared = set()
+    if held is not None:
+        resting = _sandbox_orders(user_id, ask["exchange"], ask["symbol"], ask["product"], side)
+        spared = {order.orderid for order in _his_in_sandbox(resting, held)}
     own = [
         order
         for order in _sandbox_orders(user_id, ask["exchange"], ask["symbol"], ask["product"], side)
-        if is_the_exit(order.price_type, side, float(order.trigger_price or 0),
-                       float(order.price or 0), _waits_for_trigger(order.order_status), price)
+        if order.orderid not in spared
+        and is_the_exit(order.price_type, side, float(order.trigger_price or 0),
+                        float(order.price or 0), _waits_for_trigger(order.order_status), price)
     ]  # fmt: skip
     return left_words([
         (o.price_type, side, int(o.pending_quantity or o.quantity),
@@ -513,14 +524,29 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
         if now.failed is not None:
             return now.failed
         left = surface_exits.closable(side, now.held)
+        position = exit_guard.position_of(exchange, symbol, product)
+
+        def earlier_exit() -> str:
+            """Why an earlier exit of the position still holds it, by the books just read. A
+            hold is noted only under the position's claim, which this exit holds."""
+            return exit_guard.EXITS.hold_verdict(c.LIVE, position, now.statuses) or ""
+
+        earlier = earlier_exit()
         his = set()
-        if left and now.resting and not now.market:
+        if left and now.resting and not now.market and not earlier:
             resting = {order.order_id for order in now.resting}
             his = own_orders.live_his(
                 upstox, token, str(exchange),
                 [row for row in now.rows if str(row.get("order_id") or "").strip() in resting],
                 str(product), str(side), left,
             )  # fmt: skip
+        if his and _is_closed_by(now, his, price, left):
+            his = set()  # L21: that order is the exit; his own stays, and is named beside it
+        if his:
+            # L21, asked again after the read of who placed each order, which can take seconds.
+            earlier = earlier_exit()
+            if earlier:
+                his = set()
         if his:
             before = [order for order in now.resting if order.order_id in his]
             answered = {
@@ -580,9 +606,25 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
                 for each, quantity in now.by_product.items() if each != now.letter and quantity
             },
             working=tuple(working),
+            earlier=earlier,
         )  # fmt: skip
 
     return read
+
+
+def _is_closed_by(now: _Seen, his: set[str], price: float | None, left: int) -> bool:
+    """Whether resting orders that are not the owner's to cancel are already the exit for all
+    that is held (L7): the server then sends nothing, so it cancels nothing of his either."""
+    theirs = [
+        order for order in now.resting
+        if order.order_id not in his
+        and is_the_exit(order.kind, order.side, order.trigger, order.price,
+                        order.order_id in now.waiting, price)
+    ]  # fmt: skip
+    return bool(theirs) and (
+        sum(order.quantity for order in theirs) >= left
+        or any(order.quantity <= 0 for order in theirs)
+    )
 
 
 #: What ``exit_once`` sent nothing for, as the watcher hears it.
@@ -626,7 +668,7 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
         answer = surface_exits.exit_once(
             c.LIVE, exchange, symbol, product, send, side=side, quantity=quantity,
             read_book=_book_and_own(owner, ask, price, seen), resize=resize,
-            tries_again=True,
+            tries_again=True, surface=STRATEGY,
         )  # fmt: skip
     except Exception:
         logger.exception("A server watch exit broke; it may have gone")
@@ -672,6 +714,21 @@ def _sandbox_words(orders: list[Any], side: str) -> list[tuple[str, str, int, fl
     ]  # fmt: skip
 
 
+def _his_in_sandbox(orders: list[Any], held: int) -> list[Any]:
+    """Of the sandbox's open closing orders, those the server cancels before its exit, as in Live
+    (``own_orders``): resting, placed on one of the app's screens, no leg of a GTT, for no more
+    than is held."""
+    from sudarshan.books import leftover_books
+    from sudarshan.books import leftover_rule as rule
+
+    return [
+        order for order in orders
+        if order.price_type != "MARKET"
+        and leftover_books.screen(order.strategy) == rule.APP and order.gtt_leg_id is None
+        and 0 < int(order.pending_quantity or order.quantity) <= held
+    ]  # fmt: skip
+
+
 def _cancel_his_in_sandbox(
     owner: Owner, user_id: str, ask: dict, side: str, held: int
 ) -> tuple[str, str, bool]:
@@ -682,8 +739,6 @@ def _cancel_his_in_sandbox(
     app's mode is not read (M2)."""
     from database.sandbox_db import db_session
     from services.sandbox_service import sandbox_cancel_order
-    from sudarshan.books import leftover_books
-    from sudarshan.books import leftover_rule as rule
 
     def resting() -> list[Any]:
         return [
@@ -693,11 +748,7 @@ def _cancel_his_in_sandbox(
             if order.price_type != "MARKET"
         ]  # fmt: skip
 
-    his = [
-        order for order in resting()
-        if leftover_books.screen(order.strategy) == rule.APP and order.gtt_leg_id is None
-        and 0 < int(order.pending_quantity or order.quantity) <= held
-    ]  # fmt: skip
+    his = _his_in_sandbox(resting(), held)
     if not his:
         return "", "", True
     before = {order.orderid: _sandbox_words([order], side) for order in his}
@@ -755,6 +806,12 @@ def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
         nothing = _nothing_to_close(rows, ask, side, held)
         if nothing is not None:
             return nothing
+        # L21: an order that is not his to cancel and is already the exit means nothing is sent,
+        # so it is asked before his own is cancelled. The sandbox keeps no hold of an earlier
+        # exit (its book shows an exit the moment it is placed): the claim above is all of it.
+        theirs = _own_exit_in_sandbox(user_id, ask, side, price, abs(held))
+        if theirs:
+            return _answer(c.OWN_ORDER, message=theirs, cancelled="")
         gone, rests, asked = _cancel_his_in_sandbox(owner, user_id, ask, side, abs(held))
         cancelled = {"cancelled": gone}
         if gone or rests:

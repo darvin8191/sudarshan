@@ -1,4 +1,4 @@
-# Three order features, each off until the owner turns it on (v0.26.0)
+# Three order features, each off until the owner turns it on (v0.27.0)
 
 | Feature | Setting in OpenAlgo's `.env` | What it adds |
 |---|---|---|
@@ -26,7 +26,9 @@ a fill -> sudarshan-alerts: LeftoverDesk names the orders left (alerts/leftover.
        -> POST /sudarshan/books/internal/leftover, sealed (blueprints/sudarshan_books.py)
             books read fresh: positions, then orders, then trades (leftover_books.py)
             the rule: which may be cancelled (leftover_rule.py)
-            the claim: once per order, checked and taken under one lock (leftover_cancel.py)
+            the claim: once per order, checked and taken under one lock (leftover_cancel.py);
+              shared with the server watch's cancel before its exit, each taking over from the
+              other only 150 s after the other's last cancel
             the app's own cancel (services/cancel_order_service.py)
        -> one line on Telegram: cancelled, refused, not confirmed, filled first, or left and why
 ```
@@ -198,9 +200,13 @@ holds this table to it).
 - It never cancels, exits or retries anything by itself.
 - It does not go through the basket service, which sends every leg at once: that cannot stop at a
   refusal or wait for a hedge.
-- A leg claims its position while its order is sent, as an exit does, and the next exit or order on
-  that contract waits until the order book shows the leg's order ended: an Exit tapped in the same
+- A leg claims its position while its order is sent, as an exit does: an Exit tapped in the same
   instant is refused with a sentence, or the leg is not sent and the set stops, never both sent.
+  After a leg that closes what is held (a sell of a long, a buy of a short), the next exit or
+  order on that contract waits until the order book shows the leg's order ended. A leg that adds
+  holds nothing back: its order resting does not keep an Exit, or the server watch's stop, from
+  going. Which it is is read from Upstox's books right before the leg; when they cannot say, the
+  leg is taken for one that closes.
 - A restart of the server in the middle sends no further leg. The screen then says the set is not
   confirmed; Orders has every leg that went.
 - The Exit it offers is the Positions page's: it closes all that is held of the contract in that

@@ -31,6 +31,10 @@ export const ORDER_LIKE_IT = 'An order like it is in Orders'
 export const WAITS_FOR_YOU =
   'Nothing has gone out yet: this buy waits for your approval in the Action Center.'
 
+/** A half exit the app queued (Semi-Auto was switched on as it went): nothing is at Upstox. */
+export const EXIT_WAITS_FOR_YOU =
+  'Semi-Auto is on: this exit waits for your approval in the Action Center, and nothing has gone out. Reject it there and use Exit, or approve it only if the position is still as it was.'
+
 /** The mode was switched on another device, or in another tab. */
 export function modeChanged(toAnalyze: boolean): string {
   return toAnalyze

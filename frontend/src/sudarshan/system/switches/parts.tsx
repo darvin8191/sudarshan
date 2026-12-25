@@ -3,6 +3,7 @@ import {
   CircleHelp,
   CircleMinus,
   CirclePause,
+  Clock,
   type LucideIcon,
   RefreshCw,
 } from 'lucide-react'
@@ -13,6 +14,7 @@ const MARKS: Record<string, { icon: LucideIcon; tone: string }> = {
   Off: { icon: CircleMinus, tone: 'text-[color:var(--text-secondary)]' },
   'Sandbox only': { icon: CirclePause, tone: 'text-[color:var(--warning-text)]' },
   Changing: { icon: RefreshCw, tone: 'text-[color:var(--text-secondary)]' },
+  Waiting: { icon: Clock, tone: 'text-[color:var(--warning-text)]' },
 }
 const OTHER = { icon: CircleHelp, tone: 'text-[color:var(--text-secondary)]' }
 

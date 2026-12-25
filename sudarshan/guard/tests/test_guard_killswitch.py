@@ -137,7 +137,7 @@ def test_in_the_sandbox_stage_it_leaves_the_agent_and_upstox_alone_and_ends_ai_a
 ):
     # Release review A, L2: the sandbox stage's words say Upstox was not touched, so nothing
     # that trades Live may be, not even the agent. The AI assistant only reads (M17.9, S1), and
-    # its access ends at every stage (v0.26.0): the switch's word on it has no exception.
+    # its access ends at every stage (v0.27.0): the switch's word on it has no exception.
     monkeypatch.setenv(flag.ENV, "sandbox")
     answer = _on(exit_all=True)
     assert answer.status == 200 and answer.state.on and not answer.state.running

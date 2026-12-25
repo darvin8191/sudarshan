@@ -731,7 +731,7 @@ class Plane:
         self.feed: Any = None
         self.symbols: Any = None
         self.lists: Any = None
-        #: v0.26.0: OpenAlgo's sealed door, the members' switches and the parts they open
+        #: v0.27.0: OpenAlgo's sealed door, the members' switches and the parts they open
         #: (``parts.install``).
         self.internal: Any = None
         self.switches: Any = None
@@ -801,7 +801,7 @@ def install(service: Any, keys: PlaneKeys) -> Plane:
         from . import watchlists
 
         plane.lists = watchlists.install(plane, service, keys.internal)
-        from . import parts  # v0.26.0: what the owner switches on for one member
+        from . import parts  # v0.27.0: what the owner switches on for one member
 
         parts.install(plane, service)
     service._job_makers["data"] = lambda _service: plane.run()

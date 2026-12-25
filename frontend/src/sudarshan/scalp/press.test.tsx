@@ -257,7 +257,7 @@ describe('when a button last changed by itself', () => {
   })
 })
 
-describe('review v0.26.0: a press is timed by the touch, not by when the page handled it', () => {
+describe('review v0.27.0: a press is timed by the touch, not by when the page handled it', () => {
   it('is when the finger touched the glass, on a phone that handles it late', () => {
     const now = Date.now()
     // Stamped by the clock, as older browsers and the tests do.

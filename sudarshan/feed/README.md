@@ -234,7 +234,7 @@ hour ever holds more.
   to 21 a second, 220 a minute and 900 per 30 minutes. SUDARSHAN's 20, 200 and 800 bind first come
   within a priority, so one service cannot take more than its ceiling and all of them together
   never pass the total. The journal's candle calls are bulk (after 16:00); the family service
-  has the same share for its phones' chart (M4.17, v0.26.0), one interactive read as a chart opens.
+  has the same share for its phones' chart (M4.17, v0.27.0), one interactive read as a chart opens.
 - **Order of service**: repair, then interactive, then bulk; first come first served within a
   class. At most 4 calls are in flight to Upstox and 64 wait; a request waits at most 30 s. When
   64 wait, the last of them in that order is told it is busy: the newcomer, unless it outranks

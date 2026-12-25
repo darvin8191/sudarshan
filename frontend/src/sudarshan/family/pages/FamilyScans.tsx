@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M9.27): the saved scans the account owner shares with a member. A scan is a
+// SUDARSHAN v0.27.0 (M9.27): the saved scans the account owner shares with a member. A scan is a
 // list that was made at a time: the screen says the time on every one, shows each symbol's price
 // then, and beside it the price now, which ticks on the family socket. What the scan could not
 // check stays "Not checked" with its reason, and is never a miss.

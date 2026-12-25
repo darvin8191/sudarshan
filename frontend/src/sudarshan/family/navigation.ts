@@ -29,7 +29,7 @@ export interface FamilyNavItem {
   icon: LucideIcon
   /** The page is absent (not greyed) for a member whose mask hides this category. */
   needs?: Category
-  /** v0.26.0: the page exists only while the owner has switched this part on for the member. */
+  /** v0.27.0: the page exists only while the owner has switched this part on for the member. */
   part?: keyof Shows
 }
 

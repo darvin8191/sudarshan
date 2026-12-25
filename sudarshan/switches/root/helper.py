@@ -9,6 +9,7 @@
                                    one that does not come up: the old line goes back
       -> /var/lib/sudarshan-switches/results.json   what came of it, for the page
          /var/lib/sudarshan-switches/events.jsonl   the same for Telegram (sudarshan-alerts sends it)
+    sudarshan-switches.timer       after the market's close, for a change that had to wait for it
 
 A request is a switch's name and "on" or "off". Neither ever reaches a file or a command: each is
 looked up in the list here, and the setting's name, the file, the services and the health address
@@ -30,12 +31,12 @@ import json
 import os
 import re
 import secrets
+import socket
 import stat
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -166,6 +167,8 @@ SAME, MARKET, MARKET_RESTART = "same", "market", "market_restart"
 UNREADABLE, UNKNOWN = "unreadable", "unknown"
 ODD = frozenset({UNREADABLE, UNKNOWN})
 NO_SERVICE, OVERRIDE, FILE, BUSY = "no_service", "override", "file", "busy"
+#: Somebody other than root could change what this program goes by (``Host.guarded``).
+FOLDER = "folder"
 
 
 @dataclass(frozen=True)
@@ -237,7 +240,7 @@ def judge(
             return MARKET
         if any(UNITS[unit].held for unit in SWITCHES[asked.switch].units):
             return MARKET_RESTART
-    if missing and (asked.to == ON or missing[0] in (NO_SERVICE, OVERRIDE)):
+    if missing and (asked.to == ON or missing[0] in (NO_SERVICE, OVERRIDE, FOLDER)):
         return missing[0]
     return ""
 
@@ -245,7 +248,10 @@ def judge(
 # ---- market hours --------------------------------------------------------------------------------
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")  # India keeps no daylight saving
-SESSION = (9 * 60, 15 * 60 + 45)  # the 09:00 pre-open to the 15:45 F&O close
+#: Minutes before the open in which nothing is restarted any more: a change and its way back take up
+#: to a quarter of an hour. On a usual day that is from 08:30, as for the deploy tool.
+EARLY = 30
+SESSION = (9 * 60 - EARLY, 15 * 60 + 45)  # to the 15:45 F&O close; the pre-open is at 09:00
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _WINDOW = re.compile(r"(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})", re.ASCII)
 
@@ -274,14 +280,14 @@ def day_file(text: str) -> dict[date, tuple[int, int] | None]:
 
 
 def market_spans(day: date, holidays: str, extra: str) -> list[tuple[int, int]]:
-    """When the market is open on ``day``, in minutes of it: 09:00 to 15:45 on a trading day. A day
-    listed in the extra-days file trades in its own window; on a weekday that trades anyway, in that
-    as well."""
+    """The market hours of ``day``, in minutes of it: 08:30 to 15:45 on a trading day. A day listed in
+    the extra-days file has its own window, from half an hour before it; on a weekday that trades
+    anyway, that as well."""
     listed = day_file(extra)
     usual = day.weekday() < 5 and day not in day_file(holidays)
     own = listed.get(day)
     spans = [SESSION] if usual or (day in listed and own is None) else []
-    return spans if own is None else [*spans, own]
+    return spans if own is None else [*spans, (max(0, own[0] - EARLY), own[1])]
 
 
 def in_market_hours(now: float, holidays: str, extra: str) -> bool:
@@ -376,29 +382,44 @@ KEEP_RESULTS = 30
 KEEP_SEEN = 200
 KEEP_EVENTS = 200
 MAX_BODY = 1 << 20
+NAME = "sudarshan-switches"
 SYSTEMCTL = "/usr/bin/systemctl"
+#: The record of a change while it runs, with its way back, and of one that waits for the close.
+CUT_OFF, WAITING = "undo.json", "waiting.json"
+#: How often a change that was cut off is tried before the owner is told that it went wrong.
+MAX_TRIES = 3
 #: Where a service of SUDARSHAN reads settings of its own that win over OpenAlgo's .env (its unit's
 #: EnvironmentFile): a line there would make a change in .env do nothing.
 OWN_FILE = {"journal": "journal.env", "portfolio": "portfolio.env"}
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
+class _Timed(socket.socket):
+    """A connection that is given up at one moment, however slowly its answer drips in."""
 
+    until = 0.0
 
-#: Loopback only, whatever proxy the environment names; no redirect is followed.
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    def recv_into(self, *words: Any) -> int:
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the answer took too long")
+        self.settimeout(left)
+        return super().recv_into(*words)
 
 
 def http_get(url: str, timeout: float = 3.0) -> tuple[int, bytes] | None:
-    """One GET on this server: (status, body), or None when nothing answered in time."""
+    """One GET on this server: (status, body), or None when the whole answer, headers and body, was
+    not there within ``timeout``. No proxy is asked and no redirect is followed."""
+    at = urllib.parse.urlsplit(url)
     try:
-        with _OPENER.open(url, timeout=timeout) as answer:
-            return answer.status, answer.read(MAX_BODY)
-    except urllib.error.HTTPError as refused:
-        refused.close()
-        return refused.code, b""
+        with _Timed(socket.AF_INET, socket.SOCK_STREAM) as line:
+            line.until = time.monotonic() + timeout
+            line.settimeout(timeout)
+            line.connect((at.hostname, at.port))
+            asking = http.client.HTTPConnection(at.hostname, at.port)
+            asking.sock = line
+            asking.request("GET", at.path, headers={"Connection": "close", "User-Agent": NAME})
+            with asking.getresponse() as answer:
+                return answer.status, answer.read(MAX_BODY)
     except (OSError, ValueError, http.client.HTTPException):
         return None
 
@@ -412,12 +433,20 @@ def systemctl(*words: str) -> str | None:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
-            timeout=240,
+            timeout=240 if words[0] == "restart" else 20,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.decode("ascii", errors="replace").strip() if done.returncode == 0 else None
+
+
+def boot_id() -> str:
+    """This start of the server, by its own name for it; "" when it gives none."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return ""
 
 
 def say(text: str) -> None:
@@ -448,11 +477,14 @@ class Host:
     deploy_lock: Path = Path("/var/lib/sudarshan/deploy.lock")
     account: str = "sudarshan"
     family_account: str = "sudarshan-family"
+    #: Who owns the settings folders: root.
+    owner: int = 0
     clock: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
     ask: Callable[[str], tuple[int, bytes] | None] = http_get
     control: Callable[..., str | None] = systemctl
+    boot: Callable[[], str] = boot_id
     #: How often a restarted service is asked, and how long it must keep answering to count as up.
     poll_s: float = 1.0
     settle_s: float = 3.0
@@ -496,6 +528,9 @@ class Host:
                 os.rename(folder / REQUEST_NAME, mine)
             except FileNotFoundError:
                 return None
+            except OSError as trouble:  # the folder is the app's: it can close it to itself
+                say(f"switches: the request could not be taken: {trouble.strerror}")
+                return None
             try:
                 return self._plain(mine, MAX_REQUEST + 1) or b""
             finally:
@@ -533,6 +568,31 @@ class Host:
 
     # -- the settings files --------------------------------------------------------------------
 
+    def guarded(self) -> bool:
+        """Whether only root can change what this program goes by: the two folders of settings files,
+        and in the first the day files and the name of OpenAlgo's unit. When not, nothing is done."""
+        for folder in (self.etc, self.family_etc):
+            try:
+                info = folder.lstat()
+            except FileNotFoundError:
+                continue  # no family view on this server
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != self.owner or info.st_mode & 0o022:
+                return False
+        try:
+            self.unit_name("openalgo")
+        except Unusable:
+            return False
+        return True
+
+    def own_text(self, name: str) -> str:
+        """A file of root's in the settings folder, "" when it is not there. Raises ``Unusable`` for
+        one that is not plain: a link, or somebody else's."""
+        path = self.etc / name
+        data = self._plain(path, MAX_SETTINGS + 1)
+        if data is None and os.path.lexists(path):
+            raise Unusable(f"{name}: not a plain file of root's")
+        return (data or b"").decode("utf-8", errors="replace")
+
     def file_path(self, name: str) -> Path:
         if name == "app":
             return self.app / ".env"
@@ -552,24 +612,23 @@ class Host:
 
     def write_file(self, name: str, data: bytes) -> None:
         """The settings file replaced whole: written beside it, on the disk, then renamed over it. The
-        app's own keeps its mode and is written as the app's account; one of root's is made
-        root's, readable by the one group that reads it (mode 640)."""
+        app's own keeps its mode and is written as the app's account. One of root's stays root's,
+        with the group it has and never open to more than that group may read (mode 640): one the
+        owner closed further stays so."""
         path = self.file_path(name)
         with self.as_app() if name == "app" else contextlib.nullcontext():
-            mode = 0o640
-            if name == "app":
-                info = path.lstat()
-                if not stat.S_ISREG(info.st_mode):
-                    raise Unusable(f"{name}: not a plain settings file")
-                mode = stat.S_IMODE(info.st_mode)
+            info = path.lstat() if name == "app" or os.path.lexists(path) else None
+            if info is not None and not stat.S_ISREG(info.st_mode):
+                raise Unusable(f"{name}: not a plain settings file")
+            mode = 0o640 if info is None else stat.S_IMODE(info.st_mode)
             beside = path.with_name(f".{path.name}.{secrets.token_hex(8)}.switches")
             fd = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             try:
                 with os.fdopen(fd, "wb") as handle:
                     if name != "app" and os.geteuid() == 0:
-                        group = self.family_account if name == "family" else self.account
-                        os.fchown(fd, 0, pwd.getpwnam(group).pw_gid)
-                    os.fchmod(fd, mode)
+                        reader = self.family_account if name == "family" else self.account
+                        os.fchown(fd, 0, info.st_gid if info else pwd.getpwnam(reader).pw_gid)
+                    os.fchmod(fd, mode if name == "app" else mode & 0o640)
                     handle.write(data)
                     handle.flush()
                     os.fsync(fd)
@@ -608,8 +667,11 @@ class Host:
     # -- what must be there --------------------------------------------------------------------
 
     def missing(self, switch: str) -> list[str]:
-        """What stands in the way: a service that is not installed or not started with the server, a
-        line of a service's own file that would win, and what turning it on needs first."""
+        """What stands in the way: folders that are not root's alone, a service that is not installed
+        or not started with the server, a line of a service's own file that would win, and what
+        turning it on needs first."""
+        if not self.guarded():
+            return [FOLDER]
         entry, out = SWITCHES[switch], []
         for unit in entry.units:
             if unit != "openalgo" and not (
@@ -646,14 +708,9 @@ class Host:
         return self.current(need) == ON  # another switch, on
 
     def day_files(self) -> tuple[str, str]:
-        """The exchange's holidays and its extra days, as every service here reads them."""
-        texts = []
-        for name in ("nse_holidays.txt", "nse_extra_trading_days.txt"):
-            try:
-                texts.append((self.etc / name).read_bytes().decode("utf-8", errors="replace"))
-            except OSError:
-                texts.append("")  # no file: only weekends are closed, as for every other reader
-        return texts[0], texts[1]
+        """The exchange's holidays and its extra days, as every service here reads them. With no file
+        only weekends are closed; one that is not plain raises ``Unusable``."""
+        return self.own_text("nse_holidays.txt"), self.own_text("nse_extra_trading_days.txt")
 
     def market_open(self) -> bool:
         return in_market_hours(self.clock(), *self.day_files())
@@ -661,16 +718,17 @@ class Host:
     # -- the services --------------------------------------------------------------------------
 
     def unit_name(self, unit: str) -> str:
+        """A service's unit. OpenAlgo's is the one the deploy tool restarts, by the same file of root's;
+        raises ``Unusable`` when that file is not plain."""
         if unit != "openalgo":
             return f"sudarshan-{unit}.service"
-        if self._openalgo is None:  # root's own file; the deploy tool restarts the same unit by it
-            name = "openalgo"
-            with contextlib.suppress(OSError):
-                text = (self.etc / "deploy.env").read_text(encoding="utf-8", errors="replace")
-                found = re.findall(
-                    r"^SERVICE=(['\"]?)([A-Za-z0-9][A-Za-z0-9_.@-]*)\1\s*$", text, re.M
-                )
-                name = found[-1][1].removesuffix(".service") if found else name
+        if self._openalgo is None:
+            found = re.findall(
+                r"^SERVICE=(['\"]?)([A-Za-z0-9][A-Za-z0-9_.@-]*)\1\s*$",
+                self.own_text("deploy.env"),
+                re.M,
+            )
+            name = found[-1][1].removesuffix(".service") if found else "openalgo"
             self._openalgo = f"{name}.service"
         return self._openalgo
 
@@ -779,17 +837,22 @@ class Host:
 
     def answer(self, asked: Asked, outcome: str, why: str = "") -> None:
         """What came of a request, for the page and for Telegram. A refusal is told on the page
-        alone, except one the page could never have asked for: that is told to the owner."""
+        alone, except one the page could never have asked for: that is told to the owner. That a
+        change waits for the close is told too, and gives way to what comes of it."""
         now = int(self.clock())
         said = {"id": asked.ident, "switch": asked.switch, "to": asked.to, "outcome": outcome,
                 "why": why, "asked_at": asked.at, "at": now}  # fmt: skip
         found = self.kept("results.json")
         before = found.get("results") if isinstance(found, dict) else None
-        results = [said, *(before if isinstance(before, list) else [])][:KEEP_RESULTS]
-        self.keep("results.json", {"v": FORMAT, "results": results})
+        waited = {"id": asked.ident, "outcome": "waits"}
+        before = [one for one in (before if isinstance(before, list) else [])
+                  if not (isinstance(one, dict) and one.items() >= waited.items())]  # fmt: skip
+        self.keep("results.json", {"v": FORMAT, "results": [said, *before][:KEEP_RESULTS]})
         self.forget("now.json")
         say(f"switches: {asked.switch or 'a request'} {asked.to}: {outcome} {why}".rstrip())
-        if outcome in ("done", "put_back", "failed"):
+        if outcome == "waits":
+            self.tell("switch_waits", f"switch-waits-{asked.ident}", now, asked, why)
+        elif outcome in ("done", "put_back", "failed"):
             self.tell(f"switch_{outcome}", f"switch-{asked.ident}", now, asked, why)
         elif why in ODD:
             self.tell("switch_odd", f"switch-odd-{now // (12 * HOUR_S)}", now, asked, why)
@@ -837,25 +900,26 @@ class Host:
         finally:
             os.close(fd)
 
-    def run(self) -> None:
-        """What systemd starts: finish what was cut off, then the one request that waits, if any."""
+    def run(self) -> bool:
+        """What systemd starts: finish what was cut off, then the one request that waits, if any.
+        False when an install was in the way of finishing: it is to be started again soon."""
         with self.locked(self.state / "lock", make=True) as alone:
             if not alone:
-                return  # another run is at work: it takes the next request too
+                return True  # another run is at work: it takes the next request too
             self.sweep()
             with self.locked(self.deploy_lock, make=False) as free:
-                undo = self.kept("undo.json")
-                if free and undo is not None:
-                    self.recover(undo)
-                    undo = None
+                guarded = self.guarded()
+                if free and guarded:
+                    self.finish()
                 raw = self.take()
                 if raw is not None:
-                    self.handle(raw, free=free and undo is None)
+                    self.handle(raw, free=free and self.kept(CUT_OFF) is None)
             self.keep(
                 "state.json",
                 {"v": FORMAT, "at": int(self.clock()),
                  "switches": {name: [OFF, ON] for name in SWITCHES}},
             )  # fmt: skip
+            return free or not guarded or self.kept(CUT_OFF) is None
 
     def handle(self, raw: bytes, *, free: bool) -> None:
         """One request, to its answer. Whatever goes wrong, there is one."""
@@ -879,8 +943,10 @@ class Host:
         self.change(asked)
 
     def stage(self, asked: Asked, step: str) -> None:
-        self.keep("now.json", {"id": asked.ident, "switch": asked.switch, "to": asked.to,
-                               "step": step, "at": int(self.clock())})  # fmt: skip
+        """What runs now, for the page. One that cannot be written holds nothing up."""
+        with contextlib.suppress(OSError):
+            self.keep("now.json", {"id": asked.ident, "switch": asked.switch, "to": asked.to,
+                                   "step": step, "at": int(self.clock())})  # fmt: skip
 
     def change(self, asked: Asked) -> None:
         """The line written, the services restarted and asked; the old line back when one of them
@@ -904,8 +970,9 @@ class Host:
             "to": asked.to,
             "at": asked.at,
             "old": old,
+            "boot": self.boot(),
         }
-        self.keep("undo.json", undo, 0o600)  # before the first write: the way back is on the disk
+        self.keep(CUT_OFF, undo, 0o600)  # before the first write: the way back is on the disk
         try:
             for name in entry.files:
                 data = self.read_file(name)  # again: OpenAlgo may have saved another line meanwhile
@@ -916,12 +983,14 @@ class Host:
             return
         self.stage(asked, "restarting")
         restarted = self.restart(entry.units)
+        with contextlib.suppress(OSError):
+            self.keep(CUT_OFF, undo | {"restarted": restarted}, 0o600)
         self.stage(asked, "checking")
         why = self.trouble(asked) if restarted else "down"
         if why:
             self.put_back(asked, old, why)
             return
-        self.forget("undo.json")
+        self.forget(CUT_OFF)
         self.answer(asked, "done")
 
     def trouble(self, asked: Asked) -> str:
@@ -944,30 +1013,62 @@ class Host:
         restarted = self.restart(entry.units)
         was = OFF if asked.to == ON else ON
         up = restarted and all(self.comes_up(unit, was) for unit in entry.units)
-        self.forget("undo.json")
+        self.forget(CUT_OFF)
         self.answer(asked, "put_back" if written and up else "failed", why)
 
-    def recover(self, undo: Any) -> None:
-        """A change a power cut or a stop cut off: it stands when the services came up on it and say
-        so, else the old line goes back. Its answer is told either way."""
+    def finish(self) -> None:
+        """What was cut off: the last change, then one that waited for the market's close."""
+        self.recover()
+        if (self.state / WAITING).exists() and self.closed():
+            os.replace(self.state / WAITING, self.state / CUT_OFF)
+            self.recover()
+
+    def closed(self) -> bool:
+        """Whether the market is surely closed: day files that cannot be read say nothing."""
+        try:
+            return not self.market_open()
+        except Unusable:
+            return False
+
+    def recover(self) -> None:
+        """A change that a power cut, a stop or a kill cut off: it stands when its services have started
+        on it since, came up and say so, else the old line goes back. In market hours nothing that is
+        held then is restarted for it: its record waits for the close. Told either way."""
+        undo = self.kept(CUT_OFF)
+        if undo is None:
+            return
         try:
             asked = Asked("", undo["id"], undo["switch"], undo["to"], int(undo["at"]))
-            old = {name: list(undo["old"][name]) for name in SWITCHES[asked.switch].files}
-        except (KeyError, TypeError, ValueError):
+            entry = SWITCHES[asked.switch]
+            old = {name: list(undo["old"][name]) for name in entry.files}
+            tries = int(undo.get("tries", 0)) + 1
+        except (KeyError, TypeError, ValueError, AttributeError):
             say(
                 "switches: the record of a change that was cut off cannot be read; nothing is undone"
             )
-            self.forget("undo.json")
+            self.forget(CUT_OFF)
+            return
+        self.keep(CUT_OFF, undo | {"tries": tries}, 0o600)  # a try that is not counted is not made
+        if tries > MAX_TRIES:
+            self.forget(CUT_OFF)
+            self.answer(asked, "failed", "cut_off")
             return
         say(f"switches: {asked.switch} {asked.to}: was cut off; finishing it")
+        later = any(UNITS[unit].held for unit in entry.units) and not self.closed()
         self.stage(asked, "checking")
-        try:
-            stands = self.current(asked.switch) == asked.to and not self.trouble(asked)
-        except (Unusable, OSError):
-            stands = False
+        stands = False
+        with contextlib.suppress(Unusable, OSError):
+            stands = self.current(asked.switch) == asked.to
+            if stands and not undo.get("restarted") and undo.get("boot") == self.boot():
+                stands = not later and self.restart(entry.units)  # they still ran on the old line
+            stands = stands and not self.trouble(asked)
         if stands:
-            self.forget("undo.json")
+            self.forget(CUT_OFF)
             self.answer(asked, "done", "cut_off")
+        elif later:
+            self.keep(WAITING, undo | {"tries": 0}, 0o600)
+            self.forget(CUT_OFF)
+            self.answer(asked, "waits", "cut_off")
         else:
             self.put_back(asked, old, "cut_off")
 
@@ -982,8 +1083,15 @@ def main() -> int:
         sys.stderr.write("sudarshan-switches is started by systemd, as root.\n")
         return 2
     os.umask(0o027)
-    Host().run()
-    return 0
+    try:
+        return (
+            0 if Host().run() else 1
+        )  # 1: systemd starts it again in a moment (the unit's Restart=)
+    except (
+        OSError
+    ) as trouble:  # a full disk, say: a change it cut off is finished at that next start
+        say(f"switches: ended early: {trouble.strerror}")
+        return 1
 
 
 if __name__ == "__main__":

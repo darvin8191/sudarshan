@@ -90,13 +90,14 @@ function LastChanges({ state }: { state: FeaturesState }) {
     <Card level="h2" title="Last changes">
       <ul className="divide-y divide-[color:var(--divider)]">
         {state.last.map((one) => {
-          const Icon = one.ok ? CircleCheck : TriangleAlert
+          const [Icon, tone] = one.ok
+            ? [CircleCheck, 'text-[color:var(--live-ink)]']
+            : one.waits
+              ? [Clock, 'text-[color:var(--warning-text)]']
+              : [TriangleAlert, 'text-[color:var(--down)]']
           return (
             <li key={one.id} className="flex items-start gap-2 py-2.5 text-[0.875rem]">
-              <Icon
-                aria-hidden="true"
-                className={`mt-0.5 size-4 shrink-0 ${one.ok ? 'text-[color:var(--live-ink)]' : 'text-[color:var(--down)]'}`}
-              />
+              <Icon aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${tone}`} />
               <span className="leading-snug">
                 {one.text}{' '}
                 <span className="text-[color:var(--text-secondary)]">{whenOf(one.at)}</span>
@@ -145,16 +146,26 @@ export default function Features() {
     )
   }
 
+  const waiting = data.switches.filter((one) => one.waits !== '')
   return (
     <div className={PAGE}>
       <PageHead page={HEADING} />
-      {!data.ready && <InstallCard steps={data.steps} />}
+      {!data.ready && <InstallCard installed={data.installed} guide={data.guide} />}
       {data.ready && data.market_until && (
         <p className="sd-risk-note sd-risk-note--day">
           <Clock aria-hidden="true" className="size-5 shrink-0" />
           <span>
-            The market is open. Nothing can be turned on before {data.market_until}, and what
-            restarts SUDARSHAN itself or the price feed cannot be turned off before then.
+            The market is open, or opens soon. Nothing can be turned on before {data.market_until},
+            and what restarts SUDARSHAN itself or the price feed cannot be turned off before then.
+          </span>
+        </p>
+      )}
+      {waiting.length > 0 && (
+        <p className="sd-risk-note sd-risk-note--day">
+          <Clock aria-hidden="true" className="size-5 shrink-0" />
+          <span>
+            A change waits for the market's close: {waiting.map((one) => one.title).join(', ')}. The
+            server finishes it by itself.
           </span>
         </p>
       )}

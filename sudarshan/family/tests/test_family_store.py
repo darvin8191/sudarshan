@@ -139,7 +139,7 @@ def test_a_populated_v1_file_gets_every_later_step_and_keeps_every_row(folder):
 
 
 def test_a_populated_v2_file_gets_the_own_list_and_keeps_every_row(folder):
-    """v0.26.0 (M8.15): a server that already runs the family view is at version 2; step 3 adds
+    """v0.27.0 (M8.15): a server that already runs the family view is at version 2; step 3 adds
     the members' own lists and touches nothing else."""
     folder.mkdir(parents=True)
     path = folder / "family.db"

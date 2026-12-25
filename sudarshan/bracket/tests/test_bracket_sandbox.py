@@ -191,3 +191,25 @@ def test_l16_a_sandbox_stop_that_cannot_be_cancelled_holds_the_exit(owner, monke
     assert answer["outcome"] == c.OWN_RESTS and answer["asked"] is False
     assert answer["message"] == "Your SELL stop for 10 (trigger ₹760.00)"
     assert held() == 10 and orders() == [("SELL", 10, "trigger pending")]
+
+
+def test_l21_the_sandbox_cancels_nothing_of_his_when_another_order_is_already_the_exit(owner):
+    """His own sandbox stop rests beside a strategy's limit that the price has reached (L7): that
+    limit is the exit and the server sends nothing, so his stop stays. Before, it was cancelled
+    first and the answer then said the other order was closing the position."""
+    from database.sandbox_db import SandboxOrders, db_session
+
+    hold(10)
+    rest("SELL", 10)
+    db_session.add(SandboxOrders(
+        orderid="SB-THEIRS-1", user_id=USER, strategy="My strategy", symbol="SBIN",
+        exchange="NSE", action="SELL", quantity=10, price=Decimal("795"), trigger_price=None,
+        price_type="LIMIT", product="CNC", order_status="open", filled_quantity=0,
+        pending_quantity=10, margin_blocked=Decimal("0"),
+    ))  # fmt: skip
+    db_session.commit()
+    db_session.remove()
+    answer = sender.exit_position(ASK, 10, 1, 800.0)
+    assert answer["outcome"] == c.OWN_ORDER and answer["cancelled"] == "", answer
+    assert held() == 10
+    assert sorted(orders()) == [("SELL", 10, "open"), ("SELL", 10, "trigger pending")]

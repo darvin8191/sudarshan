@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M8.15): the member's own small list on the Watchlist screen, through the real
+// SUDARSHAN v0.27.0 (M8.15): the member's own small list on the Watchlist screen, through the real
 // components with a fake service and a fake socket. It exists only while the owner has switched it
 // on, it holds names and prices and nothing to order with, and it speaks the member's language.
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'

@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M4.17): the family phone's chart, drawn as plain SVG: a line or candles, the
+// SUDARSHAN v0.27.0 (M4.17): the family phone's chart, drawn as plain SVG: a line or candles, the
 // price axis at the right, the time under it, the last price on its own tag. It is small on
 // purpose (the owner's charting library is not on a family phone) and view only: a finger on it
 // reads a moment, and nothing on it can order, draw or change anything.

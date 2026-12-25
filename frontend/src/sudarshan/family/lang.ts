@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M8.15 and every part the owner switches on): the words of the family's
+// SUDARSHAN v0.27.0 (M8.15 and every part the owner switches on): the words of the family's
 // newer screens, in English and Gujarati, by the language on the member's own card. One row a
 // line: [English, Gujarati]. A test holds every row to both columns, the same `{facts}` in each,
 // and no icon in either.

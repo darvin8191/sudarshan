@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M11.12): the read-only option chain through the real page, with a fake
+// SUDARSHAN v0.27.0 (M11.12): the read-only option chain through the real page, with a fake
 // service and a fake socket: which chains a member sees, what the figures are, how they tick, when
 // other strikes are asked for, what is said when something is missing, and nothing to order with.
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'

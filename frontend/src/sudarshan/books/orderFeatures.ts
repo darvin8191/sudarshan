@@ -1,5 +1,5 @@
 /**
- * The server's switches for the order features a screen shows (v0.26.0): the picked legs placed
+ * The server's switches for the order features a screen shows (v0.27.0): the picked legs placed
  * together (`SUDARSHAN_LEGS_TOGETHER`, M11.7) and a position converted to another product
  * (`SUDARSHAN_CONVERT_POSITION`, M6.9), as the session facts last said them
  * (components/auth/AuthSync.tsx). Off until they say otherwise, and off again for anything that

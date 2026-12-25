@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M20.6): one switch of a member's "Also show them": a row with a line under it, or
+// SUDARSHAN v0.27.0 (M20.6): one switch of a member's "Also show them": a row with a line under it, or
 // one of several of a kind as a small button. A part can have a second switch under it (its money
 // or its amounts), there only while the first is on: the same share at a level that gives more.
 import { Check, TriangleAlert } from 'lucide-react'

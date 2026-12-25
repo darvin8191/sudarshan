@@ -1,4 +1,4 @@
-"""The settings of three order features, each off until the owner turns it on (v0.26.0).
+"""The settings of three order features, each off until the owner turns it on (v0.27.0).
 
 - ``SUDARSHAN_LEFTOVER_CANCEL`` (M5.20, N10.4): when a stop or a target fills and closes a
   position, the other order is cancelled by itself (``sudarshan/books/leftover_cancel.py``).

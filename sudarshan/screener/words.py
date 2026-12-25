@@ -133,7 +133,7 @@ _PAST = {
     "kind": "past days are kept for shares and indices, not for futures and options",
     "limit": "past days are kept for {} instruments, and it is past them",
     "behind": f"its past days end on {{}}; {_READ_AGAIN}",
-    # only what is known: why the two closes differ is not (v0.26.0 history review 3)
+    # only what is known: why the two closes differ is not (v0.27.0 history review 3)
     "moved": "today's previous close and the stored close do not match; earlier days are used "
     "again once they agree",
     "opened": "today's open is far from the last stored close; earlier days are used again once "

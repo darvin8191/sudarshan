@@ -1,4 +1,4 @@
-"""One read of a SUDARSHAN service on this server, for a part of the family view (v0.26.0).
+"""One read of a SUDARSHAN service on this server, for a part of the family view (v0.27.0).
 
 Some of what the owner can share lives in a ring service (the screener, the journal, the portfolio,
 TRINETRA's view). OpenAlgo's bridges ask those services for the owner's pages, each request sealed

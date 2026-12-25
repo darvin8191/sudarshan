@@ -32,7 +32,8 @@ quantity, is never doubted by this rule.
 |---|---|---|---|
 | Exit all, the kill switch's Exit all | `order_api._unlisted_positions` (`fills.unlisted_nets`) | a position of the fills' net size, exited | named with `exit_guard.row_missing`, nothing sent, the answer is not success; the stop warning counts it (`exit_guard.left_unlisted`) |
 | Exit (one position), a size-0 smart order | `order_api._held_products` | held = the fills' net, exited | 424 with `row_missing`, nothing sent |
-| A smart order that reduces or crosses, or an Automation add | `order_api._held_products` | current position = the fills' net | 424 with `row_missing` ("this order was not sent") |
+| A smart order that reduces or crosses | `order_api._held_products` | current position = the fills' net | 424 with `row_missing` ("this order was not sent") |
+| An Automation add (an order that opens) | `order_api._held_for_an_add` | current position = the fills' net | 424 with `row_missing`, **except** when today's fills of the contract come to nothing in every product (`fills.closed_out_today`): then it is sized from flat and sent |
 | A smart order that only adds (no mark) | `order_api.get_open_position` | 0, from the rows alone | unchanged: it never read the fills |
 | Scalping and strategy closes | `surface_exits.upstox_book` | held = the fills' net | not sized: nothing sent, `exit_guard.exit_not_sized` |
 | The Automation desk's position read | `automation/desk.py` | the fills' net | not known (`None`) |
@@ -42,10 +43,68 @@ quantity, is never doubted by this rule.
 | The phone's leftover and cover cards | `frontend/.../books/coverBooks.ts` (`rowOverdue.ts`) | flat or short, shown on the card | not checked |
 | The sandbox | its own positions table | flat (true: the table is the whole book, carried quantities included) | unchanged |
 
+### An entry after the contract was closed out today (decided 25 Dec 2026)
+
+The rule above rests on Upstox listing a contract that was bought and sold again today as a row at
+quantity 0. What this repository knows of that: OpenAlgo's own page for the position book says
+closed positions are returned with quantity 0 (`docs/api/account-services/positionbook.md`), the
+Upstox mapping has a branch for a row at quantity 0, and the vectors here have such rows
+(`fill_vectors.json`, "MIS closed earlier, bought again"). All of them are written by hand: there
+is no row captured from Upstox for a contract closed earlier in the day, and nothing recorded
+from its documentation says the row stays. So it is not known.
+
+If Upstox drops the row, the contract has no row and old fills from then on, and the rule reads
+that as "missing": every later entry of that contract through Automation would be refused for the
+rest of the day, after its first round trip. So one reader is let past the rule:
+
+- **which**: only `order_api._held_for_an_add`, the Automation intake's order that only adds as
+  the rows say (`add_sizing`). With no row of the contract, every order of it telling its side,
+  product and fill, something filled, and the buys equal to the sells in each product, the
+  position is read as flat and the entry is sent at its own size;
+- **why that is safe enough**: the one case it gets wrong is a position carried from yesterday,
+  traded round today, whose row Upstox does not show. The entry then goes beside it: more than
+  was meant, or less, never an order nobody asked for. That is what every smart order without the
+  mark has always done (it reads the rows alone and finds 0), and what this one did before
+  v0.27.0. Refusing instead would be certain to stop a strategy's second entry of the day if
+  Upstox drops the row;
+- **why nothing else**: an exit, a size-0 alert, a reducing or crossing order, a scalping or
+  strategy close and Exit all are sized on what is held. Sized from flat on a guess they send
+  nothing where a position is open, and sized from the fills they open one. They stay refused
+  with `row_missing`, and Exit all still names the contract and does not answer success
+  (`test_books_row_missing.py`). The Automation desk's own read of a position, the risk gate and
+  the alerts desk are unchanged too: they say "not known".
+
+Owner check that settles it: after one round trip in a contract (buy, then sell all), does
+Positions in the Upstox app, and the app's own Positions, still show the row at 0 an hour later.
+If it does, this exception is never reached.
+
 `exit_guard.unlisted_in_another_product` is the neighbouring case and is unchanged: a product
 with fills and no row, of a contract the positions list in another product, may be a conversion
 and is named, never sent. The leftover cancel (`leftover_rule.judge`, the legs lane) answers
 unchecked unless the positions list the contract in the closing order's product.
+
+## One exit at a time: what the review of v0.27.0 changed
+
+- **An order that waits for approval is not an exit.** In Semi-Auto an order that comes by API
+  key is kept in the Action Center and answers success with no order. `surface_exits.exit_once`
+  notes no hold for such an answer (`queued`), whatever surface sent it: nothing reached Upstox,
+  and a hold for it refused Exit, Exit all and the server watch's stop for 150 seconds and
+  longer. Quick order's Exit half in Live is refused before that, in words ("Semi-Auto is on:
+  ...", `approval.exit_refusal`, asked in `blueprints/scalping.close_leg` only for a request that
+  names its mode, which only the app's own screens do). The scalping terminal's own closes are
+  upstream's: they are still queued, and one approved later goes at the size of the moment it was
+  pressed, outside the claim.
+- **A refusal is repeated only to a surface that reads the books the same way.** The 2 s memory
+  (`surface_exits.REFUSALS`) is shared by the scalping terminal and the strategy module, which use
+  one reader; the server watch's reader also judges the owner's own resting orders, so its
+  refusals are kept under its own name (`_refusal_key`) and nobody else is answered from them.
+- **A reader that is about to do something it cannot take back asks the hold first**
+  (`Book.earlier`): the server watch, before it cancels the owner's own order
+  (`sudarshan/bracket/README.md`, L21). `exit_once` answers with the reader's own verdict.
+- **The sandbox's Exit half takes no claim.** The sandbox is left alone by `exit_once` on purpose
+  (its book shows an exit the moment it is placed), and a claim there would change the scalping
+  terminal's sandbox close too. Not done; the phone reads the position before a sandbox half
+  instead (`scalp/orders.ts`, `stillThere`).
 
 Vectors: `tests/fill_vectors.json` (raw Upstox rows, cases marked `row: overdue`),
 `tests/vectors/row_overdue.json` (shared with the phone), `guard/tests/witness_vectors.json`

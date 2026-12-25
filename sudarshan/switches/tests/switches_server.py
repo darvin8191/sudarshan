@@ -34,6 +34,10 @@ READS = {
 }
 
 
+class PowerCut(BaseException):
+    """Raised where a run is killed: nothing after it happens."""
+
+
 class Server:
     def __init__(self, tmp_path: Path, now: float = EVENING):
         self.now = now
@@ -41,6 +45,11 @@ class Server:
         for name in ("app/db", "etc", "family_etc", "state", "units/multi-user.target.wants"):
             (tmp_path / name).mkdir(parents=True)
         self.app, self.etc, self.state = tmp_path / "app", tmp_path / "etc", tmp_path / "state"
+        #: The family's folder as the app sees it: there, and closed to it.
+        self.closed_to_the_app = tmp_path / "family_etc_from_outside"
+        self.closed_to_the_app.mkdir()
+        for folder in (self.etc, tmp_path / "family_etc", self.closed_to_the_app):
+            folder.chmod(0o750)  # as the deploy tool and the family's set-up make them
         self.asks = self.app / helper.REQUEST_DIR
         self.asks.mkdir(mode=0o700)
         self.lock = tmp_path / "deploy.lock"
@@ -48,7 +57,11 @@ class Server:
         (self.app / ".env").write_text("API_KEY_PEPPER = 'a-secret'\nSUDARSHAN_PORTFOLIO='on'\n")
         (self.app / ".env").chmod(0o600)
         (self.etc / "alerts.env").write_text("SUDARSHAN_MARKET_ALERTS='off'\n")
-        (self.etc / "deploy.env").write_text('REPO=x\nSERVICE="openalgo"\nSVC_USER=y\n')
+        (self.etc / "deploy.env").write_text(
+            'REPO="https://github.com/example/sudarshan"\nSERVICE="openalgo"\nSVC_USER=y\n'
+        )
+        self.tag = tmp_path / "deployed_tag"
+        self.tag.write_text("v0.27.0\n")
         (self.etc / "upstox_analytics_token").write_text("not-a-token\n")
         (self.etc / "signals.env").write_text("SUDARSHAN_SIGNALS_PUBLISHER_UID=1\n")
         (tmp_path / "family_etc" / "provisioned").write_text("the family check passed\n")
@@ -66,19 +79,23 @@ class Server:
         self.ends: set[str] = set()  # services that end by themselves when there is nothing to do
         self.gives_up: set[str] = set()  # services systemd does not start again (exit status 2)
         self.at_restart = lambda unit: None
+        self.boots = "the first boot"
+        self.watching: bool | None = True  # what systemd says of the watcher
         for unit in helper.UNITS:
             self._start(unit)
         self.host = helper.Host(
             app=self.app, etc=self.etc, family_etc=tmp_path / "family_etc", state=self.state,
             units=tmp_path / "units", deploy_lock=self.lock, account=ME, family_account=ME,
-            clock=lambda: self.now, sleep=self._wait, monotonic=lambda: self.now,
-            ask=self._ask, control=self._control,
+            owner=os.geteuid(), clock=lambda: self.now, sleep=self._wait,
+            monotonic=lambda: self.now, ask=self._ask, control=self._control,
+            boot=lambda: self.boots,
         )  # fmt: skip
 
     # -- the app's side ------------------------------------------------------------------------
 
     def install(self) -> None:
         """The owner's one-time install, and a release with every service."""
+        (self.root / "units" / state.WATCHER).write_text("[Path]\n")
         (self.root / "units" / "multi-user.target.wants" / state.WATCHER).symlink_to(
             f"../{state.WATCHER}"
         )
@@ -94,8 +111,9 @@ class Server:
     def seen(self) -> state.Seen:
         """The server as one request of the app sees it."""
         return state.Seen(
-            app=self.app, etc=self.etc, family_etc=self.root / "nobody-may-look", state=self.state,
-            units=self.root / "units", family_account=ME, clock=lambda: self.now,
+            app=self.app, etc=self.etc, family_etc=self.closed_to_the_app, state=self.state,
+            units=self.root / "units", family_account=ME, owner=os.geteuid(),
+            clock=lambda: self.now, watched=lambda: self.watching, tag_file=self.tag,
         )  # fmt: skip
 
     # -- the services --------------------------------------------------------------------------
@@ -162,6 +180,12 @@ class Server:
             "signals": {"signals": word["SUDARSHAN_SIGNALS"]},
         }[unit]
 
+    def boot(self) -> None:
+        """A power cut and a start: every service starts on what its files say."""
+        self.boots += " and the next"
+        for unit in helper.UNITS:
+            self._start(unit)
+
     # -- the note ------------------------------------------------------------------------------
 
     def note(self, switch: str, to: str, ident: str = "ab" * 16, at: float | None = None) -> bytes:
@@ -175,8 +199,39 @@ class Server:
     def ask_for(self, switch: str, to: str, **over) -> dict:
         """A note left and the helper run once, as systemd would: its newest answer."""
         self.leave(self.note(switch, to, **over))
+        self.host._openalgo = None  # each start is a new process, which remembers nothing
         self.host.run()
         return self.answers()[0]
+
+    def cut_off(self, switch: str, to: str, *, after_restart: bool = False, **over) -> None:
+        """A change killed while its services restart: before the first has, or after all have."""
+        last = helper.SWITCHES[switch].units[-1]
+
+        def kill(unit: str) -> None:
+            if not after_restart:
+                raise PowerCut
+            if unit == last:
+                self._start(unit)
+                self.host.keep = stop  # killed with the restarts done and noted
+
+        keep = self.host.keep
+
+        def stop(name: str, *rest) -> None:
+            if name == "now.json":
+                self.host.keep = keep
+                raise PowerCut
+            keep(name, *rest)
+
+        self.at_restart = kill
+        try:
+            self.ask_for(switch, to, **over)
+        except PowerCut:
+            pass
+        else:
+            raise AssertionError("it was not cut off")
+        finally:
+            self.at_restart, self.host.keep = lambda unit: None, keep
+        self.log.clear()
 
     # -- what is left behind ---------------------------------------------------------------------
 

@@ -1,4 +1,4 @@
-"""M7.34 and M13.7 (v0.26.0): the goals the owner shares and TRINETRA's reading of the market. Off
+"""M7.34 and M13.7 (v0.27.0): the goals the owner shares and TRINETRA's reading of the market. Off
 until switched on for the member; the amounts only at the level that says so and never while their
 P&L is hidden, whichever half forgot; no reason, score or level of TRINETRA's ever.
 """
@@ -58,7 +58,7 @@ def test_a_goal_is_off_until_its_own_switch_and_says_how_far_without_an_amount(t
             assert [g["id"] for g in view["goals"]] == [7]
             shown = view["goals"][0]
             # without the amounts, how far it is goes too: beside the portfolio's value the
-            # share reached would give the target away (family review of v0.26.0, finding 8)
+            # share reached would give the target away (family review of v0.27.0, finding 8)
             assert (shown["percent"], shown["months_left"], shown["on_track"]) == (None, 48, False)
             assert [shown[name] for name in AMOUNTS] == [None] * 3
             await world.switch(mid, "goal", "8", "view")

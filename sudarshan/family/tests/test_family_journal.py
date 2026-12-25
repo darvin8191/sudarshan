@@ -1,4 +1,4 @@
-"""M14.9, M16.14 (v0.26.0): the journal and one day's report for a member. Counts without money
+"""M14.9, M16.14 (v0.27.0): the journal and one day's report for a member. Counts without money
 unless the owner switched the money on for that member, and each hidden figure stays hidden
 whichever half forgot to hide it.
 """
@@ -192,7 +192,7 @@ def test_money_that_is_not_whole_is_no_money_and_a_figure_is_never_a_guess():
 
 
 def test_with_orders_hidden_nothing_gives_the_number_of_trades_away():
-    """Family review of v0.26.0, finding 4: won + lost + even were sent with the number of trades
+    """Family review of v0.27.0, finding 4: won + lost + even were sent with the number of trades
     hidden, and they are that number. Fails on the old code: 21 + 14 + 2."""
     data = {"state": "ok",
             "totals": {"trades": 37, "won": 21, "lost": 14, "flat": 2, "won_percent": 60.0},

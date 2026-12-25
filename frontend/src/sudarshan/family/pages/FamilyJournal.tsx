@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M14.9, M16.14): the journal as far as the account owner shares it with a
+// SUDARSHAN v0.27.0 (M14.9, M16.14): the journal as far as the account owner shares it with a
 // member: how many trades were closed in a period, how many won and lost, and one day's report.
 // Money (net, charges, each day's net) is here only where the owner switched it on for this member
 // too; no symbol, price, quantity, note or strategy is in the answer at any time.

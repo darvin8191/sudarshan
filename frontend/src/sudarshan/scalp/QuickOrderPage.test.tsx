@@ -939,7 +939,7 @@ describe('a second tap that lands on what lay beneath, with the switch off', () 
   })
 })
 
-describe('review v0.26.0', () => {
+describe('review v0.27.0', () => {
   /** A finger down that the page comes to handle `late` ms after it touched the glass. */
   function pressLate(target: HTMLElement, late: number) {
     const down = createEvent.pointerDown(target)

@@ -2,6 +2,7 @@
 
 Step 4 of the owner's one-time install (README, "Installing it, once"). Run as the app's account it
 reads and reports, PASS or FAIL a line, and changes nothing. Exit status 0 when every line passes.
+It is a program of the app's, so it names the step of the README to do and never a command itself.
 """
 
 from __future__ import annotations
@@ -14,10 +15,13 @@ from pathlib import Path
 from sudarshan.ops.files import read_regular
 
 from .root import helper
-from .state import WATCHER, Seen
+from .state import Seen
+from .watcher import WATCHER
 
 PROGRAM = Path("/usr/local/sbin/sudarshan-switches")
-SERVICE = "sudarshan-switches.service"
+SERVICE, TIMER = "sudarshan-switches.service", "sudarshan-switches.timer"
+#: Each unit, and the unit it starts with: the two others start and stop with the watcher.
+UNITS = {WATCHER: "multi-user.target", SERVICE: WATCHER, TIMER: WATCHER}
 APP = Path(__file__).resolve().parents[2]
 MAX_FILE = 1 << 20
 AGAIN = "Do steps 1 to 3 of the README again."
@@ -29,14 +33,20 @@ def look(seen: Seen, program: Path = PROGRAM, root: int = 0) -> list[Line]:
     """Every line of the report, in the order of the install's steps."""
     ours = seen.app / "sudarshan" / "switches" / "root"
     lines = [_program(program, root), _same(program, ours / "helper.py")]
+    lines.append(
+        (True, "Only root can change the settings folders.")
+        if seen.guarded()
+        else (False, "Somebody other than root could change a settings folder, so no change is made. "
+                     "Have the server looked at.")
+    )  # fmt: skip
     lines.append(_units(seen, ours))
     lines.append(_watching(seen))
     knows = set(seen.knows)
     if not knows:
         lines.append((False, f"The program has not run yet. {AGAIN}"))
     elif knows != set(helper.SWITCHES):
-        lines.append((False, "The program last ran as another release's. Start it once: "
-                             f"sudo systemctl start {SERVICE}"))  # fmt: skip
+        lines.append((False, "The program last ran as another release's. Do step 3 of the README "
+                             "again."))  # fmt: skip
     else:
         lines.append((True, f"The program has run and knows all {len(knows)} switches."))
     lines.append(_letterbox(seen))
@@ -70,25 +80,26 @@ def _same(program: Path, ours: Path) -> Line:
 
 
 def _units(seen: Seen, ours: Path) -> Line:
-    for name in (WATCHER, SERVICE):
+    for name in UNITS:
         here, there = read_regular(ours / name, MAX_FILE), read_regular(seen.units / name, MAX_FILE)
         if not there:
             return False, f"{name} is not installed. {AGAIN}"
         if here != there:
             return False, f"{name} is not this release's. {AGAIN}"
-    return True, "The watcher and the service are this release's."
+    return True, "The watcher, the service and the timer are this release's."
 
 
 def _watching(seen: Seen) -> Line:
-    for name in (WATCHER, SERVICE):
-        if not os.path.lexists(seen.units / "multi-user.target.wants" / name):
+    for name, parent in UNITS.items():
+        if not os.path.lexists(seen.units / f"{parent}.wants" / name):
             return False, f"{name} does not start with the server. Do step 3 of the README again."
-    if seen.control("show", "--property=ActiveState", "--value", WATCHER) != "active":
-        return False, (
-            f"The watcher is not running. Start it: sudo systemctl restart {WATCHER}. If it stops "
-            "again, something on the server keeps leaving requests: have the server looked at."
-        )
-    return True, "The watcher runs, and starts with the server."
+    for name in (WATCHER, TIMER):
+        if seen.control("show", "--property=ActiveState", "--value", name) != "active":
+            return False, (
+                f"{name} is not running. Do step 3 of the README again. If it stops again, something "
+                "on the server keeps leaving requests: have the server looked at."
+            )
+    return True, "The watcher and the timer run, and start with the server."
 
 
 def _letterbox(seen: Seen) -> Line:

@@ -31,6 +31,8 @@ dotenv.main.load_dotenv = dotenv.load_dotenv
 
 import pytest  # noqa: E402
 
+from sudarshan.tests.fresh_pacer import upstox_unspent  # noqa: E402, F401 (every test's own)
+
 
 @pytest.fixture(autouse=True)
 def _off_unless_a_test_says(monkeypatch):

@@ -8,6 +8,8 @@ Nothing here opens a connection (``leftover_world.no_outside`` refuses one).
 from __future__ import annotations
 
 import json
+import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -22,8 +24,13 @@ from leftover_world import (
 )
 
 import restx_api  # noqa: F401 - first, as app.py does: services.place_order_service imports it back
+from sudarshan.books import surface_exits
+
+#: The real reader of Upstox's books: the suite's conftest stands in for it unless a test says so.
+REAL_BOOK = surface_exits.upstox_book
 
 LOT = 65
+_IST = timezone(timedelta(hours=5, minutes=30))
 LONG_CE, SHORT_CE = "NIFTY29DEC2625900CE", "NIFTY29DEC2626000CE"
 LONG_PE, SHORT_PE = "NIFTY29DEC2625700PE", "NIFTY29DEC2625800PE"
 TOKENS = {symbol: f"NSE_FO|{1001 + n}" for n, symbol in enumerate(
@@ -70,6 +77,8 @@ class Upstox:
         self.book_fails = False
         self.on_post = None  # (payload) -> None, before the answer
         self.reads = 0
+        self.held: dict[str, int] = {}  # symbol -> carried from yesterday in NRML, as a row
+        self.positions_fail = False
 
     def post(self, url, headers=None, content=None, **kwargs):
         assert url == "https://api-hft.upstox.com/v3/order/place", url
@@ -101,8 +110,10 @@ class Upstox:
             fate = RESTS
         half = wanted // 2
         filled = {FILLS: wanted, PART: half, CUT: half, LESS: half}.get(fate, 0)
+        placed = datetime.fromtimestamp(time.time() - row.get("ago", 0), _IST)
         return {
             "order_id": row["id"], "instrument_token": row["sent"]["instrument_token"],
+            "exchange_timestamp": placed.strftime("%Y-%m-%d %H:%M:%S"),
             "exchange": "NFO", "product": row["sent"]["product"], "quantity": wanted,
             "transaction_type": row["sent"]["transaction_type"], "filled_quantity": filled,
             "average_price": 102.4 if filled else 0,
@@ -112,8 +123,18 @@ class Upstox:
         }  # fmt: skip
 
     def get(self, url, headers=None, **kwargs):
-        if url.endswith("/v2/portfolio/short-term-positions"):  # the risk layer's own read
-            return Response(200, {"status": "success", "data": []})
+        if url.endswith("/v2/portfolio/short-term-positions"):
+            # The risk layer's read, and the one that tells a leg that closes from one that adds.
+            if self.positions_fail:
+                raise httpx.ReadTimeout("The read operation timed out")
+            rows = [
+                {"instrument_token": TOKENS[symbol], "exchange": "NFO", "tradingsymbol": symbol,
+                 "product": "D", "quantity": quantity, "overnight_quantity": quantity,
+                 "day_buy_quantity": 0, "day_sell_quantity": 0, "average_price": 100.0,
+                 "last_price": 101.0}
+                for symbol, quantity in self.held.items()
+            ]  # fmt: skip
+            return Response(200, {"status": "success", "data": rows})
         assert url.endswith("/v2/order/retrieve-all"), url
         assert kwargs.get("timeout"), "the order book is read with no limit"
         self.reads += 1
@@ -174,6 +195,9 @@ def live(monkeypatch, mode: str | None = "auto") -> Upstox:
     monkeypatch.setattr(order_api, "get_order_book", REAL_ORDER_BOOK)
     monkeypatch.setattr(order_api, "get_httpx_client", lambda: world)
     monkeypatch.setattr(order_api, "get_token", lambda symbol, exchange: TOKENS.get(symbol))
+    monkeypatch.setattr(order_api, "get_br_symbol", lambda symbol, exchange: symbol)
+    monkeypatch.setattr(surface_exits, "upstox_book", REAL_BOOK)  # which way a leg trades
+    order_api._POSITION_BOOK.invalidate(TOKEN)  # no other test's positions are read here
     monkeypatch.setattr(order_api, "apply_rate_limit", lambda category: None)
     owner(monkeypatch, analyze=False, mode=mode)
     return world

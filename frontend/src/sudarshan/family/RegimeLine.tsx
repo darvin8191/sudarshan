@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M13.7): how TRINETRA reads the market now, on the member's Dashboard, where the
+// SUDARSHAN v0.27.0 (M13.7): how TRINETRA reads the market now, on the member's Dashboard, where the
 // account owner switched it on for them. TRINETRA's own short words and which way it leans (an
 // arrow and a word, never colour alone), since when, and when it was read. While the TRINETRA view
 // is off or has nothing to say there is no card at all; once it has stopped publishing, the card

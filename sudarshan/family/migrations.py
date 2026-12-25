@@ -17,7 +17,7 @@ written. ``viewer_session.area_hash`` (review L3): the keyed hash of the network
 signed in from, which the "new phone" notice compares; rows from before it have none.
 ``invite.opened_at`` (review L8): when the link was first opened, which the owner's card shows.
 
-V3 (v0.26.0, M8.15): ``own_symbol``, the small list a member keeps for themselves where the owner
+V3 (v0.27.0, M8.15): ``own_symbol``, the small list a member keeps for themselves where the owner
 switched it on: names and an instrument key (market data), no price and nothing of the owner's.
 
 V1 holds every table of the design (4.2), with three additions: ``audit.member_id`` (the member a
