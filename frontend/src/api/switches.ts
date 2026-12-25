@@ -22,6 +22,8 @@ export interface FeatureSwitch {
   restarts_app: boolean
   /** Why it cannot be turned that way now; '' when it can. */
   why_not: Record<Way, string>
+  /** A change of it was cut off and waits for the market's close; '' when none does. */
+  waits: string
 }
 
 /** A setting the page shows and never changes. */
@@ -50,28 +52,33 @@ export interface PastChange {
   to: Way
   /** It is as it was asked. */
   ok: boolean
+  /** It was cut off and is finished after the market's close. */
+  waits: boolean
   text: string
   /** Seconds since 1970. */
   at: number
 }
 
-export interface InstallStep {
-  text: string
-  command: string
-  /** What it prints when it worked; '' for nothing. */
-  see: string
+/** The README of the server's part, at GitHub: the only place its commands are read. */
+export interface Guide {
+  /** The installed release, "v0.27.0"; '' when the server does not say. */
+  release: string
+  /** Its address at that release; '' when the server cannot tell it. */
+  url: string
 }
 
 export interface FeaturesState {
-  /** The owner has installed the server's part of this page. */
+  /** The server's part of this page is installed and takes changes. */
   ready: boolean
+  /** The owner has installed it. When it is not ready all the same, it has stopped. */
+  installed: boolean
+  guide: Guide
   /** "15:45" while the market is open, else ''. */
   market_until: string
   switches: FeatureSwitch[]
   fixed: FixedSetting[]
   change: RunningChange | null
   last: PastChange[]
-  steps: InstallStep[]
 }
 
 export type ChangeAnswer = { id: string } | { refused: string }

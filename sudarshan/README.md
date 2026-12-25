@@ -19,7 +19,7 @@ read-only Analytics Token (market data, portfolio reads) — never with an order
 | `family/` | `sudarshan-family` | View-only layer for family members: own users/sessions/TOTP, privacy mode, invitations, per-user watchlists/alerts, audit log, viewer UI variants, family Telegram bot. Backed by the Analytics-Token data plane only; every OpenAlgo write/admin/bot route must answer 401/403 to a viewer. |
 | `autologin/` | `sudarshan-autologin` (oneshot + timer) | The daily Upstox login with TOTP + PIN (Upstox's TOTP token API) at 08:35/08:45/08:55 IST on trading days, and "Test now" from the Auto login page. Fetches the token, then hands it to OpenAlgo, which stores it exactly as a manual login does (its in-memory caches only refresh in its own process); never ends a login Upstox still accepts, and pauses after any refusal until the key or PIN is saved again. The one ring process that receives an order-capable token: it passes it to OpenAlgo and never uses it. Result on the page and in Telegram. |
 | `vault/` | (library) | Owner vault `db/sudarshan-vault/sudarshan_vault.db` (directory 700, file 600; the auto-login unit may write only there): small secrets entered on the phone, Fernet under a key derived (HKDF) from OpenAlgo's pepper; write-only over HTTP. Also holds the auto-login status. |
-| `switches/` | `sudarshan-switches` (root, path + oneshot; the owner installs it once) | **Features on and off from the phone (D25).** The Features page asks, a small program of root's own judges the request by its own list, writes the one line, restarts the services it names and puts the old line back when one does not come up. Read-only features and notices only; until it is installed the page says so. Design and install steps: [`switches/README.md`](switches/README.md). |
+| `switches/` | `sudarshan-switches` (root, path + timer + oneshot; the owner installs it once) | **Features on and off from the phone (D25).** The Features page asks, a small program of root's own judges the request by its own list, writes the one line, restarts the services it names and puts the old line back when one does not come up. Read-only features and notices only; until it is installed the page says so. Design and install steps: [`switches/README.md`](switches/README.md). |
 | `ops/deploy/` | `sudarshan-deploy` (root, timer) | The server's deploy tool: installs the latest release outside market hours (backup, checksum, migrations, the `.env` settings below, health check, rollback), keeps the NSE day files in step with the release's calendar lines (below), records what it did for the owner's Telegram (below) and updates itself from each release. |
 | `ops/` | `sudarshan-ops` (timers) | Daily-rollover guard (03:35 / 08:45 checks, TOTP token sidecar), backups to OCI Object Storage, health checks (healthchecks.io), EOD file jobs (bhavcopy, index constituents — once a day, outside the trading core), kill switch. The reports are not timers here: `sudarshan-journal` builds them on its own schedule and `sudarshan-alerts` delivers them. |
 
@@ -830,13 +830,17 @@ with your password. What can send, change or cancel an order, or guards one, is 
 its state and is changed on the server only.
 
 It needs a one-time install on the server, four commands: `sudarshan/switches/README.md`,
-"Installing it, once", which the page shows too. Without it nothing is different: the page shows what is
-on and says "This server cannot change settings from the phone yet".
+"Installing it, once". They are read there, at GitHub, never from a page of the app, which shows none.
+Without the install nothing is different: the page shows what is on and says "This server cannot change
+settings from the phone yet".
 
-- Every change comes on Telegram, also one that was put back; from 09:00 to 15:45 on trading days
-  nothing can be turned on.
-- The install tool keeps the installed program at each release. It never installs it by itself and
-  never replaces its two units (`switches_keep` and `unit_ok` in `ops/deploy/sudarshan-deploy`).
+- Every change comes on Telegram, also one that was put back; from 08:30 to 15:45 on trading days
+  nothing can be turned on, and nothing restarts OpenAlgo or the price feed.
+- A change that a power cut or a kill stopped half way is finished by itself: at once, or after the
+  market's close when it would restart OpenAlgo or the price feed.
+- The install tool keeps the installed program at each release. It never installs it by itself, does
+  not start it where the watcher is turned off, and never replaces its units (`switches_keep` and
+  `unit_ok` in `ops/deploy/sudarshan-deploy`).
 - A setting changed by hand on the server works as before, and the page shows it.
 
 ## Watching the server (M19.5)

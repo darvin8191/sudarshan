@@ -1,4 +1,4 @@
-"""D25: the two units the owner installs once, read as systemd reads them.
+"""D25: the three units the owner installs once, read as systemd reads them.
 
 ``sudarshan-switches.service`` is the one unit of SUDARSHAN's that runs as root. The deploy tool installs
 no such unit from a release, so these live here and not in ``sudarshan/ops/systemd``.
@@ -19,6 +19,7 @@ from sudarshan.switches.root import helper
 ROOT = Path(helper.__file__).resolve().parent
 REPO = ROOT.parents[2]
 SERVICE, WATCHER = ROOT / "sudarshan-switches.service", ROOT / "sudarshan-switches.path"
+TIMER = ROOT / "sudarshan-switches.timer"
 UNITS = REPO / "sudarshan" / "ops" / "systemd"
 DEPLOY_TOOL = REPO / "sudarshan" / "ops" / "deploy" / "sudarshan-deploy"
 PROGRAM = "/usr/local/sbin/sudarshan-switches"
@@ -44,6 +45,34 @@ def test_the_watcher_waits_for_the_one_file_and_starts_the_one_service():
         "MakeDirectory",
     ):
         assert directives(WATCHER, other) == [], other
+
+
+def test_turning_the_watcher_off_turns_all_of_it_off():
+    """The service and the timer are wanted by the watcher alone, and the timer ends with it."""
+    for unit in (SERVICE, TIMER):
+        assert directives(unit, "WantedBy") == [WATCHER.name], unit.name
+        assert directives(unit, "RequiredBy") == directives(unit, "Also") == []
+    assert directives(TIMER, "BindsTo") == directives(TIMER, "After") == [WATCHER.name]
+
+
+def test_after_the_close_the_same_program_is_started_once_more():
+    assert directives(TIMER, "Unit") == [SERVICE.name]
+    times = directives(TIMER, "OnCalendar")
+    assert times == ["*-*-* 15:46:00 Asia/Kolkata", "*-*-* 20:46:00 Asia/Kolkata"]
+    hour, minute = map(int, times[0].split()[1].split(":")[:2])
+    assert 0 < hour * 60 + minute - helper.SESSION[1] <= 5
+    for other in ("OnBootSec", "OnUnitActiveSec", "OnActiveSec", "Persistent"):
+        assert directives(TIMER, other) == [], other
+
+
+def test_a_run_that_was_killed_is_started_again_and_the_watcher_outlives_it():
+    """At the start limit systemd stops the watcher for good, so what the unit does by itself stays
+    well below it."""
+    assert directives(SERVICE, "Restart") == ["on-failure"]
+    again = int(directives(SERVICE, "RestartSec")[0])
+    every, most = (int(directives(SERVICE, key)[0])
+                   for key in ("StartLimitIntervalSec", "StartLimitBurst"))  # fmt: skip
+    assert again == 5 and every / again + 20 < most  # 20 changes an hour is what the page may ask
 
 
 def test_it_runs_roots_own_copy_on_the_systems_python_and_nothing_else():
@@ -116,13 +145,13 @@ def test_every_service_it_restarts_is_one_a_release_installs():
         assert name in SERVICE.read_text(), f"{name}: started before a cut-off change is judged"
 
 
-def test_neither_unit_is_where_the_deploy_tool_would_install_it():
+def test_no_unit_is_where_the_deploy_tool_would_install_it():
     assert not list(UNITS.glob("sudarshan-switches*"))
 
 
 @pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="needs systemd-analyze")
-def test_systemd_accepts_both(tmp_path):
-    for unit in (SERVICE, WATCHER):
+def test_systemd_accepts_all_three(tmp_path):
+    for unit in (SERVICE, WATCHER, TIMER):
         text = (
             unit.read_text()
             .replace(PROGRAM, "/bin/true")
@@ -130,7 +159,7 @@ def test_systemd_accepts_both(tmp_path):
         )
         (tmp_path / unit.name).write_text(text)
     done = subprocess.run(
-        ["systemd-analyze", "verify", str(tmp_path / SERVICE.name), str(tmp_path / WATCHER.name)],
+        ["systemd-analyze", "verify", *map(str, sorted(tmp_path.glob("sudarshan-switches.*")))],
         capture_output=True, text=True,
     )  # fmt: skip
     ours = [

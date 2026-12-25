@@ -1,0 +1,19 @@
+# सुदर्शन / SUDARSHAN settings from the phone (D25): after the market's close.
+# A change that a power cut or a kill left half made is not finished in market hours when that would
+# restart OpenAlgo or the price feed: it waits for the close. This starts sudarshan-switches.service
+# then, and once more after an evening session. With nothing to finish the program only looks.
+# It runs only while the watcher does. Installed once by the owner, with it: sudarshan/switches/README.md.
+
+[Unit]
+Description=SUDARSHAN settings from the phone (after the market's close)
+BindsTo=sudarshan-switches.path
+After=sudarshan-switches.path
+
+[Timer]
+OnCalendar=*-*-* 15:46:00 Asia/Kolkata
+OnCalendar=*-*-* 20:46:00 Asia/Kolkata
+AccuracySec=10s
+Unit=sudarshan-switches.service
+
+[Install]
+WantedBy=sudarshan-switches.path

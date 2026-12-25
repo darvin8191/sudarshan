@@ -1,8 +1,9 @@
 /**
  * The Features page (`/system/switches`) on the phone (M20.8, D25), in a real browser: each feature
  * with its state and its button, the sheet that asks for the password, a change followed to its
- * answer while the app itself is away, market hours, and a server that cannot do it yet with its
- * four long commands. At 360 x 800, and at 320 x 640 with Larger text, nothing sticks out sideways
+ * answer while the app itself is away, market hours, a change that waits for the close, and a server
+ * that cannot do it, which names its README and shows no command.
+ * At 360 x 800, and at 320 x 640 with Larger text, nothing sticks out sideways
  * and every control is a 48 dp target. The server's answers are its own code's, written by
  * sudarshan/switches/tests/test_switches_answers.py; nothing reaches a server.
  *
@@ -110,7 +111,7 @@ async function fits(page: Page, root: Locator, width: number) {
   )
   expect(out).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-  const small = await root.locator('button, summary, input:not([hidden])').evaluateAll((all) =>
+  const small = await root.locator('button, summary, a, input:not([hidden])').evaluateAll((all) =>
     all
       .map((el) => ({ name: el.textContent, height: el.getBoundingClientRect().height }))
       .filter((box) => box.height < 48)
@@ -130,7 +131,7 @@ for (const screen of [
     })
     const main = (page: Page) => page.locator('main')
 
-    for (const name of ['evening', 'changing', 'market'] as const) {
+    for (const name of ['evening', 'changing', 'market', 'waits'] as const) {
       test(`${name}: nothing sticks out and every control is a 48 dp target`, async ({ page }) => {
         await open(page, ANSWERS[name], screen.larger)
         await expect(card(page, 'Changed on the server')).toBeVisible()
@@ -139,14 +140,17 @@ for (const screen of [
       })
     }
 
-    test('not installed: the four long commands wrap', async ({ page }) => {
-      await open(page, ANSWERS.not_installed, screen.larger)
-      await page.getByText('Show the steps').click()
-      await expect(page.getByRole('button', { name: /^Copy step/ })).toHaveCount(4)
-      await fits(page, main(page), screen.width)
-      await shot(page, `not_installed-${screen.width}`)
-      await expect(page.getByRole('button', { name: /^Turn (on|off)/ })).toHaveCount(0)
-    })
+    for (const name of ['not_installed', 'stopped'] as const) {
+      test(`${name}: the README is named, and no command is shown`, async ({ page }) => {
+        await open(page, ANSWERS[name], screen.larger)
+        const link = page.getByRole('link', { name: /^Open the README at GitHub/ })
+        await expect(link).toHaveAttribute('href', ANSWERS[name].guide.url)
+        await fits(page, main(page), screen.width)
+        await shot(page, `${name}-${screen.width}`)
+        await expect(page.getByRole('button', { name: /^(Turn|Copy)/ })).toHaveCount(0)
+        expect(await main(page).innerText()).not.toMatch(/sudo|systemctl|curl /)
+      })
+    }
 
     test('the sheet with the password fits', async ({ page }) => {
       await open(page, ANSWERS.evening, screen.larger)
@@ -188,7 +192,7 @@ test.describe('A change from the phone (D25)', () => {
 
     const { id, to } = changing.change
     const text = 'Watchlist sections and lists that follow: now on.'
-    const done = { id, switch: 'watchlists', to, ok: true, text, at: 1_798_468_260 }
+    const done = { id, switch: 'watchlists', to, ok: true, waits: false, text, at: 1_798_468_260 }
     server.state = { ...ANSWERS.evening, last: [done] }
     await expect(lists.getByRole('status')).toHaveText(text)
     await expect(page.getByRole('button', { name: 'Turn off Market alerts' })).toBeEnabled()

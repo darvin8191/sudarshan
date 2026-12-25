@@ -96,7 +96,7 @@ AT_ONCE = FAILURES | FAMILY_AT_ONCE | {"watch_failing", "watch_new"}
 AT_ONCE = AT_ONCE | {"signals_quiet", "signals_stale", "signals_back"}
 #: A change made from the Features page (src switches, D25) is told at once at any hour: it may not
 #: have been the owner who made it.
-SWITCH_KINDS = ("switch_done", "switch_put_back", "switch_failed", "switch_odd")
+SWITCH_KINDS = ("switch_done", "switch_waits", "switch_put_back", "switch_failed", "switch_odd")
 AT_ONCE = AT_ONCE | frozenset(SWITCH_KINDS)
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 UNIT = re.compile(r"sudarshan-[a-z0-9-]+\.(?:service|timer)")

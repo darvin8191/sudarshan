@@ -9,14 +9,14 @@ owner account only, like the System page's):
 This process changes no setting. It leaves a note for a small program of root's, which judges it by
 its own list, writes the line, restarts the services and answers in a file this page reads
 (``sudarshan/switches/README.md``: the design, what may be on the list and what never is). On a
-server whose owner has not installed that program, the state says so with the steps, and a change
-is refused.
+server whose owner has not installed that program, or where it takes nothing now, the state says so
+and a change is refused. No command for the server is in any answer: the owner reads those at GitHub.
 
-The password is asked for every change and not a login code: a signed-in browser can read the
-code's key on the Profile page, so a code would prove nothing the session does not have already. A
-wrong one is recorded in Login activity, and tries are few (``CHANGE_LIMIT``).
+The password is asked at every change; the list is what protects. A wrong one is recorded in Login
+activity, and tries are few (``CHANGE_LIMIT``).
 
-The state is a dozen small file reads and nothing else: no connection, no thread, no wait, under
+The state is a dozen small file reads, and at most every quarter of a minute one question to systemd
+that holds nobody else up (``sudarshan/switches/watcher.py``): no connection and no thread, under
 eventlet and under gthread alike. ``WRITE_ROUTES`` lists the route that changes something, for the
 family layer's test.
 """
@@ -33,7 +33,6 @@ from database.user_db import find_user_by_username
 from limiter import limiter
 from sudarshan.switches import ask, state, words
 from sudarshan.switches.root import helper
-from sudarshan.switches.steps import INSTALL
 from utils.ip_helper import get_real_ip
 from utils.logging import get_logger
 from utils.session import check_session_validity
@@ -96,9 +95,7 @@ def _rate_limited(error):
 @_owner_only
 @limiter.limit("120 per minute")
 def read_state():
-    data = state.page(server())
-    data["steps"] = [] if data["ready"] else [step._asdict() for step in INSTALL]
-    response = jsonify({"status": "success", "data": data})
+    response = jsonify({"status": "success", "data": state.page(server())})
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -127,7 +124,8 @@ def change():
     if not known or to not in (helper.OFF, helper.ON):
         return _said(400, f"{words.why_not(helper.UNKNOWN)} {words.NOTHING}")
     if not seen.ready:
-        return _said(409, f"{words.why_not(words.NOT_READY)} {words.NOTHING}")
+        code = words.STOPPED if seen.installed else words.NOT_READY
+        return _said(409, f"{words.why_not(code)} {words.NOTHING}")
     code, sentence = state.why_not(seen, switch, to)
     if code:
         return _said(409, f"{sentence} {words.NOTHING}")

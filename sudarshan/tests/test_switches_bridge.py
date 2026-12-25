@@ -21,7 +21,6 @@ from database import auth_db, user_db
 from limiter import limiter
 from sudarshan.switches import catalogue, words
 from sudarshan.switches.root import helper
-from sudarshan.switches.steps import INSTALL
 from sudarshan.tests.fdwatch import FdWatch
 from sudarshan.tests.session_clock import login_stamp
 
@@ -115,7 +114,7 @@ def test_the_owner_turns_a_feature_on_and_reads_what_came_of_it(box, client):
     answer = client.get(STATE)
     assert answer.status_code == 200 and answer.headers["Cache-Control"] == "no-store"
     data = answer.get_json()["data"]
-    assert data["ready"] is True and data["steps"] == [] and data["change"] is None
+    assert data["ready"] is True and data["change"] is None
     asked = post(client)
     assert asked.status_code == 202
     ident = asked.get_json()["data"]["id"]
@@ -127,15 +126,42 @@ def test_the_owner_turns_a_feature_on_and_reads_what_came_of_it(box, client):
     assert "SUDARSHAN_MARKET_ALERTS='on'" in box.text("alerts") and box.log == ["alerts"]
 
 
-def test_a_server_without_roots_part_gives_the_steps_and_takes_no_request(box, client):
-    (box.root / "units/multi-user.target.wants/sudarshan-switches.path").unlink()
-    data = client.get(STATE).get_json()["data"]
-    assert data["ready"] is False
-    assert [step["command"] for step in data["steps"]] == [step.command for step in INSTALL]
+def test_a_server_without_roots_part_names_the_readme_and_takes_no_request(box, client):
+    (box.root / "units/sudarshan-switches.path").unlink()
+    answer = client.get(STATE)
+    data = answer.get_json()["data"]
+    assert (data["ready"], data["installed"]) == (False, False)
+    assert data["guide"]["url"] == (
+        "https://github.com/example/sudarshan/blob/v0.27.0/sudarshan/switches/README.md"
+        "#installing-it-once"
+    )
     refused = post(client)
     assert refused.status_code == 409 and notes(box) == []
     assert refused.get_json()["message"] == (
         "This server cannot change settings from the phone yet. Nothing was changed."
+    )
+
+
+def test_no_answer_holds_a_command_for_the_server(box, client):
+    """The review, 6: whoever took the app over could write his own where the owner is used to one."""
+    for moment in ("ready", "stopped", "not installed"):
+        box.watching = moment == "ready"
+        if moment == "not installed":
+            (box.root / "units/sudarshan-switches.path").unlink()
+        for answer in (client.get(STATE), post(client)):
+            assert not re.search(rb"sudo|systemctl|curl |bash|/etc/", answer.data), moment
+        box.host.run()
+
+
+def test_a_watcher_that_has_stopped_is_said_and_no_request_is_left(box, client):
+    box.watching = False
+    data = client.get(STATE).get_json()["data"]
+    assert (data["ready"], data["installed"]) == (False, True)
+    refused = post(client)
+    assert refused.status_code == 409 and notes(box) == []
+    assert refused.get_json()["message"] == (
+        "This server takes no changes from the phone now: the part of it that makes them has stopped. "
+        "Have the server looked at. Nothing was changed."
     )
 
 
@@ -263,7 +289,8 @@ def test_the_start_limit_is_above_what_the_page_may_ask():
         int(n) * {"minute": every // 60, "hour": 1}[unit]
         for n, unit in re.findall(r"(\d+) per (minute|hour)", bridge.CHANGE_LIMIT)
     ]
-    assert len(asks) == 2 and min(asks) * 2 < burst
+    by_itself = every // int(re.search(r"^RestartSec=(\d+)$", unit, re.M)[1])
+    assert len(asks) == 2 and by_itself + min(asks) < burst
 
 
 def test_a_disk_that_is_full_is_said(box, client, monkeypatch):
@@ -287,6 +314,12 @@ def test_the_write_route_list_is_the_blueprints_own():
         for method in rule.methods - {"GET", "HEAD", "OPTIONS"}
     }
     assert writes == set(bridge.WRITE_ROUTES)
+
+
+def test_the_real_page_asks_systemd_by_the_way_that_holds_nobody_up():
+    from sudarshan.switches import watcher
+
+    assert bridge.server.__globals__["state"].Seen(app=bridge.APP).watched is watcher.runs
 
 
 def test_the_state_opens_no_connection_starts_nothing_and_leaves_no_descriptor(

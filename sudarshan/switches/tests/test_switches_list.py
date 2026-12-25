@@ -8,13 +8,13 @@ neither list, or when a switch of the list is one that order code or a guard rea
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from sudarshan.switches import catalogue
+from sudarshan.switches import catalogue, check
 from sudarshan.switches.root import helper
-from sudarshan.switches.steps import INSTALL
 
 REPO = Path(__file__).resolve().parents[3]
 README = (REPO / "sudarshan" / "switches" / "README.md").read_text(encoding="utf-8")
@@ -146,16 +146,52 @@ def test_the_readme_names_what_is_never_on_it():
             assert f"`{key}`" in never, key
 
 
-def test_the_install_steps_are_the_pages_and_the_readmes():
+def test_the_install_is_four_commands_that_bring_every_file():
+    """The README is the one place they are read, so nothing else can hold them right."""
     steps = README.split("## Installing it, once", 1)[1].split("\n**After a release.**", 1)[0]
-    assert re.findall(r"```sh\n\s*(.+?)\n\s*```", steps, re.S) == [one.command for one in INSTALL]
-    assert len(INSTALL) == 4
+    commands = re.findall(r"```sh\n\s*(.+?)\n\s*```", steps, re.S)
+    assert len(commands) == 4
+    files = {"helper.py", *check.UNITS}
+    there = {path.name for path in (REPO / "sudarshan/switches/root").iterdir() if path.is_file()}
+    assert there == {"__init__.py", *files}
+    for name in files:
+        assert name in commands[0] and name in commands[1], name
+    assert str(check.PROGRAM) in commands[1] and "/etc/systemd/system/" in commands[1]
+    assert commands[2] == f"sudo systemctl enable --now {' '.join(check.UNITS)}"
+    assert commands[3].endswith("python -m sudarshan.switches.check")
+    for command in commands:
+        done = subprocess.run(["bash", "-n"], input=command, text=True, capture_output=True)
+        assert (done.returncode, done.stderr) == (0, ""), command
+
+
+def test_no_command_for_the_server_is_anywhere_but_in_the_readme():
+    """The review, 6: not in the app's code, not in what its page is made of."""
+    page = REPO / "frontend/src/sudarshan/system/switches"
+    files = [*(REPO / "sudarshan/switches").glob("*.py"), *page.glob("*.tsx"), *page.glob("*.ts"),
+             REPO / "blueprints/sudarshan_switches.py"]  # fmt: skip
+    looked = [path for path in files if ".test." not in path.name]
+    assert len(looked) > 12
+    for path in looked:
+        assert not re.search(r"\bsudo\b|systemctl (?:start|enable|restart)", path.read_text()), path
+
+
+def test_what_the_password_is_for_is_all_that_is_said_of_it():
+    """The review, 7: how else a sign-in could be had is nothing for a public repository."""
+    places = {"sudarshan/switches/README.md": "The account password is asked at every change",
+              "blueprints/sudarshan_switches.py": "The password is asked at every change; the list is what",
+              "sudarshan/STATUS.md": "the account password at every change (the list is what protects)"}  # fmt: skip
+    for name, says in places.items():
+        text = (REPO / name).read_text(encoding="utf-8")
+        assert says in text, name
+        if name.endswith("STATUS.md"):
+            (text,) = [line for line in text.splitlines() if line.startswith("| M20.8 |")]
+        assert not re.search(r"login code|authenticator", text), name
 
 
 def test_nothing_in_the_folder_names_an_address_an_account_or_a_person():
     """The repository is public."""
     for path in (REPO / "sudarshan" / "switches").rglob("*"):
-        if path.suffix in (".py", ".md", ".path", ".service"):
+        if path.suffix in (".py", ".md", ".path", ".service", ".timer"):
             text = path.read_text(encoding="utf-8")
             for found in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text):
                 assert found.startswith("127.0.0.1"), f"{path.name}: {found}"
