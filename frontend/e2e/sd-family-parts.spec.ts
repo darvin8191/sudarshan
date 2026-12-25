@@ -503,14 +503,15 @@ for (const lang of LANGS) {
         },
         {
           BANKNIFTY: { ltp: 57_010.2, close: 56_900 },
-          BANKNIFTY29DEC2657000CE: { ltp: 1_310.25, close: 1_100, oi: 1_310_000 },
+          BANKNIFTY29DEC2657000CE: { ltp: 1_310.25, close: 1_100, oi: 2_469_000 },
         }
       )
       await page.goto('/family/chain')
       const row = page.locator('[data-strike="57000"]')
       await expect(row).toContainText('1,310.25')
       await expect(row).toHaveAttribute('data-nearest', 'true')
-      await expect(page.getByTestId('chain-pcr')).toContainText('PCR 0.')
+      // 1.00 as read; the call's open interest doubled on the feed: 15 puts to 16 calls
+      await expect(page.getByTestId('chain-pcr')).toContainText('PCR 0.94')
       await fits(page, info, `chain-${lang}`)
       const heights = await page
         .locator('tbody tr')
