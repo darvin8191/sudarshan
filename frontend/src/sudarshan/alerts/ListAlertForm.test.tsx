@@ -29,9 +29,12 @@ import { groupRow } from './testGroups'
 
 const SWING: ListTarget = { ref: 'list:swing', name: 'Swing', count: 24, fed: false }
 
-function renderForm(props: Parameters<typeof ListAlertFormSheet>[0]) {
+function renderForm(
+  props: Omit<Parameters<typeof ListAlertFormSheet>[0], 'onClose'>,
+  state: Parameters<typeof alertsState>[0] = {}
+) {
   const client = createQueryClient()
-  client.setQueryData(STATE_KEY, alertsState())
+  client.setQueryData(STATE_KEY, alertsState(state))
   const onClose = vi.fn()
   render(
     <QueryClientProvider client={client}>
@@ -71,6 +74,8 @@ describe('the form in list mode', () => {
       'VWAP',
       'Volume',
       'Open interest',
+      'IV',
+      'Delta',
       'Previous day',
     ])
     expect(within(sheet).queryByText('Price')).toBeNull()
@@ -132,6 +137,36 @@ describe('the form in list mode', () => {
       frequency: 'per_candle',
       candle: 'day',
     })
+  })
+
+  it('sends an IV or a delta for the options of the list, and says the others are left out', async () => {
+    api.createGroup.mockResolvedValue({ group: groupRow({ kind: 'iv' }), fit: FITS })
+    const user = userEvent.setup()
+    const { sheet } = renderForm({ target: SWING })
+    await user.click(within(sheet).getByRole('button', { name: 'IV' }))
+    expect(within(sheet).getByText(/^Only options have IV and delta/)).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(api.createGroup).not.toHaveBeenCalled()
+    await user.type(within(sheet).getByLabelText('IV level, in %'), '25')
+    await user.click(within(sheet).getByRole('button', { name: 'Delta' }))
+    expect(within(sheet).getByText(/^Only options have IV and delta/)).toBeInTheDocument()
+    await user.type(within(sheet).getByLabelText('Delta level, without its sign'), '0.3')
+    await user.click(within(sheet).getByRole('button', { name: 'IV' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.createGroup).toHaveBeenCalled())
+    expect(api.createGroup.mock.calls[0][0]).toMatchObject({
+      kind: 'iv',
+      params: { op: 'crosses_above', level: '25.0' },
+      frequency: 'once',
+    })
+  })
+
+  it('keeps IV off until its unit is known, saying why, as one symbol’s form does', () => {
+    const reason = 'IV alerts wait for one check of Upstox’s IV figures on a trading day.'
+    const { sheet } = renderForm({ target: SWING }, { iv: { ready: false, unit: null, reason } })
+    expect(within(sheet).getByRole('button', { name: 'IV' })).toBeDisabled()
+    expect(within(sheet).getByText(reason)).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Delta' })).toBeEnabled()
   })
 
   it('sends a break of the previous day’s high or low, and a way for its close', async () => {

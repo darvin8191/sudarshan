@@ -19,6 +19,8 @@ export type LineCode =
   | 'closed_today'
   | 'waiting'
   | 'note'
+  /** The market is open and some alerts cannot be judged now: the engine's line counts them. */
+  | 'partly'
   /** An Active alert that is never sent as it stands; its words say what to change (review L3). */
   | 'cannot_send'
   | 'starting'
@@ -27,7 +29,7 @@ export type LineCode =
 export interface StatusLine {
   code: LineCode
   line: string
-  /** True while ticks arrive: 'ok', 'waiting', 'note'. */
+  /** True while ticks arrive: 'ok', 'partly', 'waiting', 'note'. */
   real_time: boolean
 }
 
@@ -56,6 +58,10 @@ export type AlertKind =
   | 'volume'
   | 'indicator'
   | 'prev_day'
+  | 'position'
+  | 'pcr'
+  | 'max_pain'
+  | 'vix_rank'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -124,7 +130,35 @@ export interface PrevDayParams {
   /** The close only. */
   direction?: 'above' | 'below' | 'either'
 }
+/** One position's profit or loss (M10.2, D9): the figure Positions shows for its own row. */
+export interface PositionParams {
+  side: 'profit' | 'loss'
+  /** Rupees, without a sign. */
+  amount: string
+  product: string
+  /** Whose position it is, as the service set it: Upstox's or the sandbox's. Never sent. */
+  book?: 'live' | 'sandbox'
+}
+/** An index's put-call ratio against a level (M10.2, D9), of the 21 strikes nearest the money. */
+export interface PcrParams {
+  direction: 'above' | 'below' | 'either'
+  /** Two decimals: '1.20'. */
+  level: string
+}
+/** An index's max pain moving to another strike: nothing to choose. */
+export type MaxPainParams = Record<string, never>
+/** India VIX's rank or percentile in its own last year against a level (M10.2, D9). */
+export interface VixRankParams {
+  what: 'rank' | 'percentile'
+  direction: 'above' | 'below' | 'either'
+  /** A whole number, 1 to 99. */
+  level: number
+}
 export type Params =
+  | PositionParams
+  | PcrParams
+  | MaxPainParams
+  | VixRankParams
   | VolumeParams
   | IndicatorParams
   | PrevDayParams

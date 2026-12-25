@@ -143,6 +143,10 @@ def _product(row: dict) -> str:
     return "NRML" if product == "CNC" and derivative else product
 
 
+#: The same rule for the alerts on a position (market/positions.py).
+product_of = _product
+
+
 def _pricetype(row: dict) -> str:
     kind = " ".join(_word(row.get("pricetype")).replace("_", " ").split())
     return messages.STOP_TYPES.get(kind, kind)

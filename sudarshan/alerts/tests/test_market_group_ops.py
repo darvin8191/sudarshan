@@ -17,7 +17,7 @@ from test_market_desk import closed, opened, refused, run
 from test_market_group_sync import GROUP, MOVE, REF, make_group, members_of, ready
 from test_market_runtime import Clock, record
 
-from sudarshan.alerts.market import groups, runtime
+from sudarshan.alerts.market import groups, runtime, spec
 from sudarshan.alerts.market import members as members_mod
 from sudarshan.alerts.market.members import OpenAlgoMembers
 from sudarshan.autologin.handoff import NonceBook, open_sealed
@@ -208,6 +208,71 @@ def test_open_interest_on_a_list_follows_its_contracts_each_in_its_own_mode(aler
     run(scenario)
 
 
+@pytest.mark.parametrize(
+    ("kind", "params", "said"),
+    [
+        ("iv", {"op": "crosses_above", "level": "25"}, "IV crosses above 25.0%"),
+        (
+            "greek",
+            {"greek": "delta", "op": "at_or_below", "level": "0.3"},
+            "Delta is at or below 0.30",
+        ),
+    ],
+)
+def test_iv_and_delta_on_a_list_follow_its_options(alerts, quick, kind, params, said):
+    """Each option against one level, in the mode that carries its Greeks; the shares, the index and
+    the future are left out in words. An alert of the group fires as one set alone does."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            stub = StubMembers({REF: [index(), row(1), future(7), option(8), option(9)],
+                                "list:8": [row(1), future(7)]})  # fmt: skip
+            office, rt, task = await ready(settings, feed, clock, stub,
+                                           SUDARSHAN_FEED_IV_UNIT="fraction")  # fmt: skip
+            made = await add(office, kind=kind, params=params, frequency=None, cooldown_s=0)
+            group = made["group"]
+            assert (group["members"], group["covered"]) == (2, 2)
+            assert group["left_out"] == [
+                "Only options have IV and delta; the other rows are left out: 3."]  # fmt: skip
+            assert group["words"]["condition"] == said
+            assert feed.keys == {"NSE_FO|8": "option_greeks", "NSE_FO|9": "option_greeks"}
+            await wait_until(lambda: feed.follows("NSE_FO|9"))
+            for iv, delta in ((0.24, 0.35), (0.26, 0.29)):
+                await feed.tick("NSE_FO|9", 98.4, iv=iv, greeks={"delta": delta})
+            await wait_until(lambda: notify.messages)
+            assert "S9" in notify.messages[0]
+            none = await refused(add(office, ref="list:8", kind=kind, params=params,
+                                     frequency=None, cooldown_s=0))  # fmt: skip
+            assert (none.status, none.field, none.message) == (400, "ref", (
+                "Only options have IV and delta, and this list holds none. Pick another alert, or a "
+                "list with options."))  # fmt: skip
+            assert len(record(settings, "groups")) == 1
+            await closed(rt, task)
+
+    run(scenario)
+
+
+def test_iv_on_a_list_waits_for_its_unit_as_one_alert_does_and_delta_does_not(alerts, quick):
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            stub = StubMembers({REF: [option(8)]})
+            office, rt, task = await ready(settings, feed, clock, stub)
+            no = await refused(add(office, kind="iv", params={"op": "crosses", "level": "20"},
+                                   frequency=None, cooldown_s=0))  # fmt: skip
+            assert (no.status, no.field, no.message) == (400, "kind", spec.IV_UNIT_NEEDED)
+            assert record(settings, "groups") == []
+            made = await add(office, kind="greek", params={"op": "crosses", "level": "0.5"},
+                             frequency=None, cooldown_s=0)  # fmt: skip
+            assert made["group"]["members"] == 1
+            await closed(rt, task)
+
+    run(scenario)
+
+
 def test_the_previous_day_on_a_list_and_what_is_set_on_one_symbol_only(alerts, quick):
     async def scenario():
         clock = Clock(ist(2026, 10, 21, 10, 0))
@@ -226,7 +291,9 @@ def test_the_previous_day_on_a_list_and_what_is_set_on_one_symbol_only(alerts, q
             assert (group["frequency"], group["candle_min"]) == ("per_candle", 0)
             for kind, params in (
                 ("indicator", {"what": "price_ema", "direction": "above", "length": 20}),
-                ("greek", {"op": "crosses", "level": "0.3"}),
+                ("position", {"side": "profit", "amount": "5000", "product": "NRML"}),
+                ("pcr", {"direction": "above", "level": "1.2"}),
+                ("vix_rank", {"what": "rank", "direction": "above", "level": 80}),
             ):
                 no = await refused(add(office, kind=kind, params=params))
                 assert (no.field, no.message) == ("kind", groups.ONE_SYMBOL)

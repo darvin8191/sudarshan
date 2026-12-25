@@ -82,9 +82,10 @@ class Forming(NamedTuple):
     #: When the timer judges it, if not at its end plus CLOSE_CHECK_MS: the last candle of a
     #: stock that closes by auction waits for the auction's price (clock.auction).
     due: int | None = None
-    #: ``Obs.before`` and ``Obs.figure`` of that last value.
+    #: ``Obs.before`` and ``Obs.figure`` of that last value, and ``Obs.anew`` of any in the candle.
     before: int | None = None
     figure: tuple | None = None
+    anew: bool = False
 
 
 class State(NamedTuple):
@@ -132,6 +133,9 @@ class Obs(NamedTuple):
     before: int | None = None
     #: What the fire's words need of this value (``Fire.figure``).
     figure: tuple | None = None
+    #: What is measured is not what it was (an option chain's strikes changed): the side the value
+    #: before it left says nothing about this one, which only seeds.
+    anew: bool = False
 
 
 class Fire(NamedTuple):
@@ -304,7 +308,7 @@ def judge(
     """The condition on one value: the side it stands on, and whether that is an event."""
     value, up, down = obs.value, obs.up, obs.down
     direction = alert.cond.direction
-    before = state.side
+    before = None if obs.anew else state.side
     mode = alert.cond.mode
     if before is None:
         before = obs.before
@@ -382,9 +386,11 @@ def close(alert: Alert, state: State, now: int, pauses: tuple[Pause, ...] = ()) 
     f = state.forming
     state = state._replace(forming=f._replace(judged=True))
     if pauses and paused_during(pauses, f.start, f.end):
+        if f.anew:  # the side the last close left was of something else
+            state = state._replace(side=None)
         return Outcome(alert.id, state, note=Reason(NOT_CHECKED, f.start))
     out = judge(alert, state, Obs(f.value, f.end, state.session, f.up, f.down, f.candle,
-                f.start, f.end, before=f.before), now, pauses)  # fmt: skip
+                f.start, f.end, before=f.before, anew=f.anew), now, pauses)  # fmt: skip
     if out.fire is not None:
         out = out._replace(fire=out.fire._replace(trade_time=f.at, span=(f.start, f.end),
                                                   figure=f.figure))  # fmt: skip
@@ -408,8 +414,10 @@ def _at_close(alert, state, obs, now, previous, pauses) -> Outcome:
     if obs.session != state.session:
         state = new_session(state, obs.session, carries(alert, state, previous))
     s = state
+    f = s.forming
+    anew = obs.anew or (f is not None and f.candle == obs.candle and f.anew)
     forming = Forming(obs.candle, obs.start, obs.end, obs.value, obs.at, obs.up, obs.down,
-                      due=obs.due, before=obs.before, figure=obs.figure)  # fmt: skip
+                      due=obs.due, before=obs.before, figure=obs.figure, anew=anew)  # fmt: skip
     state = State(s.session, s.side, s.ref, s.seen_at, s.last_fired_at, s.last_fired_candle,
                   s.fires, s.fires_session, s.quota_base, forming, s.derived)  # fmt: skip
     if done is None:

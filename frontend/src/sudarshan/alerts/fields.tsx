@@ -38,20 +38,28 @@ export const SELECT =
   'h-12 w-full rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
 /**
- * A narrow form (under 20rem: 320 px, or Larger text) puts a long set of choices in one row that
+ * A phone's form (under 26rem, upright at any text size) puts a long set of choices in one row that
  * scrolls sideways, as a broker app's chips do, so the fields under it are on the screen as the
- * form opens (v0.24.0 phone review L4: the nine kinds took three or four rows there).
+ * form opens (v0.24.0 phone review L4: the nine kinds took three or four rows at 320 px; the
+ * fifteen of v0.28.0 would take five at 360).
  */
 const ONE_ROW = cn(
-  '@max-[20rem]:flex-nowrap @max-[20rem]:overflow-x-auto',
+  '@max-[26rem]:flex-nowrap @max-[26rem]:overflow-x-auto',
   // Room after the last one, so it can stand clear of that fade.
-  '@max-[20rem]:pr-7',
+  '@max-[26rem]:pr-7',
   // Its right edge fades, so the choices past it read as there to scroll to.
-  '@max-[20rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
+  '@max-[26rem]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)]'
 )
-const ONE_ROW_CHOICE = '@max-[20rem]:shrink-0 @max-[20rem]:grow-0'
+const ONE_ROW_CHOICE = '@max-[26rem]:shrink-0 @max-[26rem]:grow-0'
 /** The width of that fade, in px: a choice under it does not count as in sight. */
 const FADE = 24
+/** More reasons than this take half a small screen (an index has four). */
+const FEW_REASONS = 2
+
+/** Why these choices are off, each reason once. */
+function whyOff(options: Array<{ off?: string }>): string[] {
+  return [...new Set(options.flatMap(({ off }) => off ?? []))]
+}
 
 /** A row of choices: one pressed; one that cannot be had is off, and says why under the row. */
 export function Choices<T extends string | number>({
@@ -61,6 +69,7 @@ export function Choices<T extends string | number>({
   onPick,
   error,
   oneRow = false,
+  picked = false,
 }: {
   legend: string
   value: T
@@ -69,8 +78,14 @@ export function Choices<T extends string | number>({
   error?: ReactNode
   /** In one row that scrolls sideways on a narrow form (`ONE_ROW`). */
   oneRow?: boolean
+  /** The choice is made: more than a few reasons give its fields their room, but its own stays. */
+  picked?: boolean
 }) {
-  const reasons = [...new Set(options.map((option) => option.off).filter(Boolean))]
+  const all = whyOff(options)
+  const reasons =
+    picked && all.length > FEW_REASONS
+      ? whyOff(options.filter((each) => each.value === value))
+      : all
   // In one row, the pressed choice is brought into sight: an edit of a kind far along the row
   // opened with nothing pressed on the screen.
   const row = useRef<HTMLDivElement>(null)
@@ -198,6 +213,13 @@ export interface KindFieldsProps<F> {
   errorOf: (field: string) => ReactNode
   invalid: (field: string) => Record<string, unknown>
   inputId: (field: string) => string
+  /** The form's instrument, for a kind that picks it itself (a position); a list's form has none. */
+  instrument?: { symbol: string; exchange: string } | null
+  pickInstrument?: (symbol: string, exchange: string) => void
+  /** The instrument's last price, as the form shows it. */
+  price?: number | null
+  /** An alert already set: what it is on stays. */
+  editing?: boolean
 }
 
 /**

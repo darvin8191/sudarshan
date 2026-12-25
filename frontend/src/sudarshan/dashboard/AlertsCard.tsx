@@ -66,8 +66,10 @@ export function AlertsCard() {
   const active = state.alerts.filter((row) => row.status === 'active').length
   const behind = hearing === 'not_joined'
   // The service's own line when it is not watching ticks now (the feed down, the market shut).
-  const engineOk = state.engine.real_time
-  const warn = behind || state.engine.code === 'feed_down'
+  // SUDARSHAN M10.2: nor is it silent while some of its alerts cannot be judged ('partly').
+  const partly = state.engine.code === 'partly'
+  const engineOk = state.engine.real_time && !partly
+  const warn = behind || partly || state.engine.code === 'feed_down'
 
   return (
     <section

@@ -21,6 +21,12 @@ What it owes the engine (the independent review's A7, cross-design X6, X7):
   still pending more than 5 minutes after their event are marked not sent, never sent late.
 - The clock (A7.g, j): ``Book.on_clock`` every second; ``now`` is the wall clock when a value is
   judged.
+- Positions (M10.2, D9): ``positions.PositionWatch`` reads the books behind the alerts on a
+  position (never a price) and hears the order alerts' stream (``follow_orders``); an alert whose
+  position is no more stops here, in words.
+- Option chains (M10.2, D9): ``chains.ChainWatch`` keeps the options nearest the money of
+  each index with an alert on its chain claimed beside the alerts' own keys, and every second the
+  clock job has the chain's figures judged (``_step_chains``).
 - One writer (A7.k, l, n): every market.db write goes through one thread, in the order the
   decisions were made: a fire's record before any flush that carries its state; the flush every
   second and on a clean stop. A fire whose record raised NotFound (the alert was deleted) is
@@ -45,8 +51,9 @@ import httpx
 from cryptography.fernet import Fernet
 
 from sudarshan.alerts.config import Settings
-from sudarshan.alerts.market import engine, past, sessions, spec, timed, words
-from sudarshan.alerts.market.book import READY, Book
+from sudarshan.alerts.market import chain, clock, engine, past, sessions, spec, timed, words
+from sudarshan.alerts.market.book import READY, Book, says_why
+from sudarshan.alerts.market.chains import ChainWatch
 from sudarshan.alerts.market.clock import (
     ARRIVAL_GRACE_MS,
     GAP_S,
@@ -64,6 +71,7 @@ from sudarshan.alerts.market.days import (
     cas_keys,
     expiry_days,
     fno_stocks,
+    option_rows,
 )
 from sudarshan.alerts.market.feedlink import (
     HEALTH,
@@ -76,9 +84,11 @@ from sudarshan.alerts.market.feedlink import (
 from sudarshan.alerts.market.history import Daily, Unreadable
 from sudarshan.alerts.market.history import read as read_history
 from sudarshan.alerts.market.history import rows as history_rows
-from sudarshan.alerts.market.kinds import MODULES
+from sudarshan.alerts.market.kindbase import Waiting
+from sudarshan.alerts.market.kinds import MODULES, position
 from sudarshan.alerts.market.lane import Group, Line, MarketLane
 from sudarshan.alerts.market.members import MembersSource, OpenAlgoMembers
+from sudarshan.alerts.market.positions import DOWN, OFF, UP, PositionWatch, read_books
 from sudarshan.alerts.market.push import (
     ALERT_EVENT,
     APP_FULL,
@@ -100,11 +110,13 @@ from sudarshan.alerts.market.store import (
     NotFound,
     StoreError,
 )
+from sudarshan.alerts.market.unjudged import NO_PRICES, NO_QUOTE, Unjudged, cause_of
 from sudarshan.alerts.market.warmup import INTERVALS, Warmup
 from sudarshan.alerts.market.wording import lower
 from sudarshan.alerts.messages import instrument
 from sudarshan.alerts.outbox import OpenAlgoTelegram, Pacer, Throttle
 from sudarshan.alerts.owner import Owner, OwnerError
+from sudarshan.alerts.resync import BookUnavailable
 from sudarshan.autologin.schedule import IST, TradingCalendar
 from sudarshan.feed.client_auth import auth_headers  # FL1
 from sudarshan.tasks import cancel_and_wait
@@ -253,6 +265,19 @@ class MarketRuntime:
         #: The candles before now, for the kinds that need them (warmup.py), read by the same job
         #: at the same pace: each morning, for an alert set later, and after a pause in checking.
         self.warmup = Warmup(self._read_candles, self.book.past, pace=self.daily.pace)
+        #: The order alerts, whose stream tells a fill (follow_orders); None: not heard at all.
+        self._orders = None
+        #: The books behind the alerts on a position, read by the ``positions`` job.
+        self.positions = PositionWatch(
+            self._read_positions, self._now, self._orders_state, self._hours_of,
+            changed=self._positions_changed, ended=self._position_ended, save=self._save_look,
+        )  # fmt: skip
+        #: The alerts whose card says that they stand past their level untold (Book.standing).
+        self._standing: set[int] = set()
+        #: The alerts that cannot be judged though the market is open, and what was told of them.
+        self.unjudged = Unjudged()
+        #: The option chains behind the put-call ratio and max pain alerts.
+        self.chains = ChainWatch(self._option_rows, self._spawn)
         #: Held while the claims are put at the feed, and by an owner's change from its claim to
         #: its place in the Book, so a renewal never drops a key being added (desk.py).
         self._claims_lock = asyncio.Lock()
@@ -316,13 +341,15 @@ class MarketRuntime:
         if removed := await self._db(self.store.prune, now):
             log.info("forgot %d market alert records older than %d days and from before the "
                      "financial year still held", removed, self.store.keep_days)  # fmt: skip
-        rows, states = (
+        rows, states, looks = (
             await self._db(self.store.alerts, OWNER),
             await self._db(self.store.states, OWNER),
+            await self._db(self.store.looks, OWNER),
         )
         self._prefs = await self._db(self.store.prefs, OWNER)
+        self.unjudged.days, self.unjudged.owed = await self._db(self.store.unjudged, OWNER)
         for row in rows:
-            self._load(row, states.get(row["id"]))
+            self._load(row, states.get(row["id"]), looks.get(row["id"]))
         self._roll(now, force=True)
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
             self.client = client
@@ -353,7 +380,8 @@ class MarketRuntime:
                 self.link = FeedLink(self.config.feed_zmq, self.config.feed_url, client)
                 self._set_state("running", f"{len(self.book.alerts())} alerts checking")
                 for name, job in (("ticks", self._frames()), ("clock", self._ticks()),
-                                  ("claims", self._claims()), ("daily", self._daily())):  # fmt: skip
+                                  ("claims", self._claims()), ("daily", self._daily()),
+                                  ("positions", self.positions.run())):  # fmt: skip
                     jobs.append(asyncio.create_task(self._guard(name, job),
                                                     name=f"market alerts: {name}"))  # fmt: skip
                 await self._stop.wait()
@@ -395,7 +423,7 @@ class MarketRuntime:
             self._set_state("stopped")
 
     # ---- alerts ----------------------------------------------------------------------------
-    def _load(self, row: dict, state: engine.State | None) -> None:
+    def _load(self, row: dict, state: engine.State | None, look=None) -> None:
         try:
             alert = spec.Alert.of(row)
         except Exception:  # a row this release cannot read: skipped, never the service
@@ -405,9 +433,27 @@ class MarketRuntime:
         self.book.put(alert, state)
         if alert.status == "active":
             self._to_seed.add(alert.id)
+        self._follow(alert, look)
+
+    def _follow(self, alert: spec.Alert, look=None) -> None:
+        """What an Active alert needs besides its own key: its position in the books, from ``look``
+        (held.Look) on, or its index's options, from the strikes its state holds."""
+        active = alert.status == "active"
+        if active and alert.kind == position.NAME:
+            self.positions.put(alert, look)
+        else:
+            self.positions.drop(alert.id)
+        if active and alert.cond.source == chain.SOURCE:
+            seen = getattr(self.book.state(alert.id), "derived", None)
+            self.chains.put(alert, seen if seen.__class__ is chain.Seen else None)
+        else:
+            self.chains.drop(alert.id)
+        self._follow_options()
 
     # ---- the owner's changes, from the local API (desk.py, review A7.m) --------------------------
-    def owner_put(self, row: dict, *, reset: bool = False, resume: bool = False) -> spec.Alert:
+    def owner_put(
+        self, row: dict, *, reset: bool = False, resume: bool = False, look=None
+    ) -> spec.Alert:
         """An owner's change the store has accepted, into the Book: its state starts again when
         the condition changed (``reset``), resumes on a resume or restart, and is kept otherwise.
         A new, reset or resumed Active alert takes its side from a current frame (``_seed``),
@@ -424,6 +470,7 @@ class MarketRuntime:
         self.book.put(alert, state)
         if alert.status == "active" and (fresh or reset or resume):
             self._to_seed.add(alert.id)
+        self._follow(alert, look)
         self._claims_wake.set()
         self._daily_wake.set()
         self._rebuild()
@@ -434,6 +481,9 @@ class MarketRuntime:
         self.book.drop(alert_id)
         for kept in (self._alerts, self._channels, self._notes):
             kept.pop(alert_id, None)
+        self.positions.drop(alert_id)
+        self.chains.drop(alert_id)
+        self._follow_options()
         self._to_seed.discard(alert_id)
         self._claims_wake.set()
         self._rebuild()
@@ -539,6 +589,30 @@ class MarketRuntime:
             return False
         since = max(self._up_since, self._claimed_at.get(key, self._started))
         return now - since >= NO_PRICES_MS
+
+    def session_open(self, alert: spec.Alert, now: int) -> bool:
+        """Whether an Active alert should be judged now: its session is open and the feed is up."""
+        cas = alert.key in self.market.auction
+        cls = alert.segment + sessions.AUCTION if cas else alert.segment
+        printed = cas and self.book.printed(alert.key, self.market.today)
+        return (self._down_since is None
+                and clock.status(self.market, cls, now, printed=printed) == clock.OK)  # fmt: skip
+
+    def why_not(self, alert: spec.Alert, now: int) -> engine.Reason | None:
+        """Why an alert whose session is open cannot be judged now, as its card says it; None while it
+        can. What it waits for from the feed, its earlier candles or its position's books, a first
+        price at all (design 2.3, review M7), or a bid or an ask (A7.i)."""
+        if not says_why(alert) and self.book.waiting(alert.id) is not None:
+            return self.book.waiting_reason(alert.id, now)
+        if (unread := self.book.unread(alert, self.market)) is not None:
+            code, detail = unread if unread.__class__ is Waiting else (unread, None)
+            return engine.Reason(code, detail)
+        if self.no_prices(alert.key, now):
+            return engine.Reason(NO_PRICES, now)
+        source = alert.cond.source
+        if source in ("bid", "ask") and (self._last.get(alert.key) or {}).get(source) is None:
+            return engine.Reason(NO_QUOTE, source)
+        return None
 
     def note_of(self, alert_id: int) -> tuple[engine.Reason, int] | None:
         """The alert's latest note (a candle not checked, its base changed) and when it came."""
@@ -703,6 +777,9 @@ class MarketRuntime:
             if out.status is not None:
                 log.info("market alert %d %s: %s", alert.id, out.status, out.reason.code)
                 self._alerts[alert.id] = dataclasses.replace(alert, status=out.status)
+                self.positions.drop(alert.id)
+                self.chains.drop(alert.id)
+                self._follow_options()
                 self._claims_wake.set()
                 self._rebuild()
                 if self.on_change is not None:  # the open apps' cards (M10.7)
@@ -909,9 +986,11 @@ class MarketRuntime:
             self._roll(now)
             self._watch(now)
             await self._settle()  # frames within the grace are judged before a candle is (L11)
+            self._step_chains(now)
             outcomes = self.book.on_clock(now, self.market)
             if outcomes:
                 self._handle(outcomes, now)
+            self._tell_unjudged(now)
             if self.on_second is not None:
                 self.on_second(now)
             if now - self._flushed >= FLUSH_MS:
@@ -922,6 +1001,33 @@ class MarketRuntime:
             self._read_master(now)
             self._prune(now)
             await asyncio.sleep(until_next_tick(self._now()))
+
+    def _tell_unjudged(self, now: int) -> None:
+        """The alerts that have not been judged for long, and those judged again (unjudged.py)."""
+        try:
+            reasons, found = {}, {}
+            for alert in self.book.alerts():
+                if alert.cond.mode != spec.TIME and self.session_open(alert, now):
+                    reason = reasons[alert.id] = self.why_not(alert, now)
+                    found[alert.id] = reason and cause_of(alert.symbol, reason.code)
+            active = {alert.id for alert in self.book.alerts()}
+            for news in self.unjudged.step(now, self.market.today, found, active):
+                owed = {} if news.again else self.unjudged.owed[news.cause]
+                self._submit(self.store.set_unjudged, OWNER, news.cause,
+                             self.unjudged.days[news.cause], owed)  # fmt: skip
+                if not news.alerts:
+                    continue
+                held_up = [self._alerts[alert_id] for alert_id in news.alerts]
+                names = list(dict.fromkeys(instrument(a.symbol, self._today) for a in held_up))
+                if news.again:
+                    line = words.judged_again(len(held_up), names, news.since, news.back)
+                else:
+                    why = reasons[news.alerts[0]]
+                    line = words.not_judged(len(held_up), names, news.since, why)
+                log.warning("%s", line)
+                self._tell_line(line, now)
+        except Exception:  # it costs these messages, never the judging
+            self._throttle.exception("unjudged", "alerts not judged could not be counted")
 
     async def _settle(self) -> None:
         """Let the frames already waiting on the socket be judged before the clock judges a
@@ -974,6 +1080,8 @@ class MarketRuntime:
             self.config.replay,
             auction,
             NO_EXPIRIES if self._expiry is None else self._expiry,
+            self.positions.table,
+            self.chains.table,
         )
 
     def closes_by_auction(self, alert: spec.Alert) -> bool:
@@ -1079,6 +1187,9 @@ class MarketRuntime:
                     answer = await self.link.put_claims(keys)
             except FeedRefused as exc:
                 log.error("The price feed refused market alerts' instruments: %s", exc)
+                if self.book.legs:  # without the options every other alert's key is still claimed
+                    self.chains.refuse(True)
+                    self._follow_options()
             except FeedUnreachable:
                 delay = CLAIM_RETRY_S[min(failures, len(CLAIM_RETRY_S) - 1)]
                 failures += 1
@@ -1093,9 +1204,14 @@ class MarketRuntime:
                 log.debug(
                     "claimed %d instruments (live: %s)", len(keys), answer.get("applied_live")
                 )
+                await self._first_figures()
             await self._seed()
-            with contextlib.suppress(TimeoutError):
+            try:
                 await asyncio.wait_for(self._claims_wake.wait(), CLAIM_RENEW_S)
+            except TimeoutError:
+                if self.chains.refused:  # ask for the options again
+                    self.chains.refuse(False)
+                    self._follow_options()
             await asyncio.sleep(0.2)  # a burst of changes is one claim
 
     async def _daily(self) -> None:
@@ -1220,6 +1336,109 @@ class MarketRuntime:
                          == key]:  # fmt: skip
             self.book.seed(alert_id, frame, self.market)
             self._to_seed.discard(alert_id)
+
+    # ---- option chains (chains.py) -------------------------------------------------------------
+    def _option_rows(self, symbol: str) -> list[dict]:
+        if self.openalgo_db is None:
+            raise MasterUnavailable("OpenAlgo's database is not known")
+        return option_rows(self.openalgo_db, symbol, chain.UNDERLYINGS[symbol])
+
+    def _follow_options(self) -> None:
+        """The options of the chains followed now are claimed beside the alerts' own keys."""
+        if self.book.legs != self.chains.legs:
+            self.book.legs = self.chains.legs
+            self._claims_wake.set()
+
+    async def _first_figures(self) -> None:
+        """An option the feed followed before for another service may not change for a while: its
+        last frame is taken from the feed's snapshot, and counts only while it is fresh as any."""
+        missing = sorted(key for key in self.book.legs if key not in self._last)
+        if not missing:
+            return
+        with contextlib.suppress(FeedUnreachable, FeedRefused):
+            for key, frame in (await self.link.snapshot(missing)).items():
+                if key in self.book.legs:
+                    self._last.setdefault(key, frame)
+
+    def _step_chains(self, now: int) -> None:
+        """Every second: each followed chain's figures as they stand, judged for the alerts on it.
+        Not while the price feed is away: the cards say so, and an option counts again once it has
+        sent a frame since."""
+        if not self.chains.keys or self._down_since is not None:
+            return
+        try:
+            since = max((p.start for p in self._pauses if p.cause == "feed"), default=0)
+            self.chains.step(now, self._sessions, self._last, since)
+            self._follow_options()
+            for key in self.chains.keys:
+                frame = {"key": key, "ts_recv": now, chain.SOURCE: True}
+                result = self.book.on_tick(frame, now, self.market)
+                if result.outcomes:
+                    self._handle(result.outcomes, now)
+            standing = {alert.id for alert in self.book.alerts()
+                        if self.book.standing(alert) is not None}  # fmt: skip
+            changed, self._standing = standing ^ self._standing, standing
+            self._time_moved(sorted(changed))  # their cards say it, or no longer
+        except Exception:  # it costs the alerts on a chain, never the others
+            self.chains.fail()
+            self._throttle.exception("chain", "the option chains could not be judged")
+
+    # ---- positions (positions.py) --------------------------------------------------------------
+    def follow_orders(self, service) -> None:
+        """The order alerts beside these: ``service.state`` says whether their stream is up, and
+        ``service.on_order`` hands on each order update of the owner's as it comes."""
+        self._orders, service.on_order = service, self.positions.heard
+
+    def _orders_state(self) -> str:
+        state = OFF if self._orders is None else self._orders.state
+        return state if state == OFF else UP if state == "connected" else DOWN
+
+    async def _read_positions(self, full: bool):
+        owner = self._owner()
+        if owner is None or self.client is None:
+            raise BookUnavailable("OpenAlgo's API key could not be read")
+        return await read_books(self.client, self.settings.openalgo_url, owner.api_key, full)
+
+    def _hours_of(self, alerts: list[spec.Alert]) -> list[tuple[int, int]]:
+        found = {alert.segment for alert in alerts} & self._sessions.keys()
+        return [(self._sessions[segment].start, self._sessions[segment].end) for segment in found]
+
+    def _positions_changed(self, alert_ids: list[int]) -> None:
+        """The books were read, or say nothing for now: the engine judges on it from here, on the last
+        trade first (after the owner's own fill in a quiet contract no other may come for minutes),
+        and the cards of these alerts follow."""
+        self._rebuild()
+        now = self._now()
+        for alert_id in alert_ids:
+            alert = self._alerts.get(alert_id)
+            frame = self._last.get(alert.key) if alert is not None else None
+            if frame is None or self._down_since is not None:
+                continue
+            try:
+                if outcomes := self.book.again(alert_id, frame, now, self.market):
+                    self._handle(outcomes, now)
+            except (
+                Exception
+            ):  # as a frame's: it costs this one look, never the reading of the books
+                self._throttle.exception(
+                    "again", "a position could not be judged on its last trade"
+                )
+        self._time_moved(alert_ids)
+
+    def _save_look(self, alert_id: int, look) -> None:
+        self._submit(self.store.save_look, OWNER, alert_id, look, self._now())
+
+    def _position_ended(self, alert: spec.Alert, end, was: int) -> None:
+        """A position is no more: its alert stops, saying why; with something still held in its
+        contract the owner is told, since he may count on it."""
+        now, product = self._now(), alert.cond.extra[1]
+        out = self.book.stop(alert.id, engine.Reason(end.code, (end, product, was)))
+        if out is None:
+            return
+        self._handle([out], now)
+        line = position.ended_line(instrument(alert.symbol, self._today), alert, end, was)
+        if line:
+            self._tell_line(line, now)
 
     # ---- pauses ------------------------------------------------------------------------------
     async def _restore_pauses(self, now: int) -> None:

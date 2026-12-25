@@ -51,6 +51,13 @@ A kind with a module of its own (kinds/) may need the candles before now: ``past
 of the sizes those alerts need. While they are not there the alert waits, and an outcome with a
 note says when it starts to wait and when it stops (READY), so its card can follow at once.
 
+An alert on an index's option chain (chain.py: put-call ratio, max pain) is judged once a second on
+the chain's reading (``Market.chains``), at that second, inside the index's session: the runtime hands
+the Book a frame of the index's key that carries the mark ``chain.SOURCE`` and nothing else, and no
+other alert on the key takes it for a tick. A stretch without a reading (an option with no fresh figure)
+is a pause of that alert's own: a crossing first seen after it is told so, and a candle whose close
+fell into it is not judged.
+
 A time alert (timed.py) is never judged by a tick: each trade the gate lets through (a print and
 an index's closing value included) is its key's reading, and when the first trade at or after an
 alert's time arrives before the judgement, the reading as it stood is kept for that alert, so a
@@ -64,14 +71,16 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from sudarshan.alerts.market import conditions, figures, splits, timed
+from sudarshan.alerts.market import chain, conditions, figures, splits, timed
 from sudarshan.alerts.market import volume as spikes
 from sudarshan.alerts.market.clock import (
     AUCTION_PRINT,
     CLOSING_VALUE,
+    GAP_MS,
     OK,
     OUTSIDE_HOURS,
     Market,
+    Pause,
     auction,
     candle,
     closing,
@@ -80,6 +89,7 @@ from sudarshan.alerts.market.clock import (
 )
 from sudarshan.alerts.market.engine import (
     CLOSE_CHECK_MS,
+    NOT_CHECKED,
     Obs,
     Outcome,
     Reason,
@@ -178,6 +188,8 @@ class Book:
         self._detail: dict[int, Any] = {}
         #: The closed candles before now, for the kinds that need them (past.py).
         self.past = Past()
+        #: The options behind the alerts on a chain (chains.ChainWatch.legs), claimed with their keys.
+        self.legs: frozenset[str] = frozenset()
 
     # ---- the alerts ------------------------------------------------------------------------
     def put(self, alert: Alert, state: State | None = None) -> None:
@@ -223,9 +235,12 @@ class Book:
         """What the alert waits for from the feed ("Waiting for the previous close"), if any."""
         return self._waiting.get(alert_id)
 
-    def unread(self, alert: Alert, market: Market) -> str | None:
+    def unread(self, alert: Alert, market: Market) -> str | Waiting | None:
         """The waiting code of an alert whose earlier candles are not there (never read today, or
-        read before a pause), before a trade has said so."""
+        read before a pause), or whose own module says why it cannot be judged (a position's),
+        before a trade has said so."""
+        if says_why(alert):
+            return MODULES[alert.kind].unread(alert, market)
         need = needs(alert)
         if need is None or self.past.stamp(alert.key, need[0], alert.segment, market) is not None:
             return None
@@ -235,6 +250,12 @@ class Book:
         """Today's level of a kind that takes it from an earlier session (its module's words)."""
         module = MODULES.get(alert.kind)
         return None if module is None else module.today_words(alert, self.past, market, today)
+
+    def standing(self, alert: Alert) -> str | None:
+        """The words of a kind whose value stands where the alert is not told of it."""
+        said = getattr(MODULES.get(alert.kind), "standing", None)
+        state = self._states.get(alert.id)
+        return None if said is None or state is None else said(alert, state)
 
     def waiting_reason(self, alert_id: int, now: int) -> Reason | None:
         """The same as a note for the words: a volume spike's carries when it has warmed up, or
@@ -274,6 +295,8 @@ class Book:
             wanted = "full" if key in full else alert.cond.feed
             held = modes.get(key)
             modes[key] = wanted if held is None else figures.highest((held, wanted))
+        for key in self.legs:
+            modes[key] = figures.highest((modes.get(key, "ltpc"), "option_greeks"))
         return modes
 
     def changed(self) -> dict[int, tuple[int, State]]:
@@ -300,6 +323,7 @@ class Book:
         alerts = self._keys.get(key)
         if not alerts:
             return TickResult(NOTHING_NEW)
+        chained = chain.SOURCE in frame  # the option chain's reading, no tick of the index
         recv = _ms(frame.get("ts_recv"))
         recv = now if recv is None else recv
         segment = alerts[0].segment
@@ -329,7 +353,7 @@ class Book:
                         self._printed[key] = market.today
         outcomes: list[Outcome] = []
         judged = bad = False
-        if key in self._timed:
+        if key in self._timed and not chained:
             judged = self._read(key, frame, trade, ltt, ltp, segment, market)
         if trade in READINGS and (made := paise(ltp)) is not None:  # today's candles (past.py)
             grid = market.sessions[segment]
@@ -341,9 +365,17 @@ class Book:
             if cond.mode == TIME:  # judged by the clock (timed.py)
                 continue
             source = cond.source
+            if (source == chain.SOURCE) is not chained:
+                continue
             printed = last = False
             value = got = None
-            if source == "ltp":
+            if chained:  # once a second, at that second
+                if quote is None:
+                    quote = gate(market, cls, recv, recv, now, trade=False)
+                if quote != OK:
+                    continue
+                at, value = recv, 0  # its own value comes with its edges
+            elif source == "ltp":
                 if trade != OK and (trade not in LAST_VALUES or alert.kind not in AUCTION_KINDS):
                     continue
                 raw, at, printed = ltp, ltt, trade == AUCTION_PRINT
@@ -425,10 +457,16 @@ class Book:
                 before, figure = (None, None) if got is None else (got.before, got.figure)
                 obs = Obs(value, at, today, up, down, k, start, end, due, before, figure)
             else:
-                obs = Obs(value, at, today, up, down)
+                before = None if got is None else got.before
+                obs = Obs(value, at, today, up, down, before=before)
             windowed = source == spikes.SOURCE and cond.extra[0] == spikes.WINDOW
             # the window way starts again after a pause, so nothing of it is seen "after" one
-            out = step(alert, start_state, obs, now, market.previous, () if windowed else pauses)
+            breaks = () if windowed else pauses
+            if chained:
+                obs, breaks = obs._replace(anew=got.anew), _breaks(alert, start_state, at, pauses)
+            out = step(alert, start_state, obs, now, market.previous, breaks)
+            if chained:
+                out = _chain_note(out)
             if got is not None:
                 out = _context(alert, old, out, got)
             elif out.fire is not None and source in figures.SOURCES:  # an IV or delta fire
@@ -452,6 +490,30 @@ class Book:
         check = BAD_VALUE if bad else next((c for c in (trade, quote) if c), NOTHING_NEW)
         return TickResult(check, tuple(outcomes))
 
+    def again(self, alert_id: int, frame: Mapping, now: int, market: Market) -> list[Outcome]:
+        """The last trade of its key judged once more, for one alert whose own figures changed since (a
+        position whose books were read again): no trade may follow for minutes. Only a trade the gate
+        let through, of today's session, and only inside the session on a healthy feed."""
+        alert, made, outcomes = self._active.get(alert_id), _ms(frame.get("ltt")), []
+        if alert is None or alert.cond.source != "ltp" or not says_why(alert):
+            return outcomes
+        ltp, session = frame.get("ltp"), market.sessions.get(alert.segment)
+        if self._trades.get(alert.key) != (made, ltp, frame.get("ltq")) or session is None:
+            return outcomes
+        cls = alert.segment + AUCTION if alert.key in market.auction else alert.segment
+        if made < session.start or gate(market, cls, now, now, now, trade=False) != OK:
+            return outcomes
+        state, value = self._states[alert.id], paise(ltp)
+        got = conditions.edges(alert, state, frame, value, made, market, self.past)
+        if got.__class__ is not conditions.Edges:
+            return outcomes
+        k, start, end = candle(session, alert.candle_min or 0, made)
+        obs = Obs(got.value, made, market.today, got.up, got.down, k, start, end, None, got.before,
+                  got.figure)  # fmt: skip
+        out = step(alert, state, obs, now, market.previous, _session_pauses(market, cls))
+        self._apply(alert, _context(alert, state, out, got), outcomes)
+        return outcomes
+
     def on_clock(self, now: int, market: Market) -> list[Outcome]:
         """Candles due at their close, ends and expiries (a Paused alert's too); call it about
         once a second."""
@@ -469,9 +531,13 @@ class Book:
                 pauses = clipped.get(alert.segment)
                 if pauses is None:
                     pauses = clipped[alert.segment] = _session_pauses(market, alert.segment)
+            chained = alert.cond.source == chain.SOURCE
+            if chained and state.forming is not None:
+                pauses = _breaks(alert, state, state.forming.end, pauses)
             out = timer(alert, state, now, market.today, pauses)
             if out is not None:
-                self._apply(alert, _with_base(alert, state, out), outcomes)
+                out = _chain_note(out) if chained else _with_base(alert, state, out)
+                self._apply(alert, out, outcomes)
         return outcomes
 
     def seed(self, alert_id: int, frame: Mapping, market: Market) -> bool:
@@ -513,15 +579,17 @@ class Book:
             return False
         if day != state.session:
             state = new_session(state, day)
-        up, down = alert.cond.up, alert.cond.down
+        up, down, before = alert.cond.up, alert.cond.down, None
         if up is None:  # VWAP, or a day high or low: their level comes from today's frame
             got = conditions.edges(alert, state, frame, value, at, market, self.past)
             if got.__class__ is not conditions.Edges:
                 return False
             if alert.cond.mode == REACH and got.before is None:
                 return False  # set before today's open: its first trade is told, not taken as seen
-            value, up, down = got.value, got.up, got.down
+            value, up, down, before = got.value, got.up, got.down, got.before
         side = 0 if alert.cond.mode == BREAK else (-1 if value < up else (1 if value > down else 0))
+        if alert.cond.mode == CROSS and before is not None and before != side:
+            return False  # the value before this one is known, and was on another side: a crossing
         self._states[alert_id] = state._replace(side=side, ref=value, seen_at=at)
         self._changed[alert_id] = (alert.version, self._states[alert_id])
         return True
@@ -709,6 +777,29 @@ def _adjusted(alert: Alert, old: State, frame: Mapping, market: Market) -> Reaso
     return Reason(splits.ADJUSTED, (old.ref, close))
 
 
+def _breaks(alert: Alert, state: State, at: int, pauses: tuple) -> tuple:
+    """What an alert on an option chain takes for a pause up to ``at``: the stretch since its last
+    reading, when that is a pause's length (its options' figures were not all there). One judged on
+    every reading counts the price feed's pauses too; at candle close only a close it has no
+    reading of is left out, whatever was missed before it."""
+    f = state.forming
+    last = state.seen_at if not alert.at_close or f is None or f.judged else f.at
+    own = (Pause(last, at, chain.SOURCE),) if last is not None and at - last > GAP_MS else ()
+    return own if alert.at_close else (*pauses, *own)
+
+
+def _chain_note(out: Outcome) -> Outcome:
+    if out.note is None or out.note.code != NOT_CHECKED:
+        return out
+    return out._replace(note=Reason(chain.NO_CLOSE, out.note.at))
+
+
+def says_why(alert: Alert) -> bool:
+    """Whether the alert's kind works out by itself why it cannot be judged now: no trade need say so,
+    and what one said before does not hold any more."""
+    return hasattr(MODULES.get(alert.kind), "unread")
+
+
 def needs(alert: Alert) -> tuple[int, int] | None:
     """(candle minutes, how many closed candles) an alert reads before it can be judged (0
     minutes: day candles); None for a kind that needs none."""
@@ -761,8 +852,9 @@ def _session_pauses(market: Market, segment: str) -> tuple:
 def _context(alert: Alert, old: State, out: Outcome, got: conditions.Edges) -> Outcome:
     """A condition's words on its fire (a % move's base, the high broken), and its notes."""
     if out.fire is not None and (got.base is not None or got.price is not None):
-        fire = out.fire._replace(base=got.base, price=got.price, figure=got.figure)
-        out = out._replace(fire=fire)
+        # a fire at a candle's close has the figure of that candle's own last value (engine.close)
+        figure = got.figure if out.fire.figure is None else out.fire.figure
+        out = out._replace(fire=out.fire._replace(base=got.base, price=got.price, figure=figure))
     derived = old.derived
     if (
         alert.kind == "move"

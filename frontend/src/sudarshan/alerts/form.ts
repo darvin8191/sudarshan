@@ -28,6 +28,7 @@ import type {
 import { CANDLES, FREQUENCIES, waitWords } from './fields'
 import { deltaInRange, FIGURE_NOT_PLAIN, snap, startPercent } from './figures'
 import { blankOwn, isOwnKind, OWN_KINDS, type OwnFields, type OwnKind, partOf } from './kinds'
+import { POSITION } from './position'
 import { floorOf, timesInRange, VOLUME_NOT_PLAIN, type VolumeWay, volumeParams } from './volume'
 import { isCovered, KIND_DEFAULTS, NOT_PLAIN, plainNumber, tickOf } from './words'
 
@@ -41,6 +42,8 @@ export interface AlertPrefill {
   price: number | null
   /** The kind the form opens on (an option leg's "Alert on OI, IV or delta"); else Price. */
   kind?: AlertKind
+  /** The position the alert is on, for the kind `position`: its product (its contract is above). */
+  product?: string
 }
 
 export interface Picked {
@@ -132,6 +135,9 @@ export function initialForm(row: AlertRow | null, prefill: AlertPrefill | null):
       instrument: { symbol: prefill.symbol, exchange, tick: tickOf(exchange, prefill.tick) },
       oiPercent: startPercent(prefill.symbol, exchange),
       ...(prefill.kind ? kindDefaults(prefill.kind) : {}),
+      own: prefill.product
+        ? { ...blank.own, position: { ...POSITION.blank, product: prefill.product } }
+        : blank.own,
     }
   }
   const params = row.params
@@ -247,9 +253,13 @@ export function hasCandle(form: Pick<Form, 'kind' | 'frequency'>): boolean {
   )
 }
 
-/** A time alert and the day's volume against its average: once on a day, or once. */
+/** A time alert, the day's volume against its average, a position: once on a day, or once. */
 export function onceADay(form: Form): boolean {
-  return form.kind === 'time' || (form.kind === 'volume' && form.volWay === 'day')
+  return (
+    form.kind === 'time' ||
+    (form.kind === 'volume' && form.volWay === 'day') ||
+    partOf(form.kind)?.onceADay === true
+  )
 }
 /** A time alert is sent once on each day it is due, or once (spec.py). */
 export const TIME_FREQUENCIES: Array<{ value: Frequency; label: string }> = [

@@ -18,6 +18,8 @@ start and each morning at MASTER_AT, after the day's login has downloaded it.
 
 Expiry days (``expiry_days``, a time alert's "expiry days"): the dates in the NFO and BFO
 symbols of the same master, by underlying, read with the CAS keys.
+
+An index's options (``option_rows``), for the alerts on its chain (chains.py), from the same master.
 """
 
 from __future__ import annotations
@@ -120,20 +122,49 @@ def expiry_days(db_path: Path) -> dict[str, frozenset[int]]:
     return {base: frozenset(days) for base, days in found.items()}
 
 
+def option_rows(db_path: Path, underlying: str, exchange: str) -> list[dict]:
+    """The calls and puts of one index in OpenAlgo's master contract, every expiry, as
+    ``screener.universe.listing_of`` reads a row; read read-only. Names that only start as this one
+    does (NIFTYNXT50 for NIFTY) are among them. Raises MasterUnavailable, also while OpenAlgo is
+    downloading the master: the table is being filled, and half a chain looks like a whole one."""
+    from sqlalchemy import select
+
+    from database.symbol import SymToken
+    from sudarshan.screener.universe import Master
+
+    said = Master(db_path).download()
+    if said is not None and said[0] == "downloading":
+        raise MasterUnavailable(f"{db_path}: the master contract is being downloaded")
+    names = ("symbol", "exchange", "token", "name", "expiry", "strike", "lotsize", "tick_size")
+    query = select(*(getattr(SymToken, name) for name in names), SymToken.instrumenttype).where(
+        SymToken.exchange == exchange,
+        SymToken.instrumenttype.in_(("CE", "PE")),
+        SymToken.symbol.like(f"{underlying}%"),
+    )
+    return _read(db_path, query, lambda found: [dict(row) for row in found.mappings()])
+
+
 def _symbols(db_path: Path, *where) -> list[str]:
     """The symbols of OpenAlgo's master contract that match ``where``, read read-only."""
     from sqlalchemy import select
+
+    from database.symbol import SymToken
+
+    return _read(db_path, select(SymToken.symbol).where(*where), lambda r: r.scalars().all())
+
+
+def _read(db_path: Path, query, take):
+    """``take`` of the query's result on OpenAlgo's database, opened read-only."""
     from sqlalchemy.exc import SQLAlchemyError
 
     from database.engine_factory import create_db_engine
-    from database.symbol import SymToken
     from sudarshan.alerts.owner import database_urls
 
     for url in database_urls(db_path):
         engine = create_db_engine(url)
         try:
             with engine.connect() as conn:
-                return conn.execute(select(SymToken.symbol).where(*where)).scalars().all()
+                return take(conn.execute(query))
         except SQLAlchemyError:
             continue
         finally:

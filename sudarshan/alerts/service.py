@@ -164,6 +164,9 @@ class AlertService:
         self._after_close: set[asyncio.Task] = set()  # book reads the window's close let finish
         self._throttle = Throttle(300.0)
         self.stats = {"connects": 0, "updates": 0, "alerts": 0}
+        #: M10.2, D9: told every order update of the owner's as it comes (market/positions.py):
+        #: a note in memory, never I/O. ``state`` says whether the stream is up.
+        self.on_order: Callable[[dict], None] | None = None
 
     # ---- lifecycle -------------------------------------------------------------------------
     async def run(self) -> None:
@@ -637,6 +640,7 @@ class AlertService:
         if message.get("user_id") not in (None, "", owner.username):
             return  # not the owner's account (the proxy sends only his; this is a second check)
         self.stats["updates"] += 1
+        self._pass_on(message)
         try:
             alerts = self.tracker.on_update(message, self.clock())
         except Exception:  # one bad update must cost one message, never the stream
@@ -647,6 +651,16 @@ class AlertService:
         self._note_fill(message, alerts)
         self._note_sandbox(message)
         self._nudge(message)
+
+    def _pass_on(self, message: dict) -> None:
+        """M10.2, D9: a fill changes what an alert on a position counts. It must never cost an
+        order alert."""
+        if self.on_order is None:
+            return
+        try:
+            self.on_order(message)
+        except Exception:
+            self._throttle.exception("position", "an order update could not reach market alerts")
 
     def _note_fill(self, message: dict, alerts: list[Alert], *, heard: bool = True) -> None:
         """M5.20: a fill asks for one look at what its instrument's working orders now mean.
@@ -914,6 +928,7 @@ def main() -> int:
     runtime, api, port = _market(settings, market, db_path, pacer, market_off)  # M10.1
     if hasattr(runtime, "phone"):  # D13: market alerts and the screener's results
         runtime.phone = phone
+        runtime.follow_orders(service)  # M10.2, D9: a fill changes what a position alert counts
     try:
         asyncio.run(_serve(service, runtime, api, port))
     except Exception:  # a bug: systemd restarts it

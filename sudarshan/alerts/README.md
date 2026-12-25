@@ -549,15 +549,17 @@ and one per alert (`order <id>: filled`); repeated problems at most once per 5 o
 Price, % move, day high or low, VWAP and time alerts the owner sets on the Alerts page, judged
 tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
 Two more kinds compare with the candles before now: an indicator (EMA, RSI) at a candle's close, and
-the previous day's high, low and close (their own sections below).
+the previous day's high, low and close; one watches an open position's profit or loss; two watch an
+index's option chain, its put-call ratio and its max pain; and one India VIX's rank in its own last year
+(their own sections below).
 On a futures or option contract there are three more kinds, judged on the feed's own figures
 (`market/figures.py`, vectors in `tests/vectors/figures.json`): open interest up or down by a
 percent, or one of the four build-up states (the price against the previous close with open
 interest's move); an option's IV against a level; an option's delta against a level, typed without
 its sign. Open interest change counts from the last figure this service saw near the close of the
 day before, else from the first figure of today, and every message says which, with its time. An
-IV alert needs `SUDARSHAN_FEED_IV_UNIT` (below). None of the three is judged at candle close, and
-IV and delta are not offered for a list alert.
+IV alert needs `SUDARSHAN_FEED_IV_UNIT` (below). None of the three is judged at candle close. Each can
+be set on a list too ("List alerts follow their list", below).
 A volume spike (`market/volume.py`, vectors in `tests/vectors/volume.json`) is judged on the
 feed's day volume on a stock or a contract, never an index, in one of two ways. The last 1, 5,
 15 or 30 minutes against the mean of the six windows before them: it needs seven windows of this
@@ -615,8 +617,8 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
   `/sudarshan/alerts/api/*` for the Alerts page, each route behind the session, CSRF, the owner
   himself (a family viewer gets 403 everywhere, reads included) and a limiter. A new or edited
   alert takes its instrument key, tick size and expiry from the master contract, with an Upstox
-  login only. It forwards through OpenAlgo's shared HTTP client with explicit timeouts (3 s, 6 s
-  for a change, 12 s for the test) after checking who listens on 5582, and learns whether market
+  login only. It forwards through OpenAlgo's shared HTTP client with explicit timeouts (3 s, 10 s
+  for a change of an alert, 12 s for the test) after checking who listens on 5582, and learns whether market
   alerts are on from the service's `/health`. It holds no thread, loop or scheduler. The list alert
   routes (`POST /api/groups`, `PATCH` and `DELETE /api/groups/<id>`, `POST /api/groups/sync`) are
   each route written out beside the others (the bridge is not generic over the service's ops), with
@@ -641,7 +643,7 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_ALERTS_FEED_URL` | `http://127.0.0.1:5580` | the feed's HTTP API, loopback only |
 | `SUDARSHAN_ALERTS_FEED_ZMQ` | `tcp://127.0.0.1:5581` | the feed's ZMQ, loopback only |
 | `SUDARSHAN_ALERTS_PORTFOLIO_URL` | `http://127.0.0.1:5583` | the portfolio's API, loopback only: splits and bonuses, so a price alert set before one stops (below) |
-| `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300) |
+| `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300); an index with a put-call ratio or max pain alert counts as 43 |
 | `SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE` | `500` | Active alerts at once |
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
 | `SUDARSHAN_FEED_IV_UNIT` | not set | the unit Upstox's feed sends an option's IV in: `fraction` (0.185) or `percent` (18.5). Not set, an IV alert is refused when it is saved, with the reason on the form; nothing guesses the unit. Set it after reading one option's IV on a trading day, then restart the service ("The IV unit", below). `/health` names it (`feed_iv_unit`) |
@@ -814,6 +816,181 @@ not the calendar's older one.
 - A stock more than 5% away from its last close in the history (a split, a bonus) is not checked
   that day, and its card says so.
 
+### One position's profit or loss (M10.2, D9)
+
+"NIFTY 29 DEC 26000 CE position at a profit of ₹5,000 or more", "... at a loss of ₹2,000 or more"
+(`market/kinds/position.py`, the figure and the position in `market/held.py`, the reads of the books in
+`market/positions.py`, cases in `tests/vectors/position.json`). Set from an open position's own sheet
+("Alert on profit or loss") or from the Alerts page, once or once a day.
+
+**What is judged.** The figure the Positions page shows for that position's own row: the book's own
+profit or loss, moved by what the price has done since the book was read (`books/prices.ts`; the phone's
+tests run the same cases through the page's code). What was booked on the row today is in it, as on
+the page. **On which value, of which time.** The last trade of the contract, at its own time, through the
+same gate as a price alert (a stock's closing auction price too); the row is that of the last read of
+the books that settled, which the alert's sheet names: "Read at 10:42: long 65, a profit of ₹3,120.00 at
+₹98.40". When a read of the books settles, the last trade of today's session is judged once more on what
+it says: after an own fill in a quiet contract no other trade may come for minutes. So a level already
+reached when the alert is set is told at once, and the form says so first.
+
+**When the books are read.** Through OpenAlgo's own API on 127.0.0.1, only while such an alert is
+Active and the order stream is up: at the start, on a new day, when the stream comes back, a second
+after a fill (a burst as one) and again until the books show it, and every 15 seconds from ten minutes
+before the open to the close, the positions alone. A price is never read. The 15 seconds are for a fill
+that nobody hears: OpenAlgo's own stream from Upstox can be reconnecting while the service's link to
+OpenAlgo is up. So two reads are compared by all that a fill moves (the quantity, the average price, what
+was bought and sold today, the figure booked), and any difference reads the orders and the trades too.
+Until then, at most 15 seconds, the alert is judged on what was held before that fill.
+
+**When it is not judged, and what the card says then:**
+
+| the card | when |
+|---|---|
+| "Waiting for your positions to be read" | before the day's first read, or the service's |
+| "Reading your position again after an order" | from a fill of the contract until the books are read again |
+| "Waiting for your positions to show your last order" | the books were read and one of them lags the fill |
+| "Not checking: what you hold could not be worked out from the order book ..." | a fill quantity Upstox left out, or rows that do not add up |
+| "Not checking since 10:32: your positions could not be read ..." | two reads failed; a row with nothing traded since is used for 1 minute first |
+| "Not checking: your positions do not list this one now ..." | the row is missing and no order closed it; for 2 minutes of the session, then the alert ends |
+| "Not checking: the app is in Analyze mode, so your Live positions cannot be read" | the alert is on a Live position |
+| "Not checking: this alert is on a sandbox position and the app is in Live mode" | the other way round; it is seen within a minute of the switch |
+| "Not checking: order updates are reconnecting ..." or "... order alerts are switched off ..." | a fill would not be heard |
+| "Not checking: no average price came with this position ..." | its figure cannot be followed |
+
+**When it ends.** An alert is on one position: one contract in one product, in the book it was set in,
+for as long as it is never flat. Adding to it or closing a part keeps it. It stops, and its card says
+why, when the position is closed (by any way: Exit, the Upstox app, a square-off), when it is turned to
+the other side, when it was closed and opened again (also between two reads, or while the service was
+down), when it is no longer listed and no order closed it (converted to another product, or moved to
+holdings), and at the contract's expiry. When enough was traded to have closed it and nobody heard in
+which order, it stops too: an alert never carries over to what may be a new position. One last seen on
+an earlier day says only what can be known: "after 15:05 on 28 Dec it was squared off, or converted to
+another product". Telegram says so when something is still held ("Alert ended: ... It watches nothing now;
+set it again if you still want it."), and once for a close no order update told of ("... Position closed;
+no order update came for it."); a close that was heard is told by the order alerts. Resume and Restart
+set it on what is held then, or refuse in words.
+
+What it last knew of its position (the quantity, and what was bought and sold in it that day) is in
+market.db (`alert_position`, step 4). A list alert cannot be one of these, and the evening replay
+check does not judge them: a recording has no positions.
+
+### Put-call ratio and max pain (M10.2, D9)
+
+"NIFTY put-call ratio of the 21 strikes nearest the money crosses above 1.20", and "NIFTY max pain ...
+moves to another strike and stays there for 3 minutes" (`market/kinds/pcr.py`, `market/kinds/max_pain.py`;
+the chain in `market/chain.py`, its window and figures in `market/strikes.py`, what is followed in
+`market/chains.py`, cases in `tests/vectors/chain.json`). On NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX
+and BANKEX, always the nearest expiry; never on a list.
+
+**On which value.** The open interest of the calls and the puts of the 21 strikes nearest the money: 42
+options, followed on the price feed in `option_greeks` mode. The window, when it is placed again, the
+ratio and max pain are the screener's own functions (`screener/universe.py`, `chains.py`,
+`options.py`), so a screen and an alert on the same strikes agree. It is not the whole chain's: the
+option chain page counts every strike it has loaded, so its PCR and max pain can differ, and every
+sentence of these alerts says "of the 21 strikes nearest the money". A strike where one side has no
+open interest is left out on both sides, and the sentence then counts those that are in.
+
+**Of which time.** Once a second inside the index's session (09:15 to 15:30), all 42 figures as they
+stand that second; at candle close (the ratio only), the candle's last reading. The alert's sheet (tap its
+card) says the last one: "Put-call ratio 1.12 at 10:42, strikes 25,500 to 26,500, expiry 29 Dec". No price is asked for
+over REST, but for the feed's own snapshot of an option it followed already.
+
+**When it is told.**
+
+- *Put-call ratio:* when it reaches the level or goes past it from the other side. The day's first
+  reading only says on which side it stands, so nothing is told for where it opens. While the ratio stands
+  past a level it had passed at such a first reading (the open, the strikes placed again, the alert just
+  set), the card says so: "Above 1.20 since these strikes were first read at 09:15: that is not told. It
+  alerts when it comes back and crosses again". The form says it before.
+- *Max pain:* when it has stood at another strike for 3 minutes without a break, against the strike it
+  stood at before for as long: "NIFTY max pain moved from 26,000 to 26,100: it has stood there since
+  10:42". A flicker to the next strike and back is not told, nor one that walks on.
+- *The money moves.* The window stays until the index is within three strikes of its outermost one (for
+  NIFTY about 350 points from where it was placed), then it is placed again around the index. Figures of
+  other strikes are another number, so nothing is ever told for the change itself: the next reading only
+  says where it stands, and max pain's 3 minutes start again. The sheet says from when the new strikes are
+  followed. The same when a strike gets its first open interest.
+- *Expiry day:* the chain is that day's until 15:30, and the next trading day it is the next expiry's.
+- *A stretch it was not checked in* (the feed away, this service restarted, an option without a figure) of
+  more than 10 seconds: a crossing first seen after it is told as "seen after a pause", with the times;
+  max pain's 3 minutes start again; a candle whose close fell into it is not judged, and the card says
+  which. The strikes and the strike max pain stood at are in market.db with the alert's state
+  (`alert_state.base`, no new column), so a restart goes on from them while the index is still inside
+  that window.
+
+**When it is not judged**, and what the card says. Upstox sends an option only when something in it changes,
+so one that has sent a frame since it is followed may be silent for 10 minutes while the feed is unbroken
+(`chain.QUIET_MS`); IV and delta alerts keep their own bounds.
+
+| card | when |
+|---|---|
+| "Looking up the options nearest the money" | the contract list is being read |
+| "Not checking: the options of this index could not be read from the contract list. ..." | it could not be read, is being downloaded or lists none; read again every 5 minutes |
+| "Waiting for a fresh price of the index, which picks the strikes" | no trade of the index today, or none for 2 minutes |
+| "Waiting for 12 of the 42 options nearest the money to send their figures" | after the window is placed (an option that stays in it has been followed all along; the feed's snapshot of one it followed before counts for 2 minutes), and after a pause of the feed: each option must have sent since |
+| "Not checking: 1 of the 42 options nearest the money has sent nothing for 10 minutes" | a sum without it would be another figure, not a move |
+| "Not checking: 6 of the 21 strikes nearest the money have no open interest yet" | more than 4 of them |
+| "Not checking: the price feed cannot take 42 more options now. ..." | the feed refused them; every other alert's instruments are claimed without them, and it is asked again every 10 minutes |
+
+**The limit.** An index with such an alert counts as 43 instruments (itself and its 42 options) against
+`SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS`, from the moment it is saved; the form says so before that. A
+second alert on the same index adds none. The evening replay check does not judge them: a recording has no
+contract list.
+
+### Alerts that cannot be judged (M10.2, D9)
+
+The market is open, the price feed is up, and still an alert has nothing to be judged on: the app is in the
+other mode, its position's books cannot be read, one of an index's options is silent, its earlier candles
+are not there (`market/unjudged.py`). Three places say so:
+
+- **The card**, at once and with the reason.
+- **The page's head line**, at once: "Watching 5 · not checking 1", never "Watching · Real-time" alone while
+  a card says that its alert waits. The dashboard's Alerts card shows the same line.
+- **Telegram**, after 5 minutes of it in the session: "Not checked: 2 alerts on NIFTY 29 DEC 26000 CE since
+  10:00 IST: the app is in Analyze mode, so your Live positions cannot be read. You are told once when they
+  are checked again.", and once more when they have been judged again for a minute. One message for one
+  cause, naming how many alerts it holds up, and at most one such pair per cause a day; a later stretch
+  stands on the cards and in the head line only. An index's option chain is a cause of its own, and reasons
+  that turn into each other (a position being read again, then lagging a fill) are one. What was told, and
+  the second messages still owed, are in market.db (`meta`, no new table), so a restart repeats none.
+
+The 5 minutes count only inside the alert's own session with the feed up: a pause of the feed has its own two
+messages. Nothing is told, on Telegram, of a reason with nothing missing: no trade or no bid yet today, a
+volume spike's warming up, a level the price cannot reach today. `/health` gives the whole minutes of today's
+session each index's chain could not be judged (`chain_unjudged_minutes`), for the first weeks of the
+put-call ratio and max pain alerts.
+
+### IV rank: India VIX in its last year (M10.2, D9)
+
+"INDIAVIX rank in its last year crosses above 80", or its percentile (`market/kinds/vix_rank.py`, cases in
+`tests/vectors/vix_rank.json`). On India VIX only.
+
+**On which value.** The rank is where India VIX sits between the lowest and the highest close of the year,
+0 to 100; the percentile the share of the year's closes that were below it. Both are the whole numbers the
+IV tab shows, worked out step for step as it does (`frontend/src/sudarshan/options/volContext.ts`; the
+tests run that file's own cases). The year is the closes of the last 252 sessions before today, from India
+VIX's day candles in OpenAlgo's history, read from 09:05 each trading day, or at once for an alert set
+later (`market/warmup.py`); at least 60, and every message says how many and from what to what.
+
+**Of which time.** Every value India VIX sends between 09:15 and 15:30, at its own time, and its closing value
+after 15:30 as the day's last. The year stands for the whole day, so the level is a range of India VIX
+itself, and the alert's sheet says it: "Rank 80 today: 18.42 or more · of its last 252 sessions (10.12 to 22.40)".
+
+**When it is told.** When it crosses the level. The day's first value is compared with yesterday's close, both
+against today's year, so an open past the level is told ("rank opened above 80") and a year that moved
+on by a day never makes a crossing of its own. Set, changed or resumed inside today's session with India VIX
+past the level, it waits for it to come back and cross again. Read only after the open, or after a pause, the
+message says from when it was checked, or names the pause.
+
+**When it is not judged**, and what the card says: "Waiting for India VIX's daily closes of the last year"
+until they are read (a read that fails is tried again after a growing wait); "Not checking: India VIX's
+history has 41 daily closes, and its place in the year needs 60"; "Not checking: India VIX's closes of
+the last year are all the same, so it has no rank".
+
+NIFTY's and BANKNIFTY's own IV rank is not among the alerts. It would be ranked against the ATM IV the
+screener records at each day's close (`screener/record.py`), which this service has no way to ask for,
+and which needs 20 sessions before it says anything. The screener's own screens can use it (`IV rank`).
+
 ### A price alert after a split or a bonus (M10.2)
 
 A price level set before a split or a bonus is another price's: after a 1:2 split a share that closed
@@ -883,6 +1060,11 @@ Each new kind is one small module on each side, so two can be built without touc
    with one line in `kinds.ts`, and its fields in a component with one line in `KindFields.tsx`. The
    type check fails until all are there.
 
+A kind that only some instruments have says so itself: `Kind.refuses(symbol, segment)` answers why
+an alert cannot be set there, in the owner's words, and None where it can (`pcr`, `max_pain` and
+`vix_rank` do). The service refuses it on every way in; on the phone the part's `off` gives the same
+words, and `rare: true` keeps the kind out of the row of choices for every other instrument.
+
 A release that does not know a kind skips its rows and leaves them as they are, so a rollback is
 safe.
 
@@ -917,8 +1099,8 @@ channel: `group_add`, `group_edit`, `group_pause`, `group_resume`, `group_delete
 list; a ranked list is refused with "A ranked list changes with every read. Set the alert on a list
 or a built-in list instead."), the kind (`groups.KINDS`: a % move, a day high or low break, a VWAP
 cross, a volume spike, an open interest change or build-up, a break of the previous day's high or low
-or a crossing of its close; a price level is per symbol, and an indicator, IV or delta is set on one
-symbol), the usual condition fields, a name and the delivery. It reads the list first,
+or a crossing of its close, and an option's IV or delta against a level, one for all the list's options; a
+price level is per symbol, and the other kinds are set on one symbol), the usual condition fields, a name and the delivery. It reads the list first,
 claims the keys at the feed, then writes the group and its members in one transaction that checks
 both limits, so two groups made at once cannot both take the last room. It answers both numbers
 either way: "This alert needs 24 instruments and 24 alerts. In use now: 150 of 200 instruments and
@@ -936,7 +1118,11 @@ changed group cards and `removed_groups`.
 A row the kind has no figure for is left out before the limits are looked at, so it takes no room of
 one that can be followed, and the card counts it with its reason: "Indices have no traded volume and
 are left out: 2." (volume, VWAP), "Only futures and options have open interest; the other rows are left
-out: 10.". A list that gives no alert at all is refused in the same words. The previous day's high or
+out: 10.", "Only options have IV and delta; the other rows are left out: 12.". A list that gives no alert at
+all is refused in the same words. An IV alert on a list is refused until `SUDARSHAN_FEED_IV_UNIT` is set, as
+one on a single option is. What each option is judged on, when, and what its card says while it is not are
+those of a single option's alert (above): the list's ATM and strike rows, which change contract during
+the day, are left out for these kinds too. The previous day's high or
 low and the day's volume read each symbol's history once in the morning, one call a second, so on a
 list of 180 they are ready within about 3 minutes of 09:05 (6 for both).
 

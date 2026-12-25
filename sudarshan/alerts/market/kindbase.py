@@ -82,6 +82,8 @@ class Kind:
     candle_words: str = ""
     #: Judged at its candle's close whatever "how often" says, so it always has a candle.
     closes: bool = False
+    #: (symbol, segment) -> why the kind is not set on that instrument, for the owner; None: it is.
+    refuses: Callable[[str, str], str | None] | None = None
 
 
 class Edges(NamedTuple):
@@ -99,6 +101,8 @@ class Edges(NamedTuple):
     #: The side the value before stood on, for an alert that has none of its own yet (an
     #: indicator's, from the closed candles behind it).
     before: int | None = None
+    #: What is measured has changed since the value before (engine.Obs.anew).
+    anew: bool = False
 
 
 class Waiting(NamedTuple):
@@ -127,6 +131,12 @@ class KindModule(Protocol):
     def needs(alert) -> tuple[int, int] | None:
         """(candle minutes, how many closed candles) the alert reads before it can be judged (0
         minutes: day candles), or None."""
+
+    #: Optional, ``unread(alert, market)``: why the alert cannot be judged now, whatever the next
+    #: trade says (a waiting code, or None), for a kind that knows it without one (a position's).
+    #: Optional, ``standing(alert, state)``: what the card says while the alert is judged, but will not
+    #: tell what the owner may be waiting for (a ratio past its level since the open), or None.
+    #: Optional, ``ended(end, params)``: the words of a stop its own part of the runtime made.
 
     @staticmethod
     def edges(alert, state, frame, value: int, at: int, market, past) -> Edges | Waiting | str:

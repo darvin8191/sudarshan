@@ -123,7 +123,7 @@ export function EventItem({ event, now }: { event: AlertEvent; now: number }) {
       className="flex flex-col gap-1.5 rounded-[1rem] border bg-card px-4 py-3 shadow-[var(--shadow-card)]"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 truncate text-xs font-semibold text-[color:var(--text-tertiary)]">
+        <span className="min-w-0 text-xs font-semibold text-[color:var(--text-tertiary)]">
           {named ? `${named.title} · ${named.detail}` : ''}
         </span>
         <time

@@ -306,6 +306,11 @@ export function AlertFormSheet({
     errorOf,
     invalid,
     inputId,
+    price: ltp,
+    pickInstrument: (symbol, exchange) =>
+      isCovered(exchange) &&
+      set({ instrument: { symbol, exchange, tick: tickOf(exchange, null) } }, 'instrument'),
+    editing: row !== null,
   }
 
   const pick = (found: SearchRow) => {
@@ -427,18 +432,21 @@ export function AlertFormSheet({
         className="@container flex flex-col gap-4"
       >
         <section className={FIELD} aria-label="Instrument">
-          <button
-            type="button"
-            onClick={openSearch}
-            aria-describedby={marked === 'instrument' ? fieldId('instrument') : undefined}
-            className={cn(OUTLINED, 'justify-between')}
-          >
-            <span className="truncate">{instrument ? name : 'Pick an instrument'}</span>
-            <span className="inline-flex items-center gap-1 text-sm text-[color:var(--brand)]">
-              <Search aria-hidden="true" className="size-4" />
-              {instrument ? 'Change' : 'Search'}
-            </span>
-          </button>
+          {/* An alert on a position is picked from the positions (PositionKind), not searched. */}
+          {form.kind !== 'position' && (
+            <button
+              type="button"
+              onClick={openSearch}
+              aria-describedby={marked === 'instrument' ? fieldId('instrument') : undefined}
+              className={cn(OUTLINED, 'justify-between')}
+            >
+              <span className="truncate">{instrument ? name : 'Pick an instrument'}</span>
+              <span className="inline-flex items-center gap-1 text-sm text-[color:var(--brand)]">
+                <Search aria-hidden="true" className="size-4" />
+                {instrument ? 'Change' : 'Search'}
+              </span>
+            </button>
+          )}
           <AccessNotice access={access} />
           {instrument && ready && (
             <FormPrice
@@ -457,10 +465,15 @@ export function AlertFormSheet({
         <Choices
           legend="Alert when"
           value={form.kind}
-          options={KINDS.map((kind) => ({ ...kind, off: kindOff(kind.value) }))}
+          options={KINDS.map((kind) => ({ ...kind, off: kindOff(kind.value) })).filter(
+            ({ value, off }) => off === undefined || !partOf(value)?.rare || value === form.kind
+          )}
           onPick={pickKind}
           error={errorOf('kind')}
           oneRow
+          // Price is where a form opens; the fields of another kind take the room of the reasons
+          // an index has (four, half a small screen).
+          picked={form.kind !== 'price'}
         />
 
         {form.kind === 'price' && (

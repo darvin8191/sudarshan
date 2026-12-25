@@ -7,6 +7,7 @@ import { chartHref } from '@/lib/trading/chartLink'
 import { cn } from '@/lib/utils'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess, useReadWhenReady } from '@/sudarshan/access'
+import { PositionAlertLink } from '@/sudarshan/alerts/PositionAlertLink' // SUDARSHAN M10.2
 // SUDARSHAN M6.9 (v0.27.0): convert MIS to NRML or Delivery, where the setting offers it.
 import { ConvertEntry } from '@/sudarshan/books/convert/ConvertEntry'
 import { useExitOrderReads } from '@/sudarshan/books/exitOrders'
@@ -1176,6 +1177,8 @@ function PositionSheet({
             />
             {/* SUDARSHAN M5.20: the stop, target and trail the server keeps; nothing while off. */}
             <ServerWatch {...{ position, ltp: row.ltp, apiKey, sandbox, cover }} />
+            {/* SUDARSHAN M10.2 (v0.28.0): the way to an alert on this position's profit or loss. */}
+            <PositionAlertLink position={position} />
             {contract.isPending && apiKey !== null && (
               <p className="text-xs font-medium text-muted-foreground">Reading the lot size.</p>
             )}

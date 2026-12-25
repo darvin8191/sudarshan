@@ -187,8 +187,23 @@ def _v3(conn: Connection) -> None:
     add_column(conn, "alert_state", "base", "TEXT")
 
 
+def _v4(conn: Connection) -> None:
+    """Step 4 (M10.2, D9): what a position alert last knew of its position (held.Look), so a
+    restart finds one that was closed meanwhile. Nothing is backfilled: no alert had one."""
+    conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS alert_position (
+        alert_id INTEGER PRIMARY KEY,
+        principal TEXT NOT NULL,
+        session INTEGER NOT NULL,
+        quantity INTEGER NOT NULL,
+        bought INTEGER NOT NULL,
+        sold INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    )""")
+
+
 Step = tuple[int, Callable[[Connection], None]]
-STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3))
+STEPS: tuple[Step, ...] = ((1, _v1), (2, _v2), (3, _v3), (4, _v4))
 LATEST = STEPS[-1][0]
 
 

@@ -192,6 +192,7 @@ describe('the Alerts page', () => {
       'closed_today',
       'waiting',
       'note',
+      'partly',
       'cannot_send',
       'starting',
       'off',
@@ -208,6 +209,17 @@ describe('the Alerts page', () => {
       expect(line?.querySelector('svg')).not.toBeNull()
       expect(line?.textContent).toBe(`words for ${code}`)
     }
+  })
+
+  it('draws the head line as a warning while some alerts cannot be judged (M10.2)', () => {
+    const words = 'Watching 5 · not checking 1'
+    const { container } = render(
+      <LineText line={{ code: 'partly', line: words, real_time: true }} />
+    )
+    const line = container.querySelector('[data-line="partly"]') as HTMLElement
+    expect(line.textContent).toBe(words)
+    expect(line.className).toContain('text-[color:var(--warning-text)]')
+    expect(line.querySelector('svg')?.getAttribute('class')).toMatch(/triangle/)
   })
 
   it('draws a line that is never sent as it stands with a warning mark, not as waiting (L3)', () => {

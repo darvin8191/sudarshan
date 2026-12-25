@@ -41,7 +41,7 @@ from sudarshan.alerts.market.sessions import INDEX_UNDERLYINGS, closes_by_auctio
 
 from . import catalog as cat
 from . import chains, rollover
-from .runs import Member
+from .member import Member  # M10.2: not from runs, which the alert service has no room for
 
 log = logging.getLogger("sudarshan.screener")
 

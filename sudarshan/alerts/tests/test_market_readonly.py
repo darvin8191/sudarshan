@@ -78,11 +78,20 @@ def test_a_missing_file_is_not_created(tmp_path):
     assert str(caught.value) == WORDS["missing"] and not (tmp_path / "market.db").exists()
 
 
+KNOWN = migrations.LATEST
+
+
+def pending(first: int) -> str:
+    return ", ".join(str(number) for number, _ in migrations.STEPS if number >= first)
+
+
 def test_an_older_file_is_refused_and_left_as_it_is(path):
     raw(path, "PRAGMA user_version = 0")
     with pytest.raises(StoreError) as caught:
         MarketStore(path, read_only=True)
-    assert "older release (version 0; this one reads version 3)" in str(caught.value)
+    assert f"older release (version 0; this one reads version {migrations.LATEST})" in str(
+        caught.value
+    )
     assert raw(path, "PRAGMA user_version") == [(0,)]  # never migrated by a reader
 
 
@@ -96,23 +105,31 @@ def test_migrate_status_reports_without_touching(path, tmp_path, monkeypatch, ca
     before = digest(path)
     assert migrate.main(["--status", "--db", str(path)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"market.db: {path}", "file version: 3", "code version: 3", "pending steps: none",
+        f"market.db: {path}", f"file version: {KNOWN}", f"code version: {KNOWN}", "pending steps: none",
     ]  # fmt: skip
     assert digest(path) == before
     raw(path, "PRAGMA user_version = 0")
     code, lines = migrate.status(path)
     assert code == 0 and lines[1:] == [
         "file version: 0",
-        "code version: 3",
-        "pending steps: 1, 2, 3",
+        f"code version: {KNOWN}",
+        f"pending steps: {pending(1)}",
     ]
     raw(path, "PRAGMA user_version = 1")  # a step-1 file: --status names step 2 (M8.14)
     code, lines = migrate.status(path)
-    assert code == 0 and lines[1:] == ["file version: 1", "code version: 3", "pending steps: 2, 3"]
+    assert code == 0 and lines[1:] == [
+        "file version: 1",
+        f"code version: {KNOWN}",
+        f"pending steps: {pending(2)}",
+    ]
     raw(path, "PRAGMA user_version = 2")  # a step-2 file: --status names step 3 (M10.2)
     code, lines = migrate.status(path)
-    assert code == 0 and lines[1:] == ["file version: 2", "code version: 3", "pending steps: 3"]
-    raw(path, "PRAGMA user_version = 4")
+    assert code == 0 and lines[1:] == [
+        "file version: 2",
+        f"code version: {KNOWN}",
+        f"pending steps: {pending(3)}",
+    ]
+    raw(path, f"PRAGMA user_version = {KNOWN + 1}")
     code, lines = migrate.status(path)
     assert code == 0 and lines[-1].startswith("pending steps: none; the file is from a newer")
     missing = tmp_path / "elsewhere" / "market.db"

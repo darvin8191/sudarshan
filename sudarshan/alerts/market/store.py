@@ -77,10 +77,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from database.engine_factory import create_db_engine
-from sudarshan.alerts.market import migrations, spec
+from sudarshan.alerts.market import chain, migrations, spec
 from sudarshan.alerts.market.clock import Pause
 from sudarshan.alerts.market.engine import Fire, State, stop_reason
 from sudarshan.alerts.market.figures import Base
+from sudarshan.alerts.market.held import Look
 from sudarshan.alerts.owner import _file_state
 from sudarshan.alerts.store import _cause, _private_file
 
@@ -157,6 +158,11 @@ alert_state = Table(
     *(Column(name, Integer) for name in STATE_FIELDS), Column("updated_at", Integer),
     Column("base", String),  # step 3: an open interest alert's base for its session, as JSON
 )  # fmt: skip
+alert_position = Table(  # step 4: a position alert's last look at its position
+    "alert_position", meta,
+    Column("alert_id", Integer, primary_key=True), Column("principal", String),
+    *(Column(name, Integer) for name in Look._fields), Column("updated_at", Integer),
+)  # fmt: skip
 alert_event = Table(
     "alert_event", meta,
     Column("id", Integer, primary_key=True, autoincrement=True), Column("principal", String),
@@ -190,6 +196,10 @@ pause_table = Table(
     Column("ended_at", Integer), Column("cause", String),
 )  # fmt: skip
 meta_table = Table("meta", meta, Column("name", String, primary_key=True), Column("value", Integer))
+
+
+#: How the names of ``meta`` begin that hold what was told of alerts not judged (``unjudged``).
+_UNJUDGED = "unjudged:"
 
 
 class StoreError(RuntimeError):
@@ -316,13 +326,17 @@ class MarketStore:
             raise
 
     # ---- definitions -----------------------------------------------------------------------
-    def create(self, principal: str, fields: Mapping[str, Any], now: int) -> dict[str, Any]:
-        """A new Active alert from spec.check's fields; returns the stored row."""
+    def create(
+        self, principal: str, fields: Mapping[str, Any], now: int, *, look: Look | None = None
+    ) -> dict[str, Any]:
+        """A new Active alert from spec.check's fields; returns the stored row. ``look``: the
+        position a position alert is set on, saved with it (as in update, resume and restart)."""
         values = _definition(fields) | {"principal": self._who(principal), "status": "active",
                                         "status_reason": "", "created_at": now,
                                         "updated_at": now, "version": 1}  # fmt: skip
         with self._tx() as conn:
             alert_id = conn.execute(insert(alert).values(**values)).inserted_primary_key[0]
+            _put_look(conn, values["principal"], alert_id, look, now)
         return self.alert(principal, alert_id)
 
     def update(
@@ -334,6 +348,7 @@ class MarketStore:
         now: int,
         *,
         reset_state: bool = False,
+        look: Look | None = None,
     ) -> dict[str, Any]:
         """The owner's edit, only from ``version`` (else a conflict).
 
@@ -366,21 +381,26 @@ class MarketStore:
             )
             if reset_state:
                 conn.execute(delete(alert_state).where(alert_state.c.alert_id == alert_id))
+            _put_look(conn, who, alert_id, look, now)
         return self.alert(principal, alert_id)
 
     def pause(self, principal: str, alert_id: int, version: int, now: int) -> dict[str, Any]:
         """The owner pauses an Active alert (only an Active one), from ``version``."""
         return self._move(principal, alert_id, version, "pause", now)
 
-    def resume(self, principal: str, alert_id: int, version: int, now: int) -> dict[str, Any]:
+    def resume(
+        self, principal: str, alert_id: int, version: int, now: int, look: Look | None = None
+    ) -> dict[str, Any]:
         """The owner resumes a Paused alert (only a Paused one), from ``version``."""
-        return self._move(principal, alert_id, version, "resume", now)
+        return self._move(principal, alert_id, version, "resume", now, look)
 
-    def restart(self, principal: str, alert_id: int, version: int, now: int) -> dict[str, Any]:
+    def restart(
+        self, principal: str, alert_id: int, version: int, now: int, look: Look | None = None
+    ) -> dict[str, Any]:
         """The owner sets a Stopped alert going again (only a Stopped one whose end date and
         contract have not passed), from ``version``. Its new version gives its fires new claims,
         so a Once alert may fire once more."""
-        return self._move(principal, alert_id, version, "restart", now)
+        return self._move(principal, alert_id, version, "restart", now, look)
 
     def set_status(
         self,
@@ -412,6 +432,11 @@ class MarketStore:
             conn.execute(
                 delete(alert_state).where(
                     alert_state.c.alert_id == alert_id, alert_state.c.principal == who
+                )
+            )
+            conn.execute(
+                delete(alert_position).where(
+                    alert_position.c.alert_id == alert_id, alert_position.c.principal == who
                 )
             )
         return bool(gone)
@@ -638,6 +663,24 @@ class MarketStore:
                     _put_state(conn, who, alert_id, state, now)
                     saved += 1
         return saved
+
+    def looks(self, principal: str) -> dict[int, Look]:
+        """What each position alert last knew of its position (step 4)."""
+        query = select(alert_position).where(alert_position.c.principal == self._who(principal))
+        with self._read() as conn:
+            rows = conn.execute(query).mappings().all()
+        return {row["alert_id"]: Look(*(row[name] for name in Look._fields)) for row in rows}
+
+    def save_look(self, principal: str, alert_id: int, look: Look, now: int) -> bool:
+        """A position alert's newest look at its position; False for a deleted alert."""
+        who = self._who(principal)
+        with self._tx() as conn:
+            held = conn.execute(
+                select(alert.c.id).where(alert.c.id == alert_id, alert.c.principal == who)
+            ).first()
+            if held is not None:
+                _put_look(conn, who, alert_id, look, now)
+        return held is not None
 
     # ---- the log ---------------------------------------------------------------------------
     def record_fire(
@@ -907,6 +950,39 @@ class MarketStore:
         with self._tx() as conn:
             conn.execute(stmt.on_conflict_do_update(index_elements=["name"], set_={"value": at}))
 
+    def unjudged(self, principal: str) -> tuple[dict[str, int], dict[str, dict[int, int]]]:
+        """What the owner was told of alerts that could not be judged (unjudged.py): each cause's last
+        session, and the alerts of a message whose second is still owed, with since when."""
+        self._who(principal)
+        query = select(meta_table).where(meta_table.c.name.startswith(_UNJUDGED, autoescape=True))
+        days, owed = {}, {}
+        with self._read() as conn:
+            for name, value in conn.execute(query):
+                cause, _, alert_id = name.removeprefix(_UNJUDGED).partition("|")
+                if alert_id:
+                    owed.setdefault(cause, {})[int(alert_id)] = value
+                else:
+                    days[cause] = value
+        return days, owed
+
+    def set_unjudged(
+        self, principal: str, cause: str, session: int, owed: Mapping[int, int]
+    ) -> None:
+        """A cause was told in ``session``, or its second message is owed to nobody any more."""
+        self._who(principal)
+        name = f"{_UNJUDGED}{cause}"
+        stmt = sqlite_insert(meta_table).values(name=name, value=session)
+        with self._tx() as conn:
+            conn.execute(delete(meta_table).where(
+                meta_table.c.name.startswith(f"{name}|", autoescape=True)))  # fmt: skip
+            conn.execute(
+                stmt.on_conflict_do_update(index_elements=["name"], set_={"value": session})
+            )
+            for alert_id, since in owed.items():
+                conn.execute(
+                    sqlite_insert(meta_table).values(name=f"{name}|{alert_id}", value=since)
+                )
+
     # ---- upkeep ----------------------------------------------------------------------------
     def cutoff(self, now: int) -> int:
         """Events fired before this instant are forgotten at ``now``: never later than
@@ -951,7 +1027,15 @@ class MarketStore:
         return found
 
     # ---- inside ----------------------------------------------------------------------------
-    def _move(self, principal: str, alert_id: int, version: int, move: str, now: int) -> dict:
+    def _move(
+        self,
+        principal: str,
+        alert_id: int,
+        version: int,
+        move: str,
+        now: int,
+        look: Look | None = None,
+    ) -> dict:
         """A pause, resume or restart, accepted only from the status it is for, checked in the
         write transaction: an engine stop keeps the version, so a screen still showing Active
         holds a current version, and its Pause must not wipe "Fired once" for a Resume to undo
@@ -975,6 +1059,7 @@ class MarketStore:
                     status=MOVES[move][1], status_reason="", updated_at=now, version=version + 1
                 )  # fmt: skip
             )
+            _put_look(conn, who, alert_id, look, now)
         return self.alert(principal, alert_id)
 
     def _who(self, principal: str) -> str:
@@ -1083,9 +1168,9 @@ def _admit(conn, who: str, fit, new_keys: list[str]) -> None:
     and Active alerts in use as this transaction reads them."""
     if fit is None:
         return
-    keys = conn.execute(select(alert.c.instrument_key).where(
-        alert.c.principal == who, alert.c.status == "active")).scalars().all()  # fmt: skip
-    words = fit(frozenset(keys), len(keys), new_keys)
+    held = conn.execute(select(alert.c.instrument_key, alert.c.kind).where(
+        alert.c.principal == who, alert.c.status == "active")).tuples().all()  # fmt: skip
+    words = fit(chain.followed(held), len(held), new_keys)
     if words:
         raise GroupLimit(words)
 
@@ -1194,22 +1279,35 @@ def _deliveries_of(conn, who: str, ids: list[int]) -> dict[int, dict[str, dict[s
 
 
 def _state(row) -> State:
-    """A stored row as the engine's state, with an open interest alert's base when it has one
-    (a value this release cannot read is no base: the next figure sets one)."""
+    """A stored row as the engine's state, with an open interest alert's base or the strikes a chain
+    alert's last reading was of, when it has one (a value this release cannot read is none: the next
+    figure sets it)."""
     state = State(*(row[name] for name in STATE_FIELDS))
     try:
         kept = json.loads(row["base"]) if row["base"] else None
-        base = Base(int(kept[0]), int(kept[1]), int(kept[2]), str(kept[3])) if kept else None
+        held = chain.unpack(kept)
+        if held is None and kept:
+            held = Base(int(kept[0]), int(kept[1]), int(kept[2]), str(kept[3]))
     except (ValueError, TypeError, IndexError, KeyError):
-        base = None
-    return state._replace(derived=base) if base is not None else state
+        held = None
+    return state._replace(derived=held) if held is not None else state
 
 
 def _put_state(conn, who: str, alert_id: int, state: State, now: int) -> None:
-    base = state.derived if state.derived.__class__ is Base else None
+    held = state.derived
+    kept = (list(held) if held.__class__ is Base
+            else chain.pack(held) if held.__class__ is chain.Seen else None)  # fmt: skip
     values = dict(zip(STATE_FIELDS, state[:9], strict=True)) | {
-        "updated_at": now, "base": json.dumps(list(base)) if base is not None else None}  # fmt: skip
+        "updated_at": now, "base": json.dumps(kept) if kept is not None else None}  # fmt: skip
     stmt = sqlite_insert(alert_state).values(alert_id=alert_id, principal=who, **values)
+    conn.execute(stmt.on_conflict_do_update(index_elements=["alert_id"], set_=values))
+
+
+def _put_look(conn, who: str, alert_id: int, look: Look | None, now: int) -> None:
+    if look is None:
+        return
+    values = look._asdict() | {"principal": who, "updated_at": now}
+    stmt = sqlite_insert(alert_position).values(alert_id=alert_id, **values)
     conn.execute(stmt.on_conflict_do_update(index_elements=["alert_id"], set_=values))
 
 

@@ -40,12 +40,14 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from sudarshan.alerts.market import clock, groups, sessions, spec, timed, words
+from sudarshan.alerts.market import chain, clock, groups, sessions, spec, timed, words
 from sudarshan.alerts.market.api import OWNER, SERVICE, ApiError
-from sudarshan.alerts.market.book import BASE_CHANGED
+from sudarshan.alerts.market.book import BASE_CHANGED, says_why
 from sudarshan.alerts.market.engine import NOT_CHECKED, NOT_JUDGED, Reason, stop_reason
 from sudarshan.alerts.market.feedlink import FeedRefused, FeedUnreachable
-from sudarshan.alerts.market.kinds import MODULES
+from sudarshan.alerts.market.figures import IV_UNITS
+from sudarshan.alerts.market.kindbase import Waiting
+from sudarshan.alerts.market.kinds import MODULES, position
 from sudarshan.alerts.market.members import Unavailable
 from sudarshan.alerts.market.sessions import AUCTION, next_session
 from sudarshan.alerts.market.store import (
@@ -60,7 +62,8 @@ from sudarshan.alerts.market.store import (
     VersionConflict,
     own_params,
 )
-from sudarshan.alerts.messages import clean, quantity
+from sudarshan.alerts.messages import clean, instrument, quantity
+from sudarshan.alerts.resync import BookUnavailable
 from sudarshan.autologin.schedule import IST
 
 log = logging.getLogger("sudarshan.alerts.market")
@@ -74,6 +77,9 @@ SINCE, SINCE_MAX = 200, 200
 #: not saved (503) before the bridge's 6 s end, and a change the page was told failed never
 #: lands (review M1).
 CHANGE_WAIT_S = 4.5
+#: The books are read for at most this long as an alert is set on a position, before its claim: the
+#: bridge waits for both.
+LOOK_WAIT_S = 4.0
 #: List alerts ask their lists again at most this often (the one-minute check inside a session).
 GROUP_CHECK_MS = 60_000
 ACTIONS = ("edit", "pause", "resume", "restart")
@@ -81,7 +87,7 @@ ACTIONS = ("edit", "pause", "resume", "restart")
 GROUP_DRAFT = ("ref", "name", "kind", "params", "frequency", "candle", "candle_min", "cooldown_s",
                "ends", "note", "delivery", "digest_min")  # fmt: skip
 #: A group's condition is validated once on a stand-in instrument (each member is checked on its own):
-#: a share, or for open interest a contract, which is all that has any.
+#: a share, or for open interest a contract, which is all that has any, and for IV and delta an option.
 STAND_IN = {
     "instrument_key": "NSE_EQ|LIST",
     "symbol": "LIST",
@@ -93,6 +99,8 @@ STAND_IN_CONTRACT = STAND_IN | {
     "symbol": "LISTFUT",
     "exchange": "NFO",
 }
+STAND_IN_OPTION = STAND_IN_CONTRACT | {"symbol": "LISTCE"}
+STAND_INS = {"oi": STAND_IN_CONTRACT, "iv": STAND_IN_OPTION, "greek": STAND_IN_OPTION}
 GROUP_NAME_MAX = 40
 #: What the service takes from a draft; the bridge adds the key, tick size and expiry.
 DRAFT = (
@@ -104,17 +112,22 @@ ORDER = (
     clock.OK, clock.CLOSING_AUCTION, clock.FEED_DOWN, clock.NOT_OPEN_YET,
     clock.CLOSED_BY_EXCHANGE, clock.OUTSIDE_HOURS, clock.CLOSED_TODAY,
 )  # fmt: skip
+#: The engine's line while the market is open and some alerts there cannot be judged.
+PARTLY = "partly"
 #: The sessions the engine's line follows while no alert is Active.
 MAIN = ("NSE_EQ", "NSE_FO", "NSE_INDEX")
 #: What a pushed card carries: enough to apply a change, or to know the page must be read again.
 BRIEF = ("id", "version", "status", "status_reason", "check", "fired_today")
 #: Notes worth a line on the card; one that waits for the feed comes from the Book while it lasts.
-NOTED = frozenset({NOT_CHECKED, NOT_JUDGED, BASE_CHANGED})
+NOTED = frozenset({NOT_CHECKED, NOT_JUDGED, BASE_CHANGED, chain.NO_CLOSE})
 WORDS = {
     "starting": "Market alerts are starting. Try again in a moment.",
     "stopping": "The alert service is stopping. Try again in a minute.",
     "instruments": "Alerts can follow at most {n} instruments at once. Delete alerts on an "
     "instrument you no longer need, or add this alert to an instrument that already has one.",
+    "chain_instruments": f"This alert follows {chain.LEGS + 1} instruments: {{name}} and the "
+    f"{chain.LEGS} options nearest its money. Alerts can follow at most {{n}} at once, and {{used}} are "
+    "in use. Delete alerts you no longer need, then try again.",
     "active": "You can keep at most {n} alerts Active at once. Pause or delete one you no longer "
     "need.",
     "feed_full": "The price feed cannot take another instrument right now. Delete an alert on an "
@@ -135,6 +148,21 @@ WORDS = {
     "group_member": "This alert is part of the list alert {name}. Change it from the list alert's "
     "card.",
     "time_list": "A time alert is set on one instrument, not on a list.",
+    "position_none": "You hold no {name} in {product} now. An alert on a profit or a loss is set on "
+    "an open position.",
+    "position_holdings": "This is a sale from your holdings, not a position, so it has no profit or "
+    "loss of its own to watch.",
+    "position_later": "Your positions do not show your last order yet, so this was not saved. Try "
+    "again in a few seconds.",
+    "position_unread": "Your positions could not be read just now, so this was not saved. Try again "
+    "in a minute.",
+    "position_orders": "Order alerts are switched off on the server, so a close of the position would "
+    "not be heard. Switch them on, then set this alert.",
+    "position_average": "No average price came with this position, so its profit or loss cannot be "
+    "followed yet. Try again in a minute.",
+    "position_sandbox": "This alert is on a sandbox position. Switch the app to Analyze mode, then "
+    "try again.",
+    "position_live": "This alert is on a Live position. Switch the app to Live mode, then try again.",
 }
 #: The kinds, besides a time alert, whose card is pushed when its waiting line moves on.
 FOLLOWED = frozenset({"volume", *MODULES})
@@ -166,8 +194,9 @@ class OwnerDesk:
     def health(self) -> dict[str, Any]:
         rt = self.rt
         return {"service": SERVICE, "market_alerts": "on", "market_state": rt.state,
-                "alerts_active": len(rt.book.alerts()), "instruments": len(rt.book.modes()),
-                "feed_iv_unit": rt.config.iv_unit or "not set"}  # fmt: skip
+                "alerts_active": len(rt.book.alerts()), "instruments": len(self._followed()),
+                "feed_iv_unit": rt.config.iv_unit or "not set",
+                "chain_unjudged_minutes": rt.chains.unjudged_minutes()}  # fmt: skip
 
     async def call(self, op: str, message: Mapping[str, Any]) -> Any:
         return await getattr(self, f"_{op}")(message)
@@ -279,9 +308,10 @@ class OwnerDesk:
         if group is None or group["status"] == "stopped":
             return None
         held: dict[str, set[int]] = {}
-        for row in alerts:
-            if row["status"] == "active":
-                held.setdefault(row["instrument_key"], set()).add(row["id"])
+        active = [row for row in alerts if row["status"] == "active"]
+        for row in active:
+            held.setdefault(row["instrument_key"], set()).add(row["id"])
+        besides = len(chain.followed((r["instrument_key"], r["kind"]) for r in active)) - len(held)
         have = {m["instrument_key"] for m in members}
         made, why = _made(group, [row for row in answer.rows if row.instrument_key not in have], now)
         rows = [r for r in answer.rows if r.instrument_key in have or r.instrument_key in made]
@@ -289,7 +319,7 @@ class OwnerDesk:
                            for m in members], held, name=group["name"],
                            active=group["status"] == "active", max_instruments=config.max_instruments,
                            max_active=config.max_active, left_out=answer.left_out, why=why,
-                           list_key=(group["list_key"], answer.list_key))  # fmt: skip
+                           list_key=(group["list_key"], answer.list_key), besides=besides)  # fmt: skip
         if plan.action == "stop":
             await self._write(rt.store.stop_group, OWNER, group_id, plan.note, now)
             for row in await self._write(rt.store.group_members, OWNER, group_id):
@@ -367,7 +397,7 @@ class OwnerDesk:
         if refusal:
             raise ApiError(400, "invalid", refusal, "ref")
         now = rt.now_ms()
-        fields = _group_fields(draft, now)
+        fields = _group_fields(draft, now, iv_unit=config.iv_unit)
         answer = await self._list_of(ref)
         made, why = _made(fields, answer.rows, now)
         built = list(made.values())
@@ -375,7 +405,7 @@ class OwnerDesk:
             raise ApiError(400, "invalid", groups.nothing_words(why), "ref")
         keys = [m["instrument_key"] for m in built]
         held = rt.book.alerts()  # the same numbers the transaction reads, said before any claim
-        early = groups.check(keys, {a.key for a in held}, len(held), config.max_instruments,
+        early = groups.check(keys, self._followed(), len(held), config.max_instruments,
                              config.max_active)  # fmt: skip
         if not early.ok:
             raise ApiError(409, "limit", early.words)
@@ -415,7 +445,7 @@ class OwnerDesk:
         if group is None:
             raise ApiError(404, "gone", str(NotFound()))
         draft = _group_draft(message.get("group"))
-        fields = _group_fields(draft, now, group)
+        fields = _group_fields(draft, now, group, iv_unit=self.rt.config.iv_unit)
         if (
             group["status"] == "active"
             and fields["ends_at"] is not None
@@ -475,7 +505,7 @@ class OwnerDesk:
                     waking = [spec.Alert.of(m | {"status": "active"}) for m in await self._write(
                         rt.store.group_members, OWNER, gid) if m["status"] == "paused"]  # fmt: skip
                     held = rt.book.alerts()
-                    early = groups.check([a.key for a in waking], {a.key for a in held}, len(held),
+                    early = groups.check([a.key for a in waking], self._followed(), len(held),
                                          config.max_instruments, config.max_active, "changed")  # fmt: skip
                     if not early.ok:
                         raise ApiError(409, "limit", early.words)
@@ -625,6 +655,7 @@ class OwnerDesk:
         fields = _draft(message.get("alert"))
         now = rt.now_ms()
         checked = self._expiry_check(_checked(fields, now, self.rt.config.iv_unit))
+        look = await self._look(checked)
         deadline = asyncio.get_running_loop().time() + CHANGE_WAIT_S
         async with self._turn(deadline):
             probe = _probe(checked, 0, "active")
@@ -632,10 +663,10 @@ class OwnerDesk:
             async with self._claims(deadline):
                 try:
                     await self._claim(probe, deadline)
-                    row = await self._write(rt.store.create, OWNER, checked, now)
+                    row = await self._write(rt.store.create, OWNER, checked, now, look=look)
                 finally:
                     rt.wake_claims()  # a claim made for a refused change goes at once
-                rt.owner_put(row)
+                rt.owner_put(row, look=look)
         log.info("market alert %d set by the owner", row["id"])
         return self._pushed(self._view(row, now), now)
 
@@ -646,6 +677,7 @@ class OwnerDesk:
         if action not in ACTIONS:
             raise ApiError(400, "invalid", WORDS["action"], "action")
         now = rt.now_ms()
+        look = await self._look_again(alert_id, action, message.get("alert"), now)
         deadline = asyncio.get_running_loop().time() + CHANGE_WAIT_S
         async with self._turn(deadline):
             current = await self._write(rt.store.alert, OWNER, alert_id)
@@ -654,9 +686,9 @@ class OwnerDesk:
             await self._not_a_member(current)
             if action == "edit":
                 row = await self._edit(current, version, _draft(message.get("alert")), now,
-                                       deadline)  # fmt: skip
+                                       deadline, look)  # fmt: skip
             else:
-                row = await self._move(current, version, action, now, deadline)
+                row = await self._move(current, version, action, now, deadline, look)
         log.info("market alert %d: %s by the owner", alert_id, action)
         return self._pushed(self._view(row, now), now)
 
@@ -670,10 +702,73 @@ class OwnerDesk:
         name = group["name"] if group else "it belongs to"
         raise ApiError(409, "group_member", WORDS["group_member"].format(name=name))
 
+    # ---- an alert on a position (M10.2, D9) ---------------------------------------------------
+    async def _look(self, checked: dict, current: Mapping[str, Any] | None = None,
+                    going: bool = True):  # fmt: skip
+        """An alert on a position is set on the position held now: whose book it is in goes into its
+        params, and what is held is the answer (held.Look), saved with it. It stays on the position it
+        has while it is Active, whatever else is edited, and while it is not judged; a Paused or
+        Stopped one that goes again is set on what is held then. None: no position, or the one it has.
+        Whatever cannot be told is refused in words, and nothing is saved."""
+        if checked["kind"] != position.NAME:
+            return None
+        params, kept = checked["params"], None
+        if current is not None and current["kind"] == position.NAME:
+            if (current["instrument_key"], current["params"]["product"]) == (
+                checked["instrument_key"], params["product"]):  # fmt: skip
+                kept = params["book"] = current["params"]["book"]
+                if current["status"] == "active" or not going:
+                    return None
+        name = instrument(checked["symbol"], _day(self.rt.now_ms()))
+        try:
+            async with asyncio.timeout(LOOK_WAIT_S):
+                found = await self.rt.positions.look_now(checked["exchange"], checked["symbol"],
+                                                         params["product"])  # fmt: skip
+        except (BookUnavailable, TimeoutError) as exc:
+            log.info("the positions could not be read for an alert: %s", exc)
+            raise ApiError(503, "refused", WORDS["position_unread"]) from None
+        if found.why == position.ORDERS_OFF:
+            raise ApiError(409, "refused", WORDS["position_orders"])
+        if kept is not None and found.book != kept:
+            raise ApiError(409, "refused", WORDS[f"position_{kept}"])
+        if found.why == position.MISSING:
+            words_ = WORDS["position_none"].format(name=name, product=params["product"])
+            raise ApiError(400, "invalid", words_, "product")
+        if found.why is not None:
+            raise ApiError(409, "refused", WORDS["position_later"])
+        if params["product"] == "CNC" and found.look.quantity < 0:
+            raise ApiError(400, "invalid", WORDS["position_holdings"], "product")
+        if found.row.average <= 0:
+            raise ApiError(409, "refused", WORDS["position_average"])
+        params["book"] = found.book
+        return found.look
+
+    async def _look_again(self, alert_id: int, action: str, draft, now: int):
+        """The same for a change of an alert, before its turn: (whose book, the look or None)."""
+        wanted = draft.get("kind") if action == "edit" and isinstance(draft, Mapping) else None
+        current = await self._write(self.rt.store.alert, OWNER, alert_id)
+        if current is None or action == "pause" or position.NAME not in (current["kind"], wanted):
+            return None
+        going = action in ("resume", "restart")
+        checked = dict(current, params=dict(current["params"]))
+        if action == "edit":
+            checked = _checked(_draft(draft), now, self.rt.config.iv_unit)
+            if checked["kind"] == position.NAME == current["kind"]:
+                kept = checked["params"] | {"book": current["params"]["book"]}
+                going = current["status"] == "stopped" and spec.changes_condition(
+                    current, checked | {"params": kept})  # fmt: skip
+        elif current["status"] != MOVES[action][0]:
+            return None  # the store says why it cannot
+        look = await self._look(checked, current, going)
+        return checked["params"].get("book"), look
+
     async def _edit(self, current: dict, version: int, fields: dict, now: int,
-                    deadline: float) -> dict:  # fmt: skip
+                    deadline: float, looked=None) -> dict:  # fmt: skip
         rt = self.rt
         checked = self._expiry_check(_checked(fields, now, self.rt.config.iv_unit))
+        book, look = looked or (None, None)
+        if checked["kind"] == position.NAME:
+            checked["params"]["book"] = book
         if "ends" not in fields:  # an edit that does not name the end keeps it
             checked["ends_at"] = current["ends_at"]
         changed = spec.changes_condition(current, checked)
@@ -687,16 +782,17 @@ class OwnerDesk:
                 if status == "active":
                     await self._claim(probe, deadline)
                 row = await self._write(rt.store.update, OWNER, current["id"], version, checked,
-                                        now, reset_state=changed)  # fmt: skip
+                                        now, reset_state=changed, look=look)  # fmt: skip
             finally:
                 rt.wake_claims()
-            rt.owner_put(row, reset=changed)
+            rt.owner_put(row, reset=changed, look=look)
         return row
 
     async def _move(self, current: dict, version: int, action: str, now: int,
-                    deadline: float) -> dict:  # fmt: skip
+                    deadline: float, looked=None) -> dict:  # fmt: skip
         rt = self.rt
         resumes = action in ("resume", "restart")
+        look = {"look": looked[1]} if looked is not None and looked[1] is not None else {}
         async with self._claims(deadline):
             try:
                 if resumes and current["status"] == MOVES[action][0]:
@@ -705,10 +801,10 @@ class OwnerDesk:
                         self._admit(probe, current["id"])
                         await self._claim(probe, deadline)
                 row = await self._write(getattr(rt.store, action), OWNER, current["id"], version,
-                                        now)  # fmt: skip
+                                        now, **look)  # fmt: skip
             finally:
                 rt.wake_claims()
-            rt.owner_put(row, resume=resumes)
+            rt.owner_put(row, resume=resumes, **look)
         return row
 
     async def _delete(self, message) -> dict[str, bool]:
@@ -887,7 +983,8 @@ class OwnerDesk:
 
     # ---- the page's lines ----------------------------------------------------------------
     def engine_line(self, now: int) -> dict[str, Any]:
-        """The line under "Alerts": the best of the lines of the sessions with Active alerts."""
+        """The line under "Alerts": the best of the lines of the sessions with Active alerts. While one
+        of them is open it counts the alerts there that cannot be judged now."""
         rt = self.rt
         if rt.state == "starting":
             return _line("starting", words.STARTING)
@@ -901,7 +998,15 @@ class OwnerDesk:
             self.line(cls, now, printed=all(rt.book.printed(a.key, market.today) for a in held))
             for cls, held in classes.items()
         ] or [self.line(segment, now) for segment in MAIN]
-        return min(lines, key=lambda line: ORDER.index(line["code"]))
+        best = min(lines, key=lambda line: ORDER.index(line["code"]))
+        if best["code"] != clock.OK:
+            return best
+        held = [alert for alert in rt.book.alerts() if rt.session_open(alert, now)]
+        waiting = sum(alert.cond.mode != spec.TIME and rt.why_not(alert, now) is not None
+                      for alert in held)  # fmt: skip
+        if not waiting:
+            return best
+        return _line(PARTLY, words.watching(len(held) - waiting, waiting), True)
 
     def line(self, cls: str, now: int, *, quotes: bool = False, printed: bool = False) -> dict:
         """One session's line: 'Watching · Real-time', 'Market closed · checks from Mon 09:15',
@@ -928,22 +1033,16 @@ class OwnerDesk:
             return self._time_check(alert, now)
         rt = self.rt
         cas = alert.key in rt.market.auction
-        quotes = alert.cond.source in ("bid", "ask")
+        quotes = alert.cond.source in ("bid", "ask")  # a line of their own in a closing auction
         printed = cas and rt.book.printed(alert.key, rt.market.today)
         line = self.line(alert.segment + AUCTION if cas else alert.segment, now, quotes=quotes,
                          printed=printed)  # fmt: skip
         if line["code"] != clock.OK:
             return line
-        waiting = rt.book.waiting(alert.id)
-        if waiting is not None:
-            return _line("waiting", words.note_words(rt.book.waiting_reason(alert.id, now)), True)
-        unread = rt.book.unread(alert, rt.market)
-        if unread is not None:  # its candles are being read (warmup.py)
-            return _line("waiting", words.note_words(Reason(unread, None)), True)
-        if rt.no_prices(alert.key, now):  # design 2.3, review M7
-            return _line("waiting", words.NO_PRICES, True)
-        if quotes and (rt.last_frame(alert.key) or {}).get(alert.cond.source) is None:
-            return _line("waiting", words.quote_waiting(alert.cond.source), True)  # A7.i
+        if (reason := rt.why_not(alert, now)) is not None:
+            return _line("waiting", words.note_words(reason), True)
+        if (standing := rt.book.standing(alert)) is not None:
+            return _line("note", standing, True)
         noted = rt.note_of(alert.id)
         if noted is not None and noted[0].code in NOTED and _day(noted[1]) == _day(now):
             return _line("note", words.note_words(noted[0]), True)
@@ -1047,7 +1146,7 @@ class OwnerDesk:
 
     def _limits(self) -> dict[str, int]:
         rt = self.rt
-        return {"instruments": rt.config.max_instruments, "instruments_used": len(rt.book.modes()),
+        return {"instruments": rt.config.max_instruments, "instruments_used": len(self._followed()),
                 "active": rt.config.max_active, "active_used": len(rt.book.alerts())}  # fmt: skip
 
     def _admit(self, after: spec.Alert, before: int | None) -> None:
@@ -1058,11 +1157,19 @@ class OwnerDesk:
         active = {alert.id: alert for alert in rt.book.alerts()}
         if before not in active and len(active) + 1 > config.max_active:
             raise ApiError(409, "limit", WORDS["active"].format(n=quantity(config.max_active)))
-        if after.key not in rt.book.modes():
-            keys = {alert.key for alert in active.values() if alert.id != before} | {after.key}
-            if len(keys) > config.max_instruments:
-                n = quantity(config.max_instruments)
-                raise ApiError(409, "limit", WORDS["instruments"].format(n=n))
+        held = [(alert.key, alert.kind) for alert in active.values() if alert.id != before]
+        keys = chain.followed([*held, (after.key, after.kind)])
+        if len(keys) > config.max_instruments and not keys <= self._followed():
+            n = quantity(config.max_instruments)
+            if after.kind in chain.KINDS:
+                used = quantity(len(chain.followed(held)))
+                words_ = WORDS["chain_instruments"].format(name=after.symbol, n=n, used=used)
+                raise ApiError(409, "limit", words_)
+            raise ApiError(409, "limit", WORDS["instruments"].format(n=n))
+
+    def _followed(self) -> frozenset[str]:
+        """The instruments the Active alerts follow (chain.followed)."""
+        return chain.followed((alert.key, alert.kind) for alert in self.rt.book.alerts())
 
     @contextlib.asynccontextmanager
     async def _turn(self, deadline: float):
@@ -1169,13 +1276,14 @@ def _group_brief(group: Mapping[str, Any]) -> dict[str, Any]:
 
 def _member(group: Mapping[str, Any], row, now: int) -> dict[str, Any]:
     """One list member as the alert the group makes of it: the group's condition on the row's
-    instrument (spec.check, so a row the alerts cannot follow raises SpecError)."""
+    instrument (spec.check, so a row the alerts cannot follow raises SpecError). Whether the unit of
+    IV is set was asked of the group as it was made; it is not why a row is left out."""
     made = spec.check({
         "instrument_key": row.instrument_key, "symbol": row.symbol, "exchange": row.exchange,
         "tick_size": row.tick_size, "expiry": row.expiry, "kind": group["kind"],
         "params": group["params"], "frequency": group["frequency"],
         "candle_min": group["candle_min"], "cooldown_s": group["cooldown_s"],
-        "note": group["note"]}, now)  # fmt: skip
+        "note": group["note"]}, now, iv_unit=IV_UNITS[0])  # fmt: skip
     return made | {"ends_at": group["ends_at"]}
 
 
@@ -1191,12 +1299,12 @@ def _made(group: Mapping[str, Any], rows, now: int) -> tuple[dict[str, dict], li
         try:
             made[key] = _member(group, row, now)
         except spec.SpecError:
-            why[key] = groups.why_left(group["kind"], key)
+            why[key] = groups.why_left(group["kind"], key, row.symbol)
     return made, list(why.values())
 
 
 def _stand_in(kind: str) -> dict[str, str]:
-    return STAND_IN_CONTRACT if kind == "oi" else STAND_IN
+    return STAND_INS.get(kind, STAND_IN)
 
 
 def _shape(fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -1213,7 +1321,10 @@ def _group_draft(value) -> dict[str, Any]:
 
 
 def _group_fields(
-    draft: Mapping[str, Any], now: int, base: Mapping[str, Any] | None = None
+    draft: Mapping[str, Any],
+    now: int,
+    base: Mapping[str, Any] | None = None,
+    iv_unit: str | None = None,
 ) -> dict:
     """A list alert's shared fields as the store keeps them, the condition checked once on a
     stand-in instrument. An edit (``base`` is the group now) keeps its kind, and what the page did
@@ -1234,7 +1345,7 @@ def _group_fields(
             or not 1 <= digest <= 60:  # fmt: skip
         raise ApiError(400, "invalid", WORDS["delivery"], "delivery")
     shared = {k: v for k, v in draft.items() if k not in ("ref", "name", "delivery", "digest_min")}
-    checked = _checked({**shared, **_stand_in(kind), "kind": kind}, now)
+    checked = _checked({**shared, **_stand_in(kind), "kind": kind}, now, iv_unit)
     checked["params"] = {k: v for k, v in checked["params"].items() if k not in MEMBER_PARAMS}
     if base is not None and "ends" not in draft:
         checked["ends_at"] = base["ends_at"]

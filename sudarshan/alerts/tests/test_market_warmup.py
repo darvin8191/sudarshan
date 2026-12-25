@@ -283,9 +283,12 @@ def test_with_the_history_unreadable_the_card_waits_and_nothing_fires(
     asyncio.run(scenario())
 
 
-def test_the_page_sets_one_and_its_card_follows_the_read(alerts, quick, jumps):
+def test_the_page_sets_one_and_its_card_follows_the_read(alerts, quick, jumps, monkeypatch):
     """Through the desk, as the API calls it: refused in words, saved with its defaults, waiting
     while its candles are read, and pushed to the open apps the moment they are."""
+    # The read is woken by the test, once the feed's health is heard at the new time: one that came
+    # before it pushed the card as "the price feed is not answering".
+    monkeypatch.setattr(runtime, "DAILY_CHECK_S", 60.0)
 
     async def scenario():
         clock = Clock(ist(2026, 12, 8, 10, 0, 20))  # inside the minute that is waited out
@@ -306,8 +309,10 @@ def test_the_page_sets_one_and_its_card_follows_the_read(alerts, quick, jumps):
             assert (card["frequency"], card["candle_min"]) == ("at_close", 15)
             waiting = {"code": "waiting", "line": "Waiting for enough candles", "real_time": True}
             assert card["check"] == waiting
+            await wait_until(lambda: not rt._daily_wake.is_set())  # the pass its save woke is over
             # 10:01:01: the 09:45 candle is whole in the history
             await moved(rt, feed, clock, ist(2026, 12, 8, 10, 1, 1))
+            rt._daily_wake.set()
             await wait_until(lambda: rt.book.past.read(SBIN, 15) is not None)
 
             def told():
