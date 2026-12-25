@@ -391,7 +391,8 @@ class Engine:
                 if self._once(w, "sent", SENT_AGAIN_S):
                     self.tell(told.exit_sent(claim.leg, claim.level, claim.price, claim.quantity,
                                              self._gapped(w, claim),
-                                             claim.held - claim.quantity))  # fmt: skip
+                                             claim.held - claim.quantity,
+                                             str(answer.get("resting") or "")))  # fmt: skip
             else:
                 self._say(w, "The exit is not confirmed. Check Orders.")
                 self.tell(told.unconfirmed(claim.leg, claim.level, claim.price))
@@ -421,7 +422,7 @@ class Engine:
         self._save(w)
 
     def _try_later(self, w: Watched, claim: Claim, out: str, said: str, resting: str = "") -> None:
-        """Nothing was closed: no new try before the ladder's next step, and he is told."""
+        """Nothing was closed: no new try before the ladder's next step, and the owner is told."""
         w.try_at = self.mono() + RETRY_S[min(w.tries, len(RETRY_S) - 1)]
         w.tries += 1
         self._tell_refused(w, claim, out, said, resting)
@@ -945,7 +946,7 @@ class Engine:
             await self._save(w)
         except StoreError as exc:
             if w.record is changed and changed.claim is None:
-                w.record = r  # what he is told is what is watched: the levels before the change
+                w.record = r  # what the owner is told is what is watched: the old levels
             raise Refused("unavailable", str(exc)) from exc
         return self.shown(w)
 

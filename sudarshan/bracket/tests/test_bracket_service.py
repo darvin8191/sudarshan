@@ -297,7 +297,7 @@ def test_w4_openalgo_gone_is_said_and_an_exit_is_tried_again(tmp_path, monkeypat
             await ring.openalgo.close()
             await until(lambda: ring.service.engine.openalgo_misses >= 2)
             shown = (await ring.state())["watches"][0]["status"]
-            assert shown["code"] == "openalgo" and "set a stop order at Upstox" in shown["do"]
+            assert shown["code"] == "openalgo" and "stop order in the Upstox app" in shown["do"]
             await ring.feed.price(KEY, 89)
             await until(lambda: any("exit NOT sent" in text for text in ring.told))
             port = int(ring.openalgo.url.rsplit(":", 1)[1])

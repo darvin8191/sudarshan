@@ -348,7 +348,7 @@ def test_l7_the_owners_own_order_is_the_exit_and_he_is_told_once(world):
         await w.pass_time(60)
         assert len(w.told) == 1 and "your own order closes this one" in w.told[0]
         assert w.one["state"] == c.WATCHING
-        w.books.outcomes = []  # he cancelled it: the server closes the position
+        w.books.outcomes = []  # cancelled by the owner: the server closes the position
         await w.pass_time(6)
         assert w.books.held == 0
 
@@ -380,7 +380,20 @@ def test_l8_a_refusal_lets_the_claim_go_and_tries_again_slower_each_time(world):
     run(case())
 
 
-def test_l6_a_refusal_beside_his_own_resting_order_says_to_cancel_that_one(world):
+def test_l6_the_message_of_an_exit_says_to_cancel_the_own_order_left_behind(world):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        w.books.outcomes = [{"outcome": c.SENT, "quantity": 65,
+                             "resting": "Your SELL stop for 65 is still working."}]  # fmt: skip
+        await w.tick(87.0)
+        assert "Your SELL stop for 65 is still working. Cancel it once" in w.told[0]
+        assert "could open a new position" in w.told[0]
+
+    run(case())
+
+
+def test_l6_a_refusal_beside_an_own_resting_order_says_to_cancel_that_one(world):
     async def case():
         w = world()
         await w.watch(stop=88)
@@ -437,7 +450,7 @@ def test_l9_an_exit_without_an_answer_is_told_while_it_is_waited_for(world):
         assert w.told == []
         await w.pass_time(30)
         assert len(w.told) == 1 and "no answer to the exit yet" in w.told[0]
-        assert "Check Orders now" in w.told[0] and w.one["state"] == c.EXITING
+        assert "both could fill" in w.told[0] and w.one["state"] == c.EXITING
         w.books.exit_gate.set()
         await w.settle()
         assert len(w.books.exits) == 1 and "Exit sent" in w.told[1]

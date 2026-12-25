@@ -71,23 +71,26 @@ class LocalHttp:
     async def _serve(self, reader: Any, writer: Any) -> None:
         self.busy.add(asyncio.current_task())
         asyncio.current_task().add_done_callback(self.busy.discard)
-        with contextlib.suppress(ConnectionError, asyncio.IncompleteReadError):
-            head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1").split("\r\n")
-            method, path, _ = head[0].split(" ")
-            headers = {
-                k.lower(): v.strip() for k, _, v in (line.partition(":") for line in head[1:])
-            }
-            body = await reader.readexactly(int(headers.get("content-length") or 0))
-            found = await self.answer(method, path, headers, body)
-            if found is not None:
-                status, said = found
-                data = said if isinstance(said, bytes) else json.dumps(said).encode()
-                writer.write(f"HTTP/1.1 {status} X\r\nContent-Length: {len(data)}\r\n"
-                             "Connection: close\r\n\r\n".encode() + data)  # fmt: skip
-                await writer.drain()
-        writer.close()
-        with contextlib.suppress(ConnectionError):
-            await writer.wait_closed()
+        try:
+            await self._one(reader, writer)
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            writer.close()  # also when the test drops a request that is still being answered
+
+    async def _one(self, reader: Any, writer: Any) -> None:
+        head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1").split("\r\n")
+        method, path, _ = head[0].split(" ")
+        headers = {k.lower(): v.strip() for k, _, v in (line.partition(":") for line in head[1:])}
+        body = await reader.readexactly(int(headers.get("content-length") or 0))
+        found = await self.answer(method, path, headers, body)
+        if found is None:
+            return
+        status, said = found
+        data = said if isinstance(said, bytes) else json.dumps(said).encode()
+        writer.write(f"HTTP/1.1 {status} X\r\nContent-Length: {len(data)}\r\n"
+                     "Connection: close\r\n\r\n".encode() + data)  # fmt: skip
+        await writer.drain()
 
     async def close(self) -> None:
         """A request still being answered is dropped, as when the program behind it dies."""
@@ -95,6 +98,7 @@ class LocalHttp:
         for task in list(self.busy):
             task.cancel()
         await asyncio.gather(*self.busy, return_exceptions=True)
+        await self.server.wait_closed()
 
 
 class FakeFeed:

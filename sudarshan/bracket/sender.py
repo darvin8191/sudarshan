@@ -488,7 +488,8 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
         named = surface_exits.order_ids(answer)
         logger.info(f"Server watch: exit sent for {symbol} ({side} {sent['quantity']})")
         return _answer(c.SENT, quantity=sent["quantity"], held=abs(seen.get("held") or 0),
-                       orders=len(named), logged_in=True)  # fmt: skip
+                       orders=len(named), resting=seen.get("resting") or "",
+                       logged_in=True)  # fmt: skip
     if surface_exits.held(response, status):
         why = str(response.get("why") or "")
         outcome = _HELD_OUTCOMES.get(why, c.BUSY)
@@ -504,7 +505,7 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
     if surface_exits.refused(answer):
         if status in (401, 403) and not owner.fresh():
             return _answer(c.LOGIN, logged_in=False)
-        # The owner's own order resting beside it is a common cause: he is told which one.
+        # The owner's own order resting beside it is a common cause: the answer names it.
         return _answer(c.REFUSED, message=said, resting=seen.get("resting") or "")
     return _answer(c.UNCONFIRMED)
 

@@ -22,6 +22,10 @@ INSTEAD = (
     "Until then set a stop order at Upstox (Stop on the position), or close the position from the "
     "Upstox app if you need to."
 )
+#: The same while SUDARSHAN itself cannot place an order: only Upstox's own app can.
+IN_UPSTOX = (
+    "Until then set a stop order in the Upstox app, or close the position there if you need to."
+)
 #: How a refusal that will be tried again says to close by hand: a market order is seen in the
 #: books and nothing more is sent; a limit order left waiting is not, and both would fill
 #: (sudarshan/books/exit_guard.CLOSE_BY_HAND says the same for the other surfaces).
@@ -166,12 +170,12 @@ def status(code: str, **facts: Any) -> tuple[str, str]:
         "openalgo": (
             "The server sees the price but could not send an exit: SUDARSHAN's main app is not "
             "answering.",
-            "It is tried again by itself. " + INSTEAD,
+            "It is tried again by itself. " + IN_UPSTOX,
         ),
         "login": (
             "The server sees the price but could not send an exit: SUDARSHAN is not logged in to "
             "Upstox.",
-            "Log in to Upstox in SUDARSHAN. " + INSTEAD,
+            "Log in to Upstox in SUDARSHAN. " + IN_UPSTOX,
         ),
         "off": (
             "The server is not watching this position: the server watch is switched off for it.",
@@ -194,8 +198,11 @@ class Told:
         return f"{lead}{TITLE}: {what}\n{self.name} ({self.r.product})"
 
     def exit_sent(
-        self, leg: str, level: float, price: float, qty: int, gapped: bool, rest: int = 0
-    ) -> str:
+        self, leg: str, level: float, price: float, qty: int, gapped: bool, rest: int = 0,
+        resting: str = "",
+    ) -> str:  # fmt: skip
+        """``rest``: how many go with the next part. ``resting``: the owner's own closing orders
+        that stay behind; one that fills with nothing held opens a new position."""
         where = "in the sandbox" if self.r.book == c.SANDBOX else "at market"
         far = " The price had already jumped past it." if gapped else ""
         more = f" The other {quantity(rest)} go when it fills." if rest > 0 else ""
@@ -203,7 +210,9 @@ class Told:
             f"{self._head(f'{level_name(leg)} reached')}\nPrice {money(price)}, "
             f"{level_name(leg)} {money(level)}.{far} Exit sent: {verb(self.r.side)} "
             f"{quantity(qty)} {where}.{more} Check Orders for its fill."
-        )
+            + (f" {clean(resting, 300)} Cancel it once this exit has filled: left there it could "
+               "open a new position." if resting else "")
+        )  # fmt: skip
 
     def _due(self, leg: str, level: float, price: float) -> str:
         return f"Price {money(price)}, {level_name(leg)} {money(level)}."
@@ -223,8 +232,17 @@ class Told:
         )
 
     def cannot_send(self, leg: str, level: float, price: float, code: str) -> str:
-        text, do = status(code)
-        return f"{self._head('exit NOT sent')}\n{self._due(leg, level, price)} {text} {do}"
+        """The level is reached now, so the way out comes first, not a stop order."""
+        past = f"if the price is still past the {level_name(leg)}"
+        then = {
+            "login": f"Log in, and the server sends the exit {past}.",
+            "openalgo": f"The server tries again by itself, {past}.",
+            "off": "The server does not send it.",
+        }[code]
+        return (
+            f"{self._head('exit NOT sent')}\n{self._due(leg, level, price)} {status(code)[0]} "
+            f"The position is still open. {then} {BY_HAND}"
+        )
 
     def unconfirmed(self, leg: str, level: float, price: float) -> str:
         return (
@@ -236,9 +254,9 @@ class Told:
     def no_answer_yet(self, leg: str, level: float, price: float) -> str:
         return (
             f"{self._head('no answer to the exit yet')}\n{self._due(leg, level, price)} The exit "
-            "was asked for, but SUDARSHAN's main app has not answered. The server waits for it and "
-            "sends nothing more meanwhile. Check Orders now, and close the position in the Upstox "
-            "app if no exit is there."
+            "was asked for, but SUDARSHAN's main app has not answered yet. The server waits for it "
+            "and sends nothing more meanwhile. Check your orders in the Upstox app before you close "
+            "anything by hand: the exit may still go, and both could fill."
         )
 
     def own_order(self, leg: str, level: float, price: float, said: str) -> str:
@@ -317,8 +335,9 @@ def ended(record: Any, code: str, **facts: Any) -> str:
         )
     if code == c.DELIVERED:
         return (
-            "The market has closed. From tomorrow these shares are in Holdings, where Protect "
-            "keeps a stop at Upstox."
+            "The market has closed, and the server watches shares bought for delivery only on the "
+            "day they are bought. From tomorrow they are in Holdings: set Protect there, which "
+            "keeps a sell order at Upstox."
         )
     if code == c.OFF:
         return (
