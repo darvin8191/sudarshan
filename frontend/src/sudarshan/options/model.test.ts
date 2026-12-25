@@ -132,7 +132,8 @@ describe('the chain model', () => {
     expect(leg?.ltp).toBeNull()
     expect(leg?.greeks).toBeNull()
     expect(model.expectedMove).toBeNull()
-    expect(model.forwardFrom).toBe('spot')
+    // The strikes beside the money agree, so they stand in for its pair (OpenAlgo's rule).
+    expect(model.forwardFrom).toBe('parity')
   })
 
   it('has no spot, forward, walls or at-the-money strike when nobody sent a price', () => {
