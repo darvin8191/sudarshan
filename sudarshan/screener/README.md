@@ -391,7 +391,13 @@ clock's sessions:
   value by the cash close on the IV rows. Each underlying's nearest future is kept a second time
   under its underlying (`near:RELIANCE` in the key column, no new column): a contract's key says
   nothing once it has expired, and the OI percentile ranks today among months of days. The first
-  record of this release fills the days recorded before it from the contracts still listed.
+  record of this release fills the days recorded before it from the contracts still listed, each
+  from the first day of the month it expires in: a future is the nearest only from the last
+  expiry day on, and its rows from before that day (kept when a screen or the index sets followed
+  it as next month's) are another contract's open interest. That expiry day is not known once
+  its contract has left the master, so the sessions between it and the month's first day, five
+  at most, stay unfilled and the 20-day wait is that much longer. The fill first ran in v0.26.0
+  with this limit, so no database holds a fill without it.
 
 From 15:10 to a minute after the second instant it follows the two indices, India VIX, each
 underlying's nearest expiry (21 strikes), its monthly expiry's ATM strike and one each side, the
@@ -488,7 +494,8 @@ straddle, PCR and max pain stay the nearest expiry's.
   to 15:45:05), or after the close (16:05, day and week candles only). Candles of every size start
   at 09:15. A size that does not divide the day leaves a short last candle (15:15 to 15:30 of 60
   minutes, 13:15 to 15:30 of 240), which is judged as it is and marked on that check: "short last
-  candle: 15 of 60 minutes".
+  candle: 15 of 60 minutes". Of 240-minute candles the screener keeps 126 (90 days): a cross fits
+  there with TEMA up to 13, ADX up to 12 and EMA up to 41, and a longer one is refused in words.
 
 - The event lines (M9.13). "Days to expiry" counts the sessions to a future's or an option's
   expiry, read from its symbol; an expiry on a holiday is the session before it. "Days to
@@ -579,6 +586,13 @@ the hour before them. It reads 0, nothing unusual, unless all three hold:
   (the open, news, the last half hour, the afternoon before an expiry, an index on the move) does
   not count; the outermost strike of the window, with one side only, is held against the fastest
   on it.
+
+Volume and open interest are the feed's `vtt` and `oi` of the same frame, read as shares
+(quantity), not lots, for index and stock options alike: the volume-above-open-interest test holds
+in either unit, the 1 crore floor multiplies volume by price with no lot size (in lots it would be
+a lot size too strict, never too loose), and the option chain's own "42.1 L" and "1.12 Cr" read
+the same figure the same way; nothing in this repository records Upstox saying so, so it is one
+check on a live strike (its `oi` against the broker app's, and a multiple of the lot size).
 
 It is "Not checked" until a strike has 75 minutes of the day behind it (10:30 at the earliest), on
 the day the strike expires, when prices did not arrive in the last 15 minutes, and with fewer than 3

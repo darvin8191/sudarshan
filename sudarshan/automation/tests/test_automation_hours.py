@@ -179,9 +179,27 @@ def test_an_unreadable_calendar_is_never_taken_as_closed(calendar, monkeypatch):
     assert Desk().session("NFO", wednesday).is_open is None
     # the calendar swallows its own failure and answers None, and lists no holiday
     monkeypatch.setattr(calendar, "get_effective_session_window", lambda *args: None)
-    monkeypatch.setattr(calendar, "get_holidays_by_year", lambda year: [])
     assert Desk().session("NFO", wednesday).is_open is None
     assert Desk().session("NFO", saturday).is_open is False
+    # ... and no row at all for the year: nothing is known of it, a Saturday included
+    monkeypatch.setattr(calendar, "get_holidays_by_year", lambda year: [])
+    assert Desk().session("NFO", wednesday).is_open is None
+    assert Desk().session("NFO", saturday).is_open is None
+
+
+def test_a_year_the_calendar_has_no_dates_for_is_not_read(calendar):
+    """v0.26.0 review, finding 4. The calendar gives a year nobody entered its default hours on
+    every weekday: its holidays would all be trading days, and an entry on one would be sent. Such
+    a year reads as hours not read: entries wait and an exit still goes."""
+    assert calendar.get_holidays_by_year(2026) and not calendar.get_holidays_by_year(2031)
+    session = Desk().session
+    for exchange in ("NFO", "NSE", "BFO", "MCX"):
+        assert session(exchange, ms("2031-01-06 10:00:00")).is_open is None  # a Monday, in hours
+        assert session(exchange, ms("2031-01-26 10:00:00")).is_open is None  # Republic Day
+        assert session(exchange, ms("2031-01-04 10:00:00")).is_open is None  # a Saturday
+    assert session("NFO", ms("2026-12-31 10:00:00")).is_open is True  # the year before it is read
+    assert session("NFO", ms("2026-12-31 23:59:59")).is_open is False
+    assert session("NFO", ms("2031-01-01 00:00:00")).is_open is None  # by India's date
 
 
 # ---- an entry at the session's edges --------------------------------------------------------------

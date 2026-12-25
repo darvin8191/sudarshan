@@ -311,6 +311,20 @@ def near_rows(rows: Iterable[Mapping[str, Any]], names: Mapping[str, str]) -> li
     return [{**r, "key": NEAR + names[r["key"]]} for r in rows if r["key"] in names]
 
 
+def near_since(futures: Iterable[Any]) -> dict[str, int]:
+    """For each of today's nearest futures (``futures_set``), the first session (YYYYMMDD) its
+    stored rows count as its underlying's nearest from: the first day of the month it expires in.
+    It became the nearest on the last expiry day, which is in the month before (futures are
+    monthly), and that day is not known once its contract has left the master; so the sessions
+    from that expiry day to the month's end, five at most, are left unfilled rather than guessed.
+    A row from before the last expiry would be next month's open interest."""
+    return {
+        r.key: r.expiry.year * 10000 + r.expiry.month * 100 + 1
+        for r in futures
+        if r.expiry is not None
+    }
+
+
 def _day(value: date | None) -> int | None:
     return None if value is None else value.year * 10000 + value.month * 100 + value.day
 

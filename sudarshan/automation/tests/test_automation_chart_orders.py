@@ -273,3 +273,82 @@ def test_the_step_before_live_sizes_a_stock_option_from_its_own_exchange(store, 
     strategy, _ = store.create(contract.clean(form))
     symbol, lot = readiness._lot(strategy, real_desk)
     assert symbol.startswith("RELIANCE24NOV26") and lot == 500
+
+
+# ---- a Delivery share after its day (v0.26.0 review) ---------------------------------------------
+
+SHARE = (True, "NSE", "RELIANCE", "CNC")
+
+
+def delivered(store, desk):
+    """Ten RELIANCE bought for delivery yesterday: a holding today, and no position."""
+    strategy, token = on_chart(
+        store, "NSE:RELIANCE", name="SWING", product="CNC", lots=None, quantity=10,
+        direction="long",
+    )  # fmt: skip
+    assert fire(store, desk, token, "long", "NSE:RELIANCE").verdict == "sent"
+    assert desk.positions[SHARE] == 10
+    desk.clock = at("2026-11-17 10:00:00")
+    desk.positions[SHARE], desk.shares[(True, "NSE", "RELIANCE")] = 0, 10
+    return token
+
+
+def test_an_exit_for_a_delivered_share_says_that_it_sold_nothing(store, desk):
+    """The smart order finds no position to close, in the Sandbox as at Upstox: the exit was lost
+    with "no open position" on its line and nothing on Telegram. No holding is sold by an alert;
+    the owner is told that the shares are there."""
+    token = delivered(store, desk)
+    got = fire(store, desk, token, "flat", "NSE:RELIANCE")
+    said = (
+        "SWING's exit was not sent, and nothing was sold: 10 RELIANCE are in your Holdings in the "
+        "Sandbox, and an alert does not sell a holding. A share bought for delivery can be sold "
+        "by its alert only on the day it was bought. Sell it yourself from Holdings if you want it "
+        "sold. SWING now reads as holding nothing."
+    )
+    assert (got.verdict, got.sentence) == ("no_action", said)
+    assert store.alerts(1)[0]["sentence"] == said
+    assert (1, "exit_in_holdings", said) in desk.told
+    assert desk.emitted[-1]["sentence"] == said
+    # nothing was sold, and nothing is: one exit order was asked, and it found nothing
+    assert [o["action"] for o in desk.placed] == ["BUY", "SELL"] and desk.positions[SHARE] == 0
+    assert desk.shares[(True, "NSE", "RELIANCE")] == 10 and desk.holdings_reads == [True]
+    assert store.state(1).held_symbol is None
+
+
+def test_an_exit_for_a_delivered_share_with_holdings_unread_says_so(store, desk):
+    token = delivered(store, desk)
+    desk.shares = None
+    got = fire(store, desk, token, "flat", "NSE:RELIANCE")
+    assert got.verdict == "no_action" and got.sentence == (
+        "SWING's exit was not sent: there is no open position in RELIANCE today, and your "
+        "Holdings in the Sandbox could not be read. If RELIANCE is in Holdings it was not sold: "
+        "an alert does not sell a holding. Look at Holdings, and sell it yourself if you want it "
+        "sold. SWING now reads as holding nothing."
+    )
+    assert desk.told[-1][1] == "exit_in_holdings"
+
+
+def test_an_exit_that_truly_finds_nothing_reads_as_before(store, desk):
+    """Sold by hand since, so no holding is left; and a strategy that is not a Delivery one never
+    asks for the holdings."""
+    token = delivered(store, desk)
+    desk.shares = {}
+    told = len(desk.told)
+    got = fire(store, desk, token, "flat", "NSE:RELIANCE")
+    assert got.sentence == "SWING: no open position in RELIANCE. Nothing to send."
+    assert len(desk.told) == told and desk.holdings_reads == [True]
+    _, intraday = on_chart(store, "NSE:M_M", name="DAY", lots=None, quantity=5)
+    fire(store, desk, intraday, "long", "NSE:M_M")
+    desk.positions[(True, "NSE", "M&M", "MIS")] = 0
+    assert fire(store, desk, intraday, "flat", "NSE:M_M").verdict == "no_action"
+    assert desk.holdings_reads == [True]
+
+
+def test_an_exit_on_the_day_it_was_bought_sells_the_position(store, desk):
+    _, token = on_chart(
+        store, "NSE:RELIANCE", name="SWING", product="CNC", lots=None, quantity=10,
+        direction="long",
+    )  # fmt: skip
+    fire(store, desk, token, "long", "NSE:RELIANCE")
+    assert fire(store, desk, token, "flat", "NSE:RELIANCE").verdict == "sent"
+    assert desk.positions[SHARE] == 0 and desk.holdings_reads == []
