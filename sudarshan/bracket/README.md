@@ -1,6 +1,6 @@
 # sudarshan-bracket: a stop, a target and a trailing stop kept by the server (M5.20)
 
-The owner opens a position by hand. On that position's sheet he may ask the server to watch it: a
+The owner opens a position by hand. On that position's sheet the server can be asked to watch it: a
 stop, a target, a stop that trails, or any mix. While the server watches, it judges every tick
 with the one risk core OpenAlgo has (`services/risk/`), and when a level is reached it closes the
 position at market through the exit path every other surface uses. It never opens a position and
@@ -138,12 +138,12 @@ fails when a row has none or a test names no row.
 | L3 | One tick is past both | Counts as the stop (the risk core's rule) |
 | L4 | The price gaps past the stop (at the open, after a pause) | Exits at the first price seen in trading hours, and says how far past the stop it was |
 | L5 | An exit for the position is already working or being placed | No second order; the claim is let go; the books are looked at again |
-| L6 | The owner's own stop order rests beside it, its trigger not reached | The exit goes; his order is named as still working ("cancel it in Orders") |
-| L7 | The owner's own stop or target is reached or triggered too | His order is the exit: nothing is sent beside it; if it does not fill, he is told what to do |
-| L8 | Upstox refuses the exit | The claim is released, he is told Upstox's words and what to do; tried again (B5) while the price is past the level |
-| L9 | No answer, or one that cannot be confirmed | Told after 15 seconds without an answer. The claim is kept, nothing is sent again until the books settle it; he is told to check Orders |
+| L6 | The owner's own stop order rests beside it, its trigger not reached | The exit goes. The owner's order still rests: left there it could open a new position, so the sheet says so while both are set, the message of the exit names it and says to cancel it, and it is told again once nothing is held (Live: by `sudarshan-alerts`; sandbox: by this service) |
+| L7 | The owner's own stop or target is reached or triggered too | That order is the exit: nothing is sent beside it; if it does not fill, the owner is told what to do |
+| L8 | Upstox refuses the exit | The claim is released, the owner is told Upstox's words and what to do (an own order resting beside it is named, to cancel first); tried again (B5) while the price is past the level |
+| L9 | No answer, or one that cannot be confirmed | Told after 15 seconds without an answer. The claim is kept, nothing is sent again until the books settle it; the owner is told to check Orders |
 | L10 | The exit fills in part | Never a second order while the first works; when it ends, the rest is watched again |
-| L11 | The exit rests at its protected price | Waits; after 30 seconds he is told it is still working and where to change it |
+| L11 | The exit rests at its protected price | Waits; after 30 seconds the owner is told it is still working and where to change it |
 | L12 | The trail moves the stop | Only tighter, from the best price since the watch was set; shown on the sheet, kept across a restart |
 | L13 | Upstox's positions lag the fills | Sized from the fills, so a position already closed is not closed again |
 | L14 | More than one order can carry | One freeze-sized order at a time until nothing is held |
@@ -195,7 +195,7 @@ to do instead: set a stop order at Upstox, or exit from the Upstox app.
 | R4 | A restart while watching | Read back from the file; the books are read before the first tick is judged |
 | R5 | A restart after the claim was written and before the answer | Treated as "may have gone" (L9): the books settle it, never a blind repeat |
 | R6 | A restart after a refusal | Watching again |
-| R7 | The file cannot be written when a level is reached, or takes longer than a second | The exit still goes, held by the claim in memory; he is told the server could not record it |
+| R7 | The file cannot be written when a level is reached, or takes longer than a second | The exit still goes, held by the claim in memory; the owner is told the server could not record it |
 | R8 | The file was written by a newer release, or will not open | The service stays up, watches nothing and says so |
 
 ## Switching it on, and what the owner checks
@@ -220,7 +220,7 @@ to do instead: set a stop order at Upstox, or exit from the Upstox app.
 
 - **A stop at Upstox is not cancelled before the server's exit goes.** If the owner's own stop was
   jumped over by a gap and rests unfilled, the server does not send a second sell beside it: it
-  tells him to cancel or change it. The cancel of an order left behind belongs to
+  says to cancel or change it. The cancel of an order left behind belongs to
   `sudarshan/books`; the server's exit is a plain order, so that rule sees it like any other exit.
 - **The sandbox closes with Analyze mode's own Exit**, which takes its price from Upstox's quote:
   the fill can differ from the price that reached the level.

@@ -174,8 +174,8 @@ value, so an owner who turns it on keeps it on through later deploys.
 
 `SUDARSHAN_BRACKET  off` (M5.20) ships the server watch switched off: `sudarshan-bracket` follows no
 price and opens no record, no screen shows it, and OpenAlgo's routes for it answer that it is
-switched off ("The server watch" below). Its order code closes positions, so the owner turns it on
-himself, `sandbox` first. The line has no old value: what he sets stays through later deploys.
+switched off ("The server watch" below). Its order code closes positions, so only the owner turns
+it on, `sandbox` first. The line has no old value: the owner's own value stays through later deploys.
 
 `VALID_BROKERS  upstox` (M18.2) makes Select Broker list Upstox alone: SUDARSHAN logs in to no
 other broker, and nothing it runs loads another broker's plugin. Its old values are the full lists

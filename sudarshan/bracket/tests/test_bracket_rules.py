@@ -163,6 +163,7 @@ def test_no_sentence_carries_a_code_a_word_of_ours_or_a_banned_one():
         told.still_refused("stop", 3, words.why_refused("", "Your SELL stop is still working.")),
         told.cannot_send("stop", 88, 87, "login"),
         told.unconfirmed("stop", 88, 87),
+        told.no_answer_yet("stop", 88, 87),
         told.own_order("stop", 88, 87, "Your stop is working"),
         told.still_working(65),
         told.part_filled(65),
@@ -178,3 +179,22 @@ def test_no_sentence_carries_a_code_a_word_of_ours_or_a_banned_one():
             assert word not in low.replace("harm", "").replace("alarm", ""), (word, text)
         assert "*" not in text and "_" not in text and "`" not in text
     assert "NIFTY 29 DEC 25900 CE (MIS)" in said[-1]
+
+
+def _told() -> words.Told:
+    record = SimpleNamespace(symbol="NIFTY29DEC2625900CE", product="MIS", book="live", side="long")
+    return words.Told(record, date(2026, 12, 23))
+
+
+@pytest.mark.parametrize("code", ["login", "openalgo", "off"])
+def test_w4_w5_an_exit_that_cannot_go_tells_the_way_out_that_works_now(code):
+    """The level is reached: closing in Upstox's own app comes first, never SUDARSHAN's own Stop
+    button, which cannot place an order just now."""
+    said = _told().cannot_send("stop", 88, 87, code)
+    assert "The position is still open." in said and "close it in the Upstox app" in said
+    assert "Stop on the position" not in said + words.status(code)[1]
+
+
+def test_l9_no_answer_yet_never_asks_for_a_second_exit():
+    said = _told().no_answer_yet("stop", 88, 87)
+    assert "both could fill" in said and "Check your orders in the Upstox app before" in said

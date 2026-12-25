@@ -8,13 +8,13 @@ positions the owner put under watch. This blueprint keeps no state but a nonce b
 
        GET    /sudarshan/bracket/api/state               what is watched, and how it is doing
        POST   /sudarshan/bracket/api/watches             watch a position
-       PATCH  /sudarshan/bracket/api/watches/<id>        new levels, on the version he read
+       PATCH  /sudarshan/bracket/api/watches/<id>        new levels, on the version shown
        DELETE /sudarshan/bracket/api/watches/<id>?version=  stop watching
 
-   Checked in this order: an OpenAlgo session (401), the owner himself (403 for any other session,
+   Checked in this order: an OpenAlgo session (401), the owner's own (403 for any other session,
    reading included), CSRF on a write (the app's CSRFProtect), a limiter (reads 120 a minute, writes
    30). A write that sets or changes levels reads the position from the books **here, now**
-   (``sender.look``), and what the books say goes to the service beside what he typed, sealed: the
+   (``sender.look``), and what the books say goes to the service beside what was typed, sealed: the
    page is never believed about what is held. ``book`` in the body is the mode the page shows, and
    must be the mode the app is in. The forward is the ring's (``blueprints/sudarshan_signals.py``):
    the port's holder is looked up first, one Fernet token under ``BRACKET_API_INFO``, an explicit

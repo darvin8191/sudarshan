@@ -362,8 +362,11 @@ describe('while it is watched', () => {
     expect(screen.getByText('Server watch: exit sent. Check Orders.')).toBeTruthy()
   })
 
-  it("names the owner's own closing order that rests beside it", async () => {
-    server({ watches: [WATCH] })
+  it.each([
+    ['set', [WATCH]],
+    ['not set yet', []],
+  ])("names the owner's own closing order that rests beside it: %s", async (_name, watches) => {
+    server({ watches })
     const stop = {
       orderid: '1',
       symbol: SYMBOL,
@@ -378,8 +381,9 @@ describe('while it is watched', () => {
       order_status: 'trigger pending',
     } as unknown as Order
     show({ orders: [stop] })
-    await screen.findByRole('status')
-    const said = screen.getByText(/Your own closing order also rests at Upstox/).textContent
+    const said = (await screen.findByText(/Your own closing order also rests at Upstox/))
+      .textContent
+    expect(said).toContain('cancel yours in Orders at once: left there, it could open a new')
     expect(said).toContain("Upstox may refuse the server's exit while it rests")
   })
 
