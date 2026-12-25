@@ -871,9 +871,9 @@ safety settings, AI connections, Telegram links and your signed-in devices. It s
 watch has not looked for over 10 minutes. It is the page a support session asks you to open.
 **Disconnect the assistant** on it ends every AI connection at once: every sign-in is revoked
 and every token already handed out is refused at its next call. Use it whenever an AI
-connection should end and the kill switch is not the tool: while the risk guard checks the
-sandbox only, the kill switch leaves the assistant alone. Nothing comes back by itself; you
-connect and approve again.
+connection should end and trading should go on: the kill switch ends it too, and stops your
+orders with it. The card also says which AI app is connected, since when, and when it last read
+something (v0.26.0). Nothing comes back by itself; you connect and approve again.
 
 **After the release that brings the watch is installed, once:** run the `--check` line above and
 read it; then, outside market hours, stop the screener for 5 minutes
@@ -1726,7 +1726,7 @@ the Tax pack off, neither is built.
 | `orders.csv` | every request that placed, changed or cancelled an order and what was answered, live and sandbox. Never the API key |
 | `risk-history.csv` | orders the risk layer refused, the kill switch, the days a daily loss limit was reached. The whole year: the risk layer keeps each line through its financial year and the year after (its first line is from November 2026, when it came). One limit: of refused orders it keeps the newest 50,000 lines, so after that many the oldest refusals are missing; the kill switch's and the settings' lines never are |
 | `alerts.csv` | the market alerts that fired, and where each was sent |
-| `assistant-calls.csv` | the AI assistant's calls. The assistant's own tools are not built yet, so the file holds its header only |
+| `assistant-calls.csv` | what the AI assistant asked: when, which app, which tool, a hash of the question and what became of it. Never the question or the answer |
 | `server-diary.jsonl` | every server notice of the year |
 
 Each file says on the first page how many rows it holds and from which day to which, so a store
@@ -1752,6 +1752,7 @@ setting changes it, the setting is named. "For ever" means nothing in the code r
 | `db/latency.db` | timings: an order's timings for ever; every other request's 7 days | 7 days (orders: for ever) | OpenAlgo |
 | `db/health.db` | health samples | 7 days | `HEALTH_RETENTION_DAYS` |
 | `log/` | OpenAlgo's log files; `log/errors.jsonl` | 14 days; the newest 1,000 errors, cut when OpenAlgo starts | `LOG_RETENTION` |
+| `log/assistant-calls/` | a line a question of the AI assistant, one file a year. Not in the nightly backup: the year's records pack holds them | for ever, at most 64 MB a year (some 300,000 questions) | `sudarshan/assistant/calls.py` |
 | `db/historify.duckdb` | market history you download | no limit; the watch warns from 3 GB and you delete on the Historify page | - |
 | `db/sudarshan_risk.db` | risk limits, the kill switch's state, the days a daily loss limit was reached | for ever | - |
 | `db/sudarshan_risk.db`, history | orders refused, kill switch and settings changes | the financial year and the whole year after it: 24 months at most; of the lines refused orders write, the newest 50,000 (beyond them the oldest go, inside the 24 months) | `sudarshan/guard/store.py` |
@@ -1780,10 +1781,11 @@ and the Sunday summary carries the sizes.
 ## The AI assistant (M17)
 
 SUDARSHAN's assistant is your own AI app connected to OpenAlgo's remote MCP, read-only. It ships
-**switched off** and stays off until you turn Remote MCP on yourself (Admin, Remote MCP). The
-tools SUDARSHAN adds for it come in a later release; what this release does is make sure the
-assistant can never place, change or cancel an order, and that its access ends the moment you
-want it to.
+**switched off** and stays off until you turn Remote MCP on yourself (Admin, Remote MCP). From
+v0.26.0 it can read your journal, portfolio, risk layer, alerts, screens, TRINETRA's published
+readings and the server's health beside OpenAlgo's prices and books. **How to add it in Claude,
+what it can and cannot see and how to end it: [`sudarshan/assistant/README.md`](assistant/README.md).**
+It can never place, change or cancel an order, and its access ends the moment you want it to.
 
 **It cannot be switched on with order tools (M17.9).** Every deploy writes three settings into
 OpenAlgo's `.env` (the list in "OpenAlgo settings that ship with a release"):
@@ -1799,13 +1801,15 @@ the app starts as usual **without** the assistant (its address answers "not foun
 says: "The assistant is switched off: its settings would allow orders. Set
 OPENALGO_MCP_READ_ONLY=1 and MCP_OAUTH_WRITE_SCOPE_ENABLED=False." An AI setting never stops
 trading. Under these locks nothing else changed: every order from any source still meets the risk
-guards and the kill switch.
+guards and the kill switch. A third lock needs no setting (v0.26.0): SUDARSHAN names every tool
+that may run, and one that is not on its list is not registered, not listed and not answered.
 
 **Ending its access, at once.** Each of these ends every AI connection on its next request, not
 after the 15 minutes its pass would otherwise last, and closes any connection it holds open:
 
-- the kill switch, once the risk guard covers Live orders (while it checks Analyze mode only, it
-  leaves the assistant alone, as its report says);
+- the kill switch, at every stage of the risk guard (from v0.26.0; before that only once the guard
+  covered Live orders);
+- Disconnect the assistant on the System page;
 - the Remote MCP page's own kill switch ("Revoke all MCP tokens");
 - a logout, a password change or a password reset.
 

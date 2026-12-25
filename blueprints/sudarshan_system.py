@@ -7,10 +7,11 @@ owner account only, like the risk and auto-login routes):
     GET  /sudarshan/system/api/status                 what the watch last saw, and the assistant
     POST /sudarshan/system/api/assistant/disconnect   end every AI connection now
 
-The status is file reads and one settings read, nothing else: ``report.json``, which
+The status is file reads and three small table reads, nothing else: ``report.json``, which
 ``sudarshan-watch`` writes every 2 minutes (``sudarshan/ops/watch``), the restore drill's
 ``drill.json``, the assistant's switch and locks from this process's own environment
-(``sudarshan/assistant/locks.py``) and the owner's session count from OpenAlgo's own table. It
+(``sudarshan/assistant/locks.py``), which AI apps are connected and when one last read
+(``sudarshan/assistant/link.py``) and the owner's session count from OpenAlgo's own table. It
 opens no connection, starts nothing and holds no lock, so it costs the worker a few
 milliseconds under eventlet and under gthread alike. Each file is read without waiting and
 without following a link (``sudarshan/ops/files.py``); one that is missing or cannot be used is
@@ -18,8 +19,8 @@ said as "not yet", never guessed.
 
 Disconnect is ``sudarshan.assistant.cutoff.end_all_access``: every access token issued up to
 now is refused at its next call, and every refresh token is revoked. It is how the owner ends
-AI access while the risk guard's kill switch is at stage ``sandbox``, where it leaves the
-assistant alone. Nothing brings the tokens back: the owner connects and approves again.
+AI access alone, with trading left as it is (the kill switch ends it too, at every stage).
+Nothing brings the tokens back: the owner connects and approves again.
 ``WRITE_ROUTES`` lists the route that changes something, for the family layer's test.
 """
 
@@ -36,7 +37,7 @@ from flask import Blueprint, current_app, jsonify, session
 from database.auth_db import get_active_sessions
 from database.user_db import find_user_by_username
 from limiter import limiter
-from sudarshan.assistant import cutoff, locks
+from sudarshan.assistant import cutoff, link, locks
 from sudarshan.ops.files import read_regular
 from utils.logging import get_logger
 from utils.session import check_session_validity
@@ -129,13 +130,15 @@ def drill_result() -> dict | None:
 
 
 def assistant_state() -> dict:
-    """The assistant's switch and locks, whether its routes are up in this process, and the
-    address the owner types into Claude. No secret is in any of it."""
+    """The assistant's switch and locks, whether its routes are up in this process, the address
+    the owner types into Claude, which AI apps are connected and when one last read. No secret is
+    in any of it."""
     state = locks.state(os.environ)
     public = (os.environ.get("MCP_PUBLIC_URL") or "").strip().rstrip("/")
     state["registered"] = "mcp_http_bp" in current_app.blueprints
     state["address"] = f"{public}/mcp" if public and state["running"] else ""
-    return state
+    # U8: who is connected, when it last read and what it may read
+    return {**state, **link.state()}
 
 
 @sudarshan_system_bp.route("/api/status", methods=["GET"])
