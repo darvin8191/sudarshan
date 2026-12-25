@@ -15,6 +15,9 @@ in, the same shape out. No I/O, no clock.
   is given only with the amounts: a member who is shown the portfolio's value could work the
   target out from the two, so without the amounts they get its name, its date, the months left
   and whether it is on track.
+* **The household's total** moves with the portfolio, so it goes with the P&L. While the member's
+  funds are hidden the trading account's cash is taken out of it and it says so: beside the tabs a
+  member sees, a total with the cash in it would give the cash away by one subtraction.
 * **TRINETRA's label** is passed only when every word of it is one of the known words of a market
   reading (``REGIME_LABEL_WORDS``); anything else, a number or a name among it, is left out and
   the phone says which way the reading leans instead.
@@ -75,6 +78,17 @@ def goal(found: Mapping[str, Any], *, pnl: bool, amounts: bool) -> dict[str, Any
             "percent": found.get("percent") if amounts else None,
             "on_track": found.get("on_track") if figures else None,
             **{name: found.get(name) if amounts else None for name in AMOUNTS}}  # fmt: skip
+
+
+def household(day: int | None, total: int | None, cash: int | None, *, pnl: bool,
+              funds: bool) -> dict[str, Any]:  # fmt: skip
+    """The one figure of the household as a member may see it. ``cash`` is the trading account's part
+    of ``total``; with the funds hidden and that part not known, there is no figure to give."""
+    if not funds:
+        total = None if total is None or cash is None else total - cash
+    shown = pnl and day is not None and total is not None
+    return {"day": day if shown else None, "total_paise": total if shown else None,
+            "with_cash": funds}  # fmt: skip
 
 
 def label(value: Any) -> str | None:

@@ -356,6 +356,7 @@ internal      /sudarshan/autologin/internal/report     sudarshan_autologin.inter
 internal      /sudarshan/books/internal/leftover         sudarshan_books.internal_leftover              # sudarshan-alerts asks about an order left when its position closed: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/family/internal/chain         sudarshan_family.internal_chain                 # the contracts of an index's option chain, where the owner switched it on: sealed, 404 through nginx (M11.12)
 internal      /sudarshan/family/internal/goals         sudarshan_family.internal_goals                 # the goals the owner shares with a member: sealed, 404 through nginx (M7.34)
+internal      /sudarshan/family/internal/household     sudarshan_family.internal_household             # the household's total, where the owner shares it: sealed, 404 through nginx (M7.41)
 internal      /sudarshan/family/internal/journal       sudarshan_family.internal_journal               # how many trades closed, won and lost, where the owner shares it: sealed, 404 through nginx (M14.9)
 internal      /sudarshan/family/internal/noted         sudarshan_family.internal_noted                 # whether OpenAlgo's note holds one switch for a member (the chart, the own list): sealed, 404 through nginx (v0.27.0)
 internal      /sudarshan/family/internal/regime        sudarshan_family.internal_regime                # what TRINETRA reads in the market, where the owner shares it: sealed, 404 through nginx (M13.7)
@@ -1027,6 +1028,8 @@ protected     /sudarshan/portfolio/api/imports/<int:id>/commit                  
 protected     /sudarshan/portfolio/api/members                                          sudarshan_portfolio.member_create
 protected     /sudarshan/portfolio/api/members/<int:id>                                 sudarshan_portfolio.member_update
 protected     /sudarshan/portfolio/api/mf/search                                        sudarshan_portfolio.mf_search
+protected     /sudarshan/portfolio/api/networth                                         sudarshan_portfolio.networth
+protected     /sudarshan/portfolio/api/networth/close                                   sudarshan_portfolio.networth_close
 protected     /sudarshan/portfolio/api/reports/export.csv                               sudarshan_portfolio.report_csv
 protected     /sudarshan/portfolio/api/reports/pnl                                      sudarshan_portfolio.report_pnl
 protected     /sudarshan/portfolio/api/reports/trades                                   sudarshan_portfolio.report_trades

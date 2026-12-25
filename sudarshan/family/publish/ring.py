@@ -65,7 +65,7 @@ SERVICES = {
 READS: dict[str, frozenset[str]] = {
     "screener": frozenset({"state", "results", "runs"}),
     "journal": frozenset({"analytics"}),
-    "portfolio": frozenset({"goals_list"}),
+    "portfolio": frozenset({"goals_list", "networth_close"}),
     "signals": frozenset({"state"}),
 }
 

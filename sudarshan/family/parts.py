@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import chain, chart, goals, journal, ownlist, regime, scans
+from . import chain, chart, goals, household, journal, ownlist, regime, scans
 from .partread import READS_A_MINUTE, Pace
 from .switches import Switches
 
@@ -80,6 +80,7 @@ def install(plane: Any, service: Any) -> None:
         "journal": journal.Journal,
         "goals": goals.Goals,
         "regime": regime.Regimes,
+        "household": household.Household,
     }
     asked = []
     for name, part in reads.items():

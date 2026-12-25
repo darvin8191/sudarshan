@@ -174,6 +174,8 @@ MEMBER_KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "goal": ((), ("restricted", "view")),
     # one line of what TRINETRA reads in the market, while its view is on (M13.7)
     "regime": (("market",), ("view",)),
+    # the household's net worth at the last full close: one figure, never its parts (M7.41)
+    "household": (("total",), ("view",)),
 }
 #: The kinds whose refs are the ids of something the owner keeps (digits, as OpenAlgo writes them),
 #: not a fixed list.
@@ -325,6 +327,7 @@ WORD_KEYS = (
     "goal_full",
     "goals_down",
     "regime_down",
+    "household_down",
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")
@@ -377,7 +380,7 @@ RECORDS = {
     # What the owner switched on for this member (``MEMBER_KINDS``): a page the phone's menu
     # leaves out while it is off.
     "Shows": "own_list:bool, chart:bool, chain:ChainIndex[], scans:bool, journal:JournalShown, "
-    "goals:bool, regime:bool",
+    "goals:bool, regime:bool, household:bool",
     "Me": "member:Member, privacy:Privacy, hidden:Category[], limited:bool, device:Device, "
     "expires_at:int, shows:Shows",
     # ---- the books and what is shared (viewer; F5 to F7) ----
@@ -451,6 +454,11 @@ RECORDS = {
     "RegimeRow": "instrument:string, label:string|null, bias:RegimeBias, quality:RegimeQuality, "
     "since:int|null, as_of:int|null",
     "Regime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
+    # The household's net worth at the last close that had every part of it (M7.41): the one figure
+    # and its day, null while the member's P&L is hidden. ``with_cash`` false: the cash in the
+    # trading account is left out of it, because the member's funds are hidden.
+    "Household": "state:RingState, day:int|null, total_paise:int|null, with_cash:bool, "
+    "hidden:Category[], at:int",
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
     "Quiet": "from:string, to:string, digest:bool, alerts:bool",
     "Notify": "digest_push:bool, digest_telegram:bool",
@@ -496,6 +504,7 @@ RECORDS = {
     # The goals switched on for the member (M7.34), the amounts only of those at the level view.
     "InternalGoals": "state:RingState, goals:Goal[]",
     "InternalRegime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
+    "InternalHousehold": "state:RingState, day:int|null, total_paise:int|null, with_cash:bool",
     "InternalNoted": "level:ShareLevel",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
@@ -596,6 +605,8 @@ VIEWER_OPS = (
     # the goals the owner shares, and TRINETRA's reading of the market (M7.34, M13.7)
     ViewerOp("goals", "GET", "/goals", "session", "", "GoalList"),
     ViewerOp("regime", "GET", "/regime", "session", "", "Regime"),
+    # the household's net worth at the last full close (M7.41)
+    ViewerOp("household", "GET", "/household", "session", "", "Household"),
     # settings, notifications and Telegram (F8, F10)
     ViewerOp("settings", "GET", "/settings", "session", "", "Settings"),
     ViewerOp("settings_set", "PUT", "/settings", "session",
@@ -651,6 +662,7 @@ INTERNAL_PARTS = (
              "InternalJournal"),
     SealedOp("goals", "member_id:int, role:Role", "InternalGoals"),
     SealedOp("regime", "member_id:int, role:Role", "InternalRegime"),
+    SealedOp("household", "member_id:int, role:Role", "InternalHousehold"),
     # Whether OpenAlgo's own note holds one switch for the member: the half a part asks that
     # reads nothing else of OpenAlgo's (the chart, a member's own list).
     SealedOp("noted", "member_id:int, role:Role, kind:ShareKind, ref:string", "InternalNoted"),

@@ -112,6 +112,7 @@ export type ShareKind =
   | 'journal'
   | 'goal'
   | 'regime'
+  | 'household'
 export type ShareLevel = 'view' | 'restricted'
 export type Channel = 'push' | 'telegram'
 export type NudgeKind = 'orders' | 'holdings'
@@ -240,6 +241,7 @@ export interface Shows {
   journal: JournalShown
   goals: boolean
   regime: boolean
+  household: boolean
 }
 
 export interface Me {
@@ -525,6 +527,15 @@ export interface Regime {
   rows: RegimeRow[]
 }
 
+export interface Household {
+  state: RingState
+  day: number | null
+  total_paise: number | null
+  with_cash: boolean
+  hidden: Category[]
+  at: number
+}
+
 export interface Quiet {
   from: string
   to: string
@@ -702,6 +713,13 @@ export interface InternalRegime {
   rows: RegimeRow[]
 }
 
+export interface InternalHousehold {
+  state: RingState
+  day: number | null
+  total_paise: number | null
+  with_cash: boolean
+}
+
 export interface InternalNoted {
   level: ShareLevel
 }
@@ -834,6 +852,7 @@ export const VIEWER_OPS: readonly ViewerOpSpec[] = [
   { name: 'journal', method: 'GET', route: '/journal', auth: 'session' },
   { name: 'goals', method: 'GET', route: '/goals', auth: 'session' },
   { name: 'regime', method: 'GET', route: '/regime', auth: 'session' },
+  { name: 'household', method: 'GET', route: '/household', auth: 'session' },
   { name: 'settings', method: 'GET', route: '/settings', auth: 'session' },
   { name: 'settings_set', method: 'PUT', route: '/settings', auth: 'session' },
   { name: 'push_key', method: 'GET', route: '/push/key', auth: 'session' },
@@ -878,6 +897,7 @@ export type ViewerOpName =
   | 'journal'
   | 'goals'
   | 'regime'
+  | 'household'
   | 'settings'
   | 'settings_set'
   | 'push_key'
@@ -1005,6 +1025,8 @@ export interface JournalReq {
 export type GoalsReq = Record<string, never>
 
 export type RegimeReq = Record<string, never>
+
+export type HouseholdReq = Record<string, never>
 
 export type SettingsReq = Record<string, never>
 
@@ -1159,6 +1181,7 @@ export interface ViewerOps {
   journal: { req: JournalReq; res: JournalView }
   goals: { req: GoalsReq; res: GoalList }
   regime: { req: RegimeReq; res: Regime }
+  household: { req: HouseholdReq; res: Household }
   settings: { req: SettingsReq; res: Settings }
   settings_set: { req: SettingsSetReq; res: Done }
   push_key: { req: PushKeyReq; res: PushKey }

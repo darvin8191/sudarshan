@@ -126,6 +126,7 @@ WORDS: dict[str, str] = {
     ),
     "goals_down": "The goals cannot be read just now. Try again in a minute.",
     "regime_down": "TRINETRA's reading cannot be read just now. Try again in a minute.",
+    "household_down": "The household's total cannot be read just now. Try again in a minute.",
 }
 
 GU: dict[str, str] = {
@@ -157,6 +158,7 @@ GU: dict[str, str] = {
     "journal_down": "જર્નલ અત્યારે વાંચી શકાતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
     "goals_down": "લક્ષ્ય અત્યારે વાંચી શકાતાં નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
     "regime_down": "TRINETRA નું રીડિંગ અત્યારે વાંચી શકાતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "household_down": "ઘરનો કુલ આંકડો અત્યારે વાંચી શકાતો નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
 }
 
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family

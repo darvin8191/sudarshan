@@ -318,7 +318,7 @@ class FakeOpenAlgo:
 
     #: part -> the kind of switch that opens it (``sudarshan/family/publish``)
     KIND_OF = {"symbols": "own_list", "chain": "chain", "scans": "scan", "scan": "scan",
-               "journal": "journal", "goals": "goal", "regime": "regime"}  # fmt: skip
+               "journal": "journal", "goals": "goal", "regime": "regime", "household": "household"}  # fmt: skip
     #: part -> the field of the request that names the switch's ref, where a kind has several
     REF_IN = {"chain": "index", "scan": "id"}
 
