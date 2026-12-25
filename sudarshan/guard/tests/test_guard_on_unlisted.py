@@ -12,12 +12,16 @@ sizing does; and a refusal by the gate is given in its own sentence.
 
 from __future__ import annotations
 
+import time
+from datetime import datetime, timedelta, timezone
+
 import test_guard_gate as gate_tests
 from test_guard_gate import CE, ON, PE, TOKENS, broker, order, refused_message, row
 
 from broker.upstox.api import order_api
 from sudarshan.guard import gate
 
+IST = timezone(timedelta(hours=5, minutes=30))
 PE_TOKEN = TOKENS[(PE, "NFO")]
 
 # the fake books and the gate over them, from test_guard_gate.py
@@ -40,6 +44,10 @@ def _fill(oid: str, token: str, side: str, quantity: int, product: str = "I") ->
         "status": "complete",
         "average_price": 100.0,
         "order_timestamp": "2026-11-09 10:00:00",
+        # v0.27.0: filled a moment ago, so with no row yet its fills alone say what is held
+        "exchange_timestamp": datetime.fromtimestamp(time.time(), IST).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        ),
     }
 
 

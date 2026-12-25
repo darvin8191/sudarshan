@@ -20,6 +20,14 @@ two reads then shows in the order book and not in the row, and the correction st
 right; read the other way round, the row would show a fill the order book did not, and the
 difference would come out negative.
 
+A contract the positions do not list at all is another matter (v0.27.0): the order book holds
+today's orders only, so what was carried from yesterday is in no book when its row is missing, and
+the fills alone would read 65 carried and 65 sold today as "short 65". Upstox lists a new trade
+within seconds, so the fills alone size a contract only while every fill of it today is at most
+``SHOWS_WITHIN_S`` old (``row_overdue``, the one rule every reader shares); with an older fill
+and still no row, nobody can say what is held, and the answer is None: nothing is sent for it.
+The time is an argument (``now``); this module reads no clock.
+
 This module reads Upstox's raw rows and performs no I/O. It adds no field to anything
 /api/v1/orderbook, /orderstatus or /positionbook return (.claude/rules/sudarshan.md).
 """
@@ -27,7 +35,26 @@ This module reads Upstox's raw rows and performs no I/O. It adds no field to any
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+#: How long Upstox's positions may take to show a fill (a minute has been seen), and so how long
+#: a contract with no positions row is sized from today's fills alone. The guard's second witness
+#: counts a closing fill as not yet shown for the same time (``sudarshan/guard/witness.py``), and
+#: an exit that cannot be confirmed is held for it (``exit_guard.EXIT_HOLD_UNCONFIRMED_S``).
+SHOWS_WITHIN_S = 150.0
+
+#: The exchanges where nothing is carried overnight as a position (``row_overdue``).
+CASH_EXCHANGES = frozenset({"NSE", "BSE"})
+
+_IST = timezone(timedelta(hours=5, minutes=30), "IST")
+#: Upstox's forms of a time: "2026-10-26 09:16:03", and "26-Oct-2026 09:16:03" in its docs.
+_TIMES = (("%Y-%m-%d %H:%M:%S", 19), ("%d-%b-%Y %H:%M:%S", 20))
+#: Upstox's trade list has shown a trade's time with India's offset added twice (its community
+#: forum, November 2024, with no fix announced): 17:18:59 for a trade of 11:48:59. A time still to
+#: come is read as one of those; this much ahead is only two clocks that disagree.
+_OFFSET_TWICE_S = 5.5 * 3600
+_CLOCKS_DIFFER_S = 60.0
 
 
 def _whole(value: Any) -> int | None:
@@ -85,6 +112,62 @@ def _product(row: dict) -> str:
     return str(row.get("product") or "").strip().upper()
 
 
+def moment(row: dict) -> float | None:
+    """The time the exchange last touched an order, or made a trade (``exchange_timestamp``, read
+    as India's time), in epoch seconds; None when the row does not say."""
+    text = str(row.get("exchange_timestamp") or "").strip().replace("T", " ")
+    for form, length in _TIMES:
+        try:
+            return datetime.strptime(text[:length], form).replace(tzinfo=_IST).timestamp()
+        except ValueError:
+            continue
+    return None
+
+
+def age(row: dict, now: float) -> float | None:
+    """How many seconds before ``now`` (epoch seconds) ``moment`` was; None when the row does not
+    say, or names a time further ahead than a doubled offset or two clocks explain."""
+    at = moment(row)
+    if at is None:
+        return None
+    for seconds in (now - at, now - at + _OFFSET_TWICE_S):
+        if seconds >= -_CLOCKS_DIFFER_S:
+            return seconds
+    return None
+
+
+def row_overdue(
+    positions: Iterable[dict], orders: Iterable[dict] | None, token: str, now: float | None
+) -> bool:
+    """Whether what is held of an instrument cannot be told because its positions row is overdue:
+    the positions list it in no product, today's orders show a fill of it, and one of those fills
+    is older than ``SHOWS_WITHIN_S``, has no time that can be read, or there is no clock
+    (``now`` None). Upstox has then had the time it takes to list the trade and lists nothing, so
+    the row is missing, not late, and what the day began with is in no book. False while every
+    fill is fresh (a position opened a moment ago is sized from its fills), when a row lists the
+    instrument in any product, and when nothing has filled (nothing traded, nothing to doubt).
+    False as well for a share on NSE or BSE (the order rows' ``exchange``): nothing is carried
+    there as a position (an intraday one is closed by the evening, a delivery one becomes a
+    holding), so today's fills are all a position of it can be made of, however old they are."""
+    if orders is None or not token:
+        return False
+    for row in positions:
+        if isinstance(row, dict) and str(row.get("instrument_token") or "").strip() == token:
+            return False
+    overdue = False
+    for order in each_once(orders):
+        if not isinstance(order, dict) or str(order.get("instrument_token") or "").strip() != token:
+            continue
+        if str(order.get("exchange") or "").strip().upper() in CASH_EXCHANGES:
+            return False
+        if not _filled(order):
+            continue  # nothing filled, or untold: an untold fill is unsized on its own account
+        seconds = None if now is None else age(order, now)
+        if seconds is None or seconds > SHOWS_WITHIN_S:
+            overdue = True
+    return overdue
+
+
 def each_once(orders: Iterable[Any]) -> list[Any]:
     """SUDARSHAN M5.13 (v0.26.0): each order once, by its id, as the row that shows the larger
     fill. Upstox documents one row an order; one listed twice would count its fill twice, and an
@@ -104,7 +187,7 @@ def _shown(order: Any) -> int:
 
 
 def held_by_product(
-    positions: Iterable[dict], orders: Iterable[dict] | None, token: str
+    positions: Iterable[dict], orders: Iterable[dict] | None, token: str, now: float | None = None
 ) -> dict[str, int] | None:
     """The signed quantity held in each product of one instrument, from Upstox's raw rows.
 
@@ -114,13 +197,16 @@ def held_by_product(
         orders: Every raw row of Upstox's order book for today (any status: a cancelled order
             may have part-filled), read after the positions; None when it was not read.
         token: The instrument's token.
+        now: The time in epoch seconds, asked only for an instrument no row lists; None (no
+            clock) sizes no such instrument from its fills.
 
     Returns:
         ``{product: quantity}`` for every product the instrument has a row or an order in (a
         product with an order and no row stands for a row that shows nothing yet); None when it
         cannot be worked out: a field is missing or not a number, an order of the instrument
         names no side, product or filled quantity (a null filled quantity on an order whose
-        status says nothing has filled yet reads as 0), or the figures do not add up.
+        status says nothing has filled yet reads as 0), the figures do not add up, or no row
+        lists the instrument and a fill of it is not fresh (``row_overdue``).
 
     A row lags the fills, by a second or by a minute. When every product is consistent (no row
     shows more bought or sold today than the order book lists), each product's quantity is its
@@ -137,6 +223,9 @@ def held_by_product(
     """
     if orders is None or not token:
         return None
+    positions, orders = list(positions), list(orders)
+    if row_overdue(positions, orders, token, now):
+        return None  # no row, and not for want of time: the fills alone cannot say what is held
     rows: dict[str, dict] = {}
     for row in positions:
         if not isinstance(row, dict) or str(row.get("instrument_token") or "").strip() != token:
@@ -193,11 +282,15 @@ def held_by_product(
 
 
 def held_for(
-    positions: Iterable[dict], orders: Iterable[dict] | None, token: str, product: str
+    positions: Iterable[dict],
+    orders: Iterable[dict] | None,
+    token: str,
+    product: str,
+    now: float | None = None,
 ) -> int | None:
     """``held_by_product`` for one product: 0 for one the instrument has no row or order in;
     None when it cannot be worked out."""
-    held = held_by_product(positions, orders, token)
+    held = held_by_product(positions, orders, token, now)
     if held is None:
         return None
     return held.get(str(product or "").strip().upper(), 0)
@@ -222,16 +315,20 @@ def held_each(positions: list[dict], orders: Iterable[dict] | None) -> list[int 
 
 
 def unlisted_nets(
-    positions: Iterable[dict], orders: Iterable[dict] | None
+    positions: Iterable[dict], orders: Iterable[dict] | None, now: float | None = None
 ) -> list[tuple[str, str, str, str, int | None]]:
     """The instruments and products traded today that have no positions row, with what is held.
 
     A position bought a second ago can be in the order book before Upstox's positions list it,
-    and a book of rows cannot name it. Only the order book's filled quantities are used.
+    and a book of rows cannot name it. Only the order book's filled quantities are used, and for
+    an instrument no row lists in any product only while every fill of it is fresh
+    (``row_overdue``): past that it is named with None, whatever its fills net to, 0 included,
+    because what was carried from yesterday is in no book.
 
     Args:
         positions: Every raw row of Upstox's positions book.
         orders: Every raw row of the order book for today, or None when it could not be read.
+        now: The time in epoch seconds; None (no clock) sizes no instrument without a row.
 
     Returns:
         One (exchange, trading symbol, token, product letter, held) per instrument and product
@@ -282,13 +379,18 @@ def unlisted_nets(
         if (token, product) in unknown:
             out.append((*names[(token, product)], token, product, None))
             continue
+        if row_overdue(positions, orders, token, now):
+            # Named even when its fills net to 0: sold today what was carried, and still short of
+            # a row, reads as flat from the fills and may be anything.
+            out.append((*names[(token, product)], token, product, None))
+            continue
         if nets[(token, product)] == 0:
             continue
         # A conversion moves quantity to another product's row: what is held in this product,
         # counted across the instrument's products, is what is left out. When the instrument's
         # figures cannot be worked out, the fills still show a position with no row, of a size
         # nobody can confirm: it is named, with None, so no Exit all can answer success over it.
-        held = held_by_product(positions, orders, token)
+        held = held_by_product(positions, orders, token, now)
         if held is None:
             out.append((*names[(token, product)], token, product, None))
         elif held.get(product, 0) != 0:

@@ -486,6 +486,11 @@ def _market_exit_working(
     return _ErrorResponse(409), {"status": "error", "message": said, "nothing_sent": True}, None
 
 
+def _epoch():
+    """SUDARSHAN v0.27.0: the time Upstox's own fill times are compared with, in epoch seconds."""
+    return time.time()
+
+
 def _held_products(rows, symbol, exchange, orders):
     """SUDARSHAN M6.9: the signed quantity held in each product of one instrument, for an exit to
     be sized from: its positions rows corrected by the order book's fills across the products
@@ -504,7 +509,19 @@ def _held_products(rows, symbol, exchange, orders):
         token = get_token(symbol, exchange)
         if not token:
             return {}
-    return fills.held_by_product(rows, orders, str(token).strip())
+    # SUDARSHAN v0.27.0: with no row, the fills alone size it only while they are fresh.
+    return fills.held_by_product(rows, orders, str(token).strip(), _epoch())
+
+
+def _not_sized(rows, symbol, exchange, orders, place, order=False):
+    """SUDARSHAN v0.27.0: why nothing is sent when ``_held_products`` cannot say what is held: the
+    contract has fills today and Upstox's positions do not list it, long enough after them that
+    the row is missing and not late (sudarshan.books.fills.row_overdue), or the books do not add
+    up or were not read (exit_guard.exit_not_sized)."""
+    token = None if rows else get_token(symbol, exchange)
+    if token and fills.row_overdue(rows, orders, str(token).strip(), _epoch()):
+        return exit_guard.row_missing(place, "order" if order else "exit")
+    return exit_guard.exit_not_sized(place, orders is not None, order=order)
 
 
 class _ErrorResponse:
@@ -734,9 +751,10 @@ def place_smartorder_api(data, auth):
                 by_product = _held_products(rows, symbol, exchange, orders)
                 held_now = None if by_product is None else by_product.get(request_product, 0)
                 if held_now is None:
-                    unsized = exit_guard.exit_not_sized(
-                        exit_guard.position_of(exchange, symbol, product), orders is not None
-                    )
+                    unsized = _not_sized(  # SUDARSHAN v0.27.0
+                        rows, symbol, exchange, orders,
+                        exit_guard.position_of(exchange, symbol, product),
+                    )  # fmt: skip
                     held_now = 0  # nothing is sent below
                 current_position = held_now
             else:
@@ -760,11 +778,10 @@ def place_smartorder_api(data, auth):
                     add_held = _held_products(rows, symbol, exchange, orders)
                     if add_held is None:
                         logger.warning(f"Order for {symbol} not sent: the quantity held is unknown")
-                        said = exit_guard.exit_not_sized(
-                            exit_guard.position_of(exchange, symbol, product),
-                            orders is not None,
-                            order=True,
-                        )
+                        said = _not_sized(  # SUDARSHAN v0.27.0
+                            rows, symbol, exchange, orders,
+                            exit_guard.position_of(exchange, symbol, product), order=True,
+                        )  # fmt: skip
                         refusal = {"status": "error", "message": said, "nothing_sent": True}
                         return _ErrorResponse(424), refusal, None
                     current_position = add_held.get(request_product, 0)
@@ -827,11 +844,10 @@ def place_smartorder_api(data, auth):
                     by_product = _held_products(rows, symbol, exchange, orders)
                     if by_product is None:
                         logger.warning(f"Order for {symbol} not sent: the quantity held is unknown")
-                        said = exit_guard.exit_not_sized(
-                            exit_guard.position_of(exchange, symbol, product),
-                            orders is not None,
-                            order=True,
-                        )
+                        said = _not_sized(  # SUDARSHAN v0.27.0
+                            rows, symbol, exchange, orders,
+                            exit_guard.position_of(exchange, symbol, product), order=True,
+                        )  # fmt: skip
                         refusal = {"status": "error", "message": said, "nothing_sent": True}
                         return _ErrorResponse(424), refusal, None
                     current_position = by_product.get(request_product, 0)
@@ -1300,7 +1316,8 @@ def _unlisted_positions(rows, orders):
             letter = str(row.get("product") or "").strip().upper()
             product = reverse_map_product_type(str(row.get("exchange") or ""), letter) or letter
             listed_in.setdefault(token, []).append(product)
-    for exchange, raw_name, token, letter, held_now in fills.unlisted_nets(rows, orders):
+    now = _epoch()  # SUDARSHAN v0.27.0: no row at all is sized only from fresh fills
+    for exchange, raw_name, token, letter, held_now in fills.unlisted_nets(rows, orders, now):
         product = reverse_map_product_type(exchange, letter)
         if held_now is not None and held_now < 0 and product == "CNC":
             continue
@@ -1320,6 +1337,12 @@ def _unlisted_positions(rows, orders):
             if held_now is not None and product and token in listed_in:
                 why = exit_guard.unlisted_in_another_product(held, listed_in[token])
                 logger.warning(f"Exit all sent no exit for {name}: unlisted as {product}, listed")
+            elif fills.row_overdue(rows, orders, token, now):
+                # SUDARSHAN v0.27.0: filled today, and still no row after the time Upstox takes
+                # to list a trade: what was carried from yesterday is in no book, and an exit
+                # sized from today's orders alone can open a position. Named, never sent.
+                why = exit_guard.row_missing(held, "exit_all")
+                logger.warning(f"Exit all sent no exit for {name}: no positions row, fills old")
             else:
                 why = exit_guard.unlisted_not_sized(held)
                 logger.warning(f"Exit all sent no exit for {name}: unlisted, and not sized")

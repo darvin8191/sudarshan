@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from books_upstox_world import INSTRUMENTS, Broker, install
+from test_books_fills import now_of
 
 from sudarshan.books import add_sizing, exit_guard
 
@@ -386,6 +387,8 @@ def _from_rows(monkeypatch, case, marked):
         upstox, "_get_cached_positions", lambda a: {"status": "success", "data": case["positions"]}
     )
     monkeypatch.setattr(upstox, "get_order_book", order_book)
+    if now_of(case) is not None:  # v0.27.0: a vector with no row is read at its own moment
+        monkeypatch.setattr(upstox, "_epoch", lambda: now_of(case))
     monkeypatch.setattr(upstox, "get_token", lambda symbol, exchange: case["token"])
     monkeypatch.setattr(upstox, "get_br_symbol", lambda symbol, exchange: symbol)
     monkeypatch.setattr(upstox, "place_order_api", place)

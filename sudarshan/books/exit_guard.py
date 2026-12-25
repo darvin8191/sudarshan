@@ -368,12 +368,38 @@ def _shown_only_as(position: Position) -> str:
     )
 
 
+def row_missing(position: Position, sender: str = "exit") -> str:
+    """Why nothing was sent for a contract with orders filled today that Upstox's positions do
+    not list in any product, longer after its fills than Upstox takes to list a trade
+    (``sudarshan.books.fills.row_overdue``): today's orders alone cannot say what the day began
+    with, so what is held is in no book SUDARSHAN reads (v0.27.0).
+
+    Args:
+        position: The contract, as the app writes it.
+        sender: ``"exit"`` for one exit, ``"exit_all"`` for Exit all, ``"order"`` for an order
+            that reduces or crosses the position.
+    """
+    done = {
+        "exit_all": "Exit all sent nothing for it",
+        "order": "this order was not sent",
+    }.get(sender, "sent no exit")
+    return (
+        f"{trader_name(position)} has orders filled today, but Upstox's positions do not list "
+        f"it, so SUDARSHAN cannot tell how much of it you hold, and {done}. Look at Positions in "
+        "the Upstox app, and close it there if it is still held."
+    )
+
+
 def left_unlisted(position: Position, reason: object) -> bool:
     """Whether ``reason`` is a sentence Exit all writes for a position Upstox's positions do not
     list, which it sent nothing for and no order of its own is working on (``unlisted_not_sized``,
-    ``unlisted_in_another_product``): the kill switch's stop warning counts such a position."""
+    ``unlisted_in_another_product``, ``row_missing``): the kill switch's stop warning counts such
+    a position."""
     said = str(reason or "")
-    return said == unlisted_not_sized(position) or said.startswith(_shown_only_as(position))
+    return (
+        said in (unlisted_not_sized(position), row_missing(position, "exit_all"))
+        or said.startswith(_shown_only_as(position))
+    )
 
 
 def exit_working(

@@ -21,6 +21,7 @@ from functools import partial
 
 import pytest
 from books_upstox_world import Broker, install
+from test_books_fills import now_of
 
 import restx_api  # noqa: F401  (at collection: place_order_service's import cycle needs it)
 from sudarshan.books import exit_guard, surface_exits
@@ -113,8 +114,12 @@ _SENTENCES = {
 
 
 @pytest.mark.parametrize("case", VECTORS, ids=[case["name"] for case in VECTORS])
-def test_golden_vector(case, raw_rows):
+def test_golden_vector(case, raw_rows, monkeypatch):
     raw_rows.update(positions=case["positions"], orders=case["orders"])
+    if now_of(case) is not None:  # v0.27.0: a vector with no row is read at its own moment
+        from broker.upstox.api import order_api as upstox
+
+        monkeypatch.setattr(upstox, "_epoch", lambda: now_of(case))
     order = _Order(case["quantity"])
     ok, body, status = _close(
         order, surface_exits.book_reader("key", "vector-token", "upstox"), side=case["side"]

@@ -406,7 +406,7 @@
   },
   {
    "id": "B11",
-   "name": "the order list is unread and the trade list shows it bought and sold: flat, refused",
+   "name": "the order list is unread and the trade list shows it bought at 09:20 and sold a minute ago, with no row since 09:20: what the day began with is in no list, refused, not known",
    "rows": [],
    "orders": null,
    "trades": [
@@ -415,7 +415,7 @@
    "asks_trades": true,
    "order": {"symbol": "NIFTY27OCT2625900CE", "exchange": "NFO", "action": "SELL", "quantity": 65, "product": "MIS"},
    "position": 0,
-   "doubt": "",
+   "doubt": "not_sized",
    "sent": 0
   },
   {

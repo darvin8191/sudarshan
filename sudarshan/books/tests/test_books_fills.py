@@ -7,6 +7,7 @@ day's order book rows) with the figures sudarshan.books.fills must work out from
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -14,11 +15,27 @@ import pytest
 from sudarshan.books import fills
 
 VECTORS = json.loads((Path(__file__).parent / "fill_vectors.json").read_text())["cases"]
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def now_of(case):
+    """The moment a vector is read at, in epoch seconds; None for one with no clock."""
+    if not case.get("now"):
+        return None
+    return datetime.strptime(case["now"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST).timestamp()
+
+
+def stamp(at):
+    """An epoch moment as Upstox writes a time."""
+    return datetime.fromtimestamp(at, IST).strftime("%Y-%m-%d %H:%M:%S")
 
 
 @pytest.mark.parametrize("case", VECTORS, ids=[case["name"] for case in VECTORS])
 def test_golden_vectors(case):
-    assert fills.held_by_product(case["positions"], case["orders"], case["token"]) == case["held"]
+    held = fills.held_by_product(case["positions"], case["orders"], case["token"], now_of(case))
+    assert held == case["held"]
+    overdue = fills.row_overdue(case["positions"], case["orders"], case["token"], now_of(case))
+    assert overdue is (case.get("row") == "overdue")
 
 
 @pytest.mark.parametrize("case", VECTORS, ids=[case["name"] for case in VECTORS])
@@ -26,7 +43,10 @@ def test_held_for_and_held_each_agree_with_the_vectors(case):
     held = case["held"]
     for product in ("I", "D"):
         expected = None if held is None else held.get(product, 0)
-        assert fills.held_for(case["positions"], case["orders"], case["token"], product) == expected
+        found = fills.held_for(
+            case["positions"], case["orders"], case["token"], product, now_of(case)
+        )
+        assert found == expected
     each = fills.held_each(case["positions"], case["orders"])
     expected_each = [
         None if held is None else held.get(row["product"]) for row in case["positions"]
@@ -38,7 +58,7 @@ ORDER_FIELDS = {
     "order_id", "exchange_order_id", "instrument_token", "exchange", "tradingsymbol", "product",
     "transaction_type", "order_type", "status", "status_message", "quantity", "filled_quantity",
     "pending_quantity", "price", "trigger_price", "average_price", "validity", "is_amo",
-    "order_timestamp",
+    "order_timestamp", "exchange_timestamp",
 }  # fmt: skip
 
 
@@ -152,7 +172,9 @@ def test_an_order_listed_twice_is_one_order(reverse):
     orders = twice[::-1] if reverse else twice
     assert fills.held_by_product([behind], orders, "T") == {"I": 65}
     assert fills.held_each([behind], orders) == [65]
-    assert fills.unlisted_nets([], orders) == [("NFO", "X", "T", "I", 65)]
+    at = 1_800_000_000.0
+    lately = [{**order, "exchange_timestamp": stamp(at)} for order in orders]
+    assert fills.unlisted_nets([], lately, at + 5) == [("NFO", "X", "T", "I", 65)]
     # a second order of the same size is another order
     other = {**buy, "filled_quantity": 65, "order_id": "8"}
     assert fills.held_by_product([behind], [*orders, other], "T") == {"I": 130}
