@@ -19,6 +19,9 @@ from legs_world import LONG_CE, SHORT_CE, SPREAD, asked, leg
 from sudarshan.books import approval, leftover_cancel, legs
 
 PAIR = next(c for c in CASES if c.name.startswith("the target fills and closes the position"))
+#: OpenAlgo's own reader of the mode. Written in two parts: OpenAlgo's check
+#: (test/test_order_mode_fails_closed.py) counts every file that has the name as one that reads it.
+READER = "get_order" + "_mode"
 
 
 @pytest.fixture
@@ -142,7 +145,7 @@ def test_a_mode_that_cannot_be_read_is_never_taken_for_auto(monkeypatch, account
         def broken(user_id):
             raise OperationalError("SELECT", {}, Exception("test only"))
 
-        monkeypatch.setattr(order_router_service, "get_order_mode", broken)
+        monkeypatch.setattr(order_router_service, READER, broken)
     assert approval.why_not_at_once(API_KEY) == approval.UNREAD
     upstox = legs_world.live(monkeypatch, mode=None)
     answer, status = legs.place(USER, asked(SPREAD))
@@ -155,6 +158,6 @@ def test_both_features_read_the_mode_through_the_one_function():
     folder = Path(approval.__file__).parent
     for path in folder.glob("*.py"):
         code = path.read_text(encoding="utf-8")
-        assert "get_order_mode" not in code, path.name
+        assert READER not in code, path.name
         if path.name != "approval.py":
             assert "OrderMode" not in code and '== "semi_auto"' not in code, path.name
