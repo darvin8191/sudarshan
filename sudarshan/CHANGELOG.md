@@ -5,6 +5,540 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.27.0 (27 Dec 2026)
+
+New ways to handle a position, and more to read, on top of v0.26.0. For your orders: an order left
+behind when its position closes is cancelled by itself; all the legs picked on the option chain go
+from one question; an Intraday position becomes NRML or Delivery; **Quick order** buys index
+options at the money from one phone screen and exits them; and the server can keep a stop, a
+target and a trail. To read: the family view's newer screens, Telegram's messages on your own
+phone, your trading read by Claude on your phone, and the days before today in the screener. One
+page turns features on and off from the phone, and the small phone points v0.26.0's notes left for
+this release are done. OpenAlgo stays at 2.0.4.4. **On the way to an order: every new way ships
+switched off. Installed and left alone, this release by itself sends, changes, cancels and
+converts nothing that v0.26.0 did not, in Analyze mode or in Live. Each new way starts only when
+you switch it on, by a switch of its own. Two things change at once on the orders you already use.
+A future or an option you traded today that Upstox's positions leave out is no longer sized by a
+guess: its Exit is held back. And in Semi-Auto mode a close that waits for your approval no longer
+holds back the position's other exits.**
+
+### What changes for you from the day you install it
+- **A contract Upstox's positions leave out is named, not exited by a guess.** When a future or an
+  option you traded today is still missing from Upstox's positions 150 seconds after a fill, Exit
+  and Exit all send nothing for it and say so: look at it in the Upstox app. Shares on NSE and BSE
+  are never treated so. This is the cure v0.26.0's notes promised.
+- **A close that waits for your approval holds nothing back.** In Semi-Auto mode in Live, a close
+  from the scalping terminal waits in the Action Center. Until now every other exit of that
+  position was refused meanwhile, for 150 seconds or longer; now Exit and Exit all go at once. If
+  you close the position that way, reject the waiting close: approved later, it goes at its old
+  size and can open a position the other way.
+- **Removing one AI app ends its access at once.** Revoke beside an app (Admin, Remote MCP) stops
+  that app at its next question, and your other apps keep their access. The kill switch now ends
+  the assistant's access too while the risk guard checks Analyze-mode orders only.
+- **A button under Telegram's messages** opens the app on the page the message is about ("Open
+  Orders", "Open Positions", "Open Reports"). It is there when the server's own address setting is
+  the https address you open the app at; without that, the messages are as they were.
+- **A page opened while you are logged out opens after the login,** through the login code and the
+  Upstox login too. It used to end on the dashboard.
+- **Orders and Trades are the one name of their pages.** The menu said "Orderbook" and
+  "Tradebook", the browser's tab "Order Book" and "Trade Book".
+- **A page that could not be read says so in plain words.** Automation, Risk, System, Features and
+  Auto login keep their title then, with "Try again" and a way back; Connected devices has "Try
+  again" too. OpenAlgo's own pages say what to do next, for example "OpenAlgo is not answering
+  just now. It may be starting again: try again in a minute." When a change got no answer they say
+  that it may have been done, and to look at Orders before you do it again. The Agent page says
+  what it is, and that SUDARSHAN does not need it.
+- **On a small phone with Larger text,** a question keeps its title and its answers in sight, and
+  an index's name is whole on its tile. Three indices go by the short name of their contracts
+  there: FINNIFTY, MIDCPNIFTY and NIFTYNXT50.
+- **Words:** the menu has three new entries: "Quick order (off)" under Trade, "Phone
+  notifications" and "Features" under System. The question before a logout says that phone
+  notifications keep arriving. Sector Rotation and Portfolio Analyzer call the source of their
+  prices Upstox or Historify. The System page and /server say "server check" for what looks at the
+  server every 2 minutes, because "Server watch" is now the stop the server keeps. An order
+  another program sends under the name of one of SUDARSHAN's own screens goes as asked and is
+  listed with "(outside sender)" after that name.
+
+### On by itself, and what stays behind a switch
+- **On by itself after the install:** all of the points above.
+- **Four switches for orders, changed on the server only.** Each is `off`, `sandbox` (Analyze mode
+  only, on the Sandbox's own orders and positions) or `on` (Live too):
+  - `SUDARSHAN_LEFTOVER_CANCEL`: an order left behind is cancelled by itself;
+  - `SUDARSHAN_LEGS_TOGETHER`: all the picked legs from one question;
+  - `SUDARSHAN_CONVERT_POSITION`: Convert to NRML or Delivery;
+  - `SUDARSHAN_BRACKET`: the server watch, a stop, a target and a trail the server keeps.
+- **To change one of the four,** run these lines on the server outside 08:30 to 16:00 on a trading
+  day, with its name and the value you want in the second line, then reload the app. The third
+  line shows what is set now, and later installs keep it:
+
+  ```
+  APP=$(sudo sed -n "s/^[[:space:]]*APP_DIR=//p" /etc/sudarshan/deploy.env | tail -n1 | tr -d "\"'")
+  NAME=SUDARSHAN_LEFTOVER_CANCEL; TO=sandbox
+  sudo sed -i "s/^$NAME=.*/$NAME='$TO'/" "$APP/.env"; sudo grep "^$NAME=" "$APP/.env"
+  sudo systemctl restart openalgo sudarshan-bracket
+  ```
+
+- **Quick order** is turned on on the phone, for that phone only: menu, "Quick order (off)", then
+  "Turn on for Analyze mode". Live is a second choice in its settings ("Analyze and Live").
+- **Phone notifications:** `SUDARSHAN_PUSH`, on the Features page or on the server; then menu,
+  Phone notifications, "Turn on" on the phone, then each kind of message.
+- **The family view:** its own steps, in their order (`sudarshan/family/README.md`, "Switching the
+  family view on"); then each newer screen for one member at a time, under "Also show them".
+- **The assistant:** the six steps in `sudarshan/assistant/README.md`, "Switching it on".
+- **The days before today** have no switch of their own: they work while the screener is on and
+  SUDARSHAN may ask Upstox for past candles ("Past candles from Upstox" on the Features page).
+- **The Features page's own buttons** come after four commands on the server, once.
+- **The wise order for anything that touches an order:**
+  1. Analyze mode first, until you have seen each of its checks below.
+  2. Then one lot in Live, one feature at a time, with the Upstox app open beside it, and not on
+     an expiry day.
+  3. In Live, neither the kill switch nor your limits hold any of these yet, as with every Live
+     order today: the risk guard checks Analyze-mode orders only.
+  4. Begin with the order left behind, because it only cancels. Then Quick order, then the legs.
+     The server watch comes last, because it closes a position with nobody tapping. Convert stays
+     at `sandbox` for now; its part below says why.
+- **A stop resting at Upstox is the safer one.** It works while this server, its internet, the
+  price feed or the Upstox login is down; the server's stop does not. Use the position's own Stop
+  for the loss you must not exceed, and the server for the target and the trail.
+- **As before:** automation is Sandbox only; the risk guard checks Analyze-mode orders only;
+  Protect is in Analyze mode only; Cancel all's switch, market alerts, the screener, Watchlists
+  v2, charts across devices and the TRINETRA view stay off.
+
+### Exit, Exit all and a contract Upstox leaves out (on by itself)
+- **Why:** Upstox's positions can answer without the row of a contract. 65 carried from yesterday
+  and 65 sold today then read as "short 65" from today's orders alone, and Exit all would have
+  bought 65.
+- **Now** today's orders size such a contract only while each of its fills is at most 150 seconds
+  old, so a position opened a moment ago still closes at once. After that nothing is sent for it,
+  and the answer names it: "... has orders filled today, but Upstox's positions do not list it, so
+  SUDARSHAN cannot tell how much of it you hold, and Exit all sent nothing for it. Look at
+  Positions in the Upstox app, and close it there if it is still held."
+- **Exit all closes the rest,** and never says that everything is closed while one is named.
+- **The same rule** holds for an exit alert (size 0), an order that reduces or turns a position,
+  and a scalping or strategy close. An order that only adds goes as before. So will an Automation
+  entry, once Automation may send in Live, when today's orders of the contract add up to nothing
+  held. Telegram and the phone's card about an order left working say nothing of such a contract,
+  where they could have called it closed or short.
+
+### An order left behind is cancelled by itself (off)
+- **What it does:** a stop and a target set by hand are two orders. When one fills and closes the
+  position, the other is cancelled within a few seconds and Telegram says so: "Target filled; your
+  stop on NIFTY 29 DEC 25900 CE was cancelled (SELL 65, trigger ₹88.00)."
+- **Only when all of this is so:** Upstox's own positions show nothing held of the contract; your
+  own stop or target closed it, no more than 3 minutes before; and the order left is yours too,
+  placed while that position was open, not changed after the close, and for no more than you held.
+  When Upstox's positions are late it looks once more a minute later; if they still do not show
+  it, the order is only told.
+- **Anything else is left alone,** and in Live Telegram says why ("Not cancelled for you: ..."): a
+  position you closed at market yourself, a strategy's or an alert's order, a GTT's, two stops
+  that add up to more than you held, an order you placed or changed after the close, Semi-Auto
+  mode.
+- **It never places, changes or closes anything.** A cancel Upstox refuses is not tried again:
+  Telegram says to cancel the order yourself.
+
+### All the picked legs from one question (off)
+- **What it does:** pick 2 to 4 legs on the option chain and open Payoff. Under "Trade the legs"
+  stands "Place all 2 legs together". One question shows each leg in the order it goes, at market
+  or with a limit price each, its product, the margin for the set, and what happens if one leg
+  does not go.
+- **Bought legs go first.** No sold leg goes until every bought one has filled; for that it waits
+  10 seconds at most.
+- **It stops at the first leg that is refused, not confirmed or not filled.** Nothing after it is
+  sent, nothing before it is undone, and what filled is shown with its Exit.
+- **Refused whole, with nothing sent:** in Semi-Auto mode, while an exit of one of the contracts
+  is on its way, and when the app has gone to the other mode; in Analyze mode also by the kill
+  switch and your limits. The same legs again within two minutes are asked about first ("This
+  places them a second time.").
+- **An Exit tapped while a leg of that contract is being sent** is refused with a sentence. The
+  two never go together. A leg that only adds, by Upstox's own books, holds no exit back once it
+  is sent, not even while it rests at its limit.
+
+### Convert to NRML or Delivery (off)
+- **What it does:** an Intraday position's sheet on the phone gets "Convert to NRML" (a future or
+  an option, bought or sold) or "Convert to Delivery" (shares you bought), for all of it or a part
+  in whole lots. The sheet shows the margin it needs beside what it needs now, and names a stop or
+  a target that stays in MIS: that order does not follow, so cancel it and place a new one.
+- **It says "Converted" only** once the positions show it and today's orders add up with them.
+  Until then SUDARSHAN sends no exit of that contract, and says to exit it in the Upstox app if an
+  Exit is still refused after a minute.
+- **It refuses** while an exit of the position is on its way, and for a contract also held the
+  other way in NRML; in Analyze mode also while the kill switch is on, because a converted
+  position stays open overnight. Commodity and currency are not offered, and nothing is turned
+  back to Intraday from here.
+- **Keep it at `sandbox` for now.** The address and the fields of Upstox's call are those of its
+  own documentation. How its positions look after a conversion is written nowhere, and a few more
+  points are still to be compared (`sudarshan/books/LEGS.md`, part 3).
+
+### Quick order (off)
+- **What it is:** one phone screen for NIFTY, BANKNIFTY and SENSEX options: the strikes at the
+  money, what you hold with its Exit, and two Buy buttons under the thumb, one for the call and
+  one for the put. It never sells to open.
+- **Each order asks first,** starts at 1 lot and goes as a limit: the ask plus 0.50, or another
+  step you pick. A market order is offered on expiries within 35 days. One order is 20 lots at
+  most, and never more than the exchange takes in one.
+- **"One press sends"** can be chosen. It lasts for that day and that mode only, and Exit all
+  always asks. A press still asks when the price is not current, when an earlier buy was never
+  confirmed, and when the strike changed under your finger, also on a slow phone.
+- **One press is one order.** With no answer in 8 seconds it says "Not sure if it was placed", and
+  Buy waits until Orders shows the order, 150 seconds at most. Nothing is sent again by itself. A
+  cancelled buy says "Cancelled, nothing bought" only when that is known, else "Cancelled. Check
+  what is held."
+- **If the app is switched between Live and Analyze as you press,** nothing is sent and it says
+  so: "The app was switched to Live meanwhile. Nothing was sent."
+- **With "Analyze mode only", Live offers your held options' Exit:** no Buy and no Exit half.
+- **Exit half** is not sent when less is held than its button showed: "This position has changed,
+  so nothing was sent. Look at it again, then press." In Live with Semi-Auto mode on it is not
+  sent either, and says why: "Semi-Auto is on: this exit would only wait for your approval in the
+  Action Center, so it was not sent. Use Exit to close the whole position now, or switch to Auto,
+  then press again."
+
+### The server watch (off): a stop, a target and a trail the server keeps
+- **What it does:** on an open position's sheet, "Set stop, target or trail". The server then
+  judges every price, and when a level is reached it closes the whole position at market. It never
+  opens one and never sells more than you hold. Futures, options and shares of NSE and BSE, 40
+  positions at most. A trail only ever tightens.
+- **The sheet gives the warning too:** "A stop order resting at Upstox is safer. Use the
+  position's own Stop button for the loss you must not exceed, and the server for a target or a
+  trail."
+- **Your own stop or target beside it:** when the server's level is reached, it first cancels your
+  own order resting at Upstox, then exits. It cancels only when its exit may go now. While an
+  earlier order of the position has not ended (Telegram says so after 30 seconds), or another
+  order already closes all of it, it sends nothing and your order stays. If it cannot cancel, it
+  sends nothing and tells you. It cancels only an order you placed yourself, for no more than you
+  hold; never a strategy's, an alert's or a GTT.
+- **It says when it is not watching.** "The server is watching." always stands with the last price
+  and its time. When the price feed or the login fails, the sheet says so at once and Telegram
+  after 20 seconds, with what to do instead; it also says when one contract's prices have stopped
+  coming. If the watching itself stops, the sheet says so at once and the server check tells you
+  on Telegram, about 4 minutes later.
+- **An exit Upstox refuses** is told with its reason and tried again after 5, 10, 20 and 40
+  seconds, then each minute, while the price is still past the level. An exit with no answer is
+  never repeated: it waits until your orders show what became of it.
+- **A position you bought again after the server's exit is not sold,** and Telegram says that the
+  server is not watching it.
+- **In Semi-Auto mode too** the server's exit goes at once. It never waits for a tap.
+- **It goes on the next day** for a future or an option you carry. It ends by itself when you
+  close, turn or convert the position, when the contract stops trading, and at the close for
+  shares bought that day for delivery.
+
+### The family view's newer screens (the view itself is off)
+- **"Also show them"** on a member's card has one switch for each, off for every member and for
+  that member alone: a list of their own (10 shares or indices), price charts, an index's option
+  chain, your saved scans, the journal and a day's report, your goals, TRINETRA's market reading.
+  A member you show funds to gets a Funds card.
+- **Never on any of them:** a way to order; your orders, positions or levels on a chart; a symbol,
+  a price or a note of your trades; a scan's conditions; TRINETRA's scores or reasons.
+- **Money is a second switch.** The journal starts with counts only ("With the money"). A goal
+  shared without its amounts ("With the amounts") shows whether it is on track, not how far it has
+  come. With a member's Orders hidden, the journal shows them no count of trades of any kind.
+- **A part you switch off** stops on their open screen within seconds. One member's phone can no
+  longer slow or block another's.
+- **The Family page tells you** when a switch or a member's privacy has not reached OpenAlgo, and
+  what to do: switch it off, then on again, or press Save.
+- **TRINETRA's own words** reach a member only when they are plain words of a market reading;
+  otherwise the card says which way it leans.
+- **Language:** the menu and the newer screens are in English or Gujarati, by the member's card.
+
+### Telegram's messages on your own phone (off)
+- **What comes:** fills and rejections, market alerts, screener results, automation, server and
+  login problems, reports. Each kind is off until you turn it on. A tap opens its page in the app;
+  it never exits or cancels anything.
+- **Telegram stays as it is, and stays the sure channel.** A phone that is offline or saving
+  battery can show a notification late, or not at all. One that is too old is dropped: after 5
+  minutes for a market alert or a screener result, 30 for a fill, 12 hours for a report.
+- **"Hide details" is on from the start.** A fill reads "Order filled", a market alert only
+  "Market alert", a screener result only "Screener", each with "Tap to see it in SUDARSHAN." No
+  instrument, quantity or price is on the phone until you open the app.
+- **Up to five phones and computers.** Remove, beside a phone in the list, stops it. Logging out
+  does not.
+
+### The assistant: ask Claude about your trading (off)
+- **What it does:** you connect SUDARSHAN to the Claude app and ask in Gujarati, Hindi or English
+  about your trades and days, the portfolio, an alert and why it came, your screens, TRINETRA's
+  readings, or whether everything is running. Each answer says when its figures were read.
+- **It only reads.** That connection has no tool that places, changes or cancels an order, changes
+  a setting or sends a message. It can draft a screen from your sentence; nothing is saved.
+- **Know this first:** what Claude reads becomes part of that chat in your Claude account. You can
+  keep it out of some areas ("Let it see less" in its README).
+- **Ending it:** "Disconnect the assistant" on the System page ends every app, Revoke ends one.
+  The kill switch, a logout and a new password end them all. Nothing comes back by itself.
+- **While it is on,** a market alert on Telegram ends with a short number such as #482, to ask
+  about. Members' names are taken out of every answer; while the family view is not answering, a
+  tab you named is called "a portfolio tab".
+
+### The days before today in the screener (off)
+- **What it does, once on:** from 16:10 each evening, and from 06:30 to 08:30 for what is still
+  missing, the server reads the daily candles of the indices, every F&O stock and the shares your
+  screens look at (300 at most). It keeps the last 620 sessions and puts them before today's
+  candle.
+- **What a screen can then say:** a 200-day average, day and week candles, the high, low and close
+  of yesterday, last week and last month, the 52-week high and low, average turnover.
+- **The After entry tab** shows how entries moved after 1, 2, 3 and 5 sessions, with NIFTY 50 over
+  the same time.
+- **What it does not judge:** after a split, a bonus or a missing day a share reads "Not checked"
+  with the reason, until its earlier days agree with today's prices. Futures and options have no
+  past days.
+- **The option chains** of NIFTY and BANKNIFTY are kept once a day after the close. No screen
+  shows them yet.
+
+### Features on and off from the phone
+- **Menu, Features:** a card for each of 15 features that only read or tell: market alerts, the
+  screener, the journal, the family view, phone notifications and ten more. It asks for your
+  account password each time, and every change comes on Telegram.
+- **Its buttons come after four commands on the server,** about five minutes, once. Read them at
+  GitHub (`sudarshan/switches/README.md`, "Installing it, once"): the app never shows one. Later
+  releases keep that part up to date by themselves. Until then the page only shows what is on, and
+  says "This server cannot change settings from the phone yet".
+- **Nothing that places, changes or cancels an order, or guards one,** can be changed there. The
+  page lists those with their state under "Changed on the server".
+- **From 08:30 to 15:45 on a trading day** nothing can be turned on, and what would restart the
+  app or the price feed cannot be turned off.
+- **A change that does not come up** is put back by itself. One that was stopped half way is
+  finished by itself, after the market's close if the app or the price feed must restart for it.
+  Telegram tells you of both.
+
+### What the install does this time
+- **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls
+  back to v0.26.0.
+- **Two new services,** running and switched off: the server watch (port 5587) and phone
+  notifications (port 5589). Both answer on the server itself only. Each takes about 75 MB of
+  memory and can never take more than 192 MB. The limit for all of SUDARSHAN's services together
+  stays 2.5 GB.
+- **Four lines in OpenAlgo's settings file,** all `off` (the four names above), and one new file,
+  `/etc/sudarshan/push.env`, with `SUDARSHAN_PUSH='off'`. A value you chose yourself is never
+  changed.
+- **No new step in OpenAlgo's upgrade list** (58, as in v0.26.0). The screener's own file gains
+  one step (8, the days before today) and the family's one (3, a member's own list): both only add
+  room for new data and change nothing that is there. The two new services make their own files
+  only once they are switched on.
+- **Upstox:** no new connection, and with everything off no new request. **Packages:** none new.
+
+### Order paths
+- **Nothing new sends, changes or cancels an order until you switch it on,** and each has its
+  Analyze-mode check below.
+- **No second way to Upstox:** the legs, Quick order, the server's exit and each cancel go through
+  the senders the app already has. One call to Upstox is new, Convert's.
+- **On the orders you already use, two things changed,** both above: an exit of a contract Upstox
+  leaves out is held back, and a close that waits for your approval holds no other exit back.
+  Neither sends anything by itself.
+- **Unchanged:** automation sends to the Sandbox only, the risk guard checks Analyze-mode orders
+  only, and with its switch off Live Cancel all sends what it sent before.
+
+### What you must do
+- **Publish when the link comes,** v0.26.0 first if it is not installed yet. The deploy tool
+  installs it outside 08:30 to 16:00 on a trading day, once its build is done (about an hour).
+  Published on Sunday 27 Dec, Mon 28 Dec is its first trading day.
+- **Nothing on the server,** until you want to switch something on.
+- **For the Features page's buttons:** its four commands, once, read at GitHub
+  (`sudarshan/switches/README.md`, "Installing it, once").
+- **Before the family view is switched on:** open the card of each member you added before this
+  release and press Save once, so that OpenAlgo notes what their privacy hides. Until you do, the
+  card says: "OpenAlgo has not noted these choices yet, so the journal and the goals show this
+  member no figures. Save to send them."
+
+### Checks after the install
+Orders in Analyze mode only, each once, by your own hand.
+
+With nothing switched on:
+1. **The install:** About shows v0.27.0; Telegram said "v0.27.0 installed at ... A backup was
+   taken."; order alerts work as before. On the System page, Phone notifications reads "Answering.
+   Phone notifications are switched off." The server watch has no line there while it is off.
+2. **The orders you already use:** in Analyze mode buy one lot and Exit it from its sheet; then
+   buy two contracts and use Exit all (it closes everything open in the Sandbox, a strategy's
+   too). One question each time, and one exit for each position in Orders.
+3. **The button:** a Telegram message that comes after the install has one ("Open Orders" under a
+   fill), and it opens that page. The next morning, tap one before you log in: the same page opens
+   after the login. If a small browser opens inside Telegram, turn off In-App Browser in
+   Telegram's chat settings.
+4. **The menu:** Orders and Trades have those names. "Quick order (off)" says what the screen is
+   and buys nothing. Features shows what is on, and what is changed on the server only. The
+   question before a logout has the line about phone notifications; press Cancel.
+
+For each order feature you want, at `sandbox` first, in market hours, with the order mode at Auto
+and not Semi-Auto (the longer lists are in `sudarshan/books/LEGS.md` and
+`sudarshan/bracket/README.md`):
+
+5. **An order left behind:** buy one lot of an option; on its sheet set Stop below the price and
+   Target a little above it. When the target fills, Orders shows the stop cancelled and Telegram
+   says "Sandbox: target filled; your stop on ... was cancelled". Then once more with Exit in
+   place of the target: the stop stays, and the card at the top of Orders names it. Cancel it
+   there.
+6. **The legs:** pick a call to buy and a higher one to sell, open Payoff, "Place all 2 legs
+   together". The bought leg is first; both read "Filled at ...", and Positions shows both. Then
+   two other legs with Limit, the bought one priced far below: after about ten seconds it says
+   that no sold leg was sent, and Orders shows one order waiting. Cancel it there.
+7. **Convert:** two lots of an option in MIS with a stop for both; "Convert to NRML" for one lot.
+   The stop is named as staying, and Positions shows one lot in MIS and one in NRML. Convert the
+   other, cancel the old stop, then Exit: it closes in NRML.
+8. **Quick order:** "Turn on for Analyze mode", then buy two lots: the question names the
+   contract, the quantity and the limit. Exit half: one lot is left, with its Exit. Exit it. Tap
+   Buy twice fast: one question, and nothing goes until you answer it. In Live the screen says
+   that it buys in Analyze mode only for now.
+9. **The server watch,** one lot, one thing after the other:
+   - a stop a little under the price: "The server is watching."; when the price gets there
+     Telegram says "Sandbox: Server watch: stop reached", then "closed", and Orders shows one
+     exit;
+   - your own Stop on the position and a server target a little over the price: Telegram says
+     "your order was cancelled", then "target reached", then "closed"; Orders shows your stop
+     cancelled and one exit, and nothing is left working;
+   - a trail of 5 points: the stop on the sheet follows the price up and never comes back down;
+   - one more lot bought by hand: the sheet covers both. Then Exit the position yourself: Telegram
+     says that it was closed elsewhere and that the server sent nothing.
+
+For each reading feature you want:
+
+10. **The Features page:** the fourth command prints eight lines that begin with PASS. A line that
+    begins with FAIL says what to do, or which file to have looked at; the command itself changes
+    nothing. Then turn "Analyze mode orders on Telegram" on and off again, outside 08:30 to 15:45
+    on a trading day: two messages on Telegram.
+11. **Phone notifications:** "Turn on", then "Send a test": it shows on the phone, and the page
+    says when. With "Fills and rejections" on, the next fill shows as "Order filled", with no
+    figure.
+12. **The assistant:** ask "What is open now?" and hold the answer against Positions. Then press
+    Revoke beside the app and ask again: it is refused. With a second app connected, that one
+    still answers.
+13. **The family view:** with a test member on a second phone, switch on Price charts and open one
+    there; switch it off: its prices stop within seconds.
+14. **The days before today:** the morning after both switches are on, a screen with a 200-day
+    average no longer reads "Not checked", and the figure agrees with a chart.
+
+### Live checks, only for what you switch on
+One feature at a time, one lot, the Upstox app open beside it.
+- **For everyone, a look only:** after your next round trip in a future or an option, does
+  Positions, here and in the Upstox app, still list the closed contract an hour later, at 0? If it
+  is gone, say so in the next work session: Exit all then names each such contract for the rest of
+  the day, though nothing is held.
+- **An order left behind at `on`:** a stop and a target at Upstox. When one fills, the other is
+  cancelled in the Upstox app too, and Telegram says so.
+- **Quick order at "Analyze and Live":** leave "Ask first" on. One buy, one Exit: one order each
+  in the Upstox app.
+- **The legs at `on`:** one set of two legs: the bought leg is filled before the sold one is sent.
+- **The server watch at `on`:** only after every part of check 9, with Telegram reaching your
+  phone, and with your own stop resting at Upstox. At the first exit Orders shows your stop
+  cancelled before the server's order, one exit, nothing left working, and the position flat.
+- **Convert:** not yet. When its open points are settled, one lot: if the answer says that the
+  positions do not add up with today's orders, exit that contract in the Upstox app that day and
+  say so.
+
+### What is refused now that used to be accepted
+- **An exit, an Exit all, an exit alert or an order that reduces or turns a position,** for a
+  future or an option that Upstox's positions still leave out 150 seconds after a fill.
+- **With the assistant on:** a tool of OpenAlgo's that SUDARSHAN has not named, and any question
+  after the kill switch.
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server.** Every send in its tests is a stand-in;
+  prices, order books and Upstox's answers were simulated.
+- **Only a live session can show:** how fast Upstox cancels your own stop before the server's
+  exit; whether its positions keep a contract closed earlier in the day; how they look after a
+  conversion; Upstox's real words in the new refusals.
+- **Only a real phone can show:** Quick order under a thumb in sunlight, a notification while the
+  phone sleeps, and what Telegram opens from its button.
+- **The first 150 seconds:** a contract carried from an earlier day, sold today and left out by
+  Upstox can still read as a short until 150 seconds after the sale. After an Exit all in Live
+  that soon, look at your positions in the Upstox app.
+- **The server watch:**
+  - a GTT that has not triggered is neither seen nor cancelled: cancel it yourself after the
+    server's exit, or it can open a new position;
+  - after your own stop was cancelled the exit can still be refused. The position then has
+    neither, and Telegram says so with what to do;
+  - an exit whose answer named no order is settled by what you hold then;
+  - a best price made while the service was down is not known to the trail, and one odd trade in a
+    thin option can reach a stop, as it can at the exchange;
+  - it shows on the phone's sheet, card and chart, not in the wide Positions table;
+  - after a restore from the nightly backup, look at the sheet of each position you hold: the
+    watches are those of that night.
+- **Convert:** while a converted contract is held back, a restart of the app forgets that. Look at
+  Positions before you exit it.
+- **The legs:** a restart of the server in the middle sends no further leg. The screen says that
+  the set is not confirmed; Orders has every leg that went.
+- **Quick order:**
+  - a strike you come back to can show its ask of a moment ago until its next price; a limit buy
+    then goes at that ask plus the step;
+  - in the Sandbox, an Exit pressed while an earlier half has not filled can leave a position the
+    other way;
+  - on a phone whose clock runs slow, a like order from another screen can be taken for your
+    unanswered buy. It then says "An order like it is in Orders", never that you bought.
+- **Phone notifications** travel through Google's service, which sees that a message went and
+  when, not what it says. TRINETRA's own messages and the kill switch's report come on Telegram
+  only.
+- **The family view:** the list of plain words has not been held against TRINETRA's real labels
+  yet.
+- **The assistant** cannot tell a name you typed in a trade's note from any other word: leave
+  names out of notes.
+- **The days before today:** a bonus of less than about one share for three, in a share no screen
+  was following that day, can go unseen. A screen that checks after the close measures its entries
+  from that day's close, which could no longer be bought. Dividends are not added back.
+- **Older than this release, and still so:** with Semi-Auto on, an Exit in Analyze mode waits for
+  your approval like any other order. And a close from the scalping terminal that you approve
+  later goes at the size it had when you pressed it, though less may be held by then: reject it
+  and use Exit.
+- **OpenAlgo's own pages:** the sentences we know of are in plain words now; one we have not met
+  is shown as OpenAlgo wrote it. Its Telegram commands and Flow's blocks keep their own names for
+  Orders and Trades.
+- **Not in this release:** Live automation; the guard on Live orders; Protect in Live.
+
+### Decisions taken by default (say the word and they change)
+- **An order left behind:** when you close a position at market yourself, your stop is told and
+  not cancelled. Two stops for more than you held are both left.
+- **The legs** go at market unless you pick Limit, and a set is refused whole in Semi-Auto mode.
+- **Convert:** a stop or a target in MIS stays and is named. In Semi-Auto mode it goes at once: it
+  is your own tap, and no order.
+- **Quick order** is off on every phone and asks each time. "One press sends" ends with the day.
+- **The server watch** closes the whole position at market, and cancels your own order at Upstox
+  first. Shares bought for delivery are watched only on the day you buy them.
+- **"Hide details" also hides what you watch:** a market alert or a screener result names nothing
+  on the phone.
+- **The family:** a goal without its amounts does not say how far it has come, because beside the
+  value of your portfolio that would give the target away.
+- **The assistant** may read all nine areas once you connect it, unless you name fewer.
+- **The Features page** asks for the password each time and turns nothing on from 08:30 to 15:45
+  on a trading day.
+- **The days before today:** 620 sessions of 300 instruments at most, no futures and no options.
+- **Standing:** Cancel all's switch stays off until your own Live check and your word.
+
+### Reviews
+- **The review of the legs, the order left behind and Convert said: fix first,** for three things.
+  A contract missing from Upstox's positions read as "nothing held", so the stop of a position
+  still open could have been cancelled. After a conversion the position could be counted twice,
+  and exits were let go at once. And the address of Upstox's call was not confirmed; it is the one
+  its documentation names. All are settled, with the small points: an alert that names itself
+  after a screen is not taken for you, and a leg holds its position while it is sent.
+- **The review of Quick order said: fix first,** for four: a buy cancelled after a part had filled
+  read "nothing bought"; "Analyze mode only" still sent a real Exit half in Live; a buy decided in
+  one mode could go in the other when the app was switched in that second; and on a slow phone a
+  press could buy the strike that had just moved under it. All are fixed, with its small points.
+- **The review of the server watch said: fix first,** for five: it could judge a price from before
+  a pause of the price feed; a watch you removed could come back; your own stop for a part held
+  back the exit of the whole; your own stop left resting beside the server's exit could have
+  opened a short; and it said that it was watching over a price an hour old. All are fixed. The
+  fourth is why your own order is now cancelled first.
+- **The review of the family view said: fix first,** before the view is switched on: a part
+  switched off went on on an open screen, and one member's phone could use up what another's
+  needs. Both are fixed, with its six small points, the count of trades among them.
+- **The review of phone notifications said: land,** with small points, fixed since: "Hide details"
+  now hides what you watch too. **Of the assistant it said: fix first,** for one: Revoke now takes
+  effect at once.
+- **The security review of the Features page's part on the server said: fix first,** for two: a
+  change that was cut off could be finished in market hours, and a slow answer could leave one
+  unfinished and untold. Both are fixed, with its five small points and one its builder found.
+  Looked at again, the answer was: install it, yes. It found no way from that page to an order.
+- **The review of the days before today said: fix first,** with nothing that stops the release: a
+  pause of more than ten days, a failed download of the contract list, one previous close that did
+  not match, or a special session could each have cost a share its past days. All four are fixed.
+- **The whole order path was read once more** with everything put together, **and that review
+  said: fix first,** for two. The server could cancel your own stop and only then find its exit
+  held back by an earlier order; now it asks that first, and your stop stays. And in Semi-Auto
+  mode in Live, Exit half went to the Action Center and held every other exit of the position
+  back, the server's too; now it is refused in words. Both are fixed, with the small points: a leg
+  that only adds holds no exit back, and an order the server once tried to cancel can still be
+  cancelled later as one left behind.
+- **The upgrade was rehearsed offline** on a filled copy, both ways: from v0.25.1 over v0.26.0 to
+  this release, and from v0.25.1 straight to it. No step failed, both ways end the same with
+  everything kept, and a second run changed nothing.
+- **That everything ships off was tried, not only read:** in a throwaway copy of the app with
+  nothing switched on, each new way was asked once, and each answered that it is off.
+
 ## v0.26.0 (25 Dec 2026)
 
 OpenAlgo 2.0.4.4 under SUDARSHAN (it was 2.0.3.6), and nine pieces of SUDARSHAN's own on top of
