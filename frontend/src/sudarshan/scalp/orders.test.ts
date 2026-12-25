@@ -27,7 +27,7 @@ import { BUY_MODE_MS, exitHalf, exitPosition, exitPositions, SEND_BY_MS, sendBuy
 
 vi.mock('@/api/trading', async (original) => ({
   ...(await original<typeof import('@/api/trading')>()),
-  tradingApi: { placeOrder: vi.fn(), closePosition: vi.fn() },
+  tradingApi: { placeOrder: vi.fn(), closePosition: vi.fn(), getPositions: vi.fn() },
 }))
 vi.mock('@/api/scalping', () => ({ scalpingApi: { closeLeg: vi.fn() } }))
 
@@ -345,8 +345,8 @@ describe('an exit of half', () => {
   it('closes half in whole lots, on the closing side, held from the press', async () => {
     closeLeg.mockResolvedValue({ status: 'success', orderid: 'B1' })
     const three = position({ quantity: 195 })
-    void exitHalf(three, 65, false, refresh)
-    void exitHalf(three, 65, false, refresh)
+    void exitHalf(three, 65, false, refresh, 'k')
+    void exitHalf(three, 65, false, refresh, 'k')
     void exitPosition(three, false, refresh)
     await tick()
     expect(closeLeg).toHaveBeenCalledTimes(1)
@@ -364,20 +364,20 @@ describe('an exit of half', () => {
 
   it('buys back half of a short position', async () => {
     closeLeg.mockResolvedValue({ status: 'success', orderid: 'B1' })
-    void exitHalf(position({ quantity: -130 }), 65, false, refresh)
+    void exitHalf(position({ quantity: -130 }), 65, false, refresh, 'k')
     await tick()
     expect(closeLeg.mock.calls[0][0]).toMatchObject({ action: 'BUY', quantity: 65 })
   })
 
   it('of one lot, or of a lot size not known, is nothing', async () => {
-    expect(await exitHalf(position({ quantity: 65 }), 65, false, refresh)).toBe('refused')
-    expect(await exitHalf(position(), null, false, refresh)).toBe('refused')
+    expect(await exitHalf(position({ quantity: 65 }), 65, false, refresh, 'k')).toBe('refused')
+    expect(await exitHalf(position(), null, false, refresh, 'k')).toBe('refused')
     expect(closeLeg).not.toHaveBeenCalled()
   })
 
   it('refused says why and lets go; an earlier exit still at work holds the row', async () => {
     closeLeg.mockRejectedValueOnce(answered(400, { status: 'error', message: 'No margin.' }))
-    void exitHalf(position(), 65, false, refresh)
+    void exitHalf(position(), 65, false, refresh, 'k')
     await tick()
     expect(said()).toEqual(['No margin.'])
     expect(exitMark(sentMarksNow(), false, idOf(position()))).toBeUndefined()
@@ -385,7 +385,7 @@ describe('an exit of half', () => {
     closeLeg.mockRejectedValueOnce(
       answered(409, { status: 'error', message: 'Still working.', why: 'working' })
     )
-    void exitHalf(position(), 65, false, refresh)
+    void exitHalf(position(), 65, false, refresh, 'k')
     await tick()
     expect(isHeld(exitMark(sentMarksNow(), false, idOf(position())))).toBe(true)
   })
@@ -394,19 +394,52 @@ describe('an exit of half', () => {
     closeLeg.mockRejectedValue(
       answered(409, { status: 'error', message: 'Nothing is left.', why: 'no_position' })
     )
-    void exitHalf(position(), 65, false, refresh)
+    void exitHalf(position(), 65, false, refresh, 'k')
     await tick()
     expect(exitMark(sentMarksNow(), false, idOf(position()))).toBeUndefined()
   })
 
   it('without an answer in 45 s is held, not sent again', async () => {
     closeLeg.mockImplementation(never)
-    void exitHalf(position(), 65, false, refresh)
+    void exitHalf(position(), 65, false, refresh, 'k')
     await tick(45_000)
     const mark = exitMark(sentMarksNow(), false, idOf(position()))
     expect(mark).toMatchObject({ state: 'unconfirmed', noAnswer: true })
     expect(said()[0]).toMatch(/No answer came for this exit/)
     expect(closeLeg).toHaveBeenCalledTimes(1)
+  })
+
+  it('in the sandbox first looks whether that much is still held', async () => {
+    const read = vi.mocked(tradingApi.getPositions)
+    useThemeStore.getState().setAppMode('analyzer')
+    mode = analyze(true)
+    closeLeg.mockResolvedValue({ status: 'success', orderid: 'B1' })
+    read.mockResolvedValue({ status: 'success', data: [position({ quantity: 0 })] } as never)
+    const gone = exitHalf(position(), 65, true, refresh, 'k')
+    await tick()
+    expect(await gone).toBe('refused')
+    expect(closeLeg).not.toHaveBeenCalled()
+    expect(said()[0]).toMatch(/This position has changed/)
+    expect(exitMark(sentMarksNow(), true, idOf(position()))).toBeUndefined()
+    // Still there, or not known: it goes.
+    read.mockResolvedValue({ status: 'success', data: [position()] } as never)
+    void exitHalf(position(), 65, true, refresh, 'k')
+    await tick()
+    expect(closeLeg).toHaveBeenCalledTimes(1)
+    resetSentForTests()
+    read.mockRejectedValue(new Error('no answer'))
+    void exitHalf(position(), 65, true, refresh, 'k')
+    await tick()
+    expect(closeLeg).toHaveBeenCalledTimes(2)
+  })
+
+  it('in Live asks nothing more: the server sizes it', async () => {
+    closeLeg.mockResolvedValue({ status: 'success', orderid: 'B1' })
+    vi.mocked(tradingApi.getPositions).mockClear()
+    void exitHalf(position(), 65, false, refresh, 'k')
+    await tick()
+    expect(closeLeg).toHaveBeenCalledTimes(1)
+    expect(tradingApi.getPositions).not.toHaveBeenCalled()
   })
 
   it('split by the server counts the parts that went, and none of them is a refusal', async () => {
@@ -417,7 +450,7 @@ describe('an exit of half', () => {
         { status: 'error', message: 'No margin.' },
       ],
     } as never)
-    void exitHalf(position(), 65, false, refresh)
+    void exitHalf(position(), 65, false, refresh, 'k')
     await tick()
     expect(said()).toEqual(['No margin.'])
     expect(exitMark(sentMarksNow(), false, idOf(position()))).toBeUndefined()

@@ -22,6 +22,8 @@ export const MODE_UNREAD =
 export const TOO_LATE =
   'This phone went to sleep after the press, so nothing was sent. Check the price, then press again.'
 export const NAMED_NO_ORDER = 'The app took this buy, but could not say which order it became.'
+export const HAS_CHANGED =
+  'This position has changed, so nothing was sent. Look at it again, then press.'
 export const WAITS_FOR_YOU =
   'Nothing has gone out yet: this buy waits for your approval in the Action Center.'
 
