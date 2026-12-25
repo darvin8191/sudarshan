@@ -33,13 +33,16 @@ from family_part_kit import (
     listed,
     now_ms,
     opened,
+    privacy_of,
     refused,
+    ring_service,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "family" / "tests"))
 
 from family_shapes import assert_shape, names_in  # noqa: E402
 
+from sudarshan.autologin.handoff import NonceBook  # noqa: E402
 from sudarshan.family import contract, publish  # noqa: E402
 from sudarshan.family.publish import ring  # noqa: E402
 from sudarshan.tests.fdwatch import FdWatch  # noqa: E402
@@ -75,11 +78,12 @@ ROWS += [option(day, strike, side) for day in (OVER, SOON, LATER)
          if (strike, side) != (24_100, "PE")]  # fmt: skip
 #: A request each part takes, by the contract.
 SAMPLE = {"symbols": {"q": "INF"}, "chain": {"index": "NIFTY"}, "scans": {}, "scan": {"id": 7},
-          "journal": {"period": "week"}, "goals": {}, "regime": {}}  # fmt: skip
+          "journal": {"period": "week"}, "goals": {}, "regime": {},
+          "noted": {"kind": "chart", "ref": "prices"}}  # fmt: skip
 #: The switch that opens each part.
 OPENS = {"symbols": ("own_list", "own"), "chain": ("chain", "NIFTY"), "scans": ("scan", "7"),
          "scan": ("scan", "7"), "journal": ("journal", "trades"), "goals": ("goal", "7"),
-         "regime": ("regime", "market")}  # fmt: skip
+         "regime": ("regime", "market"), "noted": ("chart", "prices")}  # fmt: skip
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -186,20 +190,118 @@ def test_a_part_must_say_which_member_it_is_for(world, bad):
     refused(ask(world.client, "symbols", **{**SAMPLE["symbols"], **bad}), 400, "unreadable")
 
 
-def test_the_parts_have_limits_of_their_own_counted_after_the_seal(monkeypatch, tmp_path):
-    with opened(monkeypatch, tmp_path, ROWS, limits=True) as world:
+def test_each_member_has_a_pace_of_their_own_counted_after_the_seal(monkeypatch, tmp_path):
+    """Family review of v0.26.0, finding 2: the parts' limit was one count for every member, so
+    one member's phone could spend it for all. Fails on the old code: the other member's search,
+    after the first member's 60, was answered 429."""
+    with opened(monkeypatch, tmp_path, ROWS) as world:
         give("own_list", "own")
+        give("own_list", "own", member=OTHER)
         for _ in range(80):
             refused(ask(world.client, "symbols", blob=b"x"), 403, "forbidden")
-        for _ in range(60):
+        for _ in range(bridge.MEMBER_PACE["symbols"]):
             data_of(ask(world.client, "symbols", q="INF"))
         spent = ask(world.client, "symbols", q="INF")
         assert spent.status_code == 429 and spent.get_json()["code"] == "busy"
-        # the shared lists keep a budget of their own
+        assert spent.get_json()["message"].endswith(".")
+        data_of(ask(world.client, "symbols", member_id=OTHER, q="INF"))  # the other member's own
+        # the member's other parts and shared lists keep a budget of their own
+        data_of(ask(world.client, "noted", kind="own_list", ref="own"))
         lists = reset_lists()
         note_shares(lists, member_id=MEMBER)
         body = internal_seal(list_ids=[lists["swing"]])
         assert world.client.post(bridge.INTERNAL_PATH, data=body).status_code == 200
+
+
+def test_one_members_reads_never_use_up_another_members_parts(monkeypatch, tmp_path):
+    """Finding 2, the parts together: one member asking for a different journal day each time is
+    stopped at their own pace, and another member's goals are answered after it."""
+    with opened(monkeypatch, tmp_path, []) as world, \
+            ring_service(monkeypatch, "journal") as journal, \
+            ring_service(monkeypatch, "portfolio") as portfolio:  # fmt: skip
+        journal.answers["analytics"] = {"metrics": {"trips": 1, "wins": 1},
+                                        "calendar": {"days": []}}  # fmt: skip
+        portfolio.answers["goals_list"] = {"goals": []}
+        give("journal", "trades", "restricted")
+        give("goal", "7", "restricted", member=OTHER)
+        codes = [ask(world.client, "journal", day=20260101 + n % 28).status_code
+                 for n in range(bridge.MEMBER_PACE["parts"] + 30)]  # fmt: skip
+        assert codes.count(200) == len(journal.calls) == bridge.MEMBER_PACE["parts"]
+        assert set(codes[bridge.MEMBER_PACE["parts"] :]) == {429}
+        assert data_of(ask(world.client, "goals", member_id=OTHER)) == {"state": "ok", "goals": []}
+
+
+def test_a_member_past_their_pace_keeps_no_nonce_so_the_book_stays_open(monkeypatch, tmp_path):
+    """Finding 2, the nonce book: it was one for every sealed route and was filled before the
+    limit was counted, so one member's requests closed the shared lists for everyone. A request is
+    now counted against its member first; one past the pace keeps nothing. Fails on the old code:
+    the other member's lists were answered 503 once the book was full."""
+    with opened(monkeypatch, tmp_path, []) as world, \
+            ring_service(monkeypatch, "journal") as journal:  # fmt: skip
+        most = bridge.MEMBER_PACE["parts"]
+        monkeypatch.setattr(bridge, "_nonces", NonceBook(most + 1))
+        journal.answers["analytics"] = {"metrics": {}, "calendar": {"days": []}}
+        give("journal", "trades", "restricted")
+        codes = [ask(world.client, "journal", day=20260101 + n % 28).status_code
+                 for n in range(most + 200)]  # fmt: skip
+        assert (codes.count(200), codes.count(429)) == (most, 200)
+        assert len(bridge._nonces) == most
+        lists = reset_lists()
+        note_shares(lists, member_id=OTHER)
+        body = internal_seal(list_ids=[lists["swing"]], member_id=OTHER)
+        assert world.client.post(bridge.INTERNAL_PATH, data=body).status_code == 200
+
+
+def test_the_nonce_book_holds_every_member_at_full_pace():
+    a_minute = sum(bridge.MEMBER_PACE.values())
+    assert bridge._nonces.maxsize >= contract.LIMITS["max_members"] * a_minute * 2
+    assert bridge._nonces.ttl_s == 120
+
+
+def test_a_replay_is_refused_and_counts_against_its_member(world):
+    give("own_list", "own")
+    blob = internal_seal(op="symbols", member_id=MEMBER, q="INF")
+    data_of(ask(world.client, "symbols", blob=blob))
+    for _ in range(bridge.MEMBER_PACE["symbols"] - 1):
+        refused(ask(world.client, "symbols", blob=blob), 403, "forbidden")
+    assert ask(world.client, "symbols", blob=blob).status_code == 429
+
+
+def test_the_pace_keeps_few_members_and_never_drops_a_busy_one():
+    now = [0.0]
+    pace = bridge._MemberPace({"parts": 2}, members=2, clock=lambda: now[0])
+    assert [pace.take("parts", 1), pace.take("parts", 1), pace.take("parts", 1)] == [
+        True,
+        True,
+        False,
+    ]
+    assert pace.take("parts", 2)
+    assert not pace.take("parts", 3)  # both places are in use: no count is dropped for a new id
+    now[0] = 59.9
+    assert not pace.take("parts", 1)
+    now[0] = 60.0
+    assert pace.take("parts", 3)  # the two idle for a minute made room
+    assert pace.take("parts", 1)
+
+
+def test_two_requests_at_once_cannot_both_take_the_last_place():
+    """Under gthread the check and the count must be one step: 16 threads let go together take
+    exactly the places there are."""
+    import threading
+
+    pace = bridge._MemberPace({"parts": 5}, members=4)
+    barrier, taken = threading.Barrier(16), []
+
+    def go():
+        barrier.wait()
+        taken.append(pace.take("parts", 2))
+
+    threads = [threading.Thread(target=go) for _ in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert taken.count(True) == 5 and len(taken) == 16
 
 
 def test_a_part_that_fails_is_told_without_its_cause(world, monkeypatch):
@@ -285,6 +387,98 @@ def test_a_switch_the_service_no_longer_has_is_forgotten_when_the_shares_are_rea
     world.family.answers["share_list"] = (200, {"status": "success", "data": [share_row(9)]})
     world.client.get(f"{bridge.API_PREFIX}/share_list", headers=headers)
     assert set(bridge._note()) == {"9"}
+
+
+# ---- the owner's page is told what a member really gets (family review, findings 7 and 8) -----------
+def card(member: int = MEMBER, **privacy: bool) -> dict:
+    return {"id": member, "handle": None, "display_name": "Member A", "role": "viewer",
+            "status": "active", "language": "en", "devices": 0, "last_seen_at": None,
+            "invite_expires_at": None, "invite_opened_at": None, "locked_until": None,
+            "telegram_linked": False, "created_at": 1, "version": 2,
+            "privacy": {c: privacy.get(c, True) for c in contract.CATEGORIES}}  # fmt: skip
+
+
+def save_member(world, headers, op: str, answer, **fields):
+    world.family.answers[op] = answer
+    return world.client.post(f"{bridge.API_PREFIX}/{op}", json=fields, headers=headers)
+
+
+def test_a_members_privacy_is_noted_only_as_the_owner_sent_it_and_the_service_confirmed_it(world):
+    headers = as_owner(world.client)
+    privacy_of(MEMBER, noted=False)
+    sent = {"pnl": False, "qty": True, "funds": True, "orders": False}
+    update = {"id": MEMBER, "version": 1, "privacy": sent}
+    for answer in [
+        (200, {"status": "success", "data": {"enabled": False, "message": "Off."}}),
+        (409, {"status": "error", "code": "conflict", "message": "Changed elsewhere."}),
+        (200, {"status": "success", "data": card(orders=False)}),  # not the choices he sent
+        (200, b"not json"),
+    ]:
+        save_member(world, headers, "member_update", answer, **update)
+        assert str(MEMBER) not in bridge._privacy_note(), answer
+    # a change of the name alone notes nothing: the note is only ever what the owner sent
+    told = save_member(world, headers, "member_update",
+                       (200, {"status": "success", "data": card()}), id=MEMBER, version=1,
+                       display_name="Member A")  # fmt: skip
+    assert told.get_json()["data"]["privacy_noted"] is False
+    assert str(MEMBER) not in bridge._privacy_note()
+    confirmed = (200, {"status": "success", "data": card(pnl=False, orders=False)})
+    told = save_member(world, headers, "member_update", confirmed, **update)
+    assert told.get_json()["data"]["privacy_noted"] is True
+    assert bridge._privacy_note()[str(MEMBER)] == sent
+    made = save_member(world, headers, "member_create",
+                       (200, {"status": "success", "data": card(7)}), display_name="Member B",
+                       role="viewer", privacy=card()["privacy"])  # fmt: skip
+    assert made.get_json()["data"]["privacy_noted"] is True
+    assert bridge._granted(7, "viewer").hidden == frozenset()
+    assert bridge._granted(MEMBER, "viewer").hidden == {"pnl", "orders"}
+    assert bridge._granted(99, "viewer").hidden == set(contract.CATEGORIES)  # nobody's: nothing
+
+
+def test_the_members_list_says_whose_privacy_openalgo_has_not_noted_and_forgets_the_gone(world):
+    headers = as_owner(world.client)
+    privacy_of(MEMBER, pnl=False, orders=False)  # the note; the service says everything is shown
+    privacy_of(OTHER)
+    privacy_of(41)  # a member the service no longer has
+    world.family.answers["member_list"] = (200, {"status": "success",
+                                                 "data": [card(MEMBER), card(OTHER), card(8)]})  # fmt: skip
+    cards = world.client.get(f"{bridge.API_PREFIX}/member_list", headers=headers).get_json()["data"]
+    assert [(c["id"], c["privacy_noted"]) for c in cards] == [(MEMBER, False), (OTHER, True),
+                                                               (8, False)]  # fmt: skip
+    assert set(bridge._privacy_note()) == {str(MEMBER), str(OTHER)}
+    ok = (200, {"status": "success", "data": {"ok": True, "words": None}})
+    save_member(world, headers, "member_remove", ok, id=OTHER, version=1)
+    assert set(bridge._privacy_note()) == {str(MEMBER)}
+    for off in [(200, {"status": "success", "data": {"enabled": False, "message": "Off."}}),
+                (503, {"status": "error", "code": "busy", "message": "Busy. Wait a minute."})]:  # fmt: skip
+        world.family.answers["member_list"] = off
+        world.client.get(f"{bridge.API_PREFIX}/member_list", headers=headers)
+        assert set(bridge._privacy_note()) == {str(MEMBER)}  # not the list: nothing forgotten
+
+
+def test_the_shares_list_says_which_switch_openalgo_has_not_noted(world, monkeypatch):
+    """Finding 8: a switch the service kept and OpenAlgo could not note showed as on after a
+    reload, though the member is given nothing. Fails on the old code: no row said so."""
+    headers = as_owner(world.client)
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    vault = bridge._vault_lazy.get()
+    with monkeypatch.context() as patch:
+        patch.setattr(vault, "set_secret", broken)
+        said = set_switch(world, headers, (200, {"status": "success", "data": share_row(9)}),
+                          kind="own_list", ref="own", level="view", member_id=MEMBER)  # fmt: skip
+        assert said.get_json()["message"] == bridge.NOTE_WORDS["switch_unnoted"]
+    give("journal", "trades", level="restricted", key="10")
+    give("chart", "prices", key="11")
+    rows = [share_row(9), share_row(10, kind="journal", ref="trades", level="view"),
+            share_row(11, kind="chart", ref="prices")]  # fmt: skip
+    world.family.answers["share_list"] = (200, {"status": "success", "data": rows})
+    told = world.client.get(f"{bridge.API_PREFIX}/share_list", headers=headers).get_json()["data"]
+    # not noted at all; noted at a lower level than the service has; noted as it is
+    assert [(r["id"], r["noted"]) for r in told] == [(9, False), (10, False), (11, True)]
+    assert [{k: v for k, v in r.items() if k != "noted"} for r in told] == rows
 
 
 # ---- the symbols a member's own list may hold ------------------------------------------------------

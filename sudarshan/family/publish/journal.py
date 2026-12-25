@@ -4,7 +4,10 @@ The journal is asked as the owner's page asks (``ring.py``, op ``analytics``), f
 one day, live trades only. What leaves here is how many trades were closed, how many won, lost or
 came out even, and the share that won; and for each day, how many and how many won. The money of
 them (net, gross, charges, each day's net) leaves only when the owner's switch for this member says
-so (level ``view``); at ``restricted`` it is not in the answer at all.
+so (level ``view``); at ``restricted`` it is not in the answer at all. The member's own P&L and
+Orders choices, as OpenAlgo's note of their privacy has them, take away the rest
+(``partmask.journal``): with P&L hidden no won, lost or share, with Orders hidden nothing the
+number of trades can be worked out from.
 
 Never, at any level: a symbol, a price, a quantity, a note, a tag, a playbook, a strategy, a
 mistake, an open trade, or the text of the owner's own day report.
@@ -16,6 +19,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from .. import partmask
 from ..fields import count, day, rows, whole
 from . import Grant, Unreadable, ring
 
@@ -63,11 +67,12 @@ def answer(fields: Mapping[str, Any], grant: Grant) -> dict[str, Any]:
     raw = found.get("metrics") if isinstance(found.get("metrics"), dict) else {}
     calendar = found.get("calendar") if isinstance(found.get("calendar"), dict) else {}
     days = (_day(row, money) for row in rows(calendar.get("days"))[-DAYS:])
-    return {
-        "state": "ok",
-        "totals": {"trades": count(raw.get("trips")), "won": count(raw.get("wins")),
-                   "lost": count(raw.get("losses")), "flat": count(raw.get("flats")),
-                   "won_percent": _rate(raw.get("win_rate"))},
-        "money": _money(raw) if money else None,
-        "days": [d for d in days if d is not None],
-    }  # fmt: skip
+    totals = {"trades": count(raw.get("trips")), "won": count(raw.get("wins")),
+              "lost": count(raw.get("losses")), "flat": count(raw.get("flats")),
+              "won_percent": _rate(raw.get("win_rate"))}  # fmt: skip
+    # The member's own P&L and Orders choices, as OpenAlgo's note has them: before the seal.
+    totals, cash, listed = partmask.journal(
+        totals, _money(raw) if money else None, [d for d in days if d is not None],
+        pnl=grant.shows("pnl"), orders=grant.shows("orders"), amounts=money,
+    )  # fmt: skip
+    return {"state": "ok", "totals": totals, "money": cash, "days": listed}

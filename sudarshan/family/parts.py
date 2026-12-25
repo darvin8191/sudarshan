@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import chain, chart, goals, journal, ownlist, regime, scans
+from .partread import READS_A_MINUTE, Pace
 from .switches import Switches
 
 
@@ -29,8 +30,12 @@ def install(plane: Any, service: Any) -> None:
     viewer.switches = switches  # ``/me`` says which parts are on
     plane.parts["switches"] = switches.run
 
+    # One pace for every read a member's screens cost OpenAlgo through ``partread``: each member's
+    # own count, so that no member's phone can use up what another's needs.
+    pace = Pace(READS_A_MINUTE, "part_busy")
+
     own = ownlist.OwnLists(service.store, plane.internal, plane.symbols, switches,
-                           clock=service.clock)  # fmt: skip
+                           clock=service.clock, pace=pace)  # fmt: skip
     own.dialect = dialect
     dialect.sources.append(own)
     dialect.last.append(own)  # its symbols are claimed after everyone else's
@@ -43,7 +48,8 @@ def install(plane: Any, service: Any) -> None:
 
     charts = chart.Charts(http=plane.http, feed_url=service.settings.feed_url,
                           etc_dir=service.settings.etc_dir, symbols=plane.symbols, dialect=dialect,
-                          market=plane.market, switches=switches, clock=service.clock)  # fmt: skip
+                          market=plane.market, switches=switches, clock=service.clock,
+                          client=plane.internal, pace=pace)  # fmt: skip
     viewer._chart = charts.route
     plane.closers.append(charts.close)
     plane.reports["charts"] = charts.health
@@ -53,6 +59,7 @@ def install(plane: Any, service: Any) -> None:
                           feed=plane.feed, charts=charts, switches=switches,
                           clock=service.clock)  # fmt: skip
     dialect.sources.append(chains)
+    dialect.last.insert(0, chains)  # a chain's legs take no place from a list the owner shared
     plane.feed.mode_of = chains.mode_of
     viewer._chain = chains.route
     plane.reports["chains"] = chains.health
@@ -60,8 +67,9 @@ def install(plane: Any, service: Any) -> None:
     _heard(plane.feed, charts, chains)
 
     shared = scans.Scans(client=plane.internal, symbols=plane.symbols, dialect=dialect,
-                         switches=switches, clock=service.clock)  # fmt: skip
+                         switches=switches, clock=service.clock, pace=pace)  # fmt: skip
     dialect.sources.append(shared)
+    dialect.last.insert(1, shared)  # nor do a scan's rows; a member's own list stays last
     viewer._scans = shared.route_scans
     viewer._scan = shared.route_scan
     plane.reports["scans"] = shared.health
@@ -75,18 +83,22 @@ def install(plane: Any, service: Any) -> None:
     }
     asked = []
     for name, part in reads.items():
-        made = part(client=plane.internal, switches=switches, clock=service.clock)
+        made = part(client=plane.internal, switches=switches, clock=service.clock, pace=pace)
         setattr(viewer, f"_{name}", made.route)
         plane.reports[name] = made.health
         asked.append(made)
 
     def changed(member_id: int) -> None:
-        own.forget(member_id)
+        # The own list's rows stay as read: a switch changes none of them, ``OwnLists.keys`` asks
+        # the switch itself, and a source left without an answer would stop the socket letting go
+        # of anything (``Dialect.recheck`` drops only once every source has one).
+        own.changed(member_id)
+        charts.forget(member_id)
         chains.forget(member_id)
         shared.forget(member_id)
         for part in asked:
             part.forget(member_id)
-        dialect.settle_member(member_id)
+        dialect.settle_now(member_id)
 
     switches.on_change.append(changed)
 

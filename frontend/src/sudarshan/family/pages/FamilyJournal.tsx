@@ -127,11 +127,14 @@ function Totals({ totals, say }: { totals: JournalTotals; say: Say }) {
 function MoneyCard({ money, say }: { money: JournalMoney; say: Say }) {
   const notes = [
     money.charges_estimated ? say('journalEstimated') : null,
-    money.charges_missing > 0
-      ? say(money.charges_missing === 1 ? 'journalMissingOne' : 'journalMissing', {
-          count: formatNumber(money.charges_missing),
-        })
-      : null,
+    // null: some are missing, and how many is hidden with the member's orders
+    money.charges_missing === null
+      ? say('journalMissingSome')
+      : money.charges_missing > 0
+        ? say(money.charges_missing === 1 ? 'journalMissingOne' : 'journalMissing', {
+            count: formatNumber(money.charges_missing),
+          })
+        : null,
   ].filter((note) => note !== null)
   return (
     <section aria-label={say('journalNet')} data-testid="journal-money" className={CARD}>
@@ -212,6 +215,11 @@ function isEmpty({ trades, won, lost, flat }: JournalTotals): boolean {
   return won === 0 && lost === 0 && flat === 0
 }
 
+/** Whether any figure of the totals is shown: with orders hidden only the share that won may be. */
+function hasFigure({ trades, won, won_percent }: JournalTotals): boolean {
+  return trades !== null || won !== null || won_percent !== null
+}
+
 function Answer({
   view,
   period,
@@ -236,7 +244,9 @@ function Answer({
   return (
     <>
       {known && isEmpty(view.totals) && <EmptyCard title={say('journalNone')} />}
-      {known && !isEmpty(view.totals) && <Totals totals={view.totals} say={say} />}
+      {known && !isEmpty(view.totals) && hasFigure(view.totals) && (
+        <Totals totals={view.totals} say={say} />
+      )}
       {view.money && !isEmpty(view.totals) && <MoneyCard money={view.money} say={say} />}
       {hidden.length > 0 && <NoteLine testId="journal-hidden" text={hidden.join(' ')} />}
       {days.length > 0 && period !== 'today' && (

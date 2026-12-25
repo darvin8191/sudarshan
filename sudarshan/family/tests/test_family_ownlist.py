@@ -214,13 +214,13 @@ def test_searches_are_paced_and_the_same_words_are_asked_once(tmp_path, monkeypa
             _, cookie, _ = await on(world, share(1))
             for _ in range(5):
                 assert (await world.get("/symbols?q=OWN", cookie))[0] == 200
-            assert len(world.openalgo.part_calls) == 1
+            assert [op for op, _ in world.openalgo.part_calls].count("symbols") == 1
             for text in ("AA", "BB"):
                 assert (await world.get(f"/symbols?q={text}", cookie))[0] == 200
             status, answer = await world.get("/symbols?q=CC", cookie)
             assert (status, answer["message"]) == (503, words.WORDS["search_busy"])
             world.openalgo.down = True
-            world.plane.own._asked.clear()
+            world.plane.own._searched._asked.clear()
             status, answer = await world.get("/symbols?q=DD", cookie)
             assert (status, answer["message"]) == (503, words.WORDS["search_down"])
             world.openalgo.down = False

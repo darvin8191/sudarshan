@@ -26,7 +26,7 @@ import { OwnerError } from '../ownerApi'
 import type { Share } from '../types'
 import { cardOf, shareOf } from './fixtures'
 import { MemberSwitches } from './MemberSwitches'
-import { MEMBER_PARTS, PARTS_NOTE } from './memberParts'
+import { MEMBER_PARTS, PART_UNNOTED, PARTS_NOTE } from './memberParts'
 import { GOALS_NONE, GOALS_OFF, GOALS_UNREAD, SCANS_NONE, SCANS_UNREAD } from './OwnedSwitches'
 
 function mount(shares: Share[] | Error = [], card = cardOf()) {
@@ -61,6 +61,35 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   screener.state.mockReset().mockResolvedValue({ enabled: true, screens: [] })
   goals.listGoals.mockReset().mockResolvedValue(listed([]))
+})
+
+describe('what the page says is what the member gets (v0.27.0)', () => {
+  it('a switch OpenAlgo has not noted says so under it, after a reload too', async () => {
+    mount([
+      shareOf({ id: 9, kind: 'chart', ref: 'prices', member_id: 1, noted: false }),
+      shareOf({ id: 10, kind: 'own_list', ref: 'own', member_id: 1, noted: true }),
+      shareOf({ id: 11, kind: 'chain', ref: 'NIFTY', member_id: 1, noted: false }),
+      shareOf({ id: 12, kind: 'regime', ref: 'market', member_id: 1 }),
+    ])
+    await ready()
+    expect(screen.getByTestId('part-chart-prices-unnoted').textContent).toBe(PART_UNNOTED.join(' '))
+    expect(PART_UNNOTED[1]).toMatch(/[\u0A80-\u0AFF]/) // and in Gujarati
+    expect(screen.queryByTestId('part-own_list-own-unnoted')).toBeNull()
+    expect(screen.queryByTestId('part-regime-market-unnoted')).toBeNull() // an older server
+    expect(screen.getByTestId('parts-chain-unnoted').textContent).toContain('NIFTY: switched on')
+  })
+
+  it('with their orders hidden the journal line says the count goes', async () => {
+    const journal = part('journal')
+    mount([], cardOf({ privacy: { pnl: true, qty: true, funds: false, orders: false } }))
+    await ready()
+    expect(screen.getByText(journal.without?.line ?? '')).toBeTruthy()
+    expect(screen.queryByText(journal.line)).toBeNull()
+    cleanup()
+    mount()
+    await ready()
+    expect(screen.getByText(journal.line)).toBeTruthy()
+  })
 })
 
 describe('the parts a member can be given', () => {

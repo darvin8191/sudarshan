@@ -13,7 +13,7 @@ export const SCANS_NOTE = `What a saved scan found and when, never its condition
 export const SCANS_NONE = 'You have no saved scan yet. Save one on the Screener page first.'
 export const SCANS_UNREAD = 'Your scans could not be read just now.'
 export const GOALS_TITLE = 'Goals'
-export const GOALS_NOTE = `How far a goal has come and by when. Up to ${LIMITS.member_goals} for a member.`
+export const GOALS_NOTE = `A goal's name, its date and whether it is on track. Up to ${LIMITS.member_goals} for a member.`
 export const GOALS_NONE = 'You have no goal yet. Add one on the Portfolio page, under Goals, first.'
 export const GOALS_UNREAD = 'Your goals could not be read just now.'
 export const GOALS_OFF = 'Goals are switched off on the server, so there is none to share yet.'
@@ -29,12 +29,14 @@ export const goalPart = (id: number | string, name: string): MemberPart => ({
   kind: 'goal',
   ref: String(id),
   name,
-  line: 'How far it is, by when, and whether it is on track.',
+  // How far it has come is left out without the amounts: a member who is shown the portfolio's
+  // value could work the target out from the two (the safe side; said here so the owner knows).
+  line: 'Its name, by when, and whether it is on track. Not how far it has come: beside the value of your portfolio that would give the target away.',
   level: 'restricted',
   more: {
     level: 'view',
     name: 'With the amounts',
-    line: 'What it holds now, its target and what to add every month.',
+    line: 'How far it has come, what it holds now, its target and what to add every month.',
     hidden: 'Their profit and loss is hidden above, so they see its name and its date only.',
   },
 })

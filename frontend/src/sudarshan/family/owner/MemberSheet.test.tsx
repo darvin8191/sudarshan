@@ -41,6 +41,7 @@ import {
   FLOOR_WAITS,
   MADE_NO_FLOOR,
   MemberSheet,
+  PRIVACY_UNNOTED,
   REMOVE_ASK,
   RESET_ASK,
   SIGN_OUT_ASK,
@@ -318,6 +319,24 @@ describe('editing a member', () => {
     expect(api.memberUpdate).toHaveBeenCalledTimes(1)
     expect(api.memberUpdate).toHaveBeenCalledWith({ id: 1, version: 3, display_name: 'New Name' })
     expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  })
+
+  it('says when OpenAlgo has not noted their privacy, and Save sends it again unchanged', async () => {
+    // v0.27.0: the journal and the goals are cut by OpenAlgo's own note of the privacy, so a
+    // member it has no note for is shown no figures; the page must say so, not look fine.
+    api.memberUpdate.mockResolvedValue(cardOf({ privacy_noted: true }))
+    mount(cardOf({ privacy_noted: false }))
+    expect(await screen.findByText(PRIVACY_UNNOTED.join(' '))).toBeInTheDocument()
+    expect(PRIVACY_UNNOTED[1]).toMatch(/[\u0A80-\u0AFF]/)
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    await waitFor(() => expect(save).toBeEnabled())
+    await userEvent.click(save)
+    await waitFor(() => expect(api.memberUpdate).toHaveBeenCalledTimes(1))
+    expect(api.memberUpdate).toHaveBeenCalledWith({
+      id: 1,
+      version: 3,
+      privacy: { pnl: true, qty: true, funds: false, orders: true },
+    })
   })
 
   it('offers no save until something changes', () => {

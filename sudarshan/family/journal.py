@@ -9,7 +9,9 @@ Three things decide what is on the phone, and the strictest wins:
   (``publish/journal.py``): money it sent for a member whose switch here says counts is dropped;
 * the member's P&L switch: hidden, there is no money, and no won, lost or share either, as the
   day's summary has always done (Y16);
-* the member's Orders switch: hidden, the number of trades goes too.
+* the member's Orders switch: hidden, the number of trades goes, and with it everything it can be
+  worked out from: won, lost and even, each day's count, and the share that won finer than a
+  whole percent (``partmask.py`` has the rule, which OpenAlgo's publisher applies first).
 
 A figure that is hidden is null and its category is in ``hidden``: the phone says "Hidden" and
 never shows a zero. Read when a screen asks and kept in memory only (``partread.py``): no figure of
@@ -21,16 +23,15 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from . import fields, privacy
+from . import fields, partmask, privacy
 from .contract import JOURNAL_PERIODS
 from .errors import Invalid
 from .internal_client import InternalClient
 from .listener import Response
-from .partread import PartReader, state_of
+from .partread import Pace, PartReader, state_of
 from .switches import Switches
 
 KIND, REF, MONEY = "journal", "trades", "view"
-COUNTS = ("won", "lost", "flat")
 
 
 def day_of(value: Any) -> int | None:
@@ -41,39 +42,43 @@ def day_of(value: Any) -> int | None:
 
 
 def shown(data: Mapping[str, Any], *, money: bool, hidden: tuple[str, ...]) -> dict[str, Any]:
-    """The part's answer as this member may see it: named fields only, each category they are not
-    shown taken out, and money only where ``money`` (the switch's own level) says so."""
-    pnl, orders = "pnl" not in hidden, "orders" not in hidden
-    money = money and pnl
+    """The part's answer as this member may see it: named fields only, then what each category
+    they are not shown takes away (``partmask.journal``, the rule OpenAlgo's publisher applied on
+    its own note already), and money only where ``money`` (the switch's own level) says so."""
     raw, cash = data.get("totals"), data.get("money")
     totals = None
     if isinstance(raw, dict):
         share = fields.number(raw.get("won_percent"))
-        totals = {"trades": fields.counted(raw.get("trades")) if orders else None,
-                  **{name: fields.counted(raw.get(name)) if pnl else None for name in COUNTS},
-                  "won_percent": share if pnl and share is not None and 0 <= share <= 100
-                  else None}  # fmt: skip
+        totals = {"trades": fields.counted(raw.get("trades")),
+                  **{name: fields.counted(raw.get(name)) for name in partmask.COUNTS},
+                  "won_percent": share if share is not None and 0 <= share <= 100 else None}  # fmt: skip
     figures = None
-    if money and isinstance(cash, dict):
+    if isinstance(cash, dict):
         paise = {name: fields.whole(cash.get(name))
                  for name in ("net_paise", "gross_paise", "charges_paise")}  # fmt: skip
         if None not in paise.values():
+            missing = cash.get("charges_missing")
             figures = {**paise, "charges_estimated": cash.get("charges_estimated") is not False,
-                       "charges_missing": fields.count(cash.get("charges_missing"))}  # fmt: skip
+                       "charges_missing": None if missing is None else fields.count(missing)}  # fmt: skip
     days = []
-    for row in fields.rows(data.get("days")) if orders or pnl else ():
+    for row in fields.rows(data.get("days")):
         if (day := day_of(row.get("day"))) is not None:
-            days.append({"day": day, "trades": fields.counted(row.get("trades")) if orders else None,
-                         "won": fields.counted(row.get("won")) if pnl else None,
-                         "net_paise": fields.whole(row.get("net_paise")) if money else None})  # fmt: skip
+            days.append({"day": day, "trades": fields.counted(row.get("trades")),
+                         "won": fields.counted(row.get("won")),
+                         "net_paise": fields.whole(row.get("net_paise"))})  # fmt: skip
+    totals, figures, days = partmask.journal(
+        totals, figures, days, pnl="pnl" not in hidden, orders="orders" not in hidden,
+        amounts=money,
+    )  # fmt: skip
     return {"totals": totals, "money": figures, "days": days}
 
 
 class Journal:
     """The members' journal: one route, used from the service's one event loop."""
 
-    def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int]):
-        self.reader = PartReader(client, words="journal_down", clock=clock)
+    def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int],
+                 pace: Pace | None = None):  # fmt: skip
+        self.reader = PartReader(client, words="journal_down", clock=clock, pace=pace)
         self.switches = switches
 
     async def route(self, request: Any, args: dict[str, Any], session: Any) -> Response:

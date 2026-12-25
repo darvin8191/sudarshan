@@ -82,6 +82,17 @@ describe('the goals', () => {
     expect(within(container).queryAllByRole('link')).toHaveLength(0)
   })
 
+  it('without the amounts: no share reached, said in words, and still whether on track', async () => {
+    // v0.27.0: beside the portfolio's value the share reached would give the target away.
+    service([goalOf({ percent: null })])
+    const { container } = mount(ON, <FamilyGoals />)
+    const house = await card()
+    expect(within(house).getByTestId('goal-no-percent').textContent).toBe(EN('goalNoPercent'))
+    expect(within(house).queryByRole('progressbar')).toBeNull()
+    expect(house.textContent).toContain(EN('goalNeedsMore'))
+    expect(container.textContent).not.toContain('%')
+  })
+
   it('with the amounts: what it holds, its target and what to add', async () => {
     service([
       goalOf({ value_paise: 4_217_391_00, target_paise: 1_00_00_000_00, monthly_paise: 77_700_00 }),
@@ -174,6 +185,14 @@ describe('the market reading', () => {
     expect(bank.textContent).toContain(EN('regimeDegraded'))
     expect(bank.textContent).toContain('Bearish')
     expect(card.textContent).toContain('Read by TRINETRA at 11:59. It is not advice to trade.')
+  })
+
+  it('with no label (not the known words) says which way it leans instead', async () => {
+    service({ rows: [rowOf({ label: null, bias: 'bear' })] })
+    mount(ON, <RegimeLine />)
+    const card = await screen.findByTestId('regime')
+    const nifty = card.querySelector('[data-regime="NIFTY"]') as HTMLElement
+    expect(nifty.textContent).toBe('NIFTYBearishBearishsince 11:00')
   })
 
   it('an old one says it is the last one, and is not coloured as the market now', async () => {

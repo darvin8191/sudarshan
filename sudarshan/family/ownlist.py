@@ -6,12 +6,16 @@ data; no price, and nothing of the owner's), nobody else's phone shows it, and i
 when they are removed. It is off until the owner switches it on for that member, and a list whose
 switch is off or has ended shows nothing and follows nothing, though it is kept for later.
 
+* **Both halves, on every route and for the socket.** The switch is asked of this service's own
+  rows, and then of OpenAlgo's note (``partread.Noted``): the list is read, changed and followed
+  only while both hold it.
 * **Finding a symbol** (``GET /symbols?q=``): OpenAlgo's sealed part ``symbols`` looks in today's
   contract list for shares and indices by symbol or name, never a future or an option, and answers
-  only a member its own note gives the list to. A search is kept ten minutes, and a member makes at
-  most ``SEARCHES_A_MINUTE``.
+  only a member its own note gives the list to. A search is kept ten minutes for the member who
+  made it and for nobody else, and a member makes at most ``SEARCHES_A_MINUTE``.
 * **Adding one** asks the same part for that exact symbol again, so a phone cannot put a name or a
-  key of its own making on the list.
+  key of its own making on the list. It is counted at the member's own pace
+  (``CHANGES_A_MINUTE``) before OpenAlgo is asked.
 * **Prices** come over the socket like any other list's: the rows are a ``viewer_ws.Source``. The
   feed's capacity rules hold for them as they are, and they come last in the claim
   (``Dialect.wanted``): a member's own list never takes a place from the account's positions or
@@ -22,7 +26,6 @@ from __future__ import annotations
 
 import logging
 import time
-from collections import deque
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -30,6 +33,7 @@ from .contract import LIMITS
 from .errors import FamilyError, Invalid
 from .internal_client import InternalClient, listed_row
 from .listener import Response
+from .partread import Noted, Pace
 from .portfolio_client import Refusal
 from .switches import Switches
 from .symbol_map import KEY_RE, listing_of, pair_of
@@ -40,8 +44,10 @@ KIND, REF = "own_list", "own"
 #: The exchanges an own list takes: shares and indices, which do not expire.
 EXCHANGES = frozenset({"NSE", "BSE", "NSE_INDEX", "BSE_INDEX"})
 SEARCHES_A_MINUTE = 30
+CHANGES_A_MINUTE = 30
 SEARCH_KEEP_MS = 10 * 60_000
-SEARCHES_KEPT = 64
+#: The searches kept for one member.
+SEARCHES_KEPT = 16
 
 
 def shown(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -53,13 +59,17 @@ class OwnLists:
     """The members' own lists: their routes and what the socket may follow. One event loop."""
 
     def __init__(self, store: Any, client: InternalClient, symbols: Any, switches: Switches, *,
-                 clock: Callable[[], int], monotonic: Callable[[], float] = time.monotonic):  # fmt: skip
+                 clock: Callable[[], int], monotonic: Callable[[], float] = time.monotonic,
+                 pace: Pace | None = None):  # fmt: skip
         self.store, self.client, self.symbols = store, client, symbols
         self.switches, self.clock, self.mono = switches, clock, monotonic
+        self.noted = Noted(client, words="own_down", clock=clock, pace=pace)
         self.rows: dict[int, list[dict[str, Any]]] = {}
         self.dialect: Any = None  # seated by parts.install
-        self._found: dict[str, tuple[int, list[dict[str, Any]]]] = {}
-        self._asked: dict[int, deque[float]] = {}
+        #: member id -> what they searched for -> when, and what was found: never another's.
+        self._found: dict[int, dict[str, tuple[int, list[dict[str, Any]]]]] = {}
+        self._searched = Pace(SEARCHES_A_MINUTE, "search_busy", monotonic=monotonic)
+        self._changed = Pace(CHANGES_A_MINUTE, "own_busy", monotonic=monotonic)
         self.counts = {"searches": 0, "changes": 0}
 
     # ---- the rows ----
@@ -77,8 +87,10 @@ class OwnLists:
         if before != found and self.dialect is not None:
             self.dialect.settle_member(member_id)
 
-    async def _allowed(self, member_id: int) -> None:
-        await self.switches.need(member_id, KIND, REF)
+    async def _allowed(self, member: Mapping[str, Any]) -> None:
+        """Both halves: this service's own row, then OpenAlgo's note of the switch."""
+        await self.switches.need(int(member["id"]), KIND, REF)
+        await self.noted.need(member, KIND, REF)
 
     def _answer(self, member_id: int) -> Response:
         return Response.ok({"rows": [shown(r) for r in self.rows.get(member_id, [])],
@@ -86,13 +98,13 @@ class OwnLists:
 
     async def route_own_list(self, request: Any, args: dict[str, Any], session: Any) -> Response:
         member_id = int(session.member["id"])
-        await self._allowed(member_id)
+        await self._allowed(session.member)
         await self._load(member_id)
         return self._answer(member_id)
 
     async def route_own_add(self, request: Any, args: dict[str, Any], session: Any) -> Response:
         member_id = int(session.member["id"])
-        await self._allowed(member_id)
+        await self._allowed(session.member)
         pair = pair_of(args.get("symbol"), args.get("exchange"))
         if pair is None or pair[1] not in EXCHANGES:
             raise Invalid("own_unknown", field="symbol")
@@ -101,6 +113,7 @@ class OwnLists:
             return self._answer(member_id)  # it is there: a second tap changes nothing
         if len(rows) >= LIMITS["own_symbols"]:
             raise FamilyError("limit", "own_full")
+        self._changed.take(member_id)  # before OpenAlgo is asked for the symbol
         hits = await self._ask(session.member, pairs=[{"symbol": pair[0], "exchange": pair[1]}])
         row = next((h for h in hits if (h["symbol"], h["exchange"]) == pair), None)
         if row is None:
@@ -124,7 +137,7 @@ class OwnLists:
 
     async def route_own_remove(self, request: Any, args: dict[str, Any], session: Any) -> Response:
         member_id = int(session.member["id"])
-        await self._allowed(member_id)
+        await self._allowed(session.member)
         pair = pair_of(args.get("symbol"), args.get("exchange"))
         if pair is None:
             raise Invalid(field="symbol")
@@ -163,30 +176,26 @@ class OwnLists:
             out.append({**row, "name": name})
         return out[: LIMITS["search_hits"]]
 
-    def _pace(self, member_id: int) -> None:
-        now, asked = self.mono(), self._asked.setdefault(member_id, deque())
-        while asked and now - asked[0] >= 60.0:
-            asked.popleft()
-        if len(asked) >= SEARCHES_A_MINUTE:
-            raise FamilyError("busy", "search_busy")
-        asked.append(now)
-
     async def route_symbols(self, request: Any, args: dict[str, Any], session: Any) -> Response:
         member_id = int(session.member["id"])
-        await self._allowed(member_id)
+        await self._allowed(session.member)
         text = " ".join(str(args.get("q") or "").split())[: LIMITS["search_max"]]
         if sum(ch.isalnum() for ch in text) < LIMITS["search_min"]:
             raise Invalid("search_short", field="q")
         wanted, now = text.casefold(), self.clock()
-        kept = self._found.get(wanted)
+        kept = self._found.get(member_id, {}).get(wanted)
         if kept is None or not 0 <= now - kept[0] < SEARCH_KEEP_MS:
-            self._pace(member_id)
+            self._searched.take(member_id)
             kept = (now, await self._ask(session.member, q=text))
             self.counts["searches"] += 1
-            self._found.pop(wanted, None)
-            self._found[wanted] = kept
-            while len(self._found) > SEARCHES_KEPT:
-                del self._found[next(iter(self._found))]
+            mine = self._found.setdefault(member_id, {})
+            mine.pop(wanted, None)
+            mine[wanted] = kept
+            while len(mine) > SEARCHES_KEPT:
+                del mine[next(iter(mine))]
+            for other in [m for m, found in self._found.items()
+                          if all(now - at >= SEARCH_KEEP_MS for at, _ in found.values())]:  # fmt: skip
+                del self._found[other]
         return Response.ok({"hits": [shown(h) for h in kept[1]]})
 
     # ---- viewer_ws.Source ----
@@ -205,11 +214,24 @@ class OwnLists:
         if not self.switches.known(member_id):
             await self.switches.read(member_id)
         if member_id not in self.rows and self.switches.on(member_id, KIND):
+            try:
+                await self.noted.need(member, KIND, REF)
+            except FamilyError:
+                # OpenAlgo's note does not hold the list, or gave no answer: nothing is followed
+                # until a screen of theirs reads the list, which asks both halves again.
+                self._keep(member_id, [])
+                return
             await self._load(member_id)
 
-    def forget(self, member_id: int) -> None:
-        """A member's switches changed: what was read is read again when it is next asked for."""
-        self.rows.pop(member_id, None)
+    def changed(self, member_id: int) -> None:
+        """The member's switches changed. What OpenAlgo's note said and what they searched for is
+        asked again. Their rows stay while the list is still on (a switch changes none of them,
+        and ``known`` must keep its answer, or an open socket lets nothing go); with the list off
+        they go, so that a list switched on again is read through both halves first."""
+        self.noted.forget(member_id)
+        self._found.pop(member_id, None)
+        if not self.switches.on(member_id, KIND):
+            self.rows.pop(member_id, None)
 
     def health(self) -> dict[str, int]:
         return {**self.counts, "members": len(self.rows)}

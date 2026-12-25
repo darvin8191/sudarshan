@@ -209,6 +209,10 @@ const WORDS = {
     '{count} trades are on an exchange whose charges are not estimated, so none are counted for them.',
     '{count} ટ્રેડ એવા એક્સચેન્જ પર છે જેના ચાર્જનો અંદાજ નથી, તેથી તેમના ચાર્જ ગણ્યા નથી.',
   ],
+  journalMissingSome: [
+    'Some trades are on an exchange whose charges are not estimated, so none are counted for them.',
+    'અમુક ટ્રેડ એવા એક્સચેન્જ પર છે જેના ચાર્જનો અંદાજ નથી, તેથી તેમના ચાર્જ ગણ્યા નથી.',
+  ],
   journalDays: ['Day by day', 'દિવસ પ્રમાણે'],
   journalOneTrade: ['1 trade', '1 ટ્રેડ'],
   journalManyTrades: ['{count} trades', '{count} ટ્રેડ'],
@@ -221,8 +225,8 @@ const WORDS = {
     'નફો-નુકસાન તમારાથી છુપાવેલું છે, તેથી કેટલા ટ્રેડ નફામાં કે નુકસાનમાં ગયા તે બતાવ્યું નથી.',
   ],
   journalNoOrders: [
-    'Orders are hidden from you, so the number of trades is not shown.',
-    'ઓર્ડર તમારાથી છુપાવેલા છે, તેથી ટ્રેડની સંખ્યા બતાવી નથી.',
+    'Orders are hidden from you, so the number of trades is not shown, nor how many won or lost.',
+    'ઓર્ડર તમારાથી છુપાવેલા છે, તેથી ટ્રેડની સંખ્યા અને કેટલા નફામાં કે નુકસાનમાં ગયા તે બતાવ્યું નથી.',
   ],
   journalOff: [
     'The journal is switched off on the server, so there is nothing to show.',
@@ -266,6 +270,10 @@ const WORDS = {
   goalProblem: [
     "This goal's figures could not be worked out just now.",
     'આ લક્ષ્યના આંકડા અત્યારે ગણી શકાયા નથી.',
+  ],
+  goalNoPercent: [
+    'How far it has come is not shared with you.',
+    'તે કેટલું આગળ વધ્યું છે તે તમારી સાથે શેર કરેલું નથી.',
   ],
   goalPartial: [
     'Part of what this goal counted is no longer there, so it may read low.',

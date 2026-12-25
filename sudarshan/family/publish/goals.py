@@ -2,8 +2,10 @@
 
 Read from the portfolio as the owner's Goals page reads them (``ring.py``, op ``goals_list``). One
 switch a goal, so a goal added later is shared with nobody by itself. A goal leaves with its name,
-its date, the months left, how far it is and whether it is on track; what it holds now, its target
-and what to add each month only for a member whose switch says ``view``.
+its date, the months left and whether it is on track; how far it is, what it holds now, its target
+and what to add each month only for a member whose switch says ``view`` (``partmask.goal``: the
+share reached beside the portfolio's value would give the target away). All of it but the name
+and the dates goes for a member whose P&L OpenAlgo's note of their privacy says is hidden.
 
 Never: which tabs it counts, the assumed return, whose goal it is, a goal that is archived.
 """
@@ -14,6 +16,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from .. import partmask
 from ..contract import LIMITS
 from ..fields import counted, day, rows, text, whole
 from . import Grant, ring
@@ -60,5 +63,7 @@ def answer(fields: Mapping[str, Any], grant: Grant) -> dict[str, Any]:
     mine = [g for g in rows(found.get("goals"))
             if type(g.get("id")) is int and str(g["id"]) in levels and g.get("archived") is not True
             and text(g.get("name"), NAME)]  # fmt: skip
-    return {"state": "ok", "goals": [_goal(g, levels[str(g["id"])] == MONEY)
-                                     for g in mine[: LIMITS["member_goals"]]]}  # fmt: skip
+    goals = [partmask.goal(_goal(g, levels[str(g["id"])] == MONEY), pnl=grant.shows("pnl"),
+                           amounts=levels[str(g["id"])] == MONEY)
+             for g in mine[: LIMITS["member_goals"]]]  # fmt: skip
+    return {"state": "ok", "goals": goals}

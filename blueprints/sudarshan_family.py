@@ -37,9 +37,12 @@ OpenAlgo never reads, so every route below answers it as it answers a stranger.
    "watchlists", "nonce", "principal": "sudarshan-family", "list_ids": [1 to 50 distinct ids],
    "member_id", "role"}``, at most 4 KiB. No session and no CSRF (the service has no browser to
    forge; the seal is its proof). A request carrying any header nginx sets is 404 before anything
-   else; then the length (411), the size (413), the seal, op, nonce and principal (403; a full
-   nonce book 503 ``busy``), the fields (400), and 120 a minute (429), counted last: only a
-   request this server's family service sealed spends the limit, never a stranger's.
+   else; then the length (411), the size (413), the seal, op and principal (403), the fields
+   (400), the member's own pace (429: 120 a minute for each member, counted apart, so one
+   member's phone never spends what another's needs; only a request this server's family service
+   sealed is counted, never a stranger's), and last the nonce (403 for one used before; a full
+   nonce book 503 ``busy``). The pace comes before the nonce is kept, and the book has room for
+   every member at full pace, so one member cannot fill it either.
    The answer is ``{"status": "success", "data": {"lists": [{"id", "name", "created_at", "rows":
    [{"symbol", "exchange", "instrument_key", "name", "tick_size", "lot_size"}]}], "gone": [id]}}``:
    the lists asked for that OpenAlgo's own note (3.) says the owner shared with that member or
@@ -63,12 +66,27 @@ OpenAlgo never reads, so every route below answers it as it answers a stranger.
 
 4. **The parts switched on for one member** (v0.26.0), ``POST /sudarshan/family/internal/<part>``,
    one route for each of the contract's ``INTERNAL_PARTS``. The door is the internal route's own:
-   the same key, principal, checks and order, the fields read against the contract, and a limit of
-   its own counted last. What a part answers is ``sudarshan/family/publish/``: only while the note
+   the same key, principal, checks and order, the fields read against the contract, and each
+   member's own pace (``MEMBER_PACE``: the parts together, and the symbol search apart from
+   them). What a part answers is ``sudarshan/family/publish/``: only while the note
    (3.) holds the owner's switch for that member (a ``share_set`` of a kind of ``MEMBER_KINDS``
    that the service confirmed is noted with its ref, its level and its end), at that level, and
    with the fields of the contract's record alone. A member without the switch is answered 403
-   ``not_shared``, whatever the family service says it has.
+   ``not_shared``, whatever the family service says it has. The part ``noted`` answers only that:
+   whether the note holds one switch, for the parts that read nothing else of OpenAlgo's.
+
+5. **The note of each member's privacy** (v0.27.0). A part's figures are masked by the member's own
+   P&L and Orders choices in the family service; OpenAlgo's publisher masks them first, on a note
+   of its own (``family_member_privacy`` in the owner vault): the choices the owner sent in a
+   ``member_create`` or ``member_update`` that the service confirmed with the same choices. A
+   member the note does not name is treated as shown nothing (less, never more) until the owner
+   saves their privacy once more; a removed member's entry is forgotten.
+
+6. **What the owner's page is told beside the service's answer** (v0.27.0), so that it says what a
+   member really gets after a reload: each row of ``share_list`` carries ``noted`` (false when
+   the note does not hold that share as the service has it, so the family sees none of it, or
+   less), and each card of ``member_list``, ``member_create`` and ``member_update`` carries
+   ``privacy_noted`` (false when the note of their privacy is not what the card says).
 """
 
 import json
@@ -77,6 +95,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from datetime import datetime
 
 import httpx
@@ -95,10 +114,12 @@ from sudarshan.autologin.handoff import (
     HandoffRejected,
     NonceBook,
     NoncesFull,
-    open_sealed,
+    read_sealed,
     seal,
+    use_nonce,
 )
 from sudarshan.family import contract, publish
+from sudarshan.family import privacy as member_privacy
 from sudarshan.family.words import BOOK_SHARE_REFUSED
 from sudarshan.vault import (
     FAMILY_ADMIN_INFO,
@@ -134,10 +155,13 @@ MAX_INT = 2**53 - 1
 INTERNAL_OP, INTERNAL_PRINCIPAL = "watchlists", contract.SERVICE
 INTERNAL_MAX_BYTES = 4 * 1024
 MAX_LIST_IDS = 50
-INTERNAL_LIMIT = "120 per minute"
-#: v0.26.0: the parts together (each is kept by the family service between reads), and the symbol
-#: search apart from them, so that typing in one phone never holds back another's screen.
-PART_LIMITS = {"parts": "120 per minute", "symbols": "60 per minute"}
+#: What one member's screens may ask of the sealed doors in a minute, each member counted apart
+#: (v0.27.0): the shared lists, the parts together (each is kept by the family service between
+#: reads), and the symbol search apart from them, so that typing never holds back a screen. The
+#: family service's own paces are lower, so a member meets its sentence first.
+MEMBER_PACE = {"lists": 120, "parts": 120, "symbols": 60}
+#: The members whose pace is kept at once: a few more than a family has, for one just removed.
+PACED_MEMBERS = contract.LIMITS["max_members"] + 2
 #: Set by nginx on every proxied location: the family service calls 127.0.0.1:5000 directly. L7
 #: (feat/family-c): the contract's list, so the family service's sealed doors refuse the same five.
 PROXY_HEADERS = contract.FORWARDED_HEADERS
@@ -184,9 +208,48 @@ _internal_lazy = LazyInit(
     lambda: fernet_for(pepper_from(os.environ), FAMILY_INTERNAL_INFO),
     "sudarshan-family-internal-seal",
 )
-#: The family service asks when a viewer opens a list and once a minute while one is open; the
-#: book holds 2 x 60 s of 8 a second and answers busy past it rather than forget a live nonce.
-_nonces = NonceBook(2 * SEAL_TTL_S * 8, lock=real_threading.RLock())
+#: A nonce is kept 2 x 60 s. The book has room for every paced member asking at full pace for
+#: that long, and a request is counted against its member before its nonce is kept, so no member
+#: can fill it; past that it answers busy rather than forget a live nonce.
+_nonces = NonceBook(PACED_MEMBERS * sum(MEMBER_PACE.values()) * (2 * SEAL_TTL_S // 60),
+                    lock=real_threading.RLock())  # fmt: skip
+
+
+class _MemberPace:
+    """Each member's own count of what was asked for them in the last minute, by scope
+    (``MEMBER_PACE``). ``take`` counts one and says whether it may go on: check and count are one
+    hold of a real lock (in-memory bookkeeping only), so two requests cannot both take the last
+    place under either worker. At most ``members`` are kept; a member idle for a minute makes
+    room, and with none idle a new one is refused rather than another's count dropped."""
+
+    def __init__(self, limits: dict[str, int], members: int, clock=time.monotonic):
+        self.limits, self.members, self._clock = limits, members, clock
+        self._lock = real_threading.Lock()
+        self._asked: dict[int, dict[str, deque]] = {}
+
+    def take(self, scope: str, member_id: int) -> bool:
+        now = self._clock()
+        with self._lock:
+            if member_id not in self._asked and len(self._asked) >= self.members:
+                for idle in [m for m, scopes in self._asked.items()
+                             if all(not d or now - d[-1] >= 60.0 for d in scopes.values())]:  # fmt: skip
+                    del self._asked[idle]
+                if len(self._asked) >= self.members:
+                    return False
+            asked = self._asked.setdefault(member_id, {}).setdefault(scope, deque())
+            while asked and now - asked[0] >= 60.0:
+                asked.popleft()
+            if len(asked) >= self.limits[scope]:
+                return False
+            asked.append(now)
+            return True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._asked.clear()
+
+
+_pace = _MemberPace(MEMBER_PACE, PACED_MEMBERS)
 
 
 def _warn_once(kind: str, message: str, *args) -> None:
@@ -486,6 +549,7 @@ INTERNAL_WORDS = {
     "too_large": "The request is too large.",
     "forbidden": "The request was not sealed by this server's family service.",
     "busy": "Too many requests in the last two minutes.",
+    "paced": "Too many requests for this member in the last minute.",
     "failed": "The lists could not be read just now.",
     # v0.26.0, the parts: read by the family service, which has its own words for the member
     "not_shared": "The owner has not switched this on for that member.",
@@ -559,19 +623,11 @@ def _internal_lists(ids: list[int], member_id: int, role: str):
         return _refused(500, "failed")
 
 
-#: SUDARSHAN v0.12.0 review M1: the limit (each row is resolved on the worker; M3 of feat/family-c)
-#: counts only a request that carried this server's seal, as the owner bridge counts only what
-#: passed its checks. With ``TRUST_PROXY_HEADERS`` off, a stranger forwarded by nginx and the family
-#: service both arrive as 127.0.0.1: a limit on the route itself let anyone spend the family's.
-_internal_counted = limiter.shared_limit(INTERNAL_LIMIT, scope="sudarshan-family-internal")(
-    _internal_lists
-)
-
-
-def _opened(op: str):
-    """The message of a request sealed for ``op`` by this server's family service, or the answer
-    to give instead: ``(message, None)`` or ``(None, refusal)``. Every internal route asks this
-    first, in this order: a header nginx or a browser sets, the length, the size, the seal."""
+def _unsealed(op: str):
+    """The message of a request sealed for ``op`` by this server's family service, not yet used
+    up, or the answer to give instead: ``(message, None)`` or ``(None, refusal)``. Every internal
+    route asks this first, in this order: a header nginx or a browser sets, the length, the size,
+    the seal, the principal. ``_admitted`` follows it once the fields name the member."""
     if any(header in request.headers for header in (*PROXY_HEADERS, *BROWSER_HEADERS)):
         return None, _refused(404, "not_found")
     length = request.content_length
@@ -581,13 +637,10 @@ def _opened(op: str):
     if length > INTERNAL_MAX_BYTES:
         return None, _refused(413, "too_large")
     try:
-        message = open_sealed(
-            _internal_lazy.get(), request.get_data(cache=False), op=op, seen=_nonces,
+        message = read_sealed(
+            _internal_lazy.get(), request.get_data(cache=False), op=op,
             max_bytes=INTERNAL_MAX_BYTES,
         )  # fmt: skip
-    except NoncesFull:
-        _warn_once("busy", "Family: too many internal requests in the last two minutes")
-        return None, _refused(503, "busy")
     except HandoffRejected as exc:
         _warn_once("refused", "Family: refused an internal request not sealed here (%s)", exc)
         return None, _refused(403, "forbidden")
@@ -597,20 +650,39 @@ def _opened(op: str):
     return message, None
 
 
+def _admitted(scope: str, member_id: int, message: dict):
+    """None when the request may be answered; else the refusal. Counted against its member's own
+    pace first (SUDARSHAN v0.12.0 review M1: only a request that carried this server's seal is
+    counted; v0.27.0: each member apart), and only then is its nonce kept, so a member past their
+    pace keeps nothing here and can hold back nobody else."""
+    if not _pace.take(scope, member_id):
+        _warn_once("paced", "Family: a member's requests passed their pace at the internal routes")
+        return _answer({"status": "error", "code": "busy", "message": INTERNAL_WORDS["paced"]}, 429)
+    try:
+        use_nonce(_nonces, message)
+    except NoncesFull:
+        _warn_once("busy", "Family: too many internal requests in the last two minutes")
+        return _refused(503, "busy")
+    except HandoffRejected as exc:
+        _warn_once("refused", "Family: refused an internal request used before (%s)", exc)
+        return _refused(403, "forbidden")
+    return None
+
+
 def _member_ok(member_id, role) -> bool:
     return type(member_id) is int and 0 < member_id <= 2**31 - 1 and role in contract.ROLES
 
 
 @sudarshan_family_bp.route("/internal/watchlists", methods=["POST"])
 def internal_watchlists():
-    message, refusal = _opened(INTERNAL_OP)
+    message, refusal = _unsealed(INTERNAL_OP)
     if refusal is not None:
         return refusal
     ids = _list_ids(message.get("list_ids"))
     member_id, role = message.get("member_id"), message.get("role")  # M3 (feat/family-c)
     if ids is None or not _member_ok(member_id, role):
         return _refused(400, "invalid")
-    return _internal_counted(ids, member_id, role)
+    return _admitted("lists", member_id, message) or _internal_lists(ids, member_id, role)
 
 
 # -- the parts switched on for one member (v0.26.0) -----------------------------------------------
@@ -628,7 +700,8 @@ def _granted(member_id: int, role: str) -> publish.Grant:
         given = level in levels and contract.switch_ref_ok(kind, ref)
         if entry.get("member") == member_id and live and given:
             kinds.setdefault(kind, {})[ref] = level
-    return publish.Grant(member_id, role, kinds)
+    hidden = member_privacy.hidden_categories(_privacy_note().get(str(member_id)))
+    return publish.Grant(member_id, role, kinds, frozenset(hidden))
 
 
 def _part_view(op: contract.SealedOp):
@@ -648,12 +721,10 @@ def _part_view(op: contract.SealedOp):
             return _refused(500, "failed")
         return _answer({"status": "success", "data": data})
 
-    served.__name__ = f"family_part_{op.name}"  # one name a part for the limiter
-    scope = op.name if op.name in PART_LIMITS else "parts"
-    counted = limiter.shared_limit(PART_LIMITS[scope], scope=f"sudarshan-family-{scope}")(served)
+    scope = op.name if op.name in MEMBER_PACE else "parts"
 
     def view():
-        message, refusal = _opened(op.name)
+        message, refusal = _unsealed(op.name)
         if refusal is not None:
             return refusal
         try:
@@ -662,7 +733,7 @@ def _part_view(op: contract.SealedOp):
             return _refused(400, "unreadable")
         if not _member_ok(fields["member_id"], fields["role"]):
             return _refused(400, "unreadable")
-        return counted(fields)
+        return _admitted(scope, fields["member_id"], message) or served(fields)
 
     view.__name__ = f"internal_{op.name}"
     return view
@@ -688,6 +759,8 @@ NOTE_WORDS = {
     "switch_unnoted": "It was switched on, but OpenAlgo could not keep its note of it, so the "
     "member cannot see it yet. Switch it off, then on again.",
 }
+#: The note of each member's privacy (5. in the module's note): member id -> the four choices.
+PRIVACY_NOTE_NAME = "family_member_privacy"
 _vault_lazy = LazyInit(lambda: Vault(pepper=pepper_from(os.environ)), "sudarshan-family-vault")
 #: One change of the note at a time. Plain on purpose: it is held across the vault's file I/O, so
 #: under eventlet it is the hub's lock, as every request here runs on the hub (no real thread takes
@@ -725,6 +798,39 @@ def _note_change(change) -> None:
             _vault_lazy.get().set_secret(NOTE_NAME, text)
         else:
             _vault_lazy.get().clear_secret(NOTE_NAME)
+
+
+def _privacy_note() -> dict:
+    """Each member's privacy as the owner last saved it through the bridge, by member id; empty
+    when there is none or it cannot be opened (then every member is shown no figure of a part)."""
+    try:
+        raw = _vault_lazy.get().get_secret(PRIVACY_NOTE_NAME)
+        found = json.loads(raw) if raw else {}
+    except (SecretUnreadable, ValueError):
+        _warn_once("privacy", "Family: the note of the members' privacy cannot be opened; the "
+                   "owner saves each member's privacy again to show them a part's figures")  # fmt: skip
+        return {}
+    members = found.get("members") if isinstance(found, dict) and found.get("v") == 1 else None
+    return {k: v for k, v in members.items() if isinstance(v, dict)} if isinstance(members, dict) \
+        else {}  # fmt: skip
+
+
+def _privacy_change(change) -> None:
+    """``change(members)`` under the note's lock, written when it says it changed something."""
+    with _note_lock:
+        members = _privacy_note()
+        if not change(members):
+            return
+        if members:
+            text = json.dumps({"v": 1, "members": members}, separators=(",", ":"))
+            _vault_lazy.get().set_secret(PRIVACY_NOTE_NAME, text)
+        else:
+            _vault_lazy.get().clear_secret(PRIVACY_NOTE_NAME)
+
+
+def _privacy_noted(card: dict, noted: dict) -> bool:
+    """Whether the note of the member's privacy is what their card says."""
+    return type(card.get("id")) is int and noted.get(str(card["id"])) == card.get("privacy")
 
 
 def _noted_for(member_id: int, role: str) -> dict:
@@ -871,6 +977,18 @@ def _share_remove(op, fields):
     return response
 
 
+def _share_noted(row: dict, shares: dict) -> bool:
+    """Whether the note holds the share ``row`` as the service has it: a list by its id, a switch
+    by its kind, ref, member and level."""
+    entry = shares.get(str(row.get("id")))
+    if entry is None:
+        return False
+    if row.get("kind") == "watchlist":
+        return str(entry.get("list")) == row.get("ref")
+    return (entry.get("kind"), entry.get("ref"), entry.get("level"), entry.get("member")) == (
+        row.get("kind"), row.get("ref"), row.get("level"), row.get("member_id"))  # fmt: skip
+
+
 def _share_list(op, fields):
     """The shares read: note entries the service no longer has are forgotten (v0.12.0 review L7).
     The note lives in the owner vault, which a restore of family.db never rolls back, so after
@@ -894,14 +1012,70 @@ def _share_list(op, fields):
         _note_change(tidy)
     except Exception:
         logger.exception("Family: the note of shared lists could not be tidied")
-    return response
+    # What the page shows as shared must be what the family is really given (6.).
+    shares = _note()
+    told = [{**row, "noted": _share_noted(row, shares)} if isinstance(row, dict) else row
+            for row in data]  # fmt: skip
+    return _answer({"status": "success", "data": told})
+
+
+def _member_saved(op, fields):
+    """A member made or changed: the privacy the owner sent is noted once the service confirms the
+    member with those same choices, and the card says whether the note has them (5., 6.)."""
+    response = _send(op, fields)
+    card, sent = _data_of(response), fields.get("privacy")
+    if not (isinstance(card, dict) and type(card.get("id")) is int):
+        return response  # refused, switched off or not confirmed
+    if isinstance(sent, dict) and card.get("privacy") == sent:
+
+        def note(members: dict) -> bool:
+            before = members.get(str(card["id"]))
+            members[str(card["id"])] = dict(sent)
+            return before != sent
+
+        try:
+            _privacy_change(note)
+        except Exception:
+            logger.exception("Family: a member's privacy could not be noted")
+    return _answer({"status": "success",
+                    "data": {**card, "privacy_noted": _privacy_noted(card, _privacy_note())}})  # fmt: skip
+
+
+def _member_list(op, fields):
+    """The members read: each card says whether the note of their privacy is what it shows, and
+    the note forgets a member the service no longer has."""
+    response = _send(op, fields)
+    data = _data_of(response)
+    if not isinstance(data, list):
+        return response
+    have = {str(card.get("id")) for card in data if isinstance(card, dict)}
+
+    def tidy(members: dict) -> bool:
+        gone = [k for k in members if k not in have]
+        for k in gone:
+            del members[k]
+        return bool(gone)
+
+    try:
+        _privacy_change(tidy)
+    except Exception:
+        logger.exception("Family: the note of the members' privacy could not be tidied")
+    noted = _privacy_note()
+    told = [{**card, "privacy_noted": _privacy_noted(card, noted)} if isinstance(card, dict)
+            else card for card in data]  # fmt: skip
+    return _answer({"status": "success", "data": told})
 
 
 def _member_remove(op, fields):
-    """A member removed: their own shares are forgotten once the service confirms it."""
+    """A member removed: their own shares and the note of their privacy are forgotten once the
+    service confirms it."""
     response = _send(op, fields)
     if _done(response):
         member = fields.get("id")
+        try:
+            _privacy_change(lambda members: members.pop(str(member), None) is not None)
+        except Exception:
+            logger.exception("Family: a removed member's privacy could not be forgotten")
 
         def forget(shares: dict) -> bool:
             theirs = [k for k, entry in shares.items() if entry.get("member") == member]
@@ -918,7 +1092,8 @@ def _member_remove(op, fields):
 
 #: The owner's ops that change what is shared, each with its step in the note.
 _NOTED = {"share_set": _share_set, "share_remove": _share_remove, "member_remove": _member_remove,
-          "share_list": _share_list}  # fmt: skip
+          "share_list": _share_list, "member_create": _member_saved,
+          "member_update": _member_saved, "member_list": _member_list}  # fmt: skip
 
 
 @sudarshan_family_bp.record_once

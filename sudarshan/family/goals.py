@@ -2,9 +2,12 @@
 
 How far a goal is moves with the portfolio, so all of that (the share reached, whether it is on
 track, the amounts) goes while the member's P&L is hidden; the name, the date and the months left
-stay. The amounts are there only for a goal whose switch for this member says ``view``: OpenAlgo
-left them out already (``publish/goals.py``), and one it sent by mistake is dropped here, as is a
-goal this service has no switch of its own for.
+stay. The amounts are there only for a goal whose switch for this member says ``view``, and how
+far it has come only with them: beside the portfolio's value, which the member may be shown, the
+share reached would give the target away. OpenAlgo left all of that out already
+(``publish/goals.py``, on its own note of the switch and of the member's privacy), and what it
+sent by mistake is dropped here by the same rule (``partmask.goal``), as is a goal this service
+has no switch of its own for.
 """
 
 from __future__ import annotations
@@ -12,11 +15,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from . import fields, privacy
+from . import fields, partmask, privacy
 from .contract import LIMITS
 from .internal_client import InternalClient
 from .listener import Response
-from .partread import PartReader, state_of
+from .partread import Pace, PartReader, state_of
 from .switches import Switches
 
 KIND, MONEY = "goal", "view"
@@ -24,29 +27,29 @@ NAME = 60
 
 
 def goal_of(raw: Mapping[str, Any], levels: Mapping[str, str], pnl: bool) -> dict[str, Any] | None:
-    """A goal as this member may see it: named fields only; None when it is not theirs."""
+    """A goal as this member may see it: named fields only, then ``partmask.goal`` on this
+    service's own switch and the member's own row; None when it is not theirs."""
     ident, name = raw.get("id"), fields.text(raw.get("name"), NAME)
     level = levels.get(str(ident)) if type(ident) is int else None
     if level is None or not name:
         return None
-    problem = raw.get("problem") is True
-    figures, money = pnl and not problem, pnl and not problem and level == MONEY
     percent = fields.number(raw.get("percent"))
-    amounts = {n: fields.whole(raw.get(n)) if money else None
-               for n in ("value_paise", "target_paise", "monthly_paise")}  # fmt: skip
-    return {"id": ident, "name": name, "name_alt": fields.text(raw.get("name_alt"), NAME) or None,
-            "target_day": fields.day(raw.get("target_day")),
-            "months_left": fields.counted(raw.get("months_left")),
-            "percent": percent if figures and percent is not None and percent >= 0 else None,
-            "on_track": raw.get("on_track") is True if figures else None, **amounts,
-            "problem": problem, "partial": raw.get("partial") is True}  # fmt: skip
+    found = {"id": ident, "name": name, "name_alt": fields.text(raw.get("name_alt"), NAME) or None,
+             "target_day": fields.day(raw.get("target_day")),
+             "months_left": fields.counted(raw.get("months_left")),
+             "percent": percent if percent is not None and percent >= 0 else None,
+             "on_track": raw.get("on_track") is True,
+             **{n: fields.whole(raw.get(n)) for n in partmask.AMOUNTS},
+             "problem": raw.get("problem") is True, "partial": raw.get("partial") is True}  # fmt: skip
+    return partmask.goal(found, pnl=pnl, amounts=level == MONEY)
 
 
 class Goals:
     """The members' goals: one route, used from the service's one event loop."""
 
-    def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int]):
-        self.reader = PartReader(client, words="goals_down", clock=clock)
+    def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int],
+                 pace: Pace | None = None):  # fmt: skip
+        self.reader = PartReader(client, words="goals_down", clock=clock, pace=pace)
         self.switches = switches
 
     async def route(self, request: Any, args: dict[str, Any], session: Any) -> Response:
