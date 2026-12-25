@@ -141,6 +141,12 @@ for (const screen of [
       { path: '/profile', says: /^Your account's details and mail settings could not be read/, press: 'Try again' },
       { path: '/pnl-tracker', says: /^The day's P&L could not be read/, press: 'Try again' },
       { path: '/strategybuilder', says: /^Expiry dates could not be read/, press: 'Try again' },
+      {
+        path: '/portfolio-backtester',
+        says: /^The indices to compare with could not be read/,
+        press: 'Try again',
+        below: true,
+      },
       // Where the owner logs in by hand when the morning's auto-login has failed.
       { path: '/broker', says: /^Your brokers could not be read/, press: 'Try again' },
       { path: '/broker/config', says: /^Your brokers could not be read/, press: 'Try again' },

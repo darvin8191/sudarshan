@@ -44,6 +44,7 @@ import { buildPortfolioRequest, type ChargeState, DEFAULT_CHARGES } from '@/lib/
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { usePortfolioBacktestStore } from '@/stores/portfolioBacktestStore'
+import { NotRead } from '@/sudarshan/NotRead'
 
 const REBALANCE: { value: RebalanceRule; label: string; note: string }[] = [
   { value: 'never', label: 'Never', note: 'Buy & Hold' },
@@ -97,7 +98,11 @@ export default function PortfolioBacktester() {
 
   // Read from the instrument master rather than hardcoded: which indices
   // exist depends on which broker's master contract was downloaded.
-  const { data: benchmarks = [] } = useQuery({
+  const {
+    data: benchmarks = [],
+    isLoadingError: benchmarksNotRead,
+    refetch: readBenchmarks,
+  } = useQuery({
     queryKey: ['portfolio', 'benchmarks'],
     queryFn: () => listBenchmarks(apiKey ?? ''),
     enabled: !!apiKey,
@@ -253,6 +258,12 @@ export default function PortfolioBacktester() {
                 ))}
               </SelectContent>
             </Select>
+            {/* SUDARSHAN M1.11: the box stood empty with nothing said. */}
+            {benchmarksNotRead && (
+              <NotRead onRetry={readBenchmarks} className="items-start px-0">
+                The indices to compare with could not be read just now. Try again in a moment.
+              </NotRead>
+            )}
             <p className={NOTE}>
               Indices only, from your broker's instrument master -- alpha and beta against a single
               stock would not mean anything.
