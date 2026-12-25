@@ -35,6 +35,7 @@ const NOTHING: Shows = {
   journal: 'none',
   goals: false,
   regime: false,
+  household: false,
 }
 
 /**

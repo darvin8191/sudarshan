@@ -112,6 +112,7 @@ export type ShareKind =
   | 'journal'
   | 'goal'
   | 'regime'
+  | 'household'
 export type ShareLevel = 'view' | 'restricted'
 export type Channel = 'push' | 'telegram'
 export type NudgeKind = 'orders' | 'holdings'
@@ -152,6 +153,7 @@ export type AuditKind =
   | 'digest_sent'
   | 'check_failed'
   | 'notice_dropped'
+  | 'previewed'
 export type BotState = 'polling' | 'token_missing' | 'token_refused'
 export type ErrorCode = keyof typeof ERROR_STATUS
 
@@ -240,6 +242,7 @@ export interface Shows {
   journal: JournalShown
   goals: boolean
   regime: boolean
+  household: boolean
 }
 
 export interface Me {
@@ -525,6 +528,15 @@ export interface Regime {
   rows: RegimeRow[]
 }
 
+export interface Household {
+  state: RingState
+  day: number | null
+  total_paise: number | null
+  with_cash: boolean
+  hidden: Category[]
+  at: number
+}
+
 export interface Quiet {
   from: string
   to: string
@@ -702,6 +714,13 @@ export interface InternalRegime {
   rows: RegimeRow[]
 }
 
+export interface InternalHousehold {
+  state: RingState
+  day: number | null
+  total_paise: number | null
+  with_cash: boolean
+}
+
 export interface InternalNoted {
   level: ShareLevel
 }
@@ -746,6 +765,11 @@ export interface AuditLine {
 export interface AuditPage {
   lines: AuditLine[]
   older: number | null
+}
+
+export interface Preview {
+  member_id: number
+  data: unknown
 }
 
 export interface Share {
@@ -834,6 +858,7 @@ export const VIEWER_OPS: readonly ViewerOpSpec[] = [
   { name: 'journal', method: 'GET', route: '/journal', auth: 'session' },
   { name: 'goals', method: 'GET', route: '/goals', auth: 'session' },
   { name: 'regime', method: 'GET', route: '/regime', auth: 'session' },
+  { name: 'household', method: 'GET', route: '/household', auth: 'session' },
   { name: 'settings', method: 'GET', route: '/settings', auth: 'session' },
   { name: 'settings_set', method: 'PUT', route: '/settings', auth: 'session' },
   { name: 'push_key', method: 'GET', route: '/push/key', auth: 'session' },
@@ -878,6 +903,7 @@ export type ViewerOpName =
   | 'journal'
   | 'goals'
   | 'regime'
+  | 'household'
   | 'settings'
   | 'settings_set'
   | 'push_key'
@@ -903,6 +929,7 @@ export type AdminOpName =
   | 'share_list'
   | 'share_set'
   | 'share_remove'
+  | 'preview'
 
 export interface JoinInfoReq {
   code: string
@@ -1005,6 +1032,8 @@ export interface JournalReq {
 export type GoalsReq = Record<string, never>
 
 export type RegimeReq = Record<string, never>
+
+export type HouseholdReq = Record<string, never>
 
 export type SettingsReq = Record<string, never>
 
@@ -1118,6 +1147,12 @@ export interface AdminShareRemoveReq {
   version: number
 }
 
+export interface AdminPreviewReq {
+  member_id: number
+  look: string
+  args?: string
+}
+
 export interface AdminNudgeReq {
   kind: NudgeKind
   sandbox: boolean
@@ -1159,6 +1194,7 @@ export interface ViewerOps {
   journal: { req: JournalReq; res: JournalView }
   goals: { req: GoalsReq; res: GoalList }
   regime: { req: RegimeReq; res: Regime }
+  household: { req: HouseholdReq; res: Household }
   settings: { req: SettingsReq; res: Settings }
   settings_set: { req: SettingsSetReq; res: Done }
   push_key: { req: PushKeyReq; res: PushKey }
@@ -1187,4 +1223,5 @@ export interface AdminOps {
   share_list: { req: AdminShareListReq; res: Share[] }
   share_set: { req: AdminShareSetReq; res: Share }
   share_remove: { req: AdminShareRemoveReq; res: Done }
+  preview: { req: AdminPreviewReq; res: Preview }
 }

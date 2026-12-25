@@ -126,6 +126,12 @@ WORDS: dict[str, str] = {
     ),
     "goals_down": "The goals cannot be read just now. Try again in a minute.",
     "regime_down": "TRINETRA's reading cannot be read just now. Try again in a minute.",
+    "household_down": "The household's total cannot be read just now. Try again in a minute.",
+    "preview_only": (
+        "You are only looking at what they see. This part works on their own phone alone, and "
+        "nothing can be changed from here."
+    ),
+    "preview_suspended": "They are suspended, so they see nothing now. Resume them, then look again.",
 }
 
 GU: dict[str, str] = {
@@ -157,6 +163,12 @@ GU: dict[str, str] = {
     "journal_down": "જર્નલ અત્યારે વાંચી શકાતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
     "goals_down": "લક્ષ્ય અત્યારે વાંચી શકાતાં નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
     "regime_down": "TRINETRA નું રીડિંગ અત્યારે વાંચી શકાતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "household_down": "ઘરનો કુલ આંકડો અત્યારે વાંચી શકાતો નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "preview_only": (
+        "તમે માત્ર તેમને શું દેખાય છે તે જોઈ રહ્યા છો. આ ભાગ તેમના પોતાના ફોન પર જ ચાલે છે, અને "
+        "અહીંથી કંઈ બદલી શકાતું નથી."
+    ),
+    "preview_suspended": "તેઓ સસ્પેન્ડ છે, તેથી અત્યારે તેમને કંઈ દેખાતું નથી. ફરી ચાલુ કરીને જુઓ.",
 }
 
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family

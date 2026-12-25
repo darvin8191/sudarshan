@@ -174,6 +174,8 @@ MEMBER_KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "goal": ((), ("restricted", "view")),
     # one line of what TRINETRA reads in the market, while its view is on (M13.7)
     "regime": (("market",), ("view",)),
+    # the household's net worth at the last full close: one figure, never its parts (M7.41)
+    "household": (("total",), ("view",)),
 }
 #: The kinds whose refs are the ids of something the owner keeps (digits, as OpenAlgo writes them),
 #: not a fixed list.
@@ -253,6 +255,7 @@ AUDIT_KINDS = (
     "digest_sent",
     "check_failed",
     "notice_dropped",  # F10 (feat/family-t2): a message dropped (quiet hours outlasted it, say)
+    "previewed",  # v0.28.0 (D33): the owner looked at what a member sees; one line a viewing
 )
 
 # ---- errors -----------------------------------------------------------------------------------
@@ -325,6 +328,9 @@ WORD_KEYS = (
     "goal_full",
     "goals_down",
     "regime_down",
+    "household_down",
+    "preview_only",  # v0.28.0 (D33): the owner's look at what a member sees changes nothing
+    "preview_suspended",
 )
 
 PRIMITIVES = ("string", "int", "number", "bool", "json")
@@ -377,7 +383,7 @@ RECORDS = {
     # What the owner switched on for this member (``MEMBER_KINDS``): a page the phone's menu
     # leaves out while it is off.
     "Shows": "own_list:bool, chart:bool, chain:ChainIndex[], scans:bool, journal:JournalShown, "
-    "goals:bool, regime:bool",
+    "goals:bool, regime:bool, household:bool",
     "Me": "member:Member, privacy:Privacy, hidden:Category[], limited:bool, device:Device, "
     "expires_at:int, shows:Shows",
     # ---- the books and what is shared (viewer; F5 to F7) ----
@@ -451,6 +457,11 @@ RECORDS = {
     "RegimeRow": "instrument:string, label:string|null, bias:RegimeBias, quality:RegimeQuality, "
     "since:int|null, as_of:int|null",
     "Regime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
+    # The household's net worth at the last close that had every part of it (M7.41): the one figure
+    # and its day, null while the member's P&L is hidden. ``with_cash`` false: the cash in the
+    # trading account is left out of it, because the member's funds are hidden.
+    "Household": "state:RingState, day:int|null, total_paise:int|null, with_cash:bool, "
+    "hidden:Category[], at:int",
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
     "Quiet": "from:string, to:string, digest:bool, alerts:bool",
     "Notify": "digest_push:bool, digest_telegram:bool",
@@ -496,6 +507,7 @@ RECORDS = {
     # The goals switched on for the member (M7.34), the amounts only of those at the level view.
     "InternalGoals": "state:RingState, goals:Goal[]",
     "InternalRegime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
+    "InternalHousehold": "state:RingState, day:int|null, total_paise:int|null, with_cash:bool",
     "InternalNoted": "level:ShareLevel",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
@@ -509,6 +521,8 @@ RECORDS = {
     "AuditLine": "id:int, at:int, actor:string, member_id:int|null, kind:AuditKind, "
     "device:string|null, place:string|null, detail:json",
     "AuditPage": "lines:AuditLine[], older:int|null",
+    # D33: the member it is of, and that viewer op's own answer
+    "Preview": "member_id:int, data:json",
     # ``noted``: added by OpenAlgo's owner bridge, never by this service: false when OpenAlgo's
     # own note does not hold the share as it is here, so the family is not given it (or less).
     "Share": "id:int, kind:ShareKind, ref:string, member_id:int|null, role:Role|null, "
@@ -596,6 +610,8 @@ VIEWER_OPS = (
     # the goals the owner shares, and TRINETRA's reading of the market (M7.34, M13.7)
     ViewerOp("goals", "GET", "/goals", "session", "", "GoalList"),
     ViewerOp("regime", "GET", "/regime", "session", "", "Regime"),
+    # the household's net worth at the last full close (M7.41)
+    ViewerOp("household", "GET", "/household", "session", "", "Household"),
     # settings, notifications and Telegram (F8, F10)
     ViewerOp("settings", "GET", "/settings", "session", "", "Settings"),
     ViewerOp("settings_set", "PUT", "/settings", "session",
@@ -632,6 +648,16 @@ ADMIN_OPS = (
     SealedOp("share_set", "kind:ShareKind, ref:string, member_id?:int|null, role?:Role|null, "
              "level:ShareLevel, expires_at?:int|null, version?:int|null", "Share"),
     SealedOp("share_remove", "id:int, version:int", "Done"),
+    # D33: what one member's phone would be answered, for the owner's eyes: ``look`` is one of
+    # ``PREVIEW_OPS`` and ``args`` its fields as JSON text (``preview.py``).
+    SealedOp("preview", "member_id:int, look:string, args?:string", "Preview"),
+)  # fmt: skip
+#: The viewer reads the owner may look at as a member has them (``preview.py``), named one by one: a
+#: new one is a decision. Never a write, nor what is the member's own account (devices, settings,
+#: notifications), nor the option chain, whose prices come only while a phone has it open.
+PREVIEW_OPS = (
+    "me", "market", "summary", "book", "portfolio", "portfolio_tab", "watchlists", "watchlist",
+    "own_list", "chart", "scans", "scan", "journal", "goals", "regime", "household",
 )  # fmt: skip
 NUDGE_OPS = (SealedOp("nudge", "kind:NudgeKind, sandbox:bool, at:int", "NudgeTaken"),)
 #: The one call out: ``list_ids`` are 1 to ``LIMITS["internal_lists"]`` distinct positive ids, for
@@ -651,6 +677,7 @@ INTERNAL_PARTS = (
              "InternalJournal"),
     SealedOp("goals", "member_id:int, role:Role", "InternalGoals"),
     SealedOp("regime", "member_id:int, role:Role", "InternalRegime"),
+    SealedOp("household", "member_id:int, role:Role", "InternalHousehold"),
     # Whether OpenAlgo's own note holds one switch for the member: the half a part asks that
     # reads nothing else of OpenAlgo's (the chart, a member's own list).
     SealedOp("noted", "member_id:int, role:Role, kind:ShareKind, ref:string", "InternalNoted"),

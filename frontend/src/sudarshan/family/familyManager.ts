@@ -201,6 +201,12 @@ export function useFamilyFeed(): FamilyFeed {
   )
 }
 
+/** v0.28.0 (D33): what the server's feed says, told by the owner's look (it has no socket to hear it
+ *  on); null once the look is over. */
+export function showFeed(next: FamilyFeed | null): void {
+  setFeed(next ?? NOT_YET)
+}
+
 /** What the service sent for the symbols this page follows, as a hook. */
 export function useFamilyQuotes(): FamilyQuotes {
   return useSyncExternalStore(

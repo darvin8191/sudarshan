@@ -87,6 +87,7 @@ const FamilySettings = lazy(() => import('@/sudarshan/family/pages/FamilySetting
 const FamilyLogin = lazy(() => import('@/sudarshan/family/pages/FamilyLogin'))
 const FamilyJoin = lazy(() => import('@/sudarshan/family/pages/FamilyJoin'))
 const FamilyMembers = lazy(() => import('@/sudarshan/pages/FamilyMembers'))
+const SeeAsMember = lazy(() => import('@/sudarshan/family/preview/SeeAsMember'))
 const ConnectedDevices = lazy(() => import('@/pages/ConnectedDevices'))
 
 // Platform pages
@@ -250,6 +251,10 @@ function App() {
                 <Route path="goals" element={<FamilyGoals />} />
                 <Route path="settings" element={<FamilySettings />} />
               </Route>
+              {/* SUDARSHAN D33 (M20.6): the owner's look at what one member sees. It stands in the
+                  family's own shell, so outside the owner's Layout; each read is his bridge's, which
+                  answers nobody but him. */}
+              <Route path="/family-members/see/:memberId/*" element={<SeeAsMember />} />
               <Route path="/error" element={<ServerError />} />
               <Route path="/rate-limited" element={<RateLimited />} />
               {/* Device sign-in approval: public, so a signed-out phone keeps its

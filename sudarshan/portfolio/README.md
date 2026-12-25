@@ -39,6 +39,7 @@ Absolute imports only: upstream owns a top-level `portfolio` package (the backte
 | `core/ledger_actions.py` | splits, bonus shares, transfers | PA2 |
 | `core/valuation.py`, `core/daylines.py`, `core/freshness.py` | value, Today and a tab's totals; one day's holding lines from the ledger; how old a price is | PA3 |
 | `core/performance.py`, `core/history.py` | XIRR, TWR, net money put in, daily series, benchmarks | PA4, PA5 |
+| `core/networth.py`, `networth.py` | the household's net worth and its line over time | v0.28.0 |
 | `core/allocation.py`, `core/filters.py` | allocation by class, sector, cap, account, member, tag; filters | PA6 |
 | `imports/` | generic CSV, Zerodha tradebook | PA7, PA8 |
 | `store.py`, `migrations.py`, `migrate.py`, `book.py` | portfolio.db, numbered migrations, tabs, entries | PB1, PB2 |
@@ -193,6 +194,8 @@ two types, and a test holds this table, that map and `kinds.py` to each other.
 | `upstox_allocation` | GET | `/upstox/allocation` | upstox | `max_age:int` | `UpstoxAllocationArgs` | `UpstoxAllocation` | owner only; holdings from the reader's memory |
 | `upstox_performance` | GET | `/upstox/performance` | upstox | | `NoArgs` | `UpstoxPerformance` | owner only; money from the trade history, value from the closing records |
 | `upstox_classify` | PUT | `/upstox/classes` | write | | `UpstoxClassifyArgs` | `Asset` | owner only; sets the class and sector of one holding on the listed asset it matches (by ISIN, then instrument key), made on no tab when there is none; nothing goes to Upstox |
+| `networth` | GET | `/networth` | upstox | `max_age:int` | `NetWorthArgs` | `NetWorthReport` | owner only: the household's net worth, its parts and the line over time (M7.41) |
+| `networth_close` | GET | `/networth/close` | read | `member:str` | `NetWorthCloseArgs` | `NetWorthClose` | owner only: the family's figure at the newest full close; with `member`, which parts that family member sees already |
 | `report_years` | GET | `/reports/years` | upstox | | `NoArgs` | `ReportYears` | |
 | `report_trades` | GET | `/reports/trades` | upstox | `fy:int, segment:str, force:bool` | `ReportArgs` | `TradesReport` | reads Upstox, cached per year |
 | `report_pnl` | GET | `/reports/pnl` | upstox | `fy:int, segment:str, force:bool` | `ReportArgs` | `PnlReport` | reads Upstox, cached per year |
@@ -522,6 +525,70 @@ turns it on: "This tab lists my Upstox shares too: count them once". It is the o
 from the version the report carried. Only for a tab named there is a share counted once, on the
 side that holds more units now, for the whole report, as before. A tab id that is gone counts for
 nothing.
+
+**The household's net worth** (M7.41, v0.28.0; `core/networth.py`, `networth.py`,
+`ops/networth_ops.py`; on the phone `portfolio/networth/`). `networth` answers the parts, the page adds
+them up for the family, one member or the owner alone, and again with every tick; both sides run
+`tests/vectors/networth.json`. It is the owner's: neither op is a family op, and it waits for no switch.
+
+| part | what it is worth | its time |
+|---|---|---|
+| Upstox shares | each holding as the Upstox tab values it, `quantity` x price (`upstox.held_qty_u`) | the read, then ticks |
+| Cash at Upstox | what is free, what is held as margin, and profit not settled yet (the table below) | the read |
+| each own tab in use, a part for each member whose accounts it holds | the value the tab's page shows (a holding with no price at cost, and said) | ticks, the NAV's day, "as entered on" |
+| less the loans of those tabs | the newest balance typed | "Balance from" |
+
+- **Never twice.** A share at Upstox and in an own tab is added, because an own tab is another account;
+  only in a tab named in `upstox_same_tabs` (the Risk page's own choice, offered here too) is it
+  counted once, on the side that holds more, for the line's past days as well. What a pledge gives to
+  trade with is not money: the shares are counted. A loan is subtracted once: for the member whose
+  accounts its tab holds, for the owner when it holds none, and for the family only when it holds
+  several members' ("Not one member's"). The same share or metal in two own tabs is counted in each,
+  as two accounts, and the page says so in one sentence.
+- **Shares still arriving (T1)** stand beside the quantity on the Holdings card and are in no value
+  there, so they are in none here: one function, `upstox.held_qty_u`, for the tab's Allocation, the
+  closing record its History shows and net worth, held to the phone's Holdings view by the vector `held`.
+  The tab's Performance view and the Risk page add T1 to the quantity instead. Whether Upstox's
+  `quantity` has those shares in it already is the owner's check on a day after buying (M7.1); one
+  of the two rules is then changed.
+- **A part that could not be read** is left out and named over the figure ("Without Upstox shares,
+  which could not be read"), its amount reads "Not known", and today has no point on the line.
+  Figures the reader kept count, with their sentence. A tab that cannot be worked out is one such
+  part, whole: its loans are left out with it, never subtracted alone.
+- **Not counted, and said on the page:** an archived tab with what it holds and owes, a loan on no tab,
+  F&O kept in own tabs, open positions and MTF shares at Upstox. An option held overnight is the
+  case to know: its premium has left the cash and its value is in neither.
+- **The line** has a point for each trading day (400 at most) on which every part had its closing
+  figure: the Upstox record's holdings and funds, and each asset's own close (`history`'s rules). Any
+  other trading day is a gap. What only the owner prices (gold, a flat) is at its cost until the day of
+  the first value he typed, as the figure of the moment has a holding without a price, and the line
+  says so. A share or a fund added today with an old purchase date and no closes begins the line again
+  from today: a market had a price for it on those days, and it is not known here.
+- `networth_close` is the family's figure at the newest full close with its parts. It asks Upstox
+  nothing; OpenAlgo passes it on to a member the owner switched the total on for
+  (`sudarshan/family/README.md`). Asked with `member`, each part says whether that family member sees
+  its worth already (`seen`, by `sharing.access_for`, the rule of their own requests): the Family page
+  tells the owner what the total would give away beyond that.
+
+**What "Cash at Upstox" is made of** (`core/networth.cash_of`), from `GET /v3/user/get-funds-and-margin`:
+
+| on the Net worth page | the Upstox field | on the Funds view |
+|---|---|---|
+| Free | `available_to_trade.cash_available_to_trade.total` | "Cash available to trade" |
+| held as margin | `margin_used.total` less `margin_used.loss.total` of the same group, never below 0 | "Margin used" less "Losses counted as margin" |
+| profit not settled yet | `unavailable_to_trade.cash_unavailable_to_trade.unsettled_profit`, `todays_profit` and `previous_days` | "Unsettled profit, today" and "earlier days" |
+
+Never in it: what a pledge gives (`pledge_available_to_trade`), and so not `available_to_trade.total`, which
+has both. **Not confirmed on a live account yet.** The owner compares, once, on a day with a position
+open, the three amounts under "Cash at Upstox" with the Funds screen of the Upstox app:
+
+1. **Free** is the cash the app says can be traded with.
+2. **Held as margin** is the margin the app shows as used, less the loss in it.
+3. **Profit not settled yet** is the app's unsettled profit.
+4. **Free is what is left after the margin**, or the margin would be counted twice. The Funds view here
+   shows every line: opening balance + added today - withdrawn today + from stock sales - unpaid
+   charges - margin used must come to "Cash available to trade". If it does only without taking the
+   margin used off, `cash_of` must stop adding `held_paise`.
 
 **The tax working paper** (`ops/tax_ops.py`, `tax_adapter.py`). `tax_get` is one taxpayer's
 year (a member; none is the owner, the first member) among the three Upstox keeps; anything older

@@ -2,6 +2,7 @@
 // one of several of a kind as a small button. A part can have a second switch under it (its money
 // or its amounts), there only while the first is on: the same share at a level that gives more.
 import { Check, TriangleAlert } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { type MemberPart, PART_UNNOTED } from './memberParts'
 import { SwitchRow } from './parts'
@@ -18,9 +19,11 @@ export interface SwitchProps {
   /** The second switch (`MemberPart.more`): whether it is on, whether the member's hidden profit
    *  and loss makes it empty, and what its tap does. */
   more: { on: boolean; hides: boolean; onFlip: (on: boolean) => void }
+  /** Something to say under the switch that is worked out for this member. */
+  note?: ReactNode
 }
 
-export function PartRow({ part, on, disabled, onFlip, unnoted, cut, more }: SwitchProps) {
+export function PartRow({ part, on, disabled, onFlip, unnoted, cut, more, note }: SwitchProps) {
   const id = `part-${part.kind}-${part.ref}`
   return (
     <>
@@ -41,6 +44,7 @@ export function PartRow({ part, on, disabled, onFlip, unnoted, cut, more }: Swit
           <span>{PART_UNNOTED.join(' ')}</span>
         </p>
       )}
+      {note}
       {part.more && on && (
         <div className="border-l-2 border-[color:var(--divider)] pl-3">
           <SwitchRow

@@ -191,6 +191,7 @@ never everyone), and takes the part off their phone within seconds when you turn
 | Option chains (one switch an index: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX) | the 15 strikes nearest the index for each expiry still trading: price and its change, open interest and its change, the put-call ratio of those strikes | Buy, Sell, a basket, greeks; any other index or stock; your positions |
 | Journal and day report | how many trades you closed today, this week, this month or since 1 April, how many won, lost or came out even, the share that won, and the same for one day; with a second switch, "With the money", your net and charges and each day's net | a symbol, a price, a quantity, a note, a tag, a playbook, a strategy, an open trade, the text of your own day report; any count of trades while their Orders are hidden |
 | Goals (one switch a goal, up to 10) | the goal's name, by when and the months left, whether it is on track; with a second switch, "With the amounts", how far it has come, what it holds now, its target and what to add every month | how far it has come without the amounts; which tabs it counts, the assumed return, an archived goal, a goal you add later |
+| The household's net worth (v0.28.0) | one card on their Portfolio page: what the family owns less its loans, at the last close that has every part, with the day | what it is made of, by name or amount; the figure of the moment, an earlier day, a line; anything while their profit and loss is hidden; the trading account's cash while their funds are |
 | TRINETRA's market reading | one card on their Dashboard: which way TRINETRA leans on NIFTY and BANKNIFTY, since when, and when it was read; its own short words too, while they are words of a market reading and nothing else | its score, confidence, levels, inputs, reasons, alerts and its other readings; a label with a number or a name in it; anything at all while the TRINETRA view is switched off |
 
 **Funds** is not in this list: it is the Funds switch on the member's card, off for everyone by
@@ -229,6 +230,17 @@ How it is kept safe, the same for every part:
   the amounts they see whether it is on track and not how far (the goal's line on the member's
   card says this). With the amounts it is given to one decimal place: more would tell a day's
   move. A goal you add later is shared with nobody by itself.
+- **The household's total is a close, and you are told what it gives away.** A total less what a
+  member sees is the worth of what they do not see. What their privacy hides can never be worked
+  out from it: with their profit and loss hidden there is no total, and with their funds hidden the
+  cash in the trading account is taken out of it before it leaves OpenAlgo, and the card says so
+  (`partmask.household`, applied by both halves; `test_family_household.py` gives the same answer
+  whatever the hidden figure is). What you have simply not shared can be: under the switch the
+  Family page names the parts that member is not shown, and the loans on a tab they are shown (their
+  page has what it holds, not what is owed on it), and says they can work those out, one to the
+  rupee, several together. Which parts they see is the portfolio's answer, by the rule their own
+  requests go by. It is the last close and not the figure now, so that nothing they are
+  not shown moves in front of them beside the prices they are.
 - **TRINETRA's reading says when it was read and that it is not advice.** Once TRINETRA has stopped
   publishing the card says so and loses its colour; with nothing to say there is no card
   (`regime.py`). SUDARSHAN reads it from its own TRINETRA view (`publish/regime.py`), never from
@@ -287,6 +299,39 @@ How it is kept safe, the same for every part:
 - **Language.** The menu, the Watchlist screen and every newer screen are in English or Gujarati by
   the language on the member's card; the screens of the first release stay in English.
 
+### Seeing what a member sees (D33, v0.28.0)
+
+Family page, tap the member, "See what they see": the family view as that member has it now, with a band
+that says whose view it is and a way back (`/family-members/see/<id>`,
+`frontend/src/sudarshan/family/preview/`: the member's own screens in the member's own shell). It is
+answered by the viewer routes' own classes on that member's row (`preview.py`, the sealed admin op
+`preview`), so it cannot say anything else than their phone:
+`test_every_look_is_what_the_members_own_phone_is_answered` asks both and compares, screen by screen,
+for a viewer, a child, funds shown, nothing switched on and no list. A member who has not joined yet
+can be looked at (see what the invite will show); one who is suspended sees nothing, and the page says
+so. It follows no price: your own feed is another one than the family's, so on it the look could say
+"Real-time" while their phone has closing prices. Prices are as they were last read, and the line says
+"Not connected to prices".
+
+It is a look and nothing else. What keeps it one, and the test in `tests/test_family_preview.py` that
+fails when that guard is taken out:
+
+| it must never | what holds it | test |
+|---|---|---|
+| be reached by a viewer | it is an op of the sealed admin door and of OpenAlgo's owner bridge (the owner's session, 401 or 403 for anybody else), and no viewer route; a member's cookie, another door's key, another op's seal and anything that came through nginx are refused | `test_nothing_a_family_phone_carries_reaches_it`; `test_a_look_at_what_a_member_sees_is_the_owners_alone_and_waits_for_the_portfolio` (`sudarshan/tests/test_family_bridge.py`); the G5 route list |
+| make a session, a cookie or a code | the read routes are given a stand-in that is in no table (`stand_in`), and only the answer's data goes on, never a header | `test_a_look_leaves_one_line_of_the_audit_and_nothing_else` (every table before and after) |
+| pass a write on | the looks are a closed list of reads (`PREVIEW_OPS`), and `Viewing.screens` has no other handler; every other op is refused in words before the member is even read | `test_every_other_op_is_refused_in_words_and_reaches_nothing`; `test_the_looks_are_a_closed_list_of_reads_and_what_is_left_out_is_named` |
+| count as the member's visit, or move their phone | the stand-in is not a session, so "last seen" stays; a viewing has its own memory of the books, lists and parts, its own pace, and the sockets' rules with no socket behind them | the same test of the tables and of everything kept for the member's phone; `test_looking_takes_nothing_from_the_members_own_pace_and_tells_their_phone_nothing` |
+| show one member's data as another's | a viewing is of one member id and its memory goes with it; the answer names the member and the page takes no other, and what the page read is kept for that member alone and thrown away on leaving | `test_two_members_looked_at_side_by_side_are_each_their_own`; `SeeAsMember.test.tsx` |
+| use a member's own sign-in kept on your browser | while you look, every call of the family screens goes through the owner bridge (`lookThrough` in `api.ts`), and no family socket is opened | `SeeAsMember.test.tsx`; `e2e/sd-family-see.spec.ts` |
+| be asked by another site | each look is a POST with the app's own CSRF token, as a write is, so an address opened in your browser neither reads nor writes a line of the audit | `test_only_the_apps_own_page_can_ask_a_look_and_write_its_line` (`sudarshan/tests/test_family_bridge.py`) |
+| go unseen | the first look of a viewing writes one line of the audit (`previewed`) before anything is answered, and without the line there is no answer; ten minutes without a look end the viewing | `test_one_line_a_viewing_and_a_new_one_after_ten_minutes_without_a_look`; `test_without_its_line_there_is_no_answer_and_nothing_is_asked` |
+
+Left out, and said on the page: their settings, devices and notifications (theirs alone), and the option
+chain (its prices come only while a phone has it open, and opening one here would change what their
+phone follows). A new viewer read is not looked at by itself: it goes on the list or in the test's
+list of what is left out.
+
 ## For the pages
 
 - Read `GET /family/api/me` once when a page opens: it answers the member (or 401 in words) and sets
@@ -308,8 +353,9 @@ How it is kept safe, the same for every part:
 | `accounts.py`, `sessions.py`, `invites.py`, `lockout.py`, `members.py` | passwords, codes, sign-ins, sessions, invites, lockout, the owner's members | F3 |
 | `service.py`, `listener.py`, `ws.py`, `admin_api.py`, `health.py`, `config.py`, `__main__.py` | the process, its one listener and its doors | F2 |
 | `viewer_api.py` | the viewer API: cookies, CSRF, sign-in, the member's own account | F4 |
-| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py`, `journal.py`, `goals.py`, `regime.py`, `partread.py`, `fields.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans, the journal and a day's report, the shared goals, TRINETRA's reading; and what they share: a part's answer kept a few seconds, each member's pace and OpenAlgo's note asked for one switch (`partread.py`), one field read by its type | v0.27.0, v0.27.0 |
-| `partmask.py` | the one rule for what a member's privacy and a switch's level leave of the journal, a goal and TRINETRA's label; applied by the publisher and again by this service | v0.27.0 |
+| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py`, `journal.py`, `goals.py`, `household.py`, `regime.py`, `partread.py`, `fields.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans, the journal and a day's report, the shared goals, the household's net worth, TRINETRA's reading; and what they share: a part's answer kept a few seconds, each member's pace and OpenAlgo's note asked for one switch (`partread.py`), one field read by its type | v0.27.0, v0.27.0 |
+| `preview.py` | the owner's look at what one member sees: a closed list of reads over a memory of its own | v0.28.0 |
+| `partmask.py` | the one rule for what a member's privacy and a switch's level leave of the journal, a goal, the household's total and TRINETRA's label; applied by the publisher and again by this service | v0.27.0 |
 | `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.27.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
 | `derive.py`, `check.py` | the one-time set-up's pieces (the deploy runs them) | O2' |

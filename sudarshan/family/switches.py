@@ -88,6 +88,7 @@ def shows_of(found: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
         ),
         "goals": "goal" in found,
         "regime": "regime" in found,
+        "household": "household" in found,
     }
 
 

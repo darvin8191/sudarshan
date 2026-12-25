@@ -10,8 +10,9 @@ import { type FeedRow, useBookFeed } from '@/sudarshan/books/feed'
 import { keyOf, type MarketOpen } from '@/sudarshan/dashboard/live'
 import { useFrameLines } from '@/sudarshan/live/useFrameLines'
 import { type Tick, tickOf } from '@/sudarshan/portfolio/liveTab'
+import { looking } from './api'
 import { useFamilyFeed, useFamilyQuotes } from './familyManager'
-import { withFeedState } from './feedLine'
+import { lookLine, withFeedState } from './feedLine'
 import { LIMITS } from './types'
 
 export interface Instrument {
@@ -136,7 +137,7 @@ export function useViewerLive({
   return {
     ticks,
     directions: directions as ReadonlyMap<string, 'up' | 'down'>,
-    line: withFeedState(book.line, feedState),
+    line: looking() ? lookLine(book.line, feedState) : withFeedState(book.line, feedState),
     now: book.now,
     stale,
     capped,

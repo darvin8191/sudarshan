@@ -109,6 +109,7 @@ public_shell  /error                                 react.react_error
 public_shell  /faq                                   react.react_faq
 public_shell  /family                                react.react_family_shell
 public_shell  /family-members                        react.react_family_members
+public_shell  /family-members/see/<path:rest>        react.react_family_see
 public_shell  /family/<path:rest>                    react.react_family_shell
 public_shell  /flow                                  react.react_flow_index
 public_shell  /flow/editor/<int:workflow_id>         react.react_flow_editor
@@ -357,6 +358,7 @@ internal      /sudarshan/autologin/internal/report     sudarshan_autologin.inter
 internal      /sudarshan/books/internal/leftover         sudarshan_books.internal_leftover              # sudarshan-alerts asks about an order left when its position closed: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/family/internal/chain         sudarshan_family.internal_chain                 # the contracts of an index's option chain, where the owner switched it on: sealed, 404 through nginx (M11.12)
 internal      /sudarshan/family/internal/goals         sudarshan_family.internal_goals                 # the goals the owner shares with a member: sealed, 404 through nginx (M7.34)
+internal      /sudarshan/family/internal/household     sudarshan_family.internal_household             # the household's total, where the owner shares it: sealed, 404 through nginx (M7.41)
 internal      /sudarshan/family/internal/journal       sudarshan_family.internal_journal               # how many trades closed, won and lost, where the owner shares it: sealed, 404 through nginx (M14.9)
 internal      /sudarshan/family/internal/noted         sudarshan_family.internal_noted                 # whether OpenAlgo's note holds one switch for a member (the chart, the own list): sealed, 404 through nginx (v0.27.0)
 internal      /sudarshan/family/internal/regime        sudarshan_family.internal_regime                # what TRINETRA reads in the market, where the owner shares it: sealed, 404 through nginx (M13.7)
@@ -964,6 +966,7 @@ protected     /sudarshan/family/api/member_list                                 
 protected     /sudarshan/family/api/member_remove                                       sudarshan_family.member_remove
 protected     /sudarshan/family/api/member_status                                       sudarshan_family.member_status
 protected     /sudarshan/family/api/member_update                                       sudarshan_family.member_update
+protected     /sudarshan/family/api/preview                                             sudarshan_family.preview
 protected     /sudarshan/family/api/share_list                                          sudarshan_family.share_list
 protected     /sudarshan/family/api/share_remove                                        sudarshan_family.share_remove
 protected     /sudarshan/family/api/share_set                                           sudarshan_family.share_set
@@ -1030,6 +1033,8 @@ protected     /sudarshan/portfolio/api/imports/<int:id>/commit                  
 protected     /sudarshan/portfolio/api/members                                          sudarshan_portfolio.member_create
 protected     /sudarshan/portfolio/api/members/<int:id>                                 sudarshan_portfolio.member_update
 protected     /sudarshan/portfolio/api/mf/search                                        sudarshan_portfolio.mf_search
+protected     /sudarshan/portfolio/api/networth                                         sudarshan_portfolio.networth
+protected     /sudarshan/portfolio/api/networth/close                                   sudarshan_portfolio.networth_close
 protected     /sudarshan/portfolio/api/reports/export.csv                               sudarshan_portfolio.report_csv
 protected     /sudarshan/portfolio/api/reports/pnl                                      sudarshan_portfolio.report_pnl
 protected     /sudarshan/portfolio/api/reports/trades                                   sudarshan_portfolio.report_trades

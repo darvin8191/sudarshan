@@ -78,11 +78,12 @@ ROWS += [option(day, strike, side) for day in (OVER, SOON, LATER)
          if (strike, side) != (24_100, "PE")]  # fmt: skip
 #: A request each part takes, by the contract.
 SAMPLE = {"symbols": {"q": "INF"}, "chain": {"index": "NIFTY"}, "scans": {}, "scan": {"id": 7},
-          "journal": {"period": "week"}, "goals": {}, "regime": {},
+          "journal": {"period": "week"}, "goals": {}, "regime": {}, "household": {},
           "noted": {"kind": "chart", "ref": "prices"}}  # fmt: skip
 #: The switch that opens each part.
 OPENS = {"symbols": ("own_list", "own"), "chain": ("chain", "NIFTY"), "scans": ("scan", "7"),
          "scan": ("scan", "7"), "journal": ("journal", "trades"), "goals": ("goal", "7"),
+         "household": ("household", "total"),
          "regime": ("regime", "market"), "noted": ("chart", "prices")}  # fmt: skip
 
 

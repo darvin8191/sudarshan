@@ -55,7 +55,7 @@ from . import words
 from .contract import LIMITS, SCREENS, WS_CLOSE_SIGNED_OUT
 from .errors import FamilyError
 from .listener import Response
-from .symbol_map import INDEX_KEYS, INDICES, Listing, SymbolMap, pair_of
+from .symbol_map import INDEX_KEYS, INDICES, Listing, SymbolMap, listing_of, pair_of
 
 log = logging.getLogger("sudarshan.family")
 
@@ -465,13 +465,19 @@ class Dialect:
         return {"sockets": len(self.seats), "following": len(self.by_key), **self.counts}
 
 
+def name_rows(symbols: SymbolMap, part: str, kept: Any, now: int) -> None:
+    """The symbols of a book just read are known from now: a chart of one can be opened."""
+    if part in ("positions", "holdings") and isinstance(kept.data, list):
+        symbols.put(found for row in kept.data
+                    if isinstance(row, Mapping) and (found := listing_of(row, now)))  # fmt: skip
+
+
 def install(plane: Any, service: Any) -> Dialect:
     """Seat the sockets' dialect, the feed link and the symbol map in the data plane: the
     service's dialect and its viewer ``market`` route, the plane's pieces ``feed``, ``sockets``
     and ``symbols``, and the books' hooks (the rows they read become followable)."""
     from . import sessions
     from .feedlink import FeedLink
-    from .symbol_map import listing_of
 
     settings, symbols = service.settings, SymbolMap()
 
@@ -488,10 +494,7 @@ def install(plane: Any, service: Any) -> Dialect:
     dialect.feed = feed
 
     def read(member_id: int, part: str, kept: Any) -> None:
-        if part in ("positions", "holdings") and isinstance(kept.data, list):
-            now = service.clock()
-            symbols.put(found for row in kept.data
-                        if isinstance(row, Mapping) and (found := listing_of(row, now)))  # fmt: skip
+        name_rows(symbols, part, kept, service.clock())
         dialect.recheck(member_id)
         feed.wake()
 

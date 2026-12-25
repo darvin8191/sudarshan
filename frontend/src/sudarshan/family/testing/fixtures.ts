@@ -38,6 +38,7 @@ export function meOf(kind: 'viewer' | 'child' = 'viewer', over: Partial<Me> = {}
       journal: 'none',
       goals: false,
       regime: false,
+      household: false,
     },
     ...over,
   }

@@ -69,6 +69,32 @@ export function onNotShared(listener: () => void): () => void {
   return () => notSharedListeners.delete(listener)
 }
 
+function tellNotShared(): void {
+  for (const listener of [...notSharedListeners]) listener()
+}
+
+// ---- the owner's look (v0.28.0, D33) ----------------------------------------------------------
+/** Asks one read for the member the owner is looking at (`preview/look.ts`). */
+export type Look = (
+  spec: (typeof VIEWER_OPS)[number],
+  args: Record<string, unknown>,
+  signal?: AbortSignal
+) => Promise<unknown>
+
+let look: Look | null = null
+
+/** While the owner looks at what a member sees, every call these screens make goes through
+ *  `next` and none goes to the family service as a phone's would. Gives back what ends it. */
+export function lookThrough(next: Look): () => void {
+  look = next
+  return () => {
+    if (look === next) look = null
+  }
+}
+
+/** Whether these screens are the owner's look: then no socket of a member's is opened. */
+export const looking = (): boolean => look !== null
+
 // ---- the call --------------------------------------------------------------------------------
 const SPECS = new Map(VIEWER_OPS.map((spec) => [spec.name, spec]))
 
@@ -139,6 +165,14 @@ export async function familyCall<N extends ViewerOpName>(
   const spec = SPECS.get(name)
   if (!spec) throw new FamilyError('unsent', NOT_SENT)
   const given = (args ?? {}) as Record<string, unknown>
+  if (look) {
+    try {
+      return (await look(spec, given, signal)) as ViewerOps[N]['res']
+    } catch (error) {
+      if (error instanceof FamilyError && error.code === 'not_shared') tellNotShared()
+      throw error
+    }
+  }
   const headers: Record<string, string> = { Accept: 'application/json' }
   const init: RequestInit = { method: spec.method, credentials: 'same-origin', headers }
   if (spec.method !== 'GET') {
@@ -169,7 +203,7 @@ export async function familyCall<N extends ViewerOpName>(
     if (answer.code === 'signed_out' && spec.auth === 'session' && name !== 'me') {
       announceSignedOut()
     }
-    if (answer.code === 'not_shared') for (const listener of [...notSharedListeners]) listener()
+    if (answer.code === 'not_shared') tellNotShared()
     throw new FamilyError(answer.code, message, text(answer.field))
   }
   throw new FamilyError('unreadable', UNREADABLE)
@@ -222,6 +256,7 @@ export const familyApi = {
     familyCall('journal', args, signal),
   goals: (signal?: AbortSignal): Res<'goals'> => familyCall('goals', undefined, signal),
   regime: (signal?: AbortSignal): Res<'regime'> => familyCall('regime', undefined, signal),
+  household: (signal?: AbortSignal): Res<'household'> => familyCall('household', undefined, signal),
   // settings, push and Telegram
   settings: (): Res<'settings'> => familyCall('settings'),
   settingsSet: (body: Args<'settings_set'>): Res<'settings_set'> =>

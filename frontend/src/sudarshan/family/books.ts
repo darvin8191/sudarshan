@@ -249,6 +249,8 @@ export function positionFigures(
 
 export interface HoldingFigures extends PriceFigures {
   quantity: number | undefined
+  /** The broker gives no buying price: the average, what went in and the P&L are not known. */
+  uncosted: boolean
   average: number | null | undefined
   /** What it is worth now. */
   value: number | null | undefined
@@ -279,6 +281,9 @@ export function holdingFigures(
   const qtyU = row.qty_u
   const hasQty = typeof qtyU === 'number'
   const costs = hasQty && pnlShown(row)
+  // 0 is no buying price (an IPO allotment, a bonus, a transfer): what it cost, and the P&L on
+  // that, are not known. The holding's value and its day are.
+  const uncosted = costs && row.avg_price_u === 0
   const value = !costs
     ? undefined
     : priceU === null
@@ -287,9 +292,12 @@ export function holdingFigures(
   const invested =
     !costs || row.avg_price_u === undefined
       ? undefined
-      : paiseToRupees(valuePaise(qtyU, row.avg_price_u))
+      : uncosted
+        ? null
+        : paiseToRupees(valuePaise(qtyU, row.avg_price_u))
   let pnl: number | null | undefined
   if (row.pnl_paise === undefined) pnl = undefined
+  else if (uncosted) pnl = null
   else {
     const move =
       tickU !== null && hasQty && typeof row.last_price_u === 'number'
@@ -311,7 +319,13 @@ export function holdingFigures(
   return {
     ...price,
     quantity: hasQty ? qtyU / QTY_SCALE : undefined,
-    average: !pnlShown(row) || row.avg_price_u === undefined ? undefined : rupees(row.avg_price_u),
+    average:
+      !pnlShown(row) || row.avg_price_u === undefined
+        ? undefined
+        : row.avg_price_u === 0
+          ? null
+          : rupees(row.avg_price_u),
+    uncosted,
     value,
     invested,
     pnl,

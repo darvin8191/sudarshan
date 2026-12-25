@@ -226,7 +226,13 @@ function Figures({
  * account and both are added. Saved at once from the version the report was read at, and the
  * report is read again.
  */
-function SameShares({ upstox, onSaved }: { upstox: RiskUpstox; onSaved: () => void }) {
+export function SameShares({
+  upstox,
+  onSaved,
+}: {
+  upstox: Pick<RiskUpstox, 'shared' | 'same_tabs' | 'settings_version'>
+  onSaved: () => void
+}) {
   const send = useSend()
   const id = useId()
   const shared = upstox.shared ?? []

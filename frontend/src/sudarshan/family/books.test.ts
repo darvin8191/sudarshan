@@ -131,6 +131,40 @@ describe('P&L hidden with quantities shown (review H1)', () => {
   })
 })
 
+describe('a holding the broker gives no buying price for', () => {
+  const held: MaskedHolding = {
+    exchange: 'NSE',
+    symbol: 'SYNTH',
+    qty_u: qty(10),
+    last_price_u: px(105),
+    close_price_u: px(100),
+  }
+  const received = { ...held, avg_price_u: 0, pnl_paise: 0 }
+
+  it('has a value and a day, and no average, cost or P&L: not known, never 0', () => {
+    const figures = holdingFigures(received, tick(106), READ_AT)
+    expect(figures.uncosted).toBe(true)
+    expect([figures.average, figures.invested, figures.pnl, figures.pnlPercent]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ])
+    expect(figures.value).toBeCloseTo(1060)
+    expect(figures.today).toBeCloseTo(60)
+  })
+
+  it('says nothing of it to a member whose P&L is hidden: hidden stays hidden', () => {
+    const figures = holdingFigures({ ...received, pnl_paise: undefined }, undefined, READ_AT)
+    expect(figures.uncosted).toBe(false)
+    expect([figures.average, figures.invested, figures.pnl]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
+})
+
 describe('a hidden figure is never worked out and never 0', () => {
   it('a position with no quantity and no P&L has neither, and still has its price', () => {
     const masked: MaskedPosition = {

@@ -19,6 +19,7 @@ import { GoalSwitches, ScanSwitches } from './OwnedSwitches'
 import { PartChip, PartRow, type SwitchProps } from './PartRow'
 import { SaidLine, useOnce } from './parts'
 import { rowFor } from './shareRules'
+import { TotalTells } from './TotalTells'
 
 export function MemberSwitches({ card }: { card: MemberCard }) {
   const client = useQueryClient()
@@ -91,6 +92,10 @@ export function MemberSwitches({ card }: { card: MemberCard }) {
         hides: !card.privacy.pnl,
         onFlip: (on) => relevel(part, row, on),
       },
+      // With their P&L hidden the total itself is not shown, so it can tell them nothing.
+      note: part.kind === 'household' && card.privacy.pnl && (
+        <TotalTells card={card} on={row !== undefined} />
+      ),
     }
   }
 

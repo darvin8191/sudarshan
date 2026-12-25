@@ -28,6 +28,18 @@ export function withFeedState(line: FeedLine, state: FeedState | null): FeedLine
 }
 
 /**
+ * The line in the owner's look at a member (v0.28.0, D33): it follows no price, so apart from
+ * "Market closed" it says "Not connected to prices", from the first moment and for good. Never
+ * "Connecting", which would promise something, and never "Real-time": the member's own phone may
+ * be showing closing prices.
+ */
+export function lookLine(line: FeedLine, state: FeedState | null): FeedLine {
+  if (line.kind === 'idle') return line
+  if (state === 'closed') return { kind: 'closed' }
+  return { kind: 'connecting', at: null, stale: true, again: false, unreached: true }
+}
+
+/**
  * SUDARSHAN N17.3 (design F15): the foot line under the member's positions, in a member's words
  * rather than the machine's schedule: "Read at 10:29:55. It updates when an order changes." (the
  * service reads the positions again after every order, and prices move with ticks in between);

@@ -416,6 +416,34 @@ def test_the_publisher_hides_a_goals_figures_with_the_members_pnl(world, portfol
                                "monthly_paise")} == {None}  # fmt: skip
 
 
+# ---- the household's net worth (M7.41) --------------------------------------------------------------------
+def closed_at(cash: int = 5_000) -> dict:
+    """The portfolio's ``networth_close``, with the names and parts only its owner may read."""
+    return {"day": 20261224, "net_paise": 95_000 + cash, "parts": [
+        {"key": "shares", "tab_id": None, "name": "OWNERS-SHARES", "net_paise": 30_000},
+        {"key": "cash", "tab_id": None, "name": "OWNERS-CASH", "net_paise": cash},
+        {"key": "tab", "tab_id": 4, "name": "OWNERS-TAB", "net_paise": 65_000}]}  # fmt: skip
+
+
+def test_the_household_total_is_asked_at_its_close_and_leaves_as_one_figure(world, portfolio):
+    """Through the real ask: with the read not named in ``ring.READS`` a member's total would be
+    down for ever, and only on a server."""
+    portfolio.answers["networth_close"] = closed_at()
+    assert ask(world.client, "household").status_code == 403  # no switch, nothing asked
+    assert portfolio.calls == []
+    give("household", "total")
+    privacy_of(MEMBER, funds=False)
+    answer = data_of(ask(world.client, "household"))
+    assert_shape(answer, "InternalHousehold")
+    assert portfolio.calls == [("networth_close", {})] and "OWNERS" not in str(answer)
+    assert (answer["total_paise"], answer["with_cash"]) == (95_000, False)
+    privacy_of(MEMBER)
+    answer = data_of(ask(world.client, "household"))
+    assert (answer["total_paise"], answer["with_cash"]) == (100_000, True)
+    privacy_of(MEMBER, pnl=False)
+    assert data_of(ask(world.client, "household"))["total_paise"] is None
+
+
 # ---- TRINETRA's reading of the market (M13.7) --------------------------------------------------------------
 def reading(module: str, instrument: str, **over) -> dict:
     return {"module": module, "instrument": instrument, "state": "TREND_UP", "label": "Trending up",

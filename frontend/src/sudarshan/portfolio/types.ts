@@ -502,6 +502,20 @@ export const OPS: readonly OpSpec[] = [
   },
   { name: 'upstox_performance', method: 'GET', route: '/upstox/performance', cls: 'upstox' },
   { name: 'upstox_classify', method: 'PUT', route: '/upstox/classes', cls: 'write' },
+  {
+    name: 'networth',
+    method: 'GET',
+    route: '/networth',
+    cls: 'upstox',
+    query: [['max_age', 'int']],
+  },
+  {
+    name: 'networth_close',
+    method: 'GET',
+    route: '/networth/close',
+    cls: 'read',
+    query: [['member', 'str']],
+  },
   { name: 'report_years', method: 'GET', route: '/reports/years', cls: 'upstox' },
   {
     name: 'report_trades',
@@ -2740,6 +2754,122 @@ export interface CalendarReport {
   watchlists: WatchlistsRead
 }
 
+// ---- the household's net worth (M7.41) ----
+// The owner's alone: no family op reads any of it.
+
+export interface NetWorthArgs {
+  /** Seconds, as for the Upstox book. */
+  max_age?: number
+}
+
+/** A holding of a part. `known_class` false: the owner gave this Upstox share no class. */
+export interface NetWorthRow extends HoldingRow {
+  known_class: boolean
+}
+
+/** The trading account's own money, in the lines Upstox gives (the Funds view shows each). */
+export interface NetWorthCash {
+  free_paise: Paise
+  /** Held as margin for open positions; null when Upstox did not say. */
+  held_paise: Paise | null
+  unsettled_paise: Paise
+}
+
+/**
+ * One thing that is counted: the Upstox shares, the cash there, or one member's part of one of the
+ * owner's own tabs. `unavailable`: it could not be read, so it is left out and named, never 0.
+ */
+export interface NetWorthPart {
+  key: 'shares' | 'cash' | 'tab'
+  /** The own tab; null for the two parts of the Upstox account. */
+  tab_id: number | null
+  name: string
+  /** Null: loans of a tab that holds accounts of several members. */
+  member_id: number | null
+  state: PartState
+  read_at: EpochMs | null
+  note: string | null
+  rows: NetWorthRow[]
+  cash_paise: Paise | null
+  cash: NetWorthCash | null
+  /** Today of what was sold out today; null when it is not known. */
+  closed_today_paise: Paise | null
+  closed_today_base_paise: Paise
+  loans: Liability[]
+}
+
+/** The sums of the parts asked about (core/networth.py `figures`, networth.ts `figures`). */
+export interface NetWorthFigures {
+  assets_paise: Paise
+  loans_paise: Paise
+  net_paise: Paise
+  /** Holdings counted at cost because they have no price yet. */
+  unpriced: number
+  today: TodayFigure
+  /** Parts with something sold out today whose Today is not known. */
+  sold_unknown: number
+  /** Parts that could not be read, by name: the figures are without them. */
+  missing: string[]
+  /** What is held by kind, largest first; `''` is a holding with no class set. */
+  kinds: { key: AssetClass | ''; paise: Paise }[]
+  members: {
+    member_id: number | null
+    assets_paise: Paise
+    loans_paise: Paise
+    net_paise: Paise
+  }[]
+}
+
+/** The net worth at the close of each trading day; null is a day without a full record. */
+export interface NetWorthLine {
+  /** Null is the family's. */
+  member_id: number | null
+  points: [Day, Paise | null][]
+}
+
+export interface NetWorthReport {
+  read_at: EpochMs
+  today: Day
+  /** The member whose Upstox account it is: "Personal". */
+  owner_id: number
+  members: { id: number; name: string }[]
+  parts: NetWorthPart[]
+  /** Of the whole family, at the service's own prices. */
+  figures: NetWorthFigures
+  lines: NetWorthLine[]
+  /** Own tabs that hold a share the Upstox account holds too, and which way it is counted. */
+  shared: RiskShared[]
+  same_tabs: number[]
+  /** What `settings_set` sends back when the choice on such a tab is changed. */
+  settings_version: number
+  /** What is left out, each with its reason. */
+  not_counted: string[]
+}
+
+export interface NetWorthCloseArgs {
+  /** A family member's id as text: each part then says whether they are shown its worth. */
+  member?: string
+}
+
+export interface NetWorthClosePart {
+  key: NetWorthPart['key']
+  tab_id: number | null
+  name: string
+  /** Less its loans, whose sum is beside it. */
+  net_paise: Paise
+  loans_paise: Paise
+  /** Only with `member`: they are shown what this part holds already, by its share and their
+   *  privacy. A loan on it is not on their page. */
+  seen?: boolean
+}
+
+/** The family's figure at the newest close that has every part, and what it is made of. */
+export interface NetWorthClose {
+  day: Day | null
+  net_paise: Paise | null
+  parts: NetWorthClosePart[]
+}
+
 // ---- phase P7: risk, settings and goals (M7.32, M7.34) ----
 
 export interface RiskArgs {
@@ -3090,6 +3220,8 @@ export interface PortfolioOps {
   upstox_allocation: { args: UpstoxAllocationArgs; data: UpstoxAllocation }
   upstox_performance: { args: NoArgs; data: UpstoxPerformance }
   upstox_classify: { args: UpstoxClassifyArgs; data: Asset }
+  networth: { args: NetWorthArgs; data: NetWorthReport }
+  networth_close: { args: NetWorthCloseArgs; data: NetWorthClose }
   report_years: { args: NoArgs; data: ReportYears }
   report_trades: { args: ReportArgs; data: TradesReport }
   report_pnl: { args: ReportArgs; data: PnlReport }
