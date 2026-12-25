@@ -156,6 +156,12 @@ export const PRICE_BASES = ['last', 'close', 'nav', 'manual'] as const
 export type PriceBasis = (typeof PRICE_BASES)[number]
 export const IMPORT_FORMATS = ['generic', 'zerodha', 'trendlyne', 'tradingview'] as const
 export type ImportFormat = (typeof IMPORT_FORMATS)[number]
+/**
+ * How a Trendlyne or TradingView file writes a day in numbers, when the owner has to say
+ * (v0.26.0 review): the day first (31/12/2026) or the month first (12/31/2026).
+ */
+export const IMPORT_DATE_ORDERS = ['dmy', 'mdy'] as const
+export type ImportDateOrder = (typeof IMPORT_DATE_ORDERS)[number]
 export const IMPORT_STATUSES = ['preview', 'committed', 'discarded', 'undone'] as const
 export type ImportStatus = (typeof IMPORT_STATUSES)[number]
 export const IMPORT_ACTIONS = [
@@ -1669,6 +1675,11 @@ export interface ImportPreviewArgs extends Targets {
   file?: Blob
   /** The account for rows that do not name one. */
   account_id?: number
+  /**
+   * The owner's word on a file whose dates do not say which number is the day. Left out, the
+   * service tells it from the file, and refuses in words a file that cannot tell.
+   */
+  date_order?: ImportDateOrder
 }
 
 /** `id` is the batch; `version` the tab version the preview saw. */

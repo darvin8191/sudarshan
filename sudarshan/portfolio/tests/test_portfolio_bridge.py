@@ -478,6 +478,16 @@ def test_an_import_passes_the_file_on_as_text(bridge, service, calls):
     }  # fmt: skip
 
 
+def test_an_import_passes_the_owners_word_on_the_dates_and_no_other_field(bridge, service, calls):
+    headers = as_owner(bridge)
+    sent = upload(bridge, headers, b"a,b\n", date_order="mdy", principal="family", text="x")
+    assert sent.status_code == 200
+    assert calls.calls[0][1]["args"] == {
+        "id": 3, "filename": "trades.csv", "text": "a,b\n", "format": "generic",
+        "date_order": "mdy",
+    }  # fmt: skip
+
+
 def test_an_excel_workbook_passes_as_base64_and_says_so(bridge, service, calls):
     """v0.26.0: it used to be refused as "not text". An older .xls goes too, to be told in words."""
     import base64

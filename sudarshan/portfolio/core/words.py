@@ -684,8 +684,30 @@ def row_not_a_trade(text: str) -> str:
 
 def row_day_unclear(text: str) -> str:
     return (
-        f"The date '{shown(text)}' can be read two ways. Write it with the year first, as "
+        f"The date '{shown(text)}' can be read two ways, and this file writes some dates with "
+        "the day first and others with the month first. Write it with the year first, as "
         "2026-03-10, in the file and choose it again."
+    )
+
+
+#: The choice on the import sheet, word for word, that the sentence below sends the owner to.
+IMPORT_DATES_LABEL = "Dates in the file"
+IMPORT_DATE_ORDER_WORDS = {"dmy": "Day first", "mdy": "Month first"}
+IMPORT_DATE_ORDER = "Choose how the dates in the file are written, then choose the file again."
+
+
+def import_date_order(text: str, day_first: int | None, month_first: int | None) -> str:
+    """No date of the file says whether its day or its month comes first: asked, never guessed."""
+    ways = " or ".join(
+        f"{date(day)} with the {name} first"
+        for day, name in ((day_first, "day"), (month_first, "month"))
+        if day is not None
+    )
+    return (
+        f"The dates in this file can be read two ways: '{shown(text)}' is {ways}, and no date "
+        f"in the file settles it. Under \"{IMPORT_DATES_LABEL}\" choose "
+        f"\"{IMPORT_DATE_ORDER_WORDS['dmy']}\" or \"{IMPORT_DATE_ORDER_WORDS['mdy']}\", then "
+        "choose the file again."
     )
 
 

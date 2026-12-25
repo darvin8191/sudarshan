@@ -660,10 +660,21 @@ rows) against the spellings in `exports.py`. What was assumed, to check against 
 real file:
 
 - TradingView: `Symbol, Side, Qty, Fill Price, Commission, Closing Time`, symbols with the exchange in
-  front (`NSE:RELIANCE`), `_` for `&` and `-`, cash rows as `$CASH`, days with the year first (a day
-  such as 03/04/2026 is asked for, not guessed).
-- Trendlyne: a name or NSE code, an ISIN where there is one, a transaction type, a date (day first), a
+  front (`NSE:RELIANCE`), `_` for `&` and `-`, cash rows as `$CASH`, days with the year first.
+- Trendlyne: a name or NSE code, an ISIN where there is one, a transaction type, a date, a
   quantity, a price and charges, in any of the usual spellings.
+
+**Which number is the day** (v0.26.0 review; both files). A day in numbers with the year last,
+03/04/2026, may be the 3rd of April or the 4th of March, and neither site was seen writing one, so
+it is never guessed: a Trendlyne file used to be read day first with no question. The file is
+asked first: one date whose first number is over 12 settles every date of it as day first, one
+whose second is as month first. A file with no such date is refused with both readings of its
+first date, and the owner says which on the import sheet ("Dates in the file": Tell from the
+file, Day first, Month first) and chooses the file again; that is `import_preview`'s optional
+`date_order` (`dmy` or `mdy`), used only for such a file. What a file itself says goes before
+what was chosen. A file with dates of both kinds is read date by date, and a date in it that
+could be either day is that row's problem. A year-first date and one with the month in letters
+need none of this. SUDARSHAN's own columns stay day first, as they are documented.
 
 Only purchases and sales are taken; every other row is said in words. A file with no day or no price
 is a list of holdings and is refused with where to find the transactions: a purchase is never dated

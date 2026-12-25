@@ -29,6 +29,7 @@ async def import_preview(ctx, message: Mapping[str, Any]) -> Any:
             maybe_whole(message, "account_id"),
             now=now,
             encoding=message.get("encoding"),
+            date_order=message.get("date_order"),
         )
     )
 

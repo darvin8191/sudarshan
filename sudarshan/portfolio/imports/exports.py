@@ -23,6 +23,13 @@ The rules, the same for both:
 * A share is found by its ISIN when there is one, else by its symbol. TradingView writes the exchange
   in front (NSE:RELIANCE) and an underscore for the ``&`` or ``-`` of a symbol (M_M, BAJAJ_AUTO).
 * Charges are the sum of the charge columns the file has.
+* **A day written in numbers with the year last** (03/04/2026) may be the 3rd of April or the
+  4th of March, and neither site was seen writing one. The file itself is asked first
+  (``order_said``): one date whose first number is over 12 says every date has the day first,
+  one whose second is says the month. A file with no such date is not guessed: the import is
+  refused with both readings of its first date, and the owner says which on the import sheet
+  (``Context.date_order``). A file that has dates of both kinds is read date by date, and one
+  that could be either is that row's problem. What the file says goes before what was chosen.
 """
 
 from __future__ import annotations
@@ -30,15 +37,22 @@ from __future__ import annotations
 import csv
 import io
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from typing import NamedTuple
 
 from ..core import words
-from ..core.kinds import IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, PRICE_SCALE, QTY_SCALE, WORDS
+from ..core.kinds import (
+    IMPORT_DATE_ORDERS,
+    IMPORT_MAX_FILE_BYTES,
+    IMPORT_MAX_ROWS,
+    PRICE_SCALE,
+    QTY_SCALE,
+    WORDS,
+)
 from ..core.money import round_div
-from .csvutil import BOM, BadFile, unguard
+from .csvutil import BOM, BadFile, parse_day, unguard
 from .preview import Context, Draft, Preview, RowProblem, entry_dict, finish
 
 #: The header is looked for this far down: an export often has a title above its table.
@@ -168,16 +182,74 @@ def _amount(text: str, label: str) -> Fraction:
     return found
 
 
-def day_cell(text: str, site: str = "trendlyne") -> str:
+def _numbers(text: str) -> tuple[str, int, int, int] | None:
+    """A day written in numbers with the year last, as (its text, first, second, year)."""
+    found = _DAY_START.match(text.strip())
+    if not found or not found[1]:
+        return None
+    one, two, year = (int(part) for part in re.split(r"[-/]", found[0]))
+    return found[0], one, two, year
+
+
+def _own_order(one: int, two: int) -> str | None:
+    """What a date says by itself: "dmy" or "mdy" when only one reading is a date, "" when both
+    readings are the same day or neither is a date, None when it could be either."""
+    if one == two or (one > 12 and two > 12):
+        return ""
+    if one > 12 or two > 12:
+        return "dmy" if one > 12 else "mdy"
+    return None
+
+
+def order_said(cells: Iterable[str]) -> tuple[set[str], tuple[str, int, int, int] | None]:
+    """The orders the dates of a file prove, and the first date that could be either."""
+    said: set[str] = set()
+    unclear = None
+    for cell in cells:
+        found = _numbers(cell)
+        if found is None:
+            continue
+        own = _own_order(found[1], found[2])
+        if own:
+            said.add(own)
+        elif own is None and unclear is None:
+            unclear = found
+    return said, unclear
+
+
+def file_order(cells: Iterable[str], chosen: str | None) -> str | None:
+    """The order every date of the file is read in: the one its own dates prove, else the
+    owner's; None for a file with dates of both kinds (each is then read by itself). ``BadFile``
+    with both readings of a date when nothing says which it is."""
+    said, unclear = order_said(cells)
+    if len(said) == 1:
+        return next(iter(said))
+    if said or unclear is None:
+        return None
+    if chosen in IMPORT_DATE_ORDERS:
+        return chosen
+    text, one, two, year = unclear
+    ways = [parse_day(f"{year:04d}-{month:02d}-{day:02d}") for day, month in ((one, two), (two, one))]
+    raise BadFile(words.import_date_order(text, *ways))
+
+
+def day_cell(text: str, order: str | None = None) -> str:
     """The day of a cell that may carry a time too: "2026-03-10 09:20:00", "10 Mar 2026".
 
-    An Indian sheet writes the day first. TradingView writes the year first; if one of its cells
-    does not, 03/04/2026 may be either day, and it is asked for, not guessed."""
+    A day in numbers with the year last is read in the file's ``order`` (``file_order``); with
+    none, by what the date itself says, and one that could be either day is refused."""
     text = text.strip()
+    if numbers := _numbers(text):
+        shown, one, two, year = numbers
+        own = _own_order(one, two)
+        if one > 12 and two > 12:
+            return shown  # no date either way: said as it is written
+        if own is None and order is None:
+            raise RowProblem(words.row_day_unclear(shown))
+        if (own or order or "dmy") == "mdy":
+            one, two = two, one
+        return f"{year:04d}-{two:02d}-{one:02d}"
     if found := _DAY_START.match(text):
-        one, two = (int(part) for part in re.split(r"[-/]", found[0])[:2])
-        if site == "tradingview" and one != two and one <= 12 and two <= 12 and found[1]:
-            raise RowProblem(words.row_day_unclear(found[0]))
         return found[0]
     if found := _WORD_DAY.match(text):
         short = found[2][:3].title()
@@ -221,12 +293,13 @@ def _side(cells: Mapping[str, str], bought: bool) -> str:
     return kind
 
 
-def _read(site: str, cells: Mapping[str, str], paid: Sequence[str], bought: bool, ctx: Context):
+def _read(cells: Mapping[str, str], paid: Sequence[str], bought: bool, ctx: Context,
+          order: str | None):  # fmt: skip
     """The entry a row means and a remark on it; ``RowProblem`` for the first thing wrong."""
     if cells["symbol"].startswith("$"):  # TradingView's cash rows ($CASH)
         raise RowProblem(words.ROW_CASH)
     kind = _side(cells, bought)
-    day = ctx.day(day_cell(cells["day"], site))
+    day = ctx.day(day_cell(cells["day"], order))
     asset = _share(cells, ctx)
     quantity, price = _amount(cells["quantity"], "quantity"), _amount(cells["price"], "price")
     if quantity < 0 and kind == "SELL":
@@ -260,6 +333,10 @@ def preview_of(site: str, text: str, ctx: Context) -> Preview:
         raise BadFile(words.import_too_many_rows(IMPORT_MAX_ROWS))
     uses = (*SHARED, "symbol")
     charge_columns = [column for use, column in found.items() if use.startswith("charge:")]
+    at = found["day"].at
+    order = file_order(
+        (unguard(cells[at]) for _, cells in rows if at < len(cells)), ctx.date_order
+    )
     drafts = []
     for number, cells in rows:
         clean = [unguard(cell).strip() for cell in cells]
@@ -269,7 +346,7 @@ def preview_of(site: str, text: str, ctx: Context) -> Preview:
 
         named = {use: cell(found.get(use)) for use in uses}
         try:
-            entry, remark = _read(site, named, [cell(c) for c in charge_columns], bought, ctx)
+            entry, remark = _read(named, [cell(c) for c in charge_columns], bought, ctx, order)
         except RowProblem as problem:
             drafts.append(Draft(number, problem=words.row_says(number, str(problem))))
         else:

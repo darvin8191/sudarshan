@@ -8,6 +8,7 @@ to do harm: a zip that unpacks to gigabytes, an entity that expands, a sheet wit
 from __future__ import annotations
 
 import base64
+import dataclasses
 import io
 import time
 import tracemalloc
@@ -391,14 +392,60 @@ def test_a_tradingview_portfolio_s_transactions():
     assert [r.status for r in again.rows if r.status != "bad"] == ["dup"] * 4
 
 
-def test_a_day_that_could_be_two_days_is_asked_for_in_a_tradingview_file():
+TV_HEAD = "Symbol,Side,Qty,Fill Price,Commission,Closing Time\n"
+TL_HEAD = "NSE Code,Transaction Type,Date,Qty.,Price (Rs.)\n"
+
+
+def dated(site, days, **more):
     ctx, _ = world()
-    rows = "\n".join(
-        f"RELIANCE,Buy,1,100,,{day}" for day in ("03/04/2026", "04/04/2026", "25/04/2026")
+    ctx = dataclasses.replace(ctx, **more)
+    if site == "tradingview":
+        rows = "".join(f"RELIANCE,Buy,1,100,,{day}\n" for day in days)
+        return exports.tradingview(TV_HEAD + rows, ctx)
+    return exports.trendlyne(TL_HEAD + "".join(f"RELIANCE,Buy,{day},1,100\n" for day in days), ctx)
+
+
+@pytest.mark.parametrize("site", ["tradingview", "trendlyne"])
+def test_the_dates_of_a_file_say_which_number_is_the_day(site):
+    """One date over 12 settles every date of the file: no question, and no row refused."""
+    got = dated(site, ("03/04/2026", "04/04/2026 09:20", "25/04/2026"))
+    assert [r.entry["trade_date"] for r in got.rows] == [20260403, 20260404, 20260425]
+    got = dated(site, ("03-04-2026", "04-25-2026", "2026-04-26", "7 Apr 2026", "05/05/2026"))
+    assert [r.entry["trade_date"] for r in got.rows] == [
+        20260304, 20260425, 20260426, 20260407, 20260505,
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("site", ["tradingview", "trendlyne"])
+def test_a_file_whose_dates_cannot_tell_is_asked_about_and_never_guessed(site):
+    """Review rv-money 7: 03/04/2026 in a Trendlyne file was read day first with no question;
+    only a TradingView file was asked about (row by row, with no way to answer)."""
+    days = ("03/04/2026", "2026-04-06", "05/05/2026", "09-04-2026 10:15:00")
+    with pytest.raises(BadFile) as asked:
+        dated(site, days)
+    assert str(asked.value) == (
+        "The dates in this file can be read two ways: '03/04/2026' is 3 Apr 2026 with the day "
+        "first or 4 Mar 2026 with the month first, and no date in the file settles it. Under "
+        '"Dates in the file" choose "Day first" or "Month first", then choose the file again.'
     )
-    got = exports.tradingview(f"Symbol,Side,Qty,Fill Price,Commission,Closing Time\n{rows}\n", ctx)
-    assert [r.status for r in got.rows] == ["bad", "new", "new"]
-    assert "can be read two ways" in got.rows[0].words
+    got = dated(site, days, date_order="dmy")
+    assert [r.entry["trade_date"] for r in got.rows] == [20260403, 20260406, 20260505, 20260409]
+    got = dated(site, days, date_order="mdy")
+    assert [r.entry["trade_date"] for r in got.rows] == [20260304, 20260406, 20260505, 20260904]
+    # What the file says goes before what was chosen for an earlier file.
+    got = dated(site, ("03/04/2026", "25/04/2026"), date_order="mdy")
+    assert [r.entry["trade_date"] for r in got.rows] == [20260403, 20260425]
+    # Nothing to ask where no date could be two days.
+    got = dated(site, ("05/05/2026", "2026-04-06", "7 Apr 2026"))
+    assert [r.status for r in got.rows] == ["new", "new", "new"]
+
+
+def test_a_file_with_dates_of_both_kinds_is_read_date_by_date():
+    got = dated("trendlyne", ("25/04/2026", "04/25/2026", "03/04/2026", "31/31/2026"))
+    assert [r.status for r in got.rows] == ["new", "new", "bad", "bad"]
+    assert [r.entry["trade_date"] for r in got.rows[:2]] == [20260425, 20260425]
+    assert got.rows[2].words == f"Row 4: {words.row_day_unclear('03/04/2026')}"
+    assert got.rows[3].words == f"Row 5: {words.row_date('31/31/2026')}"
 
 
 # ---- Trendlyne ---------------------------------------------------------------------------------
@@ -416,7 +463,9 @@ TL = (
 
 def test_a_trendlyne_portfolio_s_transactions_under_their_title():
     ctx, _ = world()
-    got = exports.trendlyne(TL, ctx)
+    with pytest.raises(BadFile):  # every date up to the 12th: which number is the day is asked
+        exports.trendlyne(TL, ctx)
+    got = exports.trendlyne(TL, dataclasses.replace(ctx, date_order="dmy"))
     u = 1_000_000
     assert entries(got) == [
         ("BUY", 20261001, 1, 1000 * u, 14_282_500, 142_825_000, 2_550),
@@ -474,6 +523,7 @@ def test_every_new_sentence_is_a_trader_s():
         words.ROW_CASH, words.import_not_export("Trendlyne", ["date"]), words.row_not_a_trade(""),
         words.row_not_a_trade("Split"), words.row_other_market("X:Y"),
         words.row_day_unclear("03/04/2026"), words.row_price_kept(1), words.import_sheet("Sheet1"),
+        words.import_date_order("03/04/2026", 20260403, 20260304), words.IMPORT_DATE_ORDER,
     ):  # fmt: skip
         assert sentence.isascii() and not _FORBIDDEN_WORDS.search(sentence), sentence
         assert not _A_STATUS_CODE.search(sentence), sentence
@@ -500,6 +550,32 @@ async def test_a_workbook_is_previewed_and_added_like_any_file(rig):
     for bad in ("not base64!", base64.b64encode(b"PK\x03\x04 broken").decode()):
         answer = clean(await rig.call("import_preview", **{**sent, "text": bad}))
         assert answer["code"] == "bad_request" and answer["message"] == words.XLSX_UNREADABLE
+
+
+@scenario_of
+async def test_the_owners_word_on_the_dates_goes_with_the_file(rig):
+    text = "NSE Code,Transaction Type,Date,Qty.,Price (Rs.)\nRELIANCE,Buy,03/04/2026,1,100\n"
+    sent = {"id": rig.tab["id"], "format": "trendlyne", "filename": "tl.csv", "text": text,
+            "account_id": rig.account["id"]}  # fmt: skip
+    asked = clean(await rig.call("import_preview", **sent))
+    assert asked["code"] == "bad_request" and asked["message"] == words.import_date_order(
+        "03/04/2026", 20260403, 20260304
+    )
+    for order, day in (("dmy", 20260403), ("mdy", 20260304)):
+        data = (await rig.call("import_preview", **sent, date_order=order))["data"]
+        assert [row["entry"]["trade_date"] for row in data["rows"]] == [day], order
+    for bad in ("ymd", "", 1, ["dmy"]):
+        answer = clean(await rig.call("import_preview", **sent, date_order=bad))
+        assert answer["code"] == "bad_request" and answer["message"] == words.IMPORT_DATE_ORDER
+
+
+def test_the_phone_names_the_choice_as_the_sentence_does():
+    from test_portfolio_contract import TYPES_TS
+
+    sheet = (TYPES_TS.parent / "sheets" / "ImportSheet.tsx").read_text(encoding="utf-8")
+    assert f"DATES_LABEL = '{words.IMPORT_DATES_LABEL}'" in sheet
+    for key, said in words.IMPORT_DATE_ORDER_WORDS.items():
+        assert f"{key}: '{said} (" in sheet
 
 
 def test_a_workbook_at_the_limit_fits_the_seal():
