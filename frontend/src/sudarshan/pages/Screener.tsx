@@ -16,6 +16,7 @@ import {
 } from '@/sudarshan/books/cards/parts'
 import { istTime } from '@/sudarshan/books/time'
 import { droppedHere } from '@/sudarshan/screener/actions'
+import { BreadthLine } from '@/sudarshan/screener/BreadthLine'
 import { Dashboard } from '@/sudarshan/screener/Dashboard'
 import { DeleteSheet } from '@/sudarshan/screener/DeleteSheet'
 import { History } from '@/sudarshan/screener/History'
@@ -244,6 +245,7 @@ export default function Screener() {
         )}
       </div>
       {problem && state && <StaleBookNote text="These are your screens as last read." />}
+      {open === null && !address.draft && <BreadthLine enabled={state?.enabled === true} />}
 
       {address.draft && state?.enabled ? (
         <div className="flex flex-col gap-3">

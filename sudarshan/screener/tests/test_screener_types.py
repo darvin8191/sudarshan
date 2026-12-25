@@ -103,9 +103,12 @@ def test_plain_reads_back_as_the_same_number():
 
 
 def test_timeframes_and_units():
-    assert t.TIMEFRAMES == (1, 3, 5, 15, 30, 60, "D", "W")
-    assert t.MINUTE_TFS == (1, 3, 5, 15, 30, 60)
-    assert set(t.UNITS) == {"paise", "qty", "pct", "rupees", "num", "state", "days"}
+    assert t.MINUTE_TFS == (1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 240)
+    assert t.TIMEFRAMES == (*t.MINUTE_TFS, "D", "W")
+    assert t.ONCE_A_DAY == ("market_open", "market_close", "after_close")
+    assert set(t.UNITS) == {
+        "paise", "qty", "pct", "rupees", "num", "state", "days", "delta", "gamma",
+    }  # fmt: skip
     assert t.MAX_AGO == 100
 
 

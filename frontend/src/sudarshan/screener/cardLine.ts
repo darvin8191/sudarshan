@@ -12,6 +12,7 @@ import type { PriceAccessState } from '@/sudarshan/access'
 import { istTime } from '@/sudarshan/books/time'
 import { NOT_CONNECTED, readAtWords } from '@/sudarshan/dashboard/LiveLine'
 import { ago, type FeedLine } from '@/sudarshan/dashboard/live'
+import { ONCE_BY_ID } from './catalog'
 import type { Hearing } from './push'
 import { LIVE_CAP } from './resultItems'
 import type { CardLineKind, EngineLine, ScreenRow, WidgetCard } from './types'
@@ -102,11 +103,12 @@ function lineOf(
     return { kind: 'closed', words: `Market closed${next}${asOf}` }
   }
   if (engine.state === 'feed_down') return { kind: 'feed_down', words: own }
-  if (card.mode === 'after_close') {
-    const at = /\((\d\d:\d\d)\)/.exec(card.mode_words)?.[1]
+  // "Checks after the close (16:05)", "Checks at market open (09:16)": the server's own words.
+  if (ONCE_BY_ID.has(card.mode)) {
+    const said = card.mode_words
     return {
       kind: 'after_close',
-      words: `Checks after the close${at ? ` (${at})` : ''}${asOf}`,
+      words: `Checks ${said.charAt(0).toLowerCase()}${said.slice(1)}${asOf}`,
     }
   }
   return { kind: engine.state === 'real_time' ? 'real_time' : 'partial', words: own }

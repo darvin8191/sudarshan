@@ -304,5 +304,16 @@ describe('the card line, in the app’s words for the feed, the login and the cl
       line: { kind: 'after_close', words: 'x', live: false, state: 'closed' },
     })
     expect(line(after).words).toBe('Checks after the close (16:05) · matches as of 10:45')
+    const opening = widgetCard({
+      ...after,
+      mode: 'market_open',
+      mode_words: 'At market open (09:16)',
+    })
+    expect(line(opening)).toMatchObject({
+      icon: 'clock',
+      words: 'Checks at market open (09:16) · matches as of 10:45',
+    })
+    const closing = widgetCard({ ...after, mode: 'market_close', mode_words: 'At market close' })
+    expect(line(closing).words).toBe('Checks at market close · matches as of 10:45')
   })
 })

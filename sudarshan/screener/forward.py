@@ -23,6 +23,8 @@ never from REST or history, on the entry's own grid (the screen's candles of N m
    the time from the check to T, or the exit candle is UNVERIFIED;
 5. ``no_price``: the run recorded no price; a screen that checks after the close (timeframe
    ``after_close``) is ``next_day`` at every horizon (its exits need the next days' prices);
+   A screen that checks at market close is the same; one that checks at market open is judged on
+   the day's first minute, so its candles are of 1 minute (``candle_minutes``);
 6. ``no_bars``: no bar of the day at or before T is kept (the day's bars were cleared first);
 7. with ``now`` (today), a horizon whose candle is not closed yet is ``pending``, never measured
    and never stored. A candle is closed SETTLED_MS after its end; the day's last one also waits for
@@ -35,7 +37,9 @@ its current conditions, or every one with ``show_all`` (S3). Per horizon: how ma
 rose, fell and stayed unchanged (by the move as shown, two places), the average, the median and
 the middle half (``statistics.quantiles``, inclusive), and how many were not measured, by reason,
 or wait for their candle. Under 10 measured it gives counts only; 10 to 29 are a rough guide
-(S2). It is a price move (a rise is +), with no buy or sell reading, and says so.
+(S2). A horizon no check of the day can reach (3 candles of 240 minutes: ``out_of_day``) says that,
+in place of a bare "None measured". It is a price move (a rise is +), with no buy or sell reading,
+and says so.
 
 Nothing here reads the database, the clock or the feed: every input is an argument.
 """
@@ -58,7 +62,7 @@ from sudarshan.regimes import index_derivative
 from .bars import Bar
 from .candles import aggregate
 from .events import contract_expiry
-from .types import UNVERIFIED
+from .types import MARKET_CLOSE, MARKET_OPEN, UNVERIFIED
 
 #: What changes what a screen matches: where it looks, when it checks and its conditions. Its
 #: name, rank, list and alerts do not.
@@ -74,6 +78,8 @@ LATE, AFTER_CLOSE, PAUSED, NO_PRICE, NO_BARS, NEXT_DAY = (
 REASONS = (LATE, AFTER_CLOSE, PAUSED, NO_PRICE, NO_BARS, NEXT_DAY)
 #: Today's horizon whose candle has not closed yet: answered, never stored.
 PENDING = "pending"
+#: The longest usual session in minutes: futures and options from 7 Dec 2026, 09:15 to 15:45.
+DAY_MIN = 390
 #: A candle counts as closed this long after its end: the seal's 5 s and the feed job's write of
 #: the sealed minute after it (a second's tick), so its last minute is in the store.
 SETTLED_MS = 10_000
@@ -168,6 +174,14 @@ def move(price: int, exit_price: int) -> Decimal:
     return found if found else CENT * 0
 
 
+def candle_minutes(tf: str) -> int | None:
+    """The minutes of the candles an entry's horizons are counted in, from its run's timeframe
+    label (``RunKey.tf``): None for a run on the finished day, which has none."""
+    if tf == MARKET_OPEN:
+        return 1
+    return int(tf) if tf.isdigit() else None
+
+
 def _all(why: str) -> dict[str, dict[str, Any]]:
     return {horizon: {"why": why} for horizon in HORIZONS}
 
@@ -187,8 +201,8 @@ def exits(
     segment's session that day, ``end`` its own end (``session_end``), ``pauses`` the day's pauses
     that apply to it (the shared ones and its own gaps), ``now`` the moment for today's entries
     (None once the day is over) and ``until`` the last moment its closing print may come."""
-    tf = str(entry.get("tf"))
-    if not tf.isdigit():
+    minutes = candle_minutes(str(entry.get("tf")))
+    if minutes is None:
         return _all(NEXT_DAY)
     price = entry.get("price")
     if not isinstance(price, int) or isinstance(price, bool) or price <= 0:
@@ -200,7 +214,6 @@ def exits(
     if ran_at >= end:
         return _all(AFTER_CLOSE)
     held = within(tuple(pauses), grid.start, end) if pauses else ()
-    minutes = int(tf)
     out = {}
     for horizon in HORIZONS:
         at = (
@@ -261,6 +274,10 @@ WORDS = {
         "This screen checks once a day, after the close. Its entries need the next days' prices, "
         "which come in a later release."
     ),
+    "close_screen": (
+        "This screen checks once a day, at market close. Its entries need the next days' prices, "
+        "which come in a later release."
+    ),
     "rough": "Few entries: a rough guide only.",
 }
 
@@ -285,6 +302,15 @@ def _span(first: int, last: int) -> str:
 def _text(value: Decimal) -> str:
     found = value.quantize(CENT, ROUND_HALF_UP)
     return str(found if found else CENT * 0)
+
+
+def out_of_day(key: str, minutes: int | None) -> bool:
+    """Whether the day is always over before a horizon ends: even from the day's first check, at
+    its first candle's close, in the longest usual session (``DAY_MIN``). ``minutes`` is the
+    horizon's own length, ``horizon``'s."""
+    if key == "close" or minutes is None:
+        return False
+    return minutes + minutes // CANDLES[key] > DAY_MIN
 
 
 def note(n: int) -> str | None:
@@ -327,8 +353,16 @@ def horizon(key: str, minutes: int | None, entries: Sequence[Mapping[str, Any]])
         **figures,
         "missed": missed,
         "pending": waiting,
-        "note": note(n),
+        "note": _never(key, minutes) if not n and out_of_day(key, minutes) else note(n),
     }
+
+
+def _never(key: str, minutes: int) -> str:
+    n = CANDLES[key]
+    return (
+        f"Never measured: the day is over before {_plural(n, 'candle', 'candles')} of "
+        f"{minutes // n} minutes {'passes' if n == 1 else 'pass'} after a check."
+    )
 
 
 def _row(entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -372,13 +406,13 @@ def report(
     current = [e["session"] for e in entries if e["rule"] == rule]
     rule_since = min(current) if earlier and current else None
     days_of = sorted({e["session"] for e in counted})
-    minutes = int(tf) if tf.isdigit() else None
+    minutes = candle_minutes(tf)
     horizons = [
         horizon(key, None if minutes is None or key == "close" else CANDLES[key] * minutes, counted)
         for key in HORIZONS
     ]
     if minutes is None:
-        sample = WORDS["day_screen"]
+        sample = WORDS["close_screen" if tf == MARKET_CLOSE else "day_screen"]
     elif not counted:
         sample = (
             f"No entries yet since its conditions changed. Earlier: {earlier} more."
@@ -405,7 +439,7 @@ def report(
         "screen_id": screen_id,
         "days": days,
         "all": show_all,
-        "tf": tf,
+        "tf": "after_close" if minutes is None else str(minutes),
         "from_session": days_of[0] if days_of else None,
         "to_session": days_of[-1] if days_of else None,
         "sessions": len(days_of),

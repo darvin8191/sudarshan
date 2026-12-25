@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 from sudarshan.screener import catalog as cat
-from sudarshan.screener import universe
+from sudarshan.screener import types, universe
 
 UI = Path(__file__).resolve().parents[3] / "frontend" / "src" / "sudarshan" / "screener"
 TS = (UI / "catalog.ts").read_text(encoding="utf-8")
@@ -52,6 +52,30 @@ def test_operators_and_options_match():
     assert _ids("OPTIONS: OptionInfo[]") == list(cat.OPT)
 
 
+def _said(name: str) -> str:
+    """The text of one of the page's constants, whichever quotes the formatter chose."""
+    return re.search(rf"const {name} =\s+(['\"])(.*?)\1\n", TS, re.S).group(2)
+
+
+def test_the_greeks_say_the_same_on_the_phone():
+    """M9.10: the meaning and the sign convention are the catalogue's, word for word."""
+    names = ("DELTA", "GAMMA", "THETA", "VEGA", "UPSTOX", "AT_MONEY", "NEAR", "UNUSUAL")
+    said = {name: _said(name) for name in names}
+    chunks = _chunks("OPTIONS: OptionInfo[]")
+    for key, spec in cat.OPT.items():
+        assert f"label: '{spec.words}'" in chunks[key], key
+        if not spec.about:
+            assert "about:" not in chunks[key], key
+            continue
+        parts = re.search(r"about: ([A-Z_ +]+)", chunks[key]).group(1).split(" + ")
+        assert "".join(said[part.strip()] for part in parts) == spec.about, key
+        assert ("...OWN" if spec.row else "...AT_ATM") in chunks[key], key
+        assert ("near: true" in chunks[key]) is spec.near, key
+    minutes = re.search(r"OI_MINUTES = \[([^\]]*)\]", TS).group(1)
+    assert tuple(int(n) for n in minutes.split(",")) == cat.OI_MINUTES
+    assert f"NEAR_EACH = {cat.NEAR_EACH}\n" in TS
+
+
 def test_events_and_the_kinds_of_corporate_action_match():
     """M9.13 (GA8.3): the builder offers each event the checker takes, with its own label."""
     assert _ids("EVENTS: EventInfo[]") == list(cat.EVENTS)
@@ -61,6 +85,38 @@ def test_events_and_the_kinds_of_corporate_action_match():
         assert f"kinds: {'true' if spec.kinds else 'false'}" in chunks[key], key
     kinds = re.search(r"EVENT_KINDS: [^=]*= \[(.*?)\n\]", TS, re.S).group(1)
     assert re.findall(r"id: '([^']+)'", kinds) == list(cat.EVENT_KINDS)
+
+
+def test_the_open_interest_figures_of_the_moment_say_the_same_on_the_phone():
+    """M9.9: the readings with no window, their labels and what each means are the catalogue's."""
+    now = {what: spec for what, spec in cat.OI.items() if not spec.windowed}
+    assert _ids("OI_NOW: OiNowInfo[]") == list(now)
+    for what, chunk in _chunks("OI_NOW: OiNowInfo[]").items():
+        assert re.search(r"label: '(.*?)',\n", chunk).group(1) == now[what].words, what
+        about = re.search(r"about:\s+([\"'])(.*?)\1,\n", chunk, re.S).group(2)
+        assert about == now[what].about, what
+
+
+def test_the_breadth_says_the_same_on_the_phone():
+    """M9.9: the names, their labels and what each counts are the catalogue's."""
+    assert _ids("BREADTH: BreadthInfo[]") == list(cat.BREADTH)
+    parts = {name: _said(name) for name in ("SHARE", "BUILDUPS")}
+    for key, chunk in _chunks("BREADTH: BreadthInfo[]").items():
+        spec = cat.BREADTH[key]
+        assert re.search(r"label: (['\"])(.*?)\1,\n", chunk).group(2) == spec.words, key
+        about = re.search(r"about: `(.*?)`", chunk).group(1)
+        for name, text in parts.items():
+            about = about.replace("${" + name + "}", text)
+        assert about == spec.about, key
+
+
+def test_the_candle_sizes_and_the_checks_once_a_day_match():
+    """M9.14: what "When it checks" offers is what the service runs."""
+    sizes = re.search(r"RUN_TIMEFRAMES: MinuteFrame\[\] = \[([^\]]*)\]", TS).group(1)
+    assert tuple(int(n) for n in sizes.split(",")) == cat.RUN_TFS == types.MINUTE_TFS
+    assert "TIMEFRAMES: TimeFrame[] = [...RUN_TIMEFRAMES, 'D', 'W']" in TS
+    chunk = re.search(r"export const ONCE_A_DAY.*? = \[(.*?)\n\]", TS, re.S).group(1)
+    assert re.findall(r"id: '([^']+)'", chunk) == list(cat.RUN_ON[1:])
 
 
 def test_states_lists_and_limits_match():

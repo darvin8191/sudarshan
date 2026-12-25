@@ -21,6 +21,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 
 from sudarshan.alerts.messages import quantity
 from sudarshan.autologin.schedule import IST
@@ -28,7 +30,10 @@ from sudarshan.autologin.schedule import IST
 from . import alerting as al
 from . import membership as mem
 from . import types as T
+from .breadth import Breadth, Count
+from .catalog import ROLL_SESSIONS
 
+CENT = Decimal("0.01")
 #: How many distinct reasons a "Not checked" line spells out before it counts the rest.
 REASONS_SHOWN = 2
 #: How many exits the watchlist's "Exited today" line names before it counts the rest.
@@ -96,6 +101,8 @@ _NOUNS = {
     "year_low": "52-week low",
     "spot": "spot price",
     "iv": "implied volatility",
+    "greeks": "Greeks from Upstox",
+    "volume": "volume",
     "option price": "option price",
     "India VIX": "India VIX value",
     "opening range": "opening range",
@@ -156,6 +163,35 @@ def _reason(why: T.Why) -> str:
             return f"{label} for the day is read from today's candles only"
         if code == T.NO_FEED:
             return "no price from Upstox yet"
+        if code == T.SHORT_SPAN:
+            need, have = detail
+            return f"needs {_count(need, 'minute', 'minutes')} of today, {quantity(have)} so far"
+        if code == T.NOT_FROM_OPEN:
+            (start,) = detail
+            return (
+                f"the screener first has it at {hm(start)}, so what it stood at just after the "
+                "open is not known"
+            )
+        if code == T.NEAR_STRIKES:
+            return "not every strike around the money is followed yet"
+        if code == T.BREADTH_SHORT:
+            have, total = detail
+            if not total:
+                return "the F&O stocks are not loaded yet"
+            return (
+                f"only {quantity(have)} of the {quantity(total)} F&O stocks have a price from the "
+                "last 5 minutes"
+            )
+        if code == T.EXPIRY_DAY:
+            return "it expires today, when a strike trades many times its usual volume all day"
+        if code == T.ROLLOVER:
+            what, away = detail
+            if what == "months":
+                return "it has no future of this month and the next to compare"
+            return (
+                f"rollover is counted in the last {ROLL_SESSIONS} sessions before the monthly "
+                f"expiry, {_count(away, 'session', 'sessions')} away"
+            )
         if code == T.OVER_LIMIT:
             (limit,) = detail
             return (
@@ -208,6 +244,8 @@ def auction_words(price_at: int) -> str:
 
 #: The keys of a run's ``marks`` (a JSON object): what is true of the run as a whole.
 M_REPAIRED, M_LATE, M_WOULD_TELL, M_NOT_LOADED = "repaired", "late", "would_tell", "not_loaded"
+#: The run's candle was cut short by the day's end: ``[minutes it holds, minutes of a whole one]``.
+M_SHORT = "short"
 #: Matches the list could not take at the run: ``{"count", "full", "max_adds"}`` (MEDIUM-2).
 M_WAITING = "waiting"
 #: A run that counted days to an ex-date (M9.13, v0.18.0): ``{"as_of"}``, when Upstox's corporate
@@ -226,13 +264,17 @@ def run_marks(
     late_at: int | None = None,
     would_tell: bool = False,
     not_loaded: bool = False,
+    short: tuple[int, int] | None = None,
 ) -> dict[str, object]:
     """The ``run.marks`` object: a candle read at the run had been repaired after a pause, the run was
     made late (``late_at``, epoch ms), it would have raised an alert (before alerts are connected),
-    or it had no instrument to judge (``not_loaded``)."""
+    it had no instrument to judge (``not_loaded``), or its candle is the day's short last one
+    (``short``, scheduler.short_of)."""
     marks: dict[str, object] = {}
     if not_loaded:
         marks[M_NOT_LOADED] = True
+    if short is not None:
+        marks[M_SHORT] = list(short)
     if repaired:
         marks[M_REPAIRED] = True
     if late_at is not None:
@@ -248,6 +290,9 @@ def mark_words(marks: Mapping[str, object] | None) -> tuple[str, ...]:
     out = []
     if marks.get(M_NOT_LOADED):
         out.append(NOT_LOADED[0].lower() + NOT_LOADED[1:])
+    short = marks.get(M_SHORT)
+    if isinstance(short, (list, tuple)) and len(short) == 2:
+        out.append(f"short last candle: {short[0]} of {_count(short[1], 'minute', 'minutes')}")
     if marks.get(M_REPAIRED):
         out.append("repaired after a pause")
     late = marks.get(M_LATE)
@@ -355,6 +400,47 @@ def told_words(decision: al.Decision, policy: al.Policy) -> str:
     if decision.held:
         return f"No alert: nothing new ({quantity(decision.held)} already told today)"
     return "No alert: nothing new"
+
+
+# ---- the F&O breadth (M9.9) --------------------------------------------------------------------------------
+def two_places(value: Fraction) -> str:
+    """'62.44': a share to two places, half up, for a card's figure."""
+    return str((Decimal(value.numerator) / value.denominator).quantize(CENT, ROUND_HALF_UP))
+
+
+def _counts(found: Breadth, names: Sequence[tuple[str, str]]) -> str | None:
+    """'128 of 205 above VWAP, 117 above yesterday's close': the second total only when it differs."""
+    counts = [(c, tail) for what, tail in names if isinstance(c := found.figures.get(what), Count)]
+    parts, of = [], None
+    for count, tail in counts:
+        whole = "" if count.of == of else f" of {quantity(count.of)}"
+        parts.append(f"{quantity(count.n)}{whole} {tail}")
+        of = count.of
+    return ", ".join(parts) or None
+
+
+#: What each figure of the line says after its number, a line's half at a time.
+_HALVES = (
+    (("above_vwap", "above VWAP"), ("above_close", "above yesterday's close")),
+    (("long_buildup", "in long build-up"), ("short_buildup", "in short build-up")),
+)
+
+
+def breadth_line(found: Breadth, now: int) -> str:
+    """The Screener page's small line: 'F&O breadth at 10:15: 128 of 205 above VWAP, 117 above
+    yesterday's close · 34 of 207 in long build-up, 22 in short build-up'. A half that could not be
+    counted says why once; one nobody follows is left out."""
+    said = []
+    for names in _HALVES:
+        counted = _counts(found, names)
+        if counted is not None:
+            said.append(counted)
+            continue
+        whys = [found.figures[what] for what, _ in names if what in found.figures]
+        if whys:
+            what = "build-ups" if names[0][0] == "long_buildup" else "prices"
+            said.append(f"{what} not counted: {_reason(whys[0])}")
+    return f"F&O breadth at {when(found.at, now)}: {' · '.join(said)}"
 
 
 # ---- the engine line ------------------------------------------------------------------------------------
@@ -589,12 +675,25 @@ DASH_NO_SERIES = "No checks yet today."
 
 #: The ways a card describes how its screen is checked.
 MODE_INTRADAY, MODE_FORMING_DAY, MODE_AFTER_CLOSE = "intraday", "forming_day", "after_close"
+MODE_MARKET_OPEN, MODE_MARKET_CLOSE = "market_open", "market_close"
+#: The ways that check once a day.
+ONCE_MODES = (MODE_MARKET_OPEN, MODE_MARKET_CLOSE, MODE_AFTER_CLOSE)
+
+
+def once_words(mode: str, after_close: str) -> str:
+    """When a screen that checks once a day does: 'at market open (09:16)', 'at market close',
+    'after the close (16:05)'."""
+    if mode == MODE_MARKET_OPEN:
+        return "at market open (09:16)"
+    return "at market close" if mode == MODE_MARKET_CLOSE else f"after the close ({after_close})"
 
 
 def mode_words(mode: str, tf: int | None, after_close: str) -> str:
-    """'5-min closes', 'Forming day candle · each 15-min close', 'After the close (16:05)'."""
-    if mode == MODE_AFTER_CLOSE:
-        return f"After the close ({after_close})"
+    """'5-min closes', 'Forming day candle · each 15-min close', 'After the close (16:05)', 'At
+    market open (09:16)'."""
+    if mode in ONCE_MODES:
+        said = once_words(mode, after_close)
+        return said[0].upper() + said[1:]
     if mode == MODE_FORMING_DAY:
         return f"Forming day candle · each {tf}-min close"
     return f"{tf}-min closes"
@@ -634,12 +733,17 @@ def paused_add_words(used: int, limit: int) -> str:
     )
 
 
-def over_keys_words(total: int, limit: int) -> str:
-    """A screen refused at save for the key limit (GA7.3): which limit, and how far over."""
+def over_keys_words(total: int, limit: int, rolls: int = 0) -> str:
+    """A screen refused at save for the key limit (GA7.3): which limit, and how far over; ``rolls``
+    are the futures only its Rollover line adds, said because its list does not show them."""
+    extra = ""
+    if rolls:
+        noun = "is a future" if rolls == 1 else "are futures"
+        extra = f"{quantity(rolls)} of them {noun} for its Rollover line. "
     return (
         f"With this screen the screener would follow {quantity(total)} instruments tick by tick, "
-        f"{quantity(total - limit)} over its limit of {quantity(limit)}. Pause another screen, "
-        "or choose a smaller list for this one."
+        f"{quantity(total - limit)} over its limit of {quantity(limit)}. {extra}Pause another "
+        "screen, or choose a smaller list for this one."
     )
 
 
@@ -674,15 +778,17 @@ def card_line_words(
     now: int,
     after_close: str,
     next_at: int | None = None,
+    mode: str = MODE_AFTER_CLOSE,
 ) -> str:
     """The sentence under a card's head (design 3.6): the card's own for a screen that is stopped,
-    paused or checked after the close; the engine line's own words, as they are, for the rest."""
+    paused or checked once a day (kind ``after_close``, which ``mode`` words); the engine line's own
+    words, as they are, for the rest."""
     if kind == "stopped":
         return f"Stopped · {reason}" if reason else "Stopped"
     if kind == "paused":
         return f"Paused · not checking{_as_of(run_at, now)}"
     if kind == "after_close":
-        return f"Checks after the close ({after_close}){_as_of(run_at, now)}"
+        return f"Checks {once_words(mode, after_close)}{_as_of(run_at, now)}"
     if kind == "closed":
         return f"{engine_line}{_as_of(run_at, now)}"
     if kind == "checking":  # a count card: checks arrive, no prices tick

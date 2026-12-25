@@ -33,6 +33,7 @@ ORDER = [
     "orb_breakout",
     "ema_cross_15",
     "vwap_reclaim",
+    "unusual_options",
     "delivery_spike",
     "volume_spike",
     # the dashboards study's six, in the order the study listed them (design 3.10)
@@ -76,7 +77,7 @@ def planned(stored: dict) -> dict:
 def test_the_vectors_are_what_the_tests_expect():
     assert keys(LIBRARY) == ORDER, "the library lists the presets in the design's order"
     assert [item.key for item in P.PRESETS] == ORDER
-    assert len(USABLE) == 14 and len(FOLLOWING) == 3
+    assert len(USABLE) == 15 and len(FOLLOWING) == 3
     assert len(VECTORS["lines"]) >= 16
     assert len({case["name"] for case in LIBRARY}) == len(LIBRARY), "two presets share a name"
     assert [case["key"] for case in LIBRARY if "reason" in case] == ["delivery_spike"]
@@ -127,10 +128,10 @@ def test_the_card_of_a_written_preset(case):
     }
 
 
-def test_six_presets_can_be_judged_before_the_history_download():
+def test_seven_presets_can_be_judged_before_the_history_download():
     usable = [card["key"] for card in P.library() if card["usable"]]
     assert usable == [
-        "orb_breakout", "vwap_reclaim",
+        "orb_breakout", "vwap_reclaim", "unusual_options",
         "orb_follow_up", "orb_follow_down", "open_at_low", "open_at_high",
     ], "the Library shows presets it cannot judge"  # fmt: skip
 

@@ -101,6 +101,7 @@ then forwards one sealed request to the service and passes its answer back. The 
 | `/membership/<id>` | PATCH | `membership_update` | `{version, action: "pin", "unpin", "dismiss", "restore"}` |
 | `/presets`, `/universes`, `/today` | GET | `presets`, `universes`, `today` | - |
 | `/screens/<id>/returns` | GET | `returns` | `?days=10\|30\|100&all=1` |
+| `/breadth` | GET | `breadth` | - |
 
 Every answer is one envelope:
 
@@ -154,14 +155,16 @@ What the data carries (the shapes of `types.ts`):
 - `membership`: `rows` (each a `MemberRow`: the membership fields with `chip`);
   `membership_update`: the row.
 - `presets`: `presets` (the Library cards: `key`, `name`, `about`, `usable`, `where`, `spec`,
-  `reason`; two are usable in this release, ORB breakout and VWAP reclaim; six say what they
-  wait for, history before today or a daily store, and Delivery spike that it needs the daily
-  delivery file); `universes`: `universes` (each `kind`, `label`, `note`, plus `id`,
+  `reason`; a card that cannot be used yet says what it waits for: history before today, a daily
+  store, or for Delivery spike the daily delivery file); `universes`: `universes` (each `kind`, `label`, `note`, plus `id`,
   `underlying` or `list_id`; the owner's own watchlists are not listed, the page has them);
   `today`: `screens` (`id`, `name`, `entered`, `exited`, `matches`),
   `recent` (`symbol`, `exchange`, `kind`, `at`, `screen`: the day's real entries and exits, from
   the membership), `unseen_alerts` (runs that raised an alert and were not opened since, of the
   screens still there; a digest dropped for good is not one), `session`.
+- `breadth`: `at` (the minute it is read at), `line` (the sentence the page shows) and `figures`
+  (each `what`, `label`, and `n`, `of`, `total`, `pct`, or `why` in words); `at` and `line` are
+  null while no Active screen follows the F&O stocks or their futures.
 
 Units everywhere (cross-design X3): prices in paise as integers, percentages as decimal strings,
 instants in epoch milliseconds, a trading day as `YYYYMMDD`.
@@ -171,7 +174,9 @@ only) and then receives `sudarshan_screener_run` (`{screen_id, run_id, run_key, 
 entered, exited, missing, not_checked}, entered, exited, more_entered, more_exited, marks, alert}`: at most 40 names a
 side, the counts carry the rest; `alert` says the run raised one), `sudarshan_screener_lists` (`{list_id}`: a target list changed) and
 `sudarshan_screener_state` (`{engine, screens: [], removed: []}`, sent whenever the engine line's state or
-words change, so an open page never keeps "Real-time" after the feed stops). The service's two internal routes
+words change, so an open page never keeps "Real-time" after the feed stops). `sudarshan_screener_breadth`
+carries the whole answer of `breadth` once a minute, 5 s after the minute's end, and only when it
+says something else than the last one. The service's two internal routes
 (`/sudarshan/screener/internal/watchlist?op=watchlist_read|watchlist_apply` and
 `/sudarshan/screener/internal/push`) are sealed under their own purpose, refused with 404 when
 nginx forwarded them, and never called by the page.
@@ -383,7 +388,10 @@ clock's sessions:
   by its own close), one `oi_daily` row for each futures or option contract the screener follows
   that does not expire that day: the last open interest the feed delivered by then, with its last
   price and volume (the feed's figure, not the exchange's published one), and India VIX's last
-  value by the cash close on the IV rows.
+  value by the cash close on the IV rows. Each underlying's nearest future is kept a second time
+  under its underlying (`near:RELIANCE` in the key column, no new column): a contract's key says
+  nothing once it has expired, and the OI percentile ranks today among months of days. The first
+  record of this release fills the days recorded before it from the contracts still listed.
 
 From 15:10 to a minute after the second instant it follows the two indices, India VIX, each
 underlying's nearest expiry (21 strikes), its monthly expiry's ATM strike and one each side, the
@@ -409,8 +417,9 @@ with today's OpenAlgo symbol, so a missed session is named and never measured fr
 off; with both switches off the board says the record is not kept.
 
 A run reads the record: "OI since yesterday's close" takes the previous session's row, IV rank and
-percentile the stored sessions before today, India VIX's rank its recorded closes, and IV change
-over a day candle the nearest expiry's ATM IV of the session before.
+percentile the stored sessions before today, India VIX's rank its recorded closes, IV change
+over a day candle the nearest expiry's ATM IV of the session before, and OI percentile each
+underlying's nearest future on the days before.
 
 IV rank and percentile compare like with like: the stored days are the monthly expiry's ATM IV,
 so today's figure is read on the same expiry. A screen with such a line follows that expiry's ATM
@@ -473,6 +482,14 @@ straddle, PCR and max pain stay the nearest expiry's.
   without either checks at 15:30:05. A held check holds the screen's later checks, which then run
   in order, and it is marked late only when made more than a minute after its hold ended.
 
+- A screen checks at every close of its candles, of 1, 2, 3, 5, 10, 15, 20, 30, 60, 120 or 240
+  minutes, or once a day: at market open (09:16:05, on the day's first minute), at market close (on
+  the finished day, when the last of its instruments closes and its closing prints are in: 15:30:05
+  to 15:45:05), or after the close (16:05, day and week candles only). Candles of every size start
+  at 09:15. A size that does not divide the day leaves a short last candle (15:15 to 15:30 of 60
+  minutes, 13:15 to 15:30 of 240), which is judged as it is and marked on that check: "short last
+  candle: 15 of 60 minutes".
+
 - The event lines (M9.13). "Days to expiry" counts the sessions to a future's or an option's
   expiry, read from its symbol; an expiry on a holiday is the session before it. "Days to
   ex-date" counts the sessions to a share's next ex-date of the kind chosen; one on a weekend or a
@@ -485,6 +502,90 @@ straddle, PCR and max pain stay the nearest expiry's.
   read, ...", never a miss; one read with nothing listed counts "none listed". `/health` shows
   the read's state, when the portfolio last read and how many shares (`parts.exdates`).
 
+## Figures on options, open interest and the market
+
+**Greeks (M9.10).** Upstox works out each option's delta, gamma, theta and vega and sends them with
+its frames; the screener computes none. A screen over option strikes reads each strike's own
+(`{"opt": "delta"}`), and any screen reads the ATM call's or put's of NIFTY, BANKNIFTY or the row's own
+underlying (`{"opt": "atm_delta", "underlying": "NIFTY", "side": "PE"}`): the strike nearest the index
+in the nearest expiry's followed window. The sign convention is one, held in `chains.greeks_of`
+whatever the feed sends, and said on the phone where the figure is picked (`catalog.OPT[...].about`,
+the page's copy held to it by `test_ui_catalog_matches.py`): a call's delta is 0 to 1 and a put's
+-1 to 0; gamma and vega are above 0 for both; theta is below 0 for both. Theta and vega are rupees a
+share (a day; one point of implied volatility), held in paise, so they compare with a price and
+divide by one. A frame over 2 minutes old is not read, and four zeros with no implied volatility
+beside them are "not sent": "Not checked: no Greeks from Upstox yet". After the F&O close they read
+as they stood at the close.
+
+**Open interest over the day (M9.9).** A row's build-up, its open interest change in percent
+(`oi_change_pct`) and as a quantity (`oi_change`) can be measured from yesterday's close
+(`{"kind": "day"}`, the day's closing record), from the open (`{"kind": "open"}`), over the last 15,
+30 or 60 minutes (`{"kind": "minutes", "n": 30}`), or over some candles. The two in the middle read the
+day's own sealed minutes (`moments.py`), which carry each strike's open interest as its last trade
+left it, are kept in `screener.db` and come back after a restart: what a strike stood at a moment is
+its last minute that closed by then. "Since the open" is against the first minute the strike
+traded in, by 09:20 at the latest. A strike first followed later ("the screener first has it at
+11:02, so what it stood at just after the open is not known"), a stretch longer than the day so far
+("needs 30 minutes of today, 14 so far") and a moment inside a pause are "Not checked", never
+measured from another moment.
+Any screen can add up the calls or the puts around the ATM (`{"opt": "atm_oi_change", "underlying":
+"NIFTY", "side": "PE", "strikes": 2, "window": {"kind": "open"}}`, and `atm_oi_change_pct`): the strike
+nearest the index and 0 to 3 strikes each side in the followed window, summed before the percent is
+taken; one strike without its figure leaves the sum "Not checked". A window always holds three
+strikes beyond the money before it is placed again, so three is the most each side.
+
+**F&O breadth (M9.9, `breadth.py`).** One figure for every row of a run: the percent of the F&O stocks
+above their VWAP (`{"breadth": "above_vwap"}`), above yesterday's close (`above_close`), or whose nearest
+future is in long or short build-up since yesterday's close (`long_buildup`, `short_buildup`, by the
+build-up board's own least moves: price 0.1% and open interest 1%). It is read at the run's own
+candle close. A stock is counted when it traded in the last 5 minutes and its figure is known, and
+the share is of those counted; with fewer than 9 of 10 it is "Not checked: only 120 of the 209 F&O
+stocks have a price from the last 5 minutes", never a share of whatever happened to tick. After the
+cash close it stands as at the close. A line on it makes the screener follow every F&O stock, or
+every stock's nearest future, which the key limit counts when the screen is saved.
+
+The Screener page shows the same count as one small line, "F&O breadth at 10:15: 128 of 205 above VWAP,
+...", for the halves an Active screen already follows: the line itself never claims an instrument.
+A dashboard card reads it the same way: `useBreadth` (`BreadthLine.tsx`) for the `breadth` op, and
+`useScreenerPush` for its push; there is no timer in either.
+
+**Rollover (M9.9, `rollover.py`).** `{"oi": "rollover"}`: next month's open interest out of this
+month's and next month's together, in percent, for a row's underlying (a future's, an index's, or
+the share itself), at the run's candle close. It is counted in the last 5 sessions before the
+nearest monthly future expires and on that day; before that it is "Not checked: rollover is counted
+in the last 5 sessions before the monthly expiry, 12 sessions away". The line makes the screener
+follow both futures of every row (`{"kind": "roll", "id": "fno_futures"}` in `chains.needs`), the
+whole month, and the key limit counts them when the screen is saved: at the usual limit of 320 a
+screen of every F&O future does not fit ("With this screen the screener would follow 418 instruments
+tick by tick, 98 over its limit of 320. 209 of them are futures for its Rollover line. ..."), one of
+the NIFTY 50 list does. A future that has not traded yet today is read from the feed's frame of today.
+
+**OI percentile (M9.9, the day's record).** `{"oi": "oi_pctile"}`, on F&O and index futures: the
+share of the days recorded on which the underlying's nearest future closed with less open interest
+than the row holds at the run's candle close. It needs 20 days ("Not checked: needs 20 stored days
+for a rank, 7 so far") and reads up to the 120 kept. Two things it cannot tell apart, both said
+where it is picked: in the week before the monthly expiry positions move to next month's future, so
+the nearest one reads low on its own; and a split or a bonus changes how many shares a position is,
+so the days before one are not on the same footing.
+
+**Unusual activity (M9.11, `unusual.py`).** `{"opt": "unusual"}`, on option strikes: how many times
+its usual pace a strike traded in the last 15 minutes, their volume against an average 15 minutes of
+the hour before them. It reads 0, nothing unusual, unless all three hold:
+
+- at least 1 crore rupees of premium changed hands in those 15 minutes;
+- the day's volume is above the strike's open interest;
+- the pace is at least twice that of the strikes on each side of it (the middle one of the 3 below
+  it and of the 3 above it, call with call and put with put), so what speeds the whole chain up
+  (the open, news, the last half hour, the afternoon before an expiry, an index on the move) does
+  not count; the outermost strike of the window, with one side only, is held against the fastest
+  on it.
+
+It is "Not checked" until a strike has 75 minutes of the day behind it (10:30 at the earliest), on
+the day the strike expires, when prices did not arrive in the last 15 minutes, and with fewer than 3
+known strikes beside it. The definition is on the phone where the figure is picked and on the
+ready-made screen "Unusual option activity" (NIFTY, at least 3 times). `test_screener_unusual.py`
+runs it over whole synthetic days, each with something that is not unusual, and asks for no match.
+
 ## After entry: how a screen's entries moved (M9.20)
 
 Each entry is kept with the price at its check (step 6 above). Its exits are worked out from the
@@ -496,9 +597,10 @@ an expiring contract's day ends at its own stop). A horizon is not measured, and
 ends after the close or the check came after it (`after_close`), when it ended before a late
 check (`late`), when a pause over 10 s (the feed's, the service's or the instrument's own gap)
 touched the time from the check to it or its candle is not whole (`paused`), when the run kept no
-price (`no_price`), when the day's bars were gone (`no_bars`), and for a screen that checks after
-the close, whose exits need the next days' prices (`next_day`). Today's horizon whose candle has
-not closed is pending, never measured.
+price (`no_price`), when the day's bars were gone (`no_bars`), and for a screen that checks at
+market close or after it, whose exits need the next days' prices (`next_day`). Today's horizon whose
+candle has not closed is pending, never measured. A screen that checks at market open is judged on
+a 1-minute candle, so its horizons are 1, 3, 5 and 10 minutes and the close.
 
 The job `forward` (`forward_job.py`) keeps each day's exits from 16:15 on a trading day (after
 the 16:05 checks), and looks again each half minute that evening; a start or midnight first keeps
@@ -514,7 +616,9 @@ or 100 sessions."), made under its current conditions (the earlier ones are coun
 by the same rule, so only candles already closed count. Per horizon: `n` measured, `rose`, `fell`,
 `flat` (by the move as shown), `average`, `median`, `p25` and `p75` as decimal strings (null under
 10 measured), `missed` by reason, `pending`, and `note`: under 10 measured "6 measured: too few to
-work out a rate.", 10 to 29 "Few entries: a rough guide only.". With `screen_id`, `days`, `all`,
+work out a rate.", 10 to 29 "Few entries: a rough guide only.", and for a horizon that no check of
+the day can reach "Never measured: the day is over before 3 candles of 240 minutes pass after a
+check.". With `screen_id`, `days`, `all`,
 `tf`, `from_session`, `to_session`, `sessions`, `entries`, `counting_since` (when the file began
 keeping entries), `rule_since`, `earlier`, `rows` (the newest 50: `entry_id`, `session`, `at`,
 `symbol`, `exchange`, `price` in paise, `moves` and `pending`) and `words` (`title`, `sample`,
@@ -530,7 +634,7 @@ period chips (10, 30 or 100 sessions), "Show earlier entries too" when there are
 one card a horizon (stacked upright, two columns from 40rem) with each figure signed and in
 `--up` or `--down`, and the newest 50 entries. It is read when the tab opens and again 2 s after
 the screen's own `sudarshan_screener_run` push or a reconnect (`useReturns.ts`), never on a timer.
-A screen that checks after the close shows only its sentence.
+A screen that checks at market close or after it shows only its sentence.
 
 ## Not built yet
 
@@ -539,5 +643,5 @@ A screen that checks after the close shows only its sentence.
   session holds reads "Not checked: needs 151 candles of 15 minutes; a day gives 25, ...", the
   eight presets that need them are not usable, and "Warming up · history loading" never shows.
 - Multi-day forward returns (M9.20 after G7): an entry's moves over the next days, and those of
-  a screen that checks after the close, wait for the feed's REST governor; same-day moves are
-  above.
+  a screen that checks at market close or after it, wait for the feed's REST governor; same-day
+  moves are above.

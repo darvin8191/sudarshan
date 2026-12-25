@@ -7,7 +7,13 @@ A screen that runs ``on == "close"`` with timeframe N has a boundary at every N-
 of every segment its universe trades in (the union, sorted, each numbered ``k`` from 0), and runs
 at the end plus the arrival grace the market alerts use (S11: ``clock.ARRIVAL_GRACE_MS``, 5 s, the
 same moment the 1-minute bar is sealed). A screen that runs ``after_close`` has one boundary a
-trading day, at 16:05 IST (R5), whose candle is the whole day. A run has the key
+trading day, at 16:05 IST (R5), whose candle is the whole day. The day's last candle of a size
+that does not divide the session is short (15:15 to 15:30 of 60 minutes), and its run says so
+(``short_of``). Two more runs come once a day and are named for their moment: ``market_open`` at
+the close of the day's first minute (09:16:05), whose candle is that minute, and ``market_close``
+when the last of the screen's segments closes (15:30:05 for shares, 15:45:05 for futures and
+options from 7 Dec 2026), whose candle is the whole day; the holds below apply to it as to any
+last candle. A run has the key
 ``<screen>:v<version>:<session>:<tf>:<k>``; what is recorded under that key is never run again,
 and a boundary whose run is more than ``LATE_MS`` old is made late, marked so (3.6, "checked late
 at 10:16 after a restart").
@@ -63,14 +69,13 @@ from sudarshan.alerts.market.sessions import (
 )
 from sudarshan.autologin.schedule import IST
 
-from .types import RunKey
+from .types import AFTER_CLOSE, MARKET_CLOSE, MARKET_OPEN, RunKey
 
 GRACE_MS = ARRIVAL_GRACE_MS
 #: A boundary whose run starts this long after its due moment is a late run (a restart).
 LATE_MS = 60_000
 #: The after-close run (R5): 16:05 IST, after the 16:02 close snapshot.
 AFTER_CLOSE_MIN = 16 * 60 + 5
-AFTER_CLOSE = "after_close"
 MINUTE_MS = 60_000
 
 
@@ -80,9 +85,9 @@ class Screen:
 
     id: int
     version: int
-    #: "close" or "after_close" (the plan's ``on``).
+    #: "close", or a run once a day: "market_open", "market_close", "after_close" (``Plan.on``).
     on: str
-    #: Minutes for "close"; ignored for "after_close".
+    #: Minutes for "close"; ignored for a run once a day.
     tf: int
     #: The session keys its universe trades under (``NSE_EQ``, ``NSE_FO``, ``NSE_EQ+auction``...).
     segments: frozenset[str]
@@ -98,7 +103,7 @@ class Boundary:
     end: int
     #: When the run is made (epoch ms): the end plus the grace, or 16:05.
     at: int
-    #: The run's timeframe label: "15" or "after_close".
+    #: The run's timeframe label: "15", or the name of a run once a day ("after_close").
     tf: str
 
 
@@ -166,9 +171,16 @@ def boundaries(screen: Screen, sessions: Mapping[str, Session]) -> list[Boundary
         return [
             Boundary(0, min(s.start for s in spans), max(s.end for s in spans), at, AFTER_CLOSE)
         ]
+    if screen.on in (MARKET_OPEN, MARKET_CLOSE):
+        start = min(s.start for s in spans)
+        end = start + MINUTE_MS if screen.on == MARKET_OPEN else max(s.end for s in spans)
+        return [Boundary(0, start, end, end + GRACE_MS, screen.on)]
     size = screen.tf * MINUTE_MS
     ends: dict[int, int] = {}  # end -> earliest start of a candle ending there
-    for span in spans:
+    # a stock that closes by auction is read on the cash grid (candles.read), so its own session,
+    # which ended at 15:15 before 7 Dec 2026, is no end of any candle: of 240 minutes it was one
+    grids = _spans(screen, {name: s for name, s in sessions.items() if not name.endswith(AUCTION)})
+    for span in grids or spans:
         k = 0
         while span.start + k * size < span.end:
             start = span.start + k * size
@@ -179,6 +191,15 @@ def boundaries(screen: Screen, sessions: Mapping[str, Session]) -> list[Boundary
         Boundary(k, start, end, end + GRACE_MS, str(screen.tf))
         for k, (end, start) in enumerate(sorted(ends.items()))
     ]
+
+
+def short_of(boundary: Boundary) -> tuple[int, int] | None:
+    """(minutes it holds, minutes a whole one has) of a run's candle that the session's end cut
+    short, the day's last one; None for a whole candle and for a run once a day."""
+    if not boundary.tf.isdigit():
+        return None
+    held = (boundary.end - boundary.start) // MINUTE_MS
+    return (held, int(boundary.tf)) if held < int(boundary.tf) else None
 
 
 def _held_until(screen: Screen, sessions: Mapping[str, Session], boundary: Boundary) -> int | None:
@@ -354,6 +375,8 @@ def next_trading_boundary(
 
 __all__ = [
     "AFTER_CLOSE",
+    "MARKET_CLOSE",
+    "MARKET_OPEN",
     "AFTER_CLOSE_MIN",
     "GRACE_MS",
     "LATE_MS",
@@ -366,5 +389,6 @@ __all__ = [
     "due",
     "next_at",
     "next_trading_boundary",
+    "short_of",
     "waits_of",
 ]

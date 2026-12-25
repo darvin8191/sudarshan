@@ -23,9 +23,13 @@ import numpy as np
 
 # Timeframes: minutes, then the day and the week.
 TF = int | str
-MINUTE_TFS: tuple[int, ...] = (1, 3, 5, 15, 30, 60)
+MINUTE_TFS: tuple[int, ...] = (1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 240)
 DAY, WEEK = "D", "W"
 TIMEFRAMES: tuple[TF, ...] = (*MINUTE_TFS, DAY, WEEK)
+#: The runs of a screen that checks once a day (``Plan.on``), besides "close", every candle close:
+#: at the close of the day's first minute, on the finished day as the market closes, and at 16:05.
+MARKET_OPEN, MARKET_CLOSE, AFTER_CLOSE = "market_open", "market_close", "after_close"
+ONCE_A_DAY = (MARKET_OPEN, MARKET_CLOSE, AFTER_CLOSE)
 #: Offsets other than "n candles ago" (an int, 0 is the latest candle).
 FIRST_TODAY, LAST_PREV_DAY = "first_today", "last_prev_day"
 MAX_AGO = 100
@@ -34,7 +38,10 @@ MAX_AGO = 100
 PAISE, QTY, PCT, RUPEES, NUM, STATE = "paise", "qty", "pct", "rupees", "num", "state"
 #: A count of trading sessions (the event operands, M9.13).
 DAYS = "days"
-UNITS = (PAISE, QTY, PCT, RUPEES, NUM, STATE, DAYS)
+#: An option's delta and gamma (M9.10): numbers of a kind of their own, so neither is ever
+#: compared with the other or with an oscillator. Theta and vega are rupees a share (``PAISE``).
+DELTA, GAMMA = "delta", "gamma"
+UNITS = (PAISE, QTY, PCT, RUPEES, NUM, STATE, DAYS, DELTA, GAMMA)
 
 
 def plain(value: Fraction | int) -> str:
@@ -121,6 +128,16 @@ NO_FEED = "no_feed"  # (): no price from the feed yet
 #: (need, tf, most): more candles of ``tf`` than today alone can give, before the history download
 NEEDS_HISTORY = "needs_history"
 OVER_LIMIT = "over_limit"  # (limit,): past the instruments the screener may follow tick by tick
+SHORT_SPAN = "short_span"  # (need, have): fewer minutes of today than the window asks for
+#: (start,): it has no figure from the first minutes of the day; the first is of the minute given
+NOT_FROM_OPEN = "not_from_open"
+NEAR_STRIKES = "near_strikes"  # (): not every strike around the money is followed
+#: (have, total): too few of the F&O stocks have a current price to say how the market stands
+BREADTH_SHORT = "breadth_short"
+EXPIRY_DAY = "expiry_day"  # (): a strike on its expiry day, when its pace says nothing
+#: The rollover cannot be read: ("far", sessions to the monthly expiry), or ("months", 0), an
+#: instrument with no future of this month and the next.
+ROLLOVER = "rollover"
 #: (what,): the dates an event operand counts to are not known here: "ex_dates" (a share whose
 #: corporate actions SUDARSHAN does not read), "expiry" (no contract), "calendar" (no exchange days)
 NO_EVENTS = "no_events"
@@ -245,8 +262,11 @@ class Ind:
 
 @dataclass(frozen=True, slots=True)
 class Oi:
-    what: str  # "buildup" | "oi_change_pct"
-    window: tuple  # ("day",) or ("candles", n)
+    what: str  # a name of catalog.OI: "buildup", "oi_change_pct", "oi_change", "rollover",
+    #: "oi_pctile"
+    #: ("day",) since yesterday's close, ("open",) since the open, ("minutes", n) or ("candles",
+    #: n); ("now",) for one figure at the check, which nothing measures from an earlier moment.
+    window: tuple
     tf: TF
     #: Smallest |price move| and |OI move| (percent) that count as a state at all.
     min_price: Fraction
@@ -257,10 +277,16 @@ class Oi:
 
 @dataclass(frozen=True, slots=True)
 class Opt:
-    what: str  # pcr | max_pain | atm_iv | iv_change | straddle | iv_rank | iv_pct | vix_rank | ...
+    what: str  # a name of catalog.OPT: pcr | max_pain | atm_iv | straddle | iv_rank | delta | ...
     underlying: str  # "NIFTY" | "BANKNIFTY" | "self"
     tf: TF | None  # only iv_change reads it
     unit: str
+    #: The call ("CE") or the put ("PE") of a figure that is one side's; "" for the others.
+    side: str = ""
+    #: Strikes each side of the ATM it adds up (0: the ATM strike alone), and over which stretch
+    #: of the day, as ``Oi.window``; () for a figure of the moment.
+    strikes: int = 0
+    window: tuple = ()
     kind = "opt"
 
 
@@ -276,6 +302,16 @@ class Event:
 
 
 @dataclass(frozen=True, slots=True)
+class Breadth:
+    """The share of the F&O stocks that are something at the run (breadth.py): one figure, the same
+    for every row."""
+
+    what: str  # a name of catalog.BREADTH
+    unit: str = PCT
+    kind = "breadth"
+
+
+@dataclass(frozen=True, slots=True)
 class Math:
     op: str  # add | sub | mul | div
     a: Operand
@@ -284,7 +320,7 @@ class Math:
     kind = "math"
 
 
-Operand = Num | Field | Ind | Oi | Opt | Math | Event
+Operand = Num | Field | Ind | Oi | Opt | Math | Event | Breadth
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,7 +357,8 @@ Node = Clause | Group | Not
 class Plan:
     """A screen compiled for the engine: lines that are off are gone."""
 
-    #: "close" (every candle end of ``tf``) or "after_close" (16:05, day and week candles).
+    #: "close" (every candle end of ``tf``), or once a day: "market_open" (the day's first minute,
+    #: ``tf`` 1), "market_close" (the finished day) or "after_close" (16:05, day and week candles).
     on: str
     tf: TF
     root: Node
@@ -333,7 +370,10 @@ class Plan:
     instances: tuple
     #: Candles each timeframe must hold for the plan to be fully ready.
     need: Mapping[TF, int]
-    #: What outside data the plan reads: "options", "index", "oi", "vix".
+    #: What outside data the plan reads: "options", "index", "oi", "vix", "events", "greeks" (the
+    #: row's own), "breadth", "rollover" (the row's underlying's two nearest futures),
+    #: "unusual" (an option strike's pace of trading), "oi_pctile" (the days recorded of the row's
+    #: underlying's nearest future).
     uses: frozenset
 
 
@@ -361,7 +401,7 @@ class RunKey(NamedTuple):
     screen: int
     version: int
     session: int
-    tf: str  # "1", "3", "5", "15", "30", "60" or "after_close"
+    tf: str  # the minutes of ``MINUTE_TFS`` ("15"), or a name of ``ONCE_A_DAY``
     k: int
 
     def __str__(self) -> str:
