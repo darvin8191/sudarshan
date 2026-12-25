@@ -206,22 +206,37 @@ def test_a_set_that_takes_too_long_sends_no_more_legs(monkeypatch):
 
 @pytest.mark.parametrize("how", ["an exit of the bought leg", "an Exit all", "one still going"])
 def test_an_exit_sent_meanwhile_stops_the_set_before_the_sold_leg(monkeypatch, how):
-    """From another screen, while the bought leg's order is on its way: the bought leg reads filled
-    in the order book, and what it bought may be gone. The sold one is never sent alone."""
+    """From another screen, once the bought leg's order has gone and filled, before the sold
+    leg's turn: the bought leg reads filled in the order book, and what it bought may be gone.
+    The sold one is never sent alone. (While the leg itself is on its way an exit of its position
+    is refused: the tests of the claim, below.)"""
     upstox = world.live(monkeypatch)
-    going = []
+    going, real, bought = [], upstox.get, ("NFO", LONG_CE, "NRML")
 
-    def exits(sent):
-        if how == "an exit of the bought leg":
-            exit_guard.exit_placed("live", "NFO", LONG_CE, "NRML", ("X1",))
-        else:
+    def exits(url, **more):
+        book = real(url, **more)
+        filled = url.endswith("/retrieve-all") and any(
+            row["status"] == "complete" for row in book.json()["data"]
+        )
+        if not filled or going:
+            return book
+        with exit_guard.EXITS.one("live", bought) as busy:  # the leg's own claim is let go
+            assert busy is None
+            statuses = {row["order_id"]: row["status"] for row in book.json()["data"]}
+            assert exit_guard.EXITS.hold_verdict("live", bought, statuses) is None  # it ended
+            going.append(None)
+            if how == "an exit of the bought leg":
+                exit_guard.exit_placed("live", *bought, ("X1",))
+        if how != "an exit of the bought leg":
             claim = (exit_guard.EXITS.every("live") if how == "an Exit all"
-                     else exit_guard.EXITS.one("live", ("NFO", LONG_CE, "NRML")))  # fmt: skip
-            going.append(claim)
-            claim.__enter__()
+                     else exit_guard.EXITS.one("live", bought))  # fmt: skip
+            going[0] = claim
+            assert claim.__enter__() is None
+        return book
 
-    upstox.on_post = exits
+    monkeypatch.setattr(upstox, "get", exits)
     answer, _status = legs.place(USER, asked(SPREAD))
+    going = [claim for claim in going if claim is not None]
     for claim in going:
         claim.__exit__(None, None, None)
     assert upstox.sent == [("BUY", LONG_CE)]
@@ -229,11 +244,129 @@ def test_an_exit_sent_meanwhile_stops_the_set_before_the_sold_leg(monkeypatch, h
     assert states(answer) == {LONG_CE: "filled", SHORT_CE: "not_sent"}
 
 
-def test_an_exit_placed_before_the_set_does_not_stop_it(monkeypatch):
-    upstox = world.live(monkeypatch)
+def an_earlier_exit(upstox, fate: str) -> None:
+    """An exit of the bought leg's contract placed before the set, as the order book shows it."""
+    sent = {"quantity": LOT, "product": "D", "transaction_type": "SELL",
+            "instrument_token": world.TOKENS[LONG_CE]}  # fmt: skip
+    upstox.rows.append({"id": "X1", "sent": sent, "fate": fate, "at": 0.0, "symbol": LONG_CE})
     exit_guard.exit_placed("live", "NFO", LONG_CE, "NRML", ("X1",))
+
+
+def test_an_exit_placed_before_the_set_and_ended_does_not_stop_it(monkeypatch):
+    upstox = world.live(monkeypatch)
+    an_earlier_exit(upstox, world.FILLS)
     monkeypatch.setattr(legs, "_now", lambda: legs.time.time() + 1)
     assert legs.place(USER, asked(SPREAD))[0]["stopped"] == "" and len(upstox.posts) == 2
+
+
+# ---- a leg claims its position, as every exit does (v0.27.0 review, the suspicion) ---------------
+
+
+@pytest.mark.parametrize("shown", ["working", "not in the book"])
+def test_an_earlier_exit_whose_order_has_not_ended_holds_the_whole_set(monkeypatch, shown):
+    upstox = world.live(monkeypatch)
+    if shown == "working":
+        an_earlier_exit(upstox, world.RESTS)
+    else:
+        exit_guard.exit_placed("live", "NFO", LONG_CE, "NRML", ("X1",))
+    answer, status = legs.place(USER, asked(SPREAD))
+    assert status == 409 and answer["nothing_sent"] is True and upstox.posts == []
+    assert "this order was not sent" in answer["message"]
+
+
+def test_an_exit_tapped_while_a_leg_is_on_its_way_is_refused_and_held_after(monkeypatch):
+    """65 of the sold leg's contract are held, and the set sells them. An Exit of that position
+    in the same instant would be sized from books that do not show the leg: it is refused while
+    the leg is being sent, and after it until the order book shows the leg's order ended."""
+    upstox = world.live(monkeypatch)
+    place, seen = ("NFO", SHORT_CE, "NRML"), []
+
+    def exit_tapped(sent):
+        if world.SYMBOLS[sent["instrument_token"]] == SHORT_CE:
+            with exit_guard.EXITS.one("live", place) as busy:
+                seen.append(busy)
+            seen.append(exit_guard.why_busy("live", *place))
+
+    upstox.on_post = exit_tapped
+    upstox.fate[SHORT_CE] = world.RESTS  # a limit that waits: its order has not ended
+    answer, _status = legs.place(USER, asked(SPREAD))
+    assert upstox.sent == [("BUY", LONG_CE), ("SELL", SHORT_CE)] and answer["stopped"] == ""
+    assert all(busy and "is already on its way" in busy for busy in seen) and len(seen) == 2
+    resting = row_of(answer, SHORT_CE)["orderid"]
+    said = exit_guard.hold_verdict("live", *place, {resting: "open"})
+    assert said and "Orders" in said  # the working order is named, to cancel or change
+    assert exit_guard.hold_verdict("live", *place, {resting: "complete"}) is None
+    assert exit_guard.hold_verdict("live", *place, {resting: "complete"}) is None  # and ended
+
+
+def test_a_leg_whose_answer_never_came_is_held_as_a_close_is(monkeypatch):
+    upstox = world.live(monkeypatch)
+    upstox.fate[LONG_CE] = world.TIMES_OUT
+    answer, _status = legs.place(USER, asked(SPREAD))
+    assert states(answer)[LONG_CE] == "unconfirmed" and len(upstox.posts) == 1
+    assert ("NFO", LONG_CE, "NRML") in exit_guard.EXITS.placed_lately("live")
+    said = exit_guard.hold_verdict("live", "NFO", LONG_CE, "NRML", {})
+    assert said and "not confirmed" in said
+
+
+def test_a_refused_leg_leaves_no_hold_and_the_sandbox_none_at_all(monkeypatch, listed):
+    upstox = world.live(monkeypatch)
+    upstox.fate[LONG_CE] = world.REFUSED
+    legs.place(USER, asked(SPREAD))
+    assert exit_guard.EXITS.placed_lately("live") == set() and len(exit_guard.EXITS) == 0
+    world.sandbox(monkeypatch, {LONG_CE: 120.0, SHORT_CE: 80.0})
+    answer, _status = legs.place(USER, asked(SPREAD, "request-0002", mode="sandbox"))
+    assert set(states(answer).values()) == {"filled"}
+    assert exit_guard.EXITS.placed_lately("sandbox") == set() and len(exit_guard.EXITS) == 0
+
+
+def test_a_leg_and_an_exit_released_together_never_both_go(monkeypatch):
+    """Barrier-synchronised, real threads: the set's sold leg reaches its send as an Exit of the
+    same position reaches its own. Whichever claims first goes; the other is refused or not sent.
+    On the code before v0.27.0 the leg took no claim, and both went every time."""
+    from sudarshan.books import surface_exits
+
+    place = ("NFO", SHORT_CE, "NRML")
+    for run in range(12):
+        upstox = world.live(monkeypatch)
+        monkeypatch.setattr(exit_guard, "EXITS", exit_guard.ExitsInFlight())
+        meet, exits_sent, out = threading.Barrier(2), [], {}
+        real_one = exit_guard.EXITS.one
+
+        def one(book, position, order=False, meet=meet, real_one=real_one):
+            if position == place:  # both reach the claim of this position together
+                try:
+                    meet.wait(2)
+                except threading.BrokenBarrierError:
+                    pass
+            return real_one(book, position, order)
+
+        monkeypatch.setattr(exit_guard.EXITS, "one", one)
+
+        def exit_send(exits_sent=exits_sent):
+            exits_sent.append(1)
+            return True, {"status": "success", "orderid": "X9"}, 200
+
+        def tap(out=out, exit_send=exit_send):
+            out["exit"] = surface_exits.exit_once("live", *place, exit_send)
+
+        def set_of_legs(out=out, run=run):
+            out["set"] = legs.place(USER, asked(SPREAD, f"request-{run:04d}"))[0]
+
+        threads = [threading.Thread(target=tap), threading.Thread(target=set_of_legs)]
+        for each in threads:
+            each.start()
+        for each in threads:
+            each.join(20)
+        leg_sent = ("SELL", SHORT_CE) in upstox.sent
+        assert len(exits_sent) + leg_sent == 1, (run, exits_sent, upstox.sent, out)
+        if leg_sent:  # the exit met the leg's claim, or the hold noted after it
+            assert out["exit"][0] is False and out["exit"][2] in (409, 424)
+            assert "NIFTY 26000 CE" in out["exit"][1]["message"]
+        else:  # the leg met the exit's claim, or its hold
+            assert out["set"]["stopped"] == "exiting" and out["set"]["stopped_at"] == 1
+            assert states(out["set"]) == {LONG_CE: "filled", SHORT_CE: "not_sent"}
+            assert "this order was not sent" in row_of(out["set"], SHORT_CE)["said"]
 
 
 def test_the_waits_are_bounded(monkeypatch):

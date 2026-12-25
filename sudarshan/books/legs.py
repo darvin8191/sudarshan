@@ -19,6 +19,15 @@ two to four contracts, each with its side, quantity, product and price rule. Thi
    in time, and when an exit of one of its contracts, or an Exit all, begins meanwhile. Nothing after it is sent and nothing before it is undone: the screen says what filled
    and offers the app's own Exit for it.
 
+A leg takes the claim on its position while its order is sent (``exit_guard.EXITS.one``), as
+every exit and every order that reduces a position does, and in Live the hold is noted after it
+(v0.27.0): a leg that sells what is held is an exit of it, and an Exit tapped in the same instant
+would be sized from books that do not show the leg yet. So the Exit is refused with the sentence
+while the leg is on its way and until the order book shows the leg's order ended; a leg whose
+position is busy with an exit, or held for an earlier exit's order, is not sent and the set stops.
+Every leg does this, whichever way it trades: the books are not read to tell an add from a
+reduction, and a missing row would say "an add" of a leg that is not one.
+
 The pipe is decided once, for the whole set. Live passes ``force_live``, so switching the app to
 Analyze mode in the middle cannot send the later legs to the sandbox. The sandbox names no broker,
 so switching it to Live in the middle sends the later legs nowhere.
@@ -263,6 +272,11 @@ class Runs:
             self._placing[run.book] = run.request
             return None
 
+    def placing(self, book: str) -> bool:
+        """Whether a set is being placed in ``book`` now (``begin`` asks again, under its lock)."""
+        with self._lock:
+            return book in self._placing
+
     def note(self, leg: Leg, **now: Any) -> None:
         with self._lock:
             for name, value in now.items():
@@ -330,6 +344,10 @@ class _Live:
         return _not_at_once(self.api_key) or place_order_with_auth(
             order, self.token, self.broker, original, force_live=True
         )
+
+    def statuses(self) -> dict[str, str] | None:
+        """Upstox's order book for the hold of an earlier exit; None when it did not answer."""
+        return surface_exits.upstox_statuses(self.token, self.broker)
 
     def look(self, wanted: dict[str, int]) -> dict[str, Seen]:
         """The orders in ``wanted`` (id: quantity) as Upstox's order book, read now, shows them."""
@@ -535,8 +553,11 @@ def place(user: str, asked: dict[str, Any]) -> tuple[dict[str, Any], int]:
             return known, 200
         pipe = _pipe_for(user, book)
         run = Run(request, book, _legs(asked.get("legs")), at=_now())
+        if RUNS.placing(book):  # said first: its legs hold their positions' claims meanwhile
+            raise Refused(409, STILL_PLACING_SAID)
         for leg in run.legs:
-            busy = exit_guard.why_busy(book, leg.exchange, leg.symbol, leg.product)
+            place = exit_guard.position_of(leg.exchange, leg.symbol, leg.product)
+            busy = exit_guard.EXITS.why_busy(book, place) or _held_for_an_exit(book, place, pipe)
             if busy:
                 raise Refused(409, f"{_NOTHING} {busy}")
         known = RUNS.begin(run, again=asked.get("again") is True)
@@ -597,8 +618,8 @@ def _place_all(run: Run, pipe: _Live | _Sandbox) -> tuple[str, int | None]:
             return TOO_SLOW, index
         if _exit_begun(run):
             return EXITING, index
-        if not _send(leg, pipe):
-            return leg.state, index
+        if not _send(run, leg, pipe):
+            return (EXITING if leg.state == WAITING else leg.state), index
         _watch(run, pipe, lambda leg=leg: leg.over, SETTLE_S)
         if _ended(run) is not None:
             return _why_ended(run)
@@ -610,9 +631,10 @@ def _place_all(run: Run, pipe: _Live | _Sandbox) -> tuple[str, int | None]:
 def _exit_begun(run: Run) -> bool:
     """Whether he, or a stop of his, is getting out of one of these contracts meanwhile: what was
     bought to hedge a sold leg may be gone, though its order reads filled."""
+    own = {leg.order_id for leg in run.legs if leg.order_id}
     return any(
         exit_guard.EXITS.exit_begun(
-            run.book, exit_guard.position_of(leg.exchange, leg.symbol, leg.product), run.at
+            run.book, exit_guard.position_of(leg.exchange, leg.symbol, leg.product), run.at, own
         )
         for leg in run.legs
     )
@@ -632,21 +654,52 @@ def _why_ended(run: Run) -> tuple[str, int]:
     return CANCELLED if state == PART else state, index
 
 
-def _send(leg: Leg, pipe: _Live | _Sandbox) -> bool:
-    """Send one leg's order, once. False when it was refused or may have gone unanswered."""
-    RUNS.note(leg, state=SENDING)
-    try:
-        ok, answer, status = pipe.send(leg.order())
-    except Exception:  # it broke on its way: it may have gone
-        logger.exception("A leg placed together with others could not be sent")
-        ok, answer, status = False, {}, 500
-    answer = answer if isinstance(answer, dict) else {}
-    order_id = str(answer.get("orderid") or "").strip()
+def _held_for_an_exit(
+    book: str, position: exit_guard.Position, pipe: _Live | _Sandbox
+) -> str | None:
+    """Why a leg's order waits for an earlier exit of its position, whose order may still fill
+    (Live; the order book is read only while such a hold is open)."""
+    guard = exit_guard.EXITS
+    if book != order_flags.LIVE_BOOK or position not in guard.placed_lately(book):
+        return None
+    return guard.hold_verdict(book, position, pipe.statuses(), order=True)
+
+
+def _send(run: Run, leg: Leg, pipe: _Live | _Sandbox) -> bool:
+    """Send one leg's order, once, under the claim on its position. False when it was refused,
+    may have gone unanswered, or was not sent because the position is busy (the leg then still
+    reads ``WAITING``, with why)."""
+    live = run.book == order_flags.LIVE_BOOK
+    guard = exit_guard.EXITS
+    position = exit_guard.position_of(leg.exchange, leg.symbol, leg.product)
+    with guard.one(run.book, position, order=True) as busy:
+        if busy is None:
+            busy = _held_for_an_exit(run.book, position, pipe)
+        if busy:
+            logger.warning(f"A leg for {leg.symbol} was not sent: its position is busy")
+            RUNS.note(leg, said=busy)
+            return False
+        RUNS.note(leg, state=SENDING)
+        went = True  # until the answer says it did not
+        order_id = ""
+        try:
+            ok, answer, status = pipe.send(leg.order())
+            answer = answer if isinstance(answer, dict) else {}
+            order_id = str(answer.get("orderid") or "").strip()
+            went = not surface_exits.refused((ok, answer, status))
+        except Exception:  # it broke on its way: it may have gone
+            logger.exception("A leg placed together with others could not be sent")
+            ok, answer = False, {}
+        finally:
+            if live and went:
+                # Before the claim is let go: the next exit or order on this contract waits until
+                # the order book shows this one ended (or, with no order named, as a close does).
+                guard.placed(run.book, position, (order_id,) if order_id else (), leg.side)
     said = str(answer.get("message") or "").strip()
     if ok and order_id:
         RUNS.note(leg, state=SENT, order_id=order_id, said=said)
         return True
-    if surface_exits.refused((ok, answer, status)):
+    if not went:
         RUNS.note(leg, state=REFUSED, over=True, said=said)
     else:
         RUNS.note(leg, state=UNCONFIRMED, order_id=order_id)
