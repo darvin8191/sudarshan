@@ -30,6 +30,7 @@ def test_every_number_in_the_table_is_the_codes_own():
     from sudarshan.alerts import store as alerts_store
     from sudarshan.alerts.market import store as market
     from sudarshan.automation import store as automation
+    from sudarshan.bracket import store as bracket  # SUDARSHAN M5.20
     from sudarshan.family import outbox as family_outbox
     from sudarshan.family import sessions, symbol_map
     from sudarshan.feed import service as feed
@@ -75,6 +76,7 @@ def test_every_number_in_the_table_is_the_codes_own():
     assert signals.DOC_KEEP_MS == 30 * day_ms and signals.COUNTER_KEEP_DAYS == 40
     kept = _row(table, "signals.db")
     assert "as received 30 days" in kept and "counters 40 days" in kept
+    assert bracket.ENDED_KEEP_MS == 14 * day_ms and "14 days" in _row(table, "bracket.db")
     assert events.KEEP_LINES == 200 and "newest 200 lines" in _row(table, "notice files")
     assert diary.KEEP_YEARS == 8 and "| 8 years |" in _row(table, "server diary")
     assert checks.HISTORIFY_WARN_GB == 3.0 and "from 3 GB" in _row(table, "historify")

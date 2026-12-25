@@ -261,22 +261,23 @@ function Header({
           System
         </h1>
         <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
-          What the server's own watch last saw. It looks every 2 minutes and tells you on Telegram
-          when something changes.
+          {/* SUDARSHAN M5.20: "server check", because "the server watch" keeps stops on positions */}
+          What the server check last saw. It looks every 2 minutes and tells you on Telegram when
+          something changes.
         </p>
       </div>
       {!watch && (
         <p role="alert" className="sd-risk-note sd-risk-note--day">
           <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          The server's watch has not reported yet. It starts with the release that brings it; if
-          this stays after ten minutes, have the server looked at.
+          The server check has not reported yet. It starts with the release that brings it; if this
+          stays after ten minutes, have the server looked at.
         </p>
       )}
       {watch?.stale && (
         <p role="alert" className="sd-risk-note">
           <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          The watch has not looked since {whenOf(watch.at)}. What is below is old: have the server
-          looked at.
+          The server check has not looked since {whenOf(watch.at)}. What is below is old: have the
+          server looked at.
         </p>
       )}
       {watch && (

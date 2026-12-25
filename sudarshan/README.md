@@ -1567,7 +1567,7 @@ help - What the bot can do
 `/closeall`, `/mode`, `/stoppython`, `/link` and `/unlink` work too and are left out of the menu
 on purpose, so they are not one tap away. The bot answers only an account that was linked with
 your API key, and `/killswitch`, `/server` and `/trinetra` only in your private chat with it.
-`/server` says what the server watch last saw and `/trinetra` TRINETRA's readings; neither
+`/server` says what the server check last saw and `/trinetra` TRINETRA's readings; neither
 changes anything. If the menu was set before they existed, send step 5's list again.
 
 ## Records to keep each year (M19.10)

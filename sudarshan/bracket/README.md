@@ -164,7 +164,7 @@ Stop or Exit on the position.
 | W5 | The Upstox login lapsed (a sandbox exit needs it too: it fills at Upstox's quote) | Says to log in; an exit due meanwhile is not lost: it goes after the login if the price is still past the level |
 | W6 | The order stream dropped | Prices are still judged; the books are read once when it is back |
 | W7 | The feed refuses the claim | Says so; asked again every minute |
-| W8 | The service itself is down | The sheet says "the server is not watching" (OpenAlgo says it, not the service); the server watch tells it on Telegram |
+| W8 | The service itself is down | The sheet says "the server is not watching" (OpenAlgo says it, not the service); the server check (`sudarshan-watch`) tells it on Telegram |
 
 ### The clock
 
@@ -229,6 +229,9 @@ Stop or Exit on the position.
 - **The sandbox closes with Analyze mode's own Exit**, which takes its price from Upstox's quote:
   the fill can differ from the price that reached the level.
 - A peak made while the service was down is not known to the trail.
+- **After a restore from the nightly backup** the watches are those of that night: one removed or
+  changed since is back as it was. A position that is gone ends its watch by itself; look at the
+  sheet of each one still held.
 - **The wide Positions table (a computer) does not show it**: the sheet on the phone, its card and
   the chart's line sheet do.
 - A price is Upstox's last traded price. A single odd trade in a thin option can reach a stop, as it
