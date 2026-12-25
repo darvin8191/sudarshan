@@ -62,7 +62,8 @@ did not show, what can be done now, and to use the Upstox app for an urgent exit
 | B4, B5 | does not list it | the buy has no filled quantity | unread, or behind | not known |
 | B6, B7 | does not list it | shows the buy, and another order with no filled quantity | read | goes, for what that order left |
 | B8 | does not list it | unread | unread | not known |
-| B9, B10, B11 | does not list it | shows nothing held, or unread | shows nothing held | refused: it would open one |
+| B9, B10 | does not list it | shows nothing held, or unread | shows nothing held | refused: it would open one |
+| B11 | does not list it, an hour and more after its first fill today | unread | shows it bought and sold | not known: with no row that long after a fill, what the day began with is in no list (`sudarshan.books.fills.row_overdue`, v0.27.0); the same for any order list or trade list whose fills of an unlisted contract are older than 150 s |
 | B12 | does not list it | unread | a trade with no quantity | not known |
 | B13, B15 | does not list it | unread, or one order listed twice | one trade listed twice, or not asked | goes, once |
 | C1, C3, C5 | lists the instrument in another product only | shows a fill in this one | asked only for an unread order list | not known: it may have been converted. What the listed product holds can go (C2), and the refusal says so |

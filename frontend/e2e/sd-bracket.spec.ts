@@ -165,7 +165,7 @@ async function serve(page: Page, stage: string | undefined) {
 
 type Box = { x: number; y: number; width: number; height: number }
 const card = (page: Page) => page.locator(`li[data-position="NFO:${CALL}:MIS"] button`)
-const sheet = (page: Page) => page.getByRole('dialog', { name: /NIFTY 25900 CE/ })
+const sheet = (page: Page) => page.getByRole('dialog', { name: /NIFTY 25,900 CE/ })
 const panel = (page: Page) => sheet(page).getByRole('region', { name: 'Server watch' })
 const form = (page: Page) => page.getByRole('dialog', { name: 'Server watch', exact: true })
 const question = (page: Page) => page.getByRole('dialog', { name: 'Start the server watch?' })

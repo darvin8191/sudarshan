@@ -14,10 +14,13 @@
  * - After that a buy may be claimed again, and the screen asks first, saying what is known of the
  *   earlier one (`unproven`).
  *
- * The order book names an order by its id when the answer gave one. With no id, ours is an order
- * the book did not list before the press, on the same contract, side, product and quantity, whose
- * own time is not earlier than the press, and that is not an earlier buy of this screen's own: two
- * like buys a few seconds apart are two orders, and the first never stands for the second.
+ * The order book names an order by its id when the answer gave one. With no id, an order may stand
+ * for ours when the book did not list it before the press, it is on the same contract, side,
+ * product and quantity, of the same kind and at the same limit, its own time is not earlier than
+ * the press, and it is not an earlier buy of this screen's own: two like buys a few seconds apart
+ * are two orders, and the first never stands for the second. Such an order is only like ours
+ * (`alike`): one placed from another tab or device in the same minute looks the same, so the
+ * screen says "An order like it is in Orders", never that this buy was placed.
  */
 import { useSyncExternalStore } from 'react'
 import { type BookOrder, bookStatus, reasonOf } from '@/sudarshan/books/orderFold'
@@ -53,6 +56,7 @@ export interface BuyOrder {
 export interface Seen {
   status: string
   average: number | null
+  /** How much of it filled; null when the book does not say (the Live order book has no such figure). */
   filled: number | null
   reason: string
 }
@@ -82,6 +86,8 @@ export interface Buy {
   /** The app's own sentence: why it was refused, or what is not confirmed. */
   said: string | null
   orderid: string | null
+  /** The order was told by its likeness, not by an id the answer gave: it may be another's. */
+  alike?: boolean
   /** The orders the book listed before the press; null when none had been read. */
   known: string[] | null
   seen: Seen | null
@@ -138,6 +144,14 @@ const above = (value: unknown): number | null => {
   const n = Number(value)
   return text(value) !== '' && Number.isFinite(n) && n > 0 ? n : null
 }
+/** A count the book states, nought included; null when it states none. */
+const stated = (value: unknown): number | null => {
+  const n = Number(value)
+  return value !== null && text(value) !== '' && Number.isFinite(n) && n >= 0 ? n : null
+}
+/** Prices are compared in ten-thousandths of a rupee. */
+const samePrice = (a: unknown, b: number): boolean =>
+  text(a) !== '' && Math.round(Number(a) * 10_000) === Math.round(b * 10_000)
 
 /** An order's own time: the broker's and the sandbox's books write "2026-11-16 10:42:06", in India. */
 export function orderMoment(timestamp: unknown): number | null {
@@ -154,6 +168,10 @@ function isOurs(row: BookOrder, buy: Buy, others: readonly string[]): boolean {
   if (upper(row.symbol) !== order.symbol || upper(row.exchange) !== order.exchange) return false
   if (upper(row.action) !== 'BUY' || upper(row.product) !== order.product) return false
   if (Number(row.quantity) !== order.quantity) return false
+  // A market order beside our limit, or a limit at another price, is somebody else's.
+  if (upper(row.pricetype) !== order.kind) return false
+  if (order.kind === 'LIMIT' && (order.price === null || !samePrice(row.price, order.price)))
+    return false
   const at = orderMoment(row.timestamp)
   // Not in the book before, and no time to go by: ours, if a book was read before the press.
   return at === null ? buy.known !== null : at >= buy.pressedAt - CLOCK_SLACK_MS
@@ -163,7 +181,7 @@ function seenIn(row: BookOrder): Seen {
   return {
     status: bookStatus(row.order_status) ?? text(row.order_status).toLowerCase(),
     average: above(row.average_price),
-    filled: above(row.filled_quantity),
+    filled: stated(row.filled_quantity),
     reason: reasonOf(row.rejection_reason),
   }
 }
@@ -199,7 +217,16 @@ export function readInto(
       : buy
   const seen = seenIn(row)
   if (buy.phase === 'sent' && sameSeen(buy.seen, seen)) return buy
-  return { ...buy, phase: 'sent', orderid: text(row.orderid), seen, said: null, missingAt: null }
+  const alike = buy.alike === true || buy.orderid === null
+  return {
+    ...buy,
+    phase: 'sent',
+    orderid: text(row.orderid),
+    seen,
+    said: null,
+    missingAt: null,
+    ...(alike ? { alike } : {}),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -296,7 +323,8 @@ export function claimBuy(
 
 /**
  * An answer to one buy. It settles only that buy, and only while it is on its way or not sure: an
- * answer after the order book has shown the order changes nothing.
+ * answer after the order book has shown the order by its id changes nothing. One that names its
+ * order after the book showed an order only like it puts that order in its place.
  */
 export function settleBuy(id: string, answer: BuyAnswer, now = Date.now()): void {
   const orderid = answer.phase === 'sent' ? answer.orderid : null
@@ -308,7 +336,9 @@ export function settleBuy(id: string, answer: BuyAnswer, now = Date.now()): void
     if (ids !== state.ids) commit({ ...state, ids })
     return
   }
-  if (buy.phase !== 'sending' && buy.phase !== 'unsure') return
+  // The answer's own order is proof, and an order that was only like it gives way to it.
+  const proves = buy.alike === true && orderid !== null
+  if (buy.phase !== 'sending' && buy.phase !== 'unsure' && !proves) return
   commit({
     ...state,
     ids: withId(state.ids, orderid),
@@ -319,8 +349,25 @@ export function settleBuy(id: string, answer: BuyAnswer, now = Date.now()): void
       noAnswer: answer.phase === 'unsure' && answer.noAnswer,
       said: answer.phase === 'sent' ? null : answer.said,
       orderid,
+      alike: false,
+      seen: proves && orderid === buy.orderid ? buy.seen : null,
     },
   })
+}
+
+/**
+ * The buy was taken in the other book: the app was switched between the look at its mode and the
+ * order, and a server that does not check the mode an order names took it there. It is filed
+ * where it is, so the screen, which follows the server, still shows it. A buy held in that book
+ * is never pushed out: then this one stays where it was.
+ */
+export function moveBuy(id: string, toSandbox: boolean, now = Date.now()): void {
+  const from = bookOf(!toSandbox)
+  const buy = state[from]
+  if (buy?.id !== id) return
+  const hold = holdOf({ ...state, pressedAt: null }, toSandbox, now)
+  if (hold !== null) return
+  commit({ ...state, [from]: null, [bookOf(toSandbox)]: { ...buy, sandbox: toSandbox } })
 }
 
 /** An order book asked for at `askedAt`, told to the buy of its own book. */

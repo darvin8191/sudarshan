@@ -391,9 +391,12 @@ def test_the_servers_checks_what_needs_the_owner_first(report):
 
 def test_an_old_report_says_so_and_a_missing_one_is_not_a_healthy_server(report, tmp_path):
     report(age_s=3_600)
-    assert said(server.server_health)["notes"][0].startswith("The watch has not looked since then")
+    old = said(server.server_health)
+    assert old["notes"][0].startswith("The server check has not looked since then")
     (tmp_path / "report.json").unlink()
     got = said(server.server_health)
     assert got["available"] is False and got["words"].startswith(
-        "The server watch has not reported"
+        "The server check has not reported"
     )
+    # "the server watch" keeps the owner's stops (M5.20): "the watch has stopped" is not said here
+    assert "watch" not in json.dumps([old, got]).lower()

@@ -35,6 +35,7 @@ InaccessiblePaths=-/etc/sudarshan -/etc/sudarshan-family -/opt/sudarshan/apps/op
 InaccessiblePaths=-/var/lib/sudarshan-alerts -/var/lib/sudarshan-journal -/var/lib/sudarshan-portfolio
 InaccessiblePaths=-/var/lib/sudarshan-screener -/var/lib/sudarshan-signals -/var/lib/sudarshan-feed
 InaccessiblePaths=-/var/lib/sudarshan-family -/var/lib/sudarshan-family-export
+InaccessiblePaths=-/var/lib/sudarshan-bracket
 InaccessiblePaths=-/var/lib/sudarshan-watch -/var/lib/sudarshan-backup
 # Restarted after a crash, every 10 s. Not after exit status 2 (a setting it cannot use). A taken
 # port is not a crash: it waits and tries again every minute.

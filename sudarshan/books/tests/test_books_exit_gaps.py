@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from books_upstox_world import Broker, install
+from test_books_fills import now_of
 
 from sudarshan.books import exit_guard, fills
 
@@ -275,7 +276,7 @@ def test_unlisted_nets_follow_the_golden_vectors(case):
     found = {
         product: held
         for _ex, _name, token, product, held in fills.unlisted_nets(
-            case["positions"], case["orders"]
+            case["positions"], case["orders"], now_of(case)
         )
         if token == case["token"]
     }
@@ -293,7 +294,9 @@ def test_unlisted_nets_follow_the_golden_vectors(case):
             # A fill that cannot be told (null on a status that may have filled) is not 0: the
             # product is named, with None, whatever the rest nets to (re-review LOW-B).
             unknown = any(fills._filled(o) is None for o in mine)
-            assert found.get(product, "absent") == (None if raw or unknown else "absent")
+            # v0.27.0: so is one whose row is overdue, even when its fills net to nothing.
+            named = raw or unknown or case.get("row") == "overdue"
+            assert found.get(product, "absent") == (None if named else "absent")
         elif case["held"].get(product, 0):
             assert found[product] == case["held"][product]
         else:

@@ -145,9 +145,13 @@ def _read(read, auth: str) -> list[dict]:
     return [row for row in data or [] if isinstance(row, dict)]
 
 
-def live(auth: str, exchange: str, symbol: str) -> Books:
+def live(auth: str, exchange: str, symbol: str, now: float | None = None) -> Books:
     """One contract's books at Upstox, read now: the positions first, then the orders, then the
-    trades, so a fill that lands between two reads leaves them not adding up, never misread."""
+    trades, so a fill that lands between two reads leaves them not adding up, never misread.
+
+    ``now`` (epoch seconds) is asked only for a contract the positions do not list at all, by the
+    rule every reader of a position shares (``fills.row_overdue``, M6.9): its fills say what is
+    held only while they are fresh; past that, or with no clock, nobody can."""
     upstox = _upstox()
     token = str(upstox.get_token(symbol, exchange) or "").strip()
     if not token:
@@ -156,7 +160,9 @@ def live(auth: str, exchange: str, symbol: str) -> Books:
     orders = [row for row in _read(upstox.get_order_book, auth) if _token(row) == token]
     trades = [row for row in _read(upstox.get_trade_book, auth) if _token(row) == token]
     return Books(
-        held=_app_products(upstox, exchange, filled_book.held_by_product(positions, orders, token)),
+        held=_app_products(
+            upstox, exchange, filled_book.held_by_product(positions, orders, token, now)
+        ),
         orders=[_live_order(upstox, exchange, row) for row in orders],
         fills=[_live_fill(upstox, exchange, row) for row in trades],
         rows={str(row.get("order_id") or ""): row for row in orders},
