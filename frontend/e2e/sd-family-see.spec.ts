@@ -217,6 +217,8 @@ for (const [size, viewport, larger] of [
       await link.scrollIntoViewIfNeeded()
       expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(47.5)
       await shot('see-sheet')
+      // a sheet takes no tap in its first half second (a double tap's second one)
+      await expect(page.getByRole('dialog')).not.toHaveAttribute('data-settling')
       await link.click()
 
       const band = page.getByTestId('see-band')
@@ -247,7 +249,6 @@ for (const [size, viewport, larger] of [
       await noSideways(page, 'the Watchlist')
 
       await page.getByRole('button', { name: 'More' }).click()
-      // a sheet takes no tap in its first half second (a double tap's second one)
       await expect(page.getByRole('dialog')).not.toHaveAttribute('data-settling')
       await page.getByRole('link', { name: 'Settings' }).click()
       await expect(page.getByTestId('see-left-out')).toBeVisible()
