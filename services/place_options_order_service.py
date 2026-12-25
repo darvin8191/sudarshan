@@ -19,6 +19,7 @@ from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, OptionsOrderCompletedEvent
 from services.option_symbol_service import get_option_symbol
 from services.place_order_service import place_order
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: a split held to the limits whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.event_bus import bus
@@ -153,6 +154,12 @@ def place_options_order(
             held = hold_for_approval(api_key, original_data, "optionsorder")
             if held is not None:
                 return held
+
+        # SUDARSHAN D22: refused whole when the app decided it in the other mode; each slice is
+        # asked again on the read that picks its own pipe (place_order_with_auth).
+        switched = expected_mode.refused_now()
+        if switched:
+            return switched
 
         # Extract option-specific parameters
         underlying = options_data.get("underlying")

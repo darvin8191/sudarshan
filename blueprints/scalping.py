@@ -640,6 +640,7 @@ def _validate_quantity(symbol: str, exchange: str, quantity: int) -> str | None:
 @scalping_bp.route("/scalping/api/order", methods=["POST"])
 @check_session_validity
 @track_latency("PLACE")
+@expected_mode.from_request  # SUDARSHAN D22
 def order():
     """Place a single MARKET order for a scalping leg (BUY/SELL CE/PE)."""
     data = request.get_json(silent=True) or {}
@@ -899,10 +900,15 @@ def close_leg():
     if err:
         return jsonify(err), code
 
-    # SUDARSHAN D22 (v0.27.0): the app's own Exit half in Live is refused in words while orders
-    # wait for approval (Semi-Auto), before anything is read or queued: an exit that waits for a
-    # tap is no exit (sudarshan/books/approval.py). The terminal's own closes are as upstream.
-    if expected_mode.named() and _current_mode() == "live":
+    # SUDARSHAN D22: decided in the other mode, it is refused before anything is read or kept.
+    switched = expected_mode.refused_now()
+    if switched:
+        return jsonify(switched[1]), switched[2]
+    # SUDARSHAN D22 (v0.27.0): Quick order's Exit half, which asks to go at once or not at all, is
+    # refused in words in Live while orders wait for approval (Semi-Auto), before anything is read
+    # or queued: an exit that waits for a tap is no exit (sudarshan/books/approval.py). The
+    # terminal's own closes wait there, and are sized when they are approved (books/kept.py).
+    if data.get("at_once") is True and _current_mode() == "live":
         waits = approval.exit_refusal(api_key)
         if waits is not None:
             return jsonify(waits[1]), waits[2]
@@ -927,6 +933,10 @@ def close_all():
     auth_token, broker, api_key, err, code = _resolve_session_auth()
     if err:
         return jsonify(err), code
+
+    switched = expected_mode.refused_now()  # SUDARSHAN D22: before any book is read
+    if switched:
+        return jsonify(switched[1]), switched[2]
 
     from database.scalping_db import get_tracked_symbols
 
@@ -956,6 +966,7 @@ def close_all():
     closed = 0
     unconfirmed = 0  # SUDARSHAN M6.9: closes that may have reached Upstox, named no order
     waiting = 0  # SUDARSHAN v0.28.0: closes kept for approval (Semi-Auto), said to the app's page
+    switched_midway: dict = {}  # SUDARSHAN D22: a close refused because the mode was switched
     for t in tracked:
         netqty = posmap.get((t["symbol"], t["exchange"].upper(), t["product"].upper()), 0)
         if netqty == 0:
@@ -965,6 +976,7 @@ def close_all():
             t["symbol"], t["exchange"], t["product"], exit_action, abs(netqty),
             auth_token, broker, api_key,
         )
+        switched_midway = switched_midway or expected_mode.marks(resp2)  # SUDARSHAN D22
         if expected_mode.named() and approval.waits((ok2, resp2, _c)):  # SUDARSHAN v0.28.0
             waiting += 1
             results.append({"symbol": t["symbol"], "status": "waiting", "message": approval.WAITS_SAID})
@@ -1001,6 +1013,7 @@ def close_all():
         else:
             lead = "No scalping position was closed."
         body = {"status": "error", "message": " ".join([lead, *said]), "results": results}
+        body.update(switched_midway)  # SUDARSHAN D22: the page takes the mode the app is in now
         if unconfirmed:
             body["not_confirmed"] = True
             return jsonify(body), 502

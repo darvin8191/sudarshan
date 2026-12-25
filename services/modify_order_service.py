@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional, Tuple
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, OrderModifiedEvent, OrderModifyFailedEvent
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from utils.broker_backpressure import BrokerBusyError
 from utils.event_bus import bus
 from utils.logging import get_logger
@@ -85,7 +86,12 @@ def modify_order_with_auth(
         order_request_data.pop("apikey", None)
 
     # If in analyze mode, route to sandbox for sandbox trading
-    if get_analyze_mode():
+    # SUDARSHAN D22: read once, and refused when the app decided it in the other mode.
+    analyze = get_analyze_mode()
+    switched = expected_mode.refusal(analyze)
+    if switched:
+        return switched
+    if analyze:
         from services.sandbox_service import sandbox_modify_order
 
         # Get API key from original data

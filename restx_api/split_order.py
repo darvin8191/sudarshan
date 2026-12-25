@@ -10,6 +10,7 @@ from utils.event_bus import bus
 from limiter import limiter
 from restx_api.schemas import SplitOrderSchema
 from services.split_order_service import emit_analyzer_error, split_order
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from utils.logging import get_logger
 
 API_RATE_LIMIT = os.getenv("API_RATE_LIMIT", "10 per second")
@@ -25,6 +26,7 @@ split_schema = SplitOrderSchema()
 @api.route("/", strict_slashes=False)
 class SplitOrder(Resource):
     @limiter.limit(API_RATE_LIMIT)
+    @expected_mode.from_request  # SUDARSHAN D22: the app's orders may name their mode
     def post(self):
         """Split a large order into multiple orders of specified size"""
         try:

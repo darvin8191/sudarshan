@@ -751,6 +751,7 @@ def close_position():
 @limiter.limit(API_RATE_LIMIT)
 @track_latency("CLOSE")
 # SUDARSHAN M6.9: its 409 comes from close_position_service, where every Exit all is claimed.
+@expected_mode.from_request  # SUDARSHAN D22
 def close_all_positions():
     """Close all open positions using the broker API"""
     try:
@@ -799,6 +800,7 @@ def close_all_positions():
 @orders_bp.route("/cancel_all_orders", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def cancel_all_orders_ui():
     """Cancel all open orders using the broker API from UI"""
     try:
@@ -875,6 +877,7 @@ def cancel_all_orders_ui():
 @orders_bp.route("/cancel_order", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def cancel_order_ui():
     """Cancel a single order using the broker API from UI"""
     try:
@@ -919,6 +922,7 @@ def cancel_order_ui():
 @orders_bp.route("/modify_gtt_order", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def modify_gtt_order_ui():
     """Modify an active GTT trigger from the UI (session-auth).
 
@@ -977,6 +981,7 @@ def modify_gtt_order_ui():
 @orders_bp.route("/cancel_gtt_order", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def cancel_gtt_order_ui():
     """Cancel a GTT trigger using the broker API from UI (session-auth)."""
     try:
@@ -1014,6 +1019,7 @@ def cancel_gtt_order_ui():
 @orders_bp.route("/modify_order", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def modify_order_ui():
     """Modify an order using the broker API from UI"""
     try:
@@ -1145,9 +1151,15 @@ def _pending_order_already_handled(order_id, login_username):
 @orders_bp.route("/action-center/approve/<int:order_id>", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def approve_pending_order_route(order_id):
     """Approve a pending order and execute it"""
     login_username = session["user"]
+
+    # SUDARSHAN D22: pressed on a page in the other mode, it approves nothing; every order waits on.
+    switched = expected_mode.refused_now()
+    if switched:
+        return jsonify(switched[1]), switched[2]
 
     from database.action_center_db import approve_pending_order
     from extensions import socketio
@@ -1188,7 +1200,11 @@ def approve_pending_order_route(order_id):
                 {"action": "returned", "order_id": order_id, "user_id": login_username},
             )
             return jsonify(
-                {"status": "error", "message": response_data.get("message")}
+                {
+                    "status": "error",
+                    "message": response_data.get("message"),
+                    **expected_mode.marks(response_data),  # SUDARSHAN D22
+                }
             ), status_code
 
         # Emit socket event to notify about order approval
@@ -1285,9 +1301,15 @@ def action_center_count():
 @orders_bp.route("/action-center/approve-all", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def approve_all_pending_orders():
     """Approve and execute all pending orders"""
     login_username = session["user"]
+
+    # SUDARSHAN D22: pressed on a page in the other mode, it approves nothing; every order waits on.
+    switched = expected_mode.refused_now()
+    if switched:
+        return jsonify(switched[1]), switched[2]
 
     from database.action_center_db import approve_pending_order, get_pending_orders
     from extensions import socketio
