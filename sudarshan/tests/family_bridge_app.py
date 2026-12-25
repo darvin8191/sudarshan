@@ -54,6 +54,7 @@ def make_app(*, rate_limits: bool = False) -> Flask:
     limiter.init_app(app)
     if rate_limits:
         limiter.reset()
+    bp_module._pace.clear()  # each member's pace at the sealed doors begins again with the app
     app.register_blueprint(bp_module.sudarshan_family_bp)
 
     @app.route("/csrf-token-for-tests")

@@ -356,6 +356,7 @@ internal      /sudarshan/books/internal/leftover         sudarshan_books.interna
 internal      /sudarshan/family/internal/chain         sudarshan_family.internal_chain                 # the contracts of an index's option chain, where the owner switched it on: sealed, 404 through nginx (M11.12)
 internal      /sudarshan/family/internal/goals         sudarshan_family.internal_goals                 # the goals the owner shares with a member: sealed, 404 through nginx (M7.34)
 internal      /sudarshan/family/internal/journal       sudarshan_family.internal_journal               # how many trades closed, won and lost, where the owner shares it: sealed, 404 through nginx (M14.9)
+internal      /sudarshan/family/internal/noted         sudarshan_family.internal_noted                 # whether OpenAlgo's note holds one switch for a member (the chart, the own list): sealed, 404 through nginx (v0.27.0)
 internal      /sudarshan/family/internal/regime        sudarshan_family.internal_regime                # what TRINETRA reads in the market, where the owner shares it: sealed, 404 through nginx (M13.7)
 internal      /sudarshan/family/internal/scan          sudarshan_family.internal_scan                  # what one saved scan found, where the owner shares it: sealed, 404 through nginx (M9.27)
 internal      /sudarshan/family/internal/scans         sudarshan_family.internal_scans                 # the saved scans the owner shares with a member: sealed, 404 through nginx (M9.27)

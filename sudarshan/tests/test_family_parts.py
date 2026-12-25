@@ -34,12 +34,14 @@ from family_part_kit import (
     now_ms,
     opened,
     refused,
+    ring_service,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "family" / "tests"))
 
 from family_shapes import assert_shape, names_in  # noqa: E402
 
+from sudarshan.autologin.handoff import NonceBook  # noqa: E402
 from sudarshan.family import contract, publish  # noqa: E402
 from sudarshan.family.publish import ring  # noqa: E402
 from sudarshan.tests.fdwatch import FdWatch  # noqa: E402
@@ -75,11 +77,12 @@ ROWS += [option(day, strike, side) for day in (OVER, SOON, LATER)
          if (strike, side) != (24_100, "PE")]  # fmt: skip
 #: A request each part takes, by the contract.
 SAMPLE = {"symbols": {"q": "INF"}, "chain": {"index": "NIFTY"}, "scans": {}, "scan": {"id": 7},
-          "journal": {"period": "week"}, "goals": {}, "regime": {}}  # fmt: skip
+          "journal": {"period": "week"}, "goals": {}, "regime": {},
+          "noted": {"kind": "chart", "ref": "prices"}}  # fmt: skip
 #: The switch that opens each part.
 OPENS = {"symbols": ("own_list", "own"), "chain": ("chain", "NIFTY"), "scans": ("scan", "7"),
          "scan": ("scan", "7"), "journal": ("journal", "trades"), "goals": ("goal", "7"),
-         "regime": ("regime", "market")}  # fmt: skip
+         "regime": ("regime", "market"), "noted": ("chart", "prices")}  # fmt: skip
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -186,20 +189,118 @@ def test_a_part_must_say_which_member_it_is_for(world, bad):
     refused(ask(world.client, "symbols", **{**SAMPLE["symbols"], **bad}), 400, "unreadable")
 
 
-def test_the_parts_have_limits_of_their_own_counted_after_the_seal(monkeypatch, tmp_path):
-    with opened(monkeypatch, tmp_path, ROWS, limits=True) as world:
+def test_each_member_has_a_pace_of_their_own_counted_after_the_seal(monkeypatch, tmp_path):
+    """Family review of v0.26.0, finding 2: the parts' limit was one count for every member, so
+    one member's phone could spend it for all. Fails on the old code: the other member's search,
+    after the first member's 60, was answered 429."""
+    with opened(monkeypatch, tmp_path, ROWS) as world:
         give("own_list", "own")
+        give("own_list", "own", member=OTHER)
         for _ in range(80):
             refused(ask(world.client, "symbols", blob=b"x"), 403, "forbidden")
-        for _ in range(60):
+        for _ in range(bridge.MEMBER_PACE["symbols"]):
             data_of(ask(world.client, "symbols", q="INF"))
         spent = ask(world.client, "symbols", q="INF")
         assert spent.status_code == 429 and spent.get_json()["code"] == "busy"
-        # the shared lists keep a budget of their own
+        assert spent.get_json()["message"].endswith(".")
+        data_of(ask(world.client, "symbols", member_id=OTHER, q="INF"))  # the other member's own
+        # the member's other parts and shared lists keep a budget of their own
+        data_of(ask(world.client, "noted", kind="own_list", ref="own"))
         lists = reset_lists()
         note_shares(lists, member_id=MEMBER)
         body = internal_seal(list_ids=[lists["swing"]])
         assert world.client.post(bridge.INTERNAL_PATH, data=body).status_code == 200
+
+
+def test_one_members_reads_never_use_up_another_members_parts(monkeypatch, tmp_path):
+    """Finding 2, the parts together: one member asking for a different journal day each time is
+    stopped at their own pace, and another member's goals are answered after it."""
+    with opened(monkeypatch, tmp_path, []) as world, \
+            ring_service(monkeypatch, "journal") as journal, \
+            ring_service(monkeypatch, "portfolio") as portfolio:  # fmt: skip
+        journal.answers["analytics"] = {"metrics": {"trips": 1, "wins": 1},
+                                        "calendar": {"days": []}}  # fmt: skip
+        portfolio.answers["goals_list"] = {"goals": []}
+        give("journal", "trades", "restricted")
+        give("goal", "7", "restricted", member=OTHER)
+        codes = [ask(world.client, "journal", day=20260101 + n % 28).status_code
+                 for n in range(bridge.MEMBER_PACE["parts"] + 30)]  # fmt: skip
+        assert codes.count(200) == len(journal.calls) == bridge.MEMBER_PACE["parts"]
+        assert set(codes[bridge.MEMBER_PACE["parts"] :]) == {429}
+        assert data_of(ask(world.client, "goals", member_id=OTHER)) == {"state": "ok", "goals": []}
+
+
+def test_a_member_past_their_pace_keeps_no_nonce_so_the_book_stays_open(monkeypatch, tmp_path):
+    """Finding 2, the nonce book: it was one for every sealed route and was filled before the
+    limit was counted, so one member's requests closed the shared lists for everyone. A request is
+    now counted against its member first; one past the pace keeps nothing. Fails on the old code:
+    the other member's lists were answered 503 once the book was full."""
+    with opened(monkeypatch, tmp_path, []) as world, \
+            ring_service(monkeypatch, "journal") as journal:  # fmt: skip
+        most = bridge.MEMBER_PACE["parts"]
+        monkeypatch.setattr(bridge, "_nonces", NonceBook(most + 1))
+        journal.answers["analytics"] = {"metrics": {}, "calendar": {"days": []}}
+        give("journal", "trades", "restricted")
+        codes = [ask(world.client, "journal", day=20260101 + n % 28).status_code
+                 for n in range(most + 200)]  # fmt: skip
+        assert (codes.count(200), codes.count(429)) == (most, 200)
+        assert len(bridge._nonces) == most
+        lists = reset_lists()
+        note_shares(lists, member_id=OTHER)
+        body = internal_seal(list_ids=[lists["swing"]], member_id=OTHER)
+        assert world.client.post(bridge.INTERNAL_PATH, data=body).status_code == 200
+
+
+def test_the_nonce_book_holds_every_member_at_full_pace():
+    a_minute = sum(bridge.MEMBER_PACE.values())
+    assert bridge._nonces.maxsize >= contract.LIMITS["max_members"] * a_minute * 2
+    assert bridge._nonces.ttl_s == 120
+
+
+def test_a_replay_is_refused_and_counts_against_its_member(world):
+    give("own_list", "own")
+    blob = internal_seal(op="symbols", member_id=MEMBER, q="INF")
+    data_of(ask(world.client, "symbols", blob=blob))
+    for _ in range(bridge.MEMBER_PACE["symbols"] - 1):
+        refused(ask(world.client, "symbols", blob=blob), 403, "forbidden")
+    assert ask(world.client, "symbols", blob=blob).status_code == 429
+
+
+def test_the_pace_keeps_few_members_and_never_drops_a_busy_one():
+    now = [0.0]
+    pace = bridge._MemberPace({"parts": 2}, members=2, clock=lambda: now[0])
+    assert [pace.take("parts", 1), pace.take("parts", 1), pace.take("parts", 1)] == [
+        True,
+        True,
+        False,
+    ]
+    assert pace.take("parts", 2)
+    assert not pace.take("parts", 3)  # both places are in use: no count is dropped for a new id
+    now[0] = 59.9
+    assert not pace.take("parts", 1)
+    now[0] = 60.0
+    assert pace.take("parts", 3)  # the two idle for a minute made room
+    assert pace.take("parts", 1)
+
+
+def test_two_requests_at_once_cannot_both_take_the_last_place():
+    """Under gthread the check and the count must be one step: 16 threads let go together take
+    exactly the places there are."""
+    import threading
+
+    pace = bridge._MemberPace({"parts": 5}, members=4)
+    barrier, taken = threading.Barrier(16), []
+
+    def go():
+        barrier.wait()
+        taken.append(pace.take("parts", 2))
+
+    threads = [threading.Thread(target=go) for _ in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert taken.count(True) == 5 and len(taken) == 16
 
 
 def test_a_part_that_fails_is_told_without_its_cause(world, monkeypatch):

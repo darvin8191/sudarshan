@@ -16,7 +16,7 @@ from . import fields, privacy
 from .contract import LIMITS
 from .internal_client import InternalClient
 from .listener import Response
-from .partread import PartReader, state_of
+from .partread import Pace, PartReader, state_of
 from .switches import Switches
 
 KIND, MONEY = "goal", "view"
@@ -45,8 +45,9 @@ def goal_of(raw: Mapping[str, Any], levels: Mapping[str, str], pnl: bool) -> dic
 class Goals:
     """The members' goals: one route, used from the service's one event loop."""
 
-    def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int]):
-        self.reader = PartReader(client, words="goals_down", clock=clock)
+    def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int],
+                 pace: Pace | None = None):  # fmt: skip
+        self.reader = PartReader(client, words="goals_down", clock=clock, pace=pace)
         self.switches = switches
 
     async def route(self, request: Any, args: dict[str, Any], session: Any) -> Response:

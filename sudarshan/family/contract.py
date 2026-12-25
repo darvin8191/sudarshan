@@ -303,7 +303,11 @@ WORD_KEYS = (
     "search_short",
     "search_down",
     "search_busy",
+    "own_busy",
+    "own_down",
+    "part_busy",
     "chart_busy",
+    "chart_down",
     "chain_down",
     "chain_expiry",
     "scan_full",
@@ -481,6 +485,7 @@ RECORDS = {
     # The goals switched on for the member (M7.34), the amounts only of those at the level view.
     "InternalGoals": "state:RingState, goals:Goal[]",
     "InternalRegime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
+    "InternalNoted": "level:ShareLevel",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
     "status:MemberStatus, privacy:Privacy, language:Language, devices:int, "
@@ -630,6 +635,9 @@ INTERNAL_PARTS = (
              "InternalJournal"),
     SealedOp("goals", "member_id:int, role:Role", "InternalGoals"),
     SealedOp("regime", "member_id:int, role:Role", "InternalRegime"),
+    # Whether OpenAlgo's own note holds one switch for the member: the half a part asks that
+    # reads nothing else of OpenAlgo's (the chart, a member's own list).
+    SealedOp("noted", "member_id:int, role:Role, kind:ShareKind, ref:string", "InternalNoted"),
 )  # fmt: skip
 
 VIEWER_OP_NAMES = tuple(op.name for op in VIEWER_OPS)

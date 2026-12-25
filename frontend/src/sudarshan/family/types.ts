@@ -702,6 +702,10 @@ export interface InternalRegime {
   rows: RegimeRow[]
 }
 
+export interface InternalNoted {
+  level: ShareLevel
+}
+
 export interface MemberCard {
   id: number
   handle: string | null

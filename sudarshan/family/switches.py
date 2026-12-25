@@ -133,9 +133,10 @@ class Switches:
                 await self.read(member_id)
             except StoreError as exc:
                 # Less, never more: what cannot be read again is treated as switched off.
+                # Kept as "nothing on", not as unknown: a socket lets go only on an answer.
                 log.error("a member's switches could not be read (%s)", exc.cause)
-                self._rows.pop(member_id, None)
-                self._told.pop(member_id, None)
+                self._rows[member_id] = {}
+                self._told[member_id] = {}
                 self._tell(member_id)
 
     async def run(self) -> None:

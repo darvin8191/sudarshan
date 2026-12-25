@@ -26,7 +26,7 @@ from .contract import JOURNAL_PERIODS
 from .errors import Invalid
 from .internal_client import InternalClient
 from .listener import Response
-from .partread import PartReader, state_of
+from .partread import Pace, PartReader, state_of
 from .switches import Switches
 
 KIND, REF, MONEY = "journal", "trades", "view"
@@ -72,8 +72,9 @@ def shown(data: Mapping[str, Any], *, money: bool, hidden: tuple[str, ...]) -> d
 class Journal:
     """The members' journal: one route, used from the service's one event loop."""
 
-    def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int]):
-        self.reader = PartReader(client, words="journal_down", clock=clock)
+    def __init__(self, *, client: InternalClient, switches: Switches, clock: Callable[[], int],
+                 pace: Pace | None = None):  # fmt: skip
+        self.reader = PartReader(client, words="journal_down", clock=clock, pace=pace)
         self.switches = switches
 
     async def route(self, request: Any, args: dict[str, Any], session: Any) -> Response:
