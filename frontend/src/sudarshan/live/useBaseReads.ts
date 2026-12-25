@@ -30,8 +30,16 @@ export interface BaseAsk {
 
 const idOf = (ask: BaseAsk) => `${keyOf(ask.symbol, ask.exchange)}|${ask.session}`
 
-/** Reads what `asks` needs and draws the caller again as each lands. `scope`: the day and the list. */
-export function useBaseReads(apiKey: string | null, asks: readonly BaseAsk[], scope: string): void {
+/**
+ * Reads what `asks` needs and draws the caller again as each lands. `scope`: the day and the list.
+ * `perSecond` (D24): a screen whose answer needs every row of a short, fixed list may ask faster.
+ */
+export function useBaseReads(
+  apiKey: string | null,
+  asks: readonly BaseAsk[],
+  scope: string,
+  perSecond: number = READS_PER_SECOND
+): void {
   const [, setLanded] = useState(0)
   const asked = useRef({ scope, ids: new Set<string>() })
   if (asked.current.scope !== scope) asked.current = { scope, ids: new Set() }
@@ -76,7 +84,7 @@ export function useBaseReads(apiKey: string | null, asks: readonly BaseAsk[], sc
       )
     }
     step()
-    const timer = setInterval(step, 1000 / READS_PER_SECOND)
+    const timer = setInterval(step, 1000 / perSecond)
     return () => clearInterval(timer)
-  }, [due, apiKey, scope])
+  }, [due, apiKey, scope, perSecond])
 }

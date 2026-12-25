@@ -28,6 +28,7 @@ import { FoCard } from './FoCard'
 import { type IndexName, MovesCard } from './MovesCard'
 import { useFlows } from './useFlows'
 import { useIndexMoves } from './useIndexMoves'
+import { monthAwaitedWords } from './words'
 
 const Calendar = memo(MarketCalendarSource)
 
@@ -104,7 +105,10 @@ export default function MarketPage() {
             <CashHistory
               cash={cash.data.figures}
               months={months.data?.figures ?? null}
-              monthsNote={months.data?.words ?? null}
+              monthsNote={
+                months.data?.words ??
+                (months.data?.awaited ? monthAwaitedWords(months.data.awaited) : null)
+              }
               busy={months.isFetching}
               onRetry={() => void months.refetch()}
             />

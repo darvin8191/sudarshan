@@ -5,7 +5,7 @@
 import { cn } from '@/lib/utils'
 import { directionOf, formatPoints } from '@/sudarshan/dashboard/format'
 import { dayWords } from '@/sudarshan/dashboard/marketPhase'
-import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+import { TREND_TEXT } from '@/sudarshan/dashboard/Trend'
 import type { CashDay, CashFigures, FlowAnswer, MonthFigures } from './api'
 import { CARD, META, NOTE, Signed, SignedBar, StateNote, TITLE } from './parts'
 import { amount, awaitedWords, crore, monthWords, netWords } from './words'
@@ -21,13 +21,14 @@ function Net({ who, figure, withDay }: { who: string; figure: CashDay | null; wi
         <p className={cn(NOTE, 'py-1')}>Not known yet</p>
       ) : (
         <>
+          {/* The words above and the sign say the direction; the figure takes the width it needs,
+              five digits of crore on a 320 px phone too. */}
           <p
             className={cn(
-              'sd-display flex items-center gap-1.5 text-[min(1.5rem,calc(100cqw/5.4))] leading-snug font-semibold whitespace-nowrap',
+              'sd-display text-[min(1.625rem,calc(100cqw/6.2))] leading-snug font-semibold whitespace-nowrap',
               TREND_TEXT[directionOf(figure.net, 0)]
             )}
           >
-            <TrendArrow direction={directionOf(figure.net, 0)} className="size-2.5" />
             {crore(figure.net)}
           </p>
           <p className="text-xs leading-[1.125rem] font-medium text-[color:var(--text-secondary)]">

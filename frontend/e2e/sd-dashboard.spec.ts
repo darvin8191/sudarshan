@@ -222,6 +222,22 @@ async function serve(page: Page, state: State) {
       json({ status: 'success', data: dayFacts(day, state.next, state.expiries) }),
     '/sudarshan/autologin/status': () =>
       json({ status: 'success', data: { enabled: true, running: false, next_run: `${day}T08:35:00+05:30` } }),
+    // SUDARSHAN D24: the Market today card: what FIIs and DIIs did in the last published session.
+    '/sudarshan/market/api/flows': () =>
+      json({
+        status: 'success',
+        data: {
+          state: 'ok',
+          words: null,
+          awaited: null,
+          figures: {
+            fii: { day: '2026-11-16', bought: 11542.58, sold: 14076.89, net: -2534.31 },
+            dii: { day: '2026-11-16', bought: 15436.64, sold: 12105.2, net: 3331.44 },
+            days: [],
+            month: null,
+          },
+        },
+      }),
     '/sudarshan/risk/state': () =>
       json({
         status: 'success',

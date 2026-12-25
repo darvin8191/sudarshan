@@ -286,8 +286,12 @@ def test_a_new_month_reads_the_month_that_ended(world):
     assert [m["month"] for m in world.read("months")["figures"]] == ["2026-11", "2026-10"]
     assert len(world.fake.calls) == 2
     world.move_to("2027-01-01", "20:00")
-    assert world.read("months")["figures"][0]["month"] == "2026-12"
+    data = world.read("months")
+    assert data["figures"][0]["month"] == "2026-12" and data["awaited"] is None
     assert len(world.fake.calls) == 4
+    world.move_to("2027-02-01", "20:00")  # January's record is not there yet: said, not skipped
+    data = world.read("months")
+    assert data["awaited"] == "2027-01" and data["figures"][0]["month"] == "2026-12"
 
 
 def test_two_phones_at_once_cost_one_read(world):
@@ -318,11 +322,11 @@ LIMITED = {"status": "error", "errors": [{"errorCode": "UDAPI10005"}]}
         (Reply(403, {}), "signin", words.SIGNIN_TODAY, 1),
         (Reply(429), "wait", words.WAIT, 1),
         (Reply(400, LIMITED), "wait", words.WAIT, 1),
-        (Reply(500, {}), "unavailable", words.FAILED, 2),
+        (Reply(500, {}), "unavailable", words.FAILED_NEWER, 2),
         (Reply(400, {"status": "error", "errors": [{"errorCode": "UDAPI1198"}]}), "unavailable",
-         words.FAILED, 2),
-        (Reply(200, None), "unavailable", words.FAILED, 2),
-        (httpx.ReadTimeout("slow"), "unavailable", words.FAILED, 2),
+         words.FAILED_NEWER, 2),
+        (Reply(200, None), "unavailable", words.FAILED_NEWER, 2),
+        (httpx.ReadTimeout("slow"), "unavailable", words.FAILED_NEWER, 2),
     ],
 )  # fmt: skip
 def test_a_refusal_keeps_what_is_held_and_is_not_asked_again_at_once(
@@ -344,7 +348,8 @@ def test_a_refusal_keeps_what_is_held_and_is_not_asked_again_at_once(
 def test_one_side_failing_does_not_take_the_other_with_it(world):
     world.fake.give("fii", Reply(500, {}))
     data = world.read()
-    assert data["state"] == "unavailable" and data["figures"]["fii"] is None
+    assert (data["state"], data["words"]) == ("unavailable", words.FAILED_NEWER)
+    assert data["figures"]["fii"] is None
     assert data["figures"]["dii"]["day"] == "2026-12-22"
     assert data["figures"]["days"][0]["fii"] is None
     assert data["figures"]["month"]["fii"] is None  # not known, never 0

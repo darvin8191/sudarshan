@@ -6,6 +6,7 @@ SIGNIN_TODAY = "Today's Upstox login is needed to read newer FII and DII figures
 OTHER_BROKER = "FII and DII figures come from Upstox. Sign in to Upstox to read them."
 WAIT = "Upstox asked us to wait. Try again in a minute."
 FAILED = "Upstox did not send the FII and DII figures. Try again in a minute."
+FAILED_NEWER = "Upstox did not send newer FII and DII figures. Try again in a minute."
 NOTHING = "Upstox has no FII and DII figures for these days yet. Try again later."
 SESSION = "Sign in to SUDARSHAN again to read this page."
 OWNER_ONLY = "This page is for the owner's sign-in only."

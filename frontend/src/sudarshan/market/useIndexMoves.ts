@@ -30,6 +30,11 @@ import type { IndexShares } from './api'
 import type { IndexMove, ShareChange } from './moves'
 
 export const MAX_FOLLOWED = 65
+/**
+ * An evening's first visit reads one daily candle series a share, once a session: at the watchlist's
+ * pace the count of 50 took 13 s to come, at this one 4 (Upstox takes 50 a second).
+ */
+const CLOSES_PER_SECOND = 12
 
 export interface IndexNow {
   level: number | null
@@ -106,7 +111,8 @@ export function useIndexMoves(
         ? [{ symbol, exchange, session: base.session, missing: base.close === null }]
         : []
     ),
-    `${today}:${index?.name ?? ''}`
+    `${today}:${index?.name ?? ''}`,
+    CLOSES_PER_SECOND
   )
 
   const [own, ...others] = rows

@@ -144,6 +144,7 @@ async function serve(page: Page, scene: Scene, path: string) {
     // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
     '/sudarshan/alerts/api/state': notHere,
     '/sudarshan/session/today': notHere,
+    '/sudarshan/market/api/flows': notHere, // SUDARSHAN D24: the Market today card, without figures
     '/sudarshan/journal/api/day': notHere, // N12.4: the P&L card's day line stays quiet
   }
   const signals = (path: string, method: string): Recorded | undefined => {

@@ -18,7 +18,7 @@ is asked again only when a newer session's figures are due (``days.due_day``) an
 What is held is answered in every state with the day each figure is of, beside the sentence that
 says why no newer one came. ``state``: ``ok``, ``signin`` (today's Upstox login is needed), ``wait``
 (Upstox asked us to slow down) or ``unavailable`` (no usable answer). ``awaited`` names the session
-whose figures are due and have not come. The figures are the market's, the same for everybody, so
+(or the month) whose figures are due and have not come. The figures are the market's, the same for everybody, so
 what is held is not tied to a sign-in; a refusal is (by a digest of the token, never the token).
 Kept in memory only: after a restart they are read again. No thread, timer or retry loop.
 """
@@ -237,16 +237,15 @@ _BODY = {"cash": _cash, "fo": _fo, "months": _months}
 
 
 def _awaited(part: str, due: date) -> str | None:
-    """The due session when the part lacks it. Months are of no session; a kind of contract that
-    never came is not on the page, so nothing is awaited for it."""
-    if part == "months":
-        return None
-    late = any(
-        max(rows, default="") < due.isoformat()
-        for name, kind in PARTS[part]
-        if (rows := _rows(name, kind)) or part == "cash"
-    )
-    return due.isoformat() if late and due >= mapping.FIRST_DAY else None
+    """The due session (or for the months, the month that ended) when the part lacks it. A kind of
+    contract that never came is not on the page, so nothing is awaited for it."""
+    late = [
+        key for name, kind in PARTS[part]
+        if ((rows := _rows(name, kind)) or part != "fo")
+        and max(rows, default="") < (key := _due_key(name, due))
+    ]  # fmt: skip
+    first = mapping.FIRST_DAY.isoformat()
+    return late[0] if late and late[0] >= first[: len(late[0])] else None
 
 
 def answer(part: str, user: str, broker: str | None) -> dict:
@@ -257,5 +256,7 @@ def answer(part: str, user: str, broker: str | None) -> dict:
     figures = _BODY[part]()
     if state == "ok" and figures is None:  # Upstox named no day at all, or the calendar is not read
         state, said = "unavailable", words.NOTHING
+    elif said == words.FAILED and figures is not None:
+        said = words.FAILED_NEWER
     awaited = _awaited(part, due) if due is not None else None
     return {"state": state, "words": said, "awaited": awaited, "figures": figures}

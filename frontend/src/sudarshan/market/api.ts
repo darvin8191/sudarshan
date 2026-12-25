@@ -68,7 +68,7 @@ interface Figures {
 export interface FlowAnswer<P extends FlowPart = FlowPart> {
   state: FlowState
   words: string | null
-  /** The session whose figures are due and have not come (YYYY-MM-DD). */
+  /** The session (YYYY-MM-DD), or the month (YYYY-MM), whose figures are due and have not come. */
   awaited: string | null
   figures: Figures[P] | null
 }
@@ -112,6 +112,30 @@ function keep<P extends FlowPart>(part: P, figures: Figures[P]): void {
   }
 }
 
+/** The day, or the month, up to which every figure of a part is held. */
+function heldTo<P extends FlowPart>(part: P, figures: Figures[P]): string {
+  if (part === 'cash') {
+    const { fii, dii } = figures as CashFigures
+    return fii && dii ? (fii.day < dii.day ? fii.day : dii.day) : ''
+  }
+  if (part === 'fo') return (figures as FoFigures[]).map((each) => each.day).sort()[0] ?? ''
+  const newest = (figures as MonthFigures[])[0]
+  return newest && newest.fii !== null && newest.dii !== null ? newest.month : ''
+}
+
+/**
+ * The server's answer beside what this phone holds. After a restart the server holds nothing until
+ * it may read again; the phone's last figures then stand in, and where they are of the session that
+ * is due there is nothing left to say.
+ */
+function withKept<P extends FlowPart>(part: P, answer: FlowAnswer<P>): FlowAnswer<P> {
+  if (answer.figures) return answer
+  const figures = keptFigures(part)
+  if (figures && answer.awaited && heldTo(part, figures) >= answer.awaited)
+    return { state: 'ok', words: null, awaited: null, figures }
+  return { ...answer, figures }
+}
+
 function refusal(error: unknown): { state: FlowState; words: string } {
   if (axios.isCancel(error)) throw error
   const response = axios.isAxiosError(error) ? error.response : undefined
@@ -136,11 +160,16 @@ export async function readFlows<P extends FlowPart>(
     })
     const data = (answer.data as { status?: string; data?: FlowAnswer<P> } | null)?.data
     if (answer.data?.status !== 'success' || !data || typeof data.state !== 'string')
-      return { state: 'unavailable', words: NO_ANSWER, awaited: null, figures: keptFigures(part) }
+      return withKept(part, {
+        state: 'unavailable',
+        words: NO_ANSWER,
+        awaited: null,
+        figures: null,
+      })
     if (data.figures) keep(part, data.figures)
-    return { ...data, figures: data.figures ?? keptFigures(part) }
+    return withKept(part, data)
   } catch (error) {
-    return { ...refusal(error), awaited: null, figures: keptFigures(part) }
+    return withKept(part, { ...refusal(error), awaited: null, figures: null })
   }
 }
 

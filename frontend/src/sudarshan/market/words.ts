@@ -46,6 +46,9 @@ export function awaitedWords(day: string, now: number): string {
     : `The figures of ${dayWords(day)} have not come yet.`
 }
 
+export const monthAwaitedWords = (month: string): string =>
+  `The figures of ${monthWords(month)} have not come yet.`
+
 const DATE = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'UTC',
   day: 'numeric',

@@ -187,6 +187,7 @@ export function MovesCard({
               </span>
               {move !== null && change !== null && (
                 <span
+                  data-testid="move"
                   className={cn(
                     'inline-flex items-center gap-1 text-[0.9375rem]',
                     !stale && TREND_TEXT[direction]
@@ -221,7 +222,7 @@ export function MovesCard({
                   The other {parts.others.count} {parts.others.count === 1 ? 'share' : 'shares'}
                 </span>
                 <Signed value={parts.others.points} decimals={1}>
-                  {formatPoints(parts.others.points, 1)}
+                  <span data-testid="others">{formatPoints(parts.others.points, 1)}</span>
                 </Signed>
               </p>
             </>
