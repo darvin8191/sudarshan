@@ -9,6 +9,8 @@
  * - `useFrozen` keeps what was last drawn while the finger is down.
  * - `take` gives a tap what its button held when the finger landed on it. A key or a screen reader
  *   has no finger: it takes what is drawn now.
+ * - A press is timed by the touch itself (`touchedAt`), not by when the page came to handle it: a
+ *   busy phone handles a touch late, and what changed in between changed under the finger.
  *
  * A finger the browser took for scrolling, or that lifted elsewhere, presses nothing. One whose
  * end was never told (a tab put away mid-press) lets go by itself. Two thumbs are two fingers: the
@@ -23,6 +25,24 @@ export const LATE_TAP_MS = 1_000
 /** A finger down longer than this is taken as gone. */
 export const STUCK_MS = 10_000
 
+/** What a touch tells of its own time: the browser's event, or React's. */
+export interface Touched {
+  timeStamp?: number
+}
+
+/**
+ * When the finger touched the glass, by this phone's clock. The browser stamps a touch as it
+ * happens, and the page may handle it much later. Browsers count that stamp from the page's start;
+ * older ones, and the test's, from 1970. A stamp that makes no sense is not trusted: now.
+ */
+export function touchedAt(event?: Touched): number {
+  const now = Date.now()
+  const stamp = event?.timeStamp
+  if (typeof stamp !== 'number' || !(stamp > 0)) return now
+  const late = stamp > 1e12 ? now - stamp : performance.now() - stamp
+  return late > 0 && late < STUCK_MS ? now - late : now
+}
+
 export interface Pressed<T> {
   value: T
   /** When the finger went down; for a key, now. */
@@ -34,8 +54,8 @@ export interface PressLock {
   down: boolean
   /** For the screen's root element, so a finger anywhere on it, or on a sheet it opened, counts. */
   onPointerDownCapture: (event: { pointerId?: number }) => void
-  /** For a button's `onPointerDown`: what it holds as the finger lands. */
-  land: (button: string, value: unknown) => void
+  /** For a button's `onPointerDown`: what it holds as the finger lands, and the touch itself. */
+  land: (button: string, value: unknown, event?: Touched) => void
   /** For the same button's `onClick`: what it held then, or `now` when no finger landed on it. */
   take: <T>(button: string, now: T) => Pressed<T>
 }
@@ -119,10 +139,10 @@ export function usePressLock(): PressLock {
     [releaseIn]
   )
 
-  const land = useCallback((button: string, value: unknown) => {
+  const land = useCallback((button: string, value: unknown, event?: Touched) => {
     landed.current.set(button, {
       value,
-      at: Date.now(),
+      at: touchedAt(event),
       finger: finger.current,
       liftedAt: null,
     })

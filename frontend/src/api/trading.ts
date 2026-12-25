@@ -274,12 +274,13 @@ export const tradingApi = {
   closePosition: async (
     symbol: string,
     exchange: string,
-    product: string
+    product: string,
+    expectedMode?: 'analyze' | 'live' // SUDARSHAN D22: refused when the app is in the other mode
   ): Promise<ApiResponse<void>> => {
     // Uses the web route which handles session-based auth with CSRF
     const response = await webClient.post<ApiResponse<void>>(
       '/close_position',
-      { symbol, exchange, product },
+      { symbol, exchange, product, ...(expectedMode ? { expected_mode: expectedMode } : {}) }, // SUDARSHAN D22
       { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
     )
     return response.data

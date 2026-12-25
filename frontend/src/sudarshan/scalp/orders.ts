@@ -11,10 +11,14 @@
  * - Is the server in the mode on the screen? Live and Analyze can be switched from another device
  *   while this one sleeps. When it is not, nothing is sent and the screen takes the server's mode.
  *   When it does not say, nothing goes but an exit in Live: that one cannot wait, it only ever
- *   closes, and on a server gone over to Analyze it would act in the sandbox alone. An exit in the
- *   sandbox waits, because the other way round it could close the same contract in Live.
+ *   closes, and a server gone over to Analyze refuses it (below). An exit in the sandbox waits.
  * - Is it still the moment it was pressed? A phone locked between the press and the send would
  *   send it when it wakes. After `SEND_BY_MS` nothing goes.
+ *
+ * The first question is asked a moment before the order, and the app can be switched in that
+ * moment. So every buy and every exit from here also names the mode it was decided in
+ * (`expected_mode`), and the server refuses it, in a sentence, when it is in the other one as the
+ * order takes its way (`sudarshan/books/expected_mode.py`). The screen then takes the server's mode.
  *
  * Nothing is ever sent twice from here: a buy is claimed before it comes here (`buys.ts`), an exit
  * is held from the press (`books/sent.ts`), and an answer that does not come ends in "Not sure if
@@ -49,7 +53,7 @@ import {
 } from '@/sudarshan/ticket/ticketFailure'
 import type { Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
-import { ANSWER_MS, type Buy, settleBuy } from './buys'
+import { ANSWER_MS, type Buy, moveBuy, settleBuy } from './buys'
 import { forgetHalf, noteHalf } from './halves'
 import {
   HAS_CHANGED,
@@ -112,11 +116,27 @@ async function whyNotNow(
   return modeChanged(mode === 'analyzer')
 }
 
+/** The mode an order from a screen in this book names to the server. */
+const expected = (sandbox: boolean): 'analyze' | 'live' => (sandbox ? 'analyze' : 'live')
+
+/**
+ * After a refusal: the server may have refused because it was switched. Its mode is asked for, and
+ * the screen takes it when it is the other one, so the next press is made on the right book.
+ */
+function followServer(sandbox: boolean): void {
+  void serverMode(MODE_MS).then((mode) => {
+    if (mode !== null && (mode === 'analyzer') !== sandbox)
+      useThemeStore.getState().setAppMode(mode)
+  })
+}
+
 /** How long the word that a buy is in the other book stays. */
 const ELSEWHERE_MS = 20_000
 
 /** The app was switched after it was asked, and before the buy: said over whatever is on the screen. */
-function sayElsewhere(inSandbox: boolean): void {
+function sayElsewhere(id: string, inSandbox: boolean): void {
+  // Filed where it is, so the screen, which now shows that book, does not lose it.
+  moveBuy(id, inSandbox)
   useThemeStore.getState().setAppMode(inSandbox ? 'analyzer' : 'live')
   showToast.warning(wentElsewhere(inSandbox), 'orders', { duration: ELSEWHERE_MS })
 }
@@ -154,6 +174,7 @@ export async function sendBuy(buy: Buy, apiKey: string): Promise<boolean> {
         apikey: apiKey,
         strategy: STRATEGY,
         ...order,
+        expected_mode: expected(sandbox),
       })
       const answer = response as unknown as Record<string, unknown>
       const orderid = text(answer?.orderid)
@@ -162,7 +183,7 @@ export async function sendBuy(buy: Buy, apiKey: string): Promise<boolean> {
           settleBuy(buy.id, { phase: 'sent', orderid })
           // Only the sandbox's answer names its mode.
           const inSandbox = answer.mode === 'analyze'
-          if (inSandbox !== sandbox) sayElsewhere(inSandbox)
+          if (inSandbox !== sandbox) sayElsewhere(buy.id, inSandbox)
         } else if (answer.mode === 'semi_auto')
           settleBuy(buy.id, { phase: 'queued', said: WAITS_FOR_YOU })
         // Taken, and no order named: it may be at the broker. Never called placed, never sent again.
@@ -172,13 +193,18 @@ export async function sendBuy(buy: Buy, apiKey: string): Promise<boolean> {
       const held = answeredHeld(response)
       const said = sayTicketFailure(order, held ?? 'refused', answer?.message, sandbox)
       if (held) settleBuy(buy.id, { phase: 'unsure', noAnswer: held === 'unanswered', said })
-      else settleBuy(buy.id, { phase: 'refused', said })
+      else {
+        settleBuy(buy.id, { phase: 'refused', said })
+        followServer(sandbox)
+      }
       return held !== null
     } catch (error) {
       const outcome = ticketFailure(error)
       const said = sayTicketFailure(order, outcome, ticketRefusalReason(error), sandbox)
-      if (outcome === 'refused') settleBuy(buy.id, { phase: 'refused', said })
-      else settleBuy(buy.id, { phase: 'unsure', noAnswer: outcome === 'unanswered', said })
+      if (outcome === 'refused') {
+        settleBuy(buy.id, { phase: 'refused', said })
+        followServer(sandbox)
+      } else settleBuy(buy.id, { phase: 'unsure', noAnswer: outcome === 'unanswered', said })
       return outcome !== 'refused'
     }
   } catch {
@@ -216,7 +242,11 @@ async function sendExit(
   if (exitHeld(position, sandbox)) return 'refused'
   return sendHeld('exit', sandbox, [targetOf(position)], async () => {
     const why = await go
-    if (why === null) return send()
+    if (why === null) {
+      const outcome = await send()
+      if (outcome === 'refused') followServer(sandbox)
+      return outcome
+    }
     // One sentence for an Exit all's rows: they share its toast.
     showToast.error(why, 'positions', { id: 'sudarshan-quick-exit' })
     return 'refused'
@@ -244,7 +274,9 @@ export function exitPositions(
   return Promise.all(
     free.map((position) => {
       forgetHalf(sandbox, positionId(position))
-      return sendExit(position, sandbox, go, () => closePositionSend(position, refresh))
+      return sendExit(position, sandbox, go, () =>
+        closePositionSend(position, refresh, expected(sandbox))
+      )
     })
   )
 }
@@ -254,18 +286,27 @@ export function halfOf(position: Pick<Position, 'quantity'>, lot: number | null)
   return lot === null ? 0 : halfQuantity(Number(position.quantity) || 0, lot)
 }
 
+/** How long the read of what is held may take before a half goes without it. */
+export const HELD_READ_MS = 3_000
+
 /**
- * Whether the sandbox still holds at least `quantity` on this position's side: it was closed from
- * another tab, say, or squared off, and a half of it would open a new position the other way. A
- * read that fails does not stop an exit.
+ * Whether the book still holds what the button named, on the same side. The half on the button is
+ * half of that: when part of the position was closed from another tab, or by a stop, since the
+ * row was drawn, the same figure is more than half of what is left, and can be all of it. In the
+ * sandbox it could even open a position the other way. More held than the button named (a buy
+ * filled under the finger) leaves the figure on the button less than half, and it goes. A read
+ * that fails, or takes too long, does not stop an exit: in Live the server never closes more than
+ * is held.
  */
-async function stillThere(position: Position, quantity: number, apiKey: string): Promise<boolean> {
+async function stillThere(position: Position, apiKey: string): Promise<boolean> {
   try {
-    const answer = await tradingApi.getPositions(apiKey)
-    if (answer.status !== 'success' || !Array.isArray(answer.data)) return true
+    const answer = await within(tradingApi.getPositions(apiKey), HELD_READ_MS)
+    if (answer === 'no answer' || answer.status !== 'success' || !Array.isArray(answer.data))
+      return true
     const now = answer.data.find((each) => positionId(each) === positionId(position))
     const held = Number(now?.quantity) || 0
-    return Math.sign(held) === Math.sign(Number(position.quantity)) && Math.abs(held) >= quantity
+    const named = Number(position.quantity)
+    return Math.sign(held) === Math.sign(named) && Math.abs(held) >= Math.abs(named)
   } catch {
     return true
   }
@@ -284,7 +325,7 @@ export function exitHalf(
   const id = positionId(position)
   noteHalf(sandbox, id, { was: Number(position.quantity), quantity })
   return sendExit(position, sandbox, exitMayGo(sandbox), async () => {
-    if (sandbox && !(await stillThere(position, quantity, apiKey))) {
+    if (!(await stillThere(position, apiKey))) {
       showToast.error(HAS_CHANGED, 'positions')
       refresh()
       return 'refused'
@@ -334,12 +375,13 @@ async function closeHalf(
   const { symbol, exchange } = position
   const product = position.product as 'MIS' | 'NRML'
   const order = { symbol, exchange, action, quantity, product }
+  const asked = { ...order, expected_mode: expected(sandbox) }
   const refuse = (reason: unknown): SendOutcome => {
     sayTicketFailure({ ...order, pricetype: 'MARKET' }, 'refused', reason, sandbox)
     return 'refused'
   }
   try {
-    const answer = await within(scalpingApi.closeLeg(order), SEND_TIMEOUT_MS)
+    const answer = await within(scalpingApi.closeLeg(asked), SEND_TIMEOUT_MS)
     if (answer !== 'no answer' && answer?.status === 'success') {
       const { ids, refused } = placedOf(answer)
       if (refused !== null) return refuse(refused)

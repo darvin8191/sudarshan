@@ -9,6 +9,7 @@ import {
   dismissBuy,
   heldUntil,
   holdOf,
+  moveBuy,
   noteBuyBook,
   orderMoment,
   QUIET_MS,
@@ -302,5 +303,89 @@ describe('an order’s own time', () => {
     expect(orderMoment('2026-11-16T10:42:06')).toBe(NOW)
     expect(orderMoment('10:42:06')).toBeNull()
     expect(orderMoment(undefined)).toBeNull()
+  })
+})
+
+describe('review v0.26.0: what the order book proves, and what it only suggests', () => {
+  const noAnswer = () => {
+    const buy = claim() as Buy
+    settleBuy(buy.id, { phase: 'unsure', noAnswer: true, said: null }, NOW + 8_000)
+    return buy
+  }
+
+  it('a filled quantity the book does not state is not known, and 0 is 0', () => {
+    const buy = claim() as Buy
+    settleBuy(buy.id, { phase: 'sent', orderid: 'A2' }, NOW + 90)
+    // Upstox's order book as OpenAlgo maps it: no filled quantity at all.
+    noteBuyBook(false, [row({ order_status: 'cancelled', average_price: 0 } as never)], NOW + 500)
+    expect(live().seen).toMatchObject({ status: 'cancelled', filled: null })
+    // The sandbox's states it.
+    const stated = row({ order_status: 'cancelled', filled_quantity: 0 } as never)
+    noteBuyBook(false, [stated], NOW + 900)
+    expect(live().seen).toMatchObject({ status: 'cancelled', filled: 0 })
+  })
+
+  it('a market order, or a limit at another price, from another device is not this limit buy', () => {
+    noAnswer()
+    const market = row({ orderid: 'DESK7', pricetype: 'MARKET', price: 0 } as never)
+    const other = row({ orderid: 'DESK8', price: 104 })
+    noteBuyBook(false, [market, other], NOW + 8_100)
+    expect(live()).toMatchObject({ phase: 'unsure', orderid: null })
+  })
+
+  it('a limit order is not this market buy', () => {
+    const buy = claim(NOW, { ...CE, kind: 'MARKET', price: null }) as Buy
+    settleBuy(buy.id, { phase: 'unsure', noAnswer: true, said: null }, NOW + 8_000)
+    noteBuyBook(false, [row()], NOW + 8_100)
+    expect(live().phase).toBe('unsure')
+    noteBuyBook(false, [row({ pricetype: 'MARKET', price: 0 } as never)], NOW + 8_200)
+    expect(live()).toMatchObject({ phase: 'sent', orderid: 'A2', alike: true })
+  })
+
+  it('an order of the same kind and price ends the wait, marked as only like it', () => {
+    noAnswer()
+    noteBuyBook(false, [row()], NOW + 8_100)
+    expect(live()).toMatchObject({ phase: 'sent', orderid: 'A2', alike: true })
+    // Read again, it is still only like it.
+    noteBuyBook(false, [row({ order_status: 'open' } as never)], NOW + 9_000)
+    expect(live()).toMatchObject({ alike: true, seen: { status: 'open' } })
+  })
+
+  it('an order named by the answer is this buy, and not marked', () => {
+    const buy = claim() as Buy
+    settleBuy(buy.id, { phase: 'sent', orderid: 'A2' }, NOW + 90)
+    noteBuyBook(false, [row()], NOW + 500)
+    expect(live().alike).toBeFalsy()
+  })
+
+  it('the late answer names the real order, and the one only like it gives way', () => {
+    const buy = noAnswer()
+    noteBuyBook(false, [row({ orderid: 'DESK7' })], NOW + 8_100)
+    expect(live()).toMatchObject({ orderid: 'DESK7', alike: true })
+    settleBuy(buy.id, { phase: 'sent', orderid: 'A2' }, NOW + 20_000)
+    expect(live()).toMatchObject({ phase: 'sent', orderid: 'A2', alike: false, seen: null })
+    // An answer after an order known by its id still changes nothing.
+    settleBuy(buy.id, { phase: 'refused', said: 'late' }, NOW + 21_000)
+    expect(live().phase).toBe('sent')
+  })
+})
+
+describe('review v0.26.0: a buy the server took in the other book', () => {
+  it('is filed there, in the phase it had', () => {
+    const buy = claimBuy(CE, { sandbox: true, now: NOW }) as Buy
+    settleBuy(buy.id, { phase: 'sent', orderid: 'L9' }, NOW + 90)
+    moveBuy(buy.id, false, NOW + 100)
+    expect(buysNow().sandbox).toBeNull()
+    expect(live()).toMatchObject({ id: buy.id, sandbox: false, phase: 'sent', orderid: 'L9' })
+  })
+
+  it('never pushes out a buy that is held there', () => {
+    const held = claim() as Buy
+    settleBuy(held.id, { phase: 'unsure', noAnswer: true, said: null }, NOW + 8_000)
+    const buy = claimBuy(CE, { sandbox: true, now: NOW + 9_000 }) as Buy
+    settleBuy(buy.id, { phase: 'sent', orderid: 'L9' }, NOW + 9_090)
+    moveBuy(buy.id, false, NOW + 9_100)
+    expect(live().id).toBe(held.id)
+    expect(buysNow().sandbox?.id).toBe(buy.id)
   })
 })

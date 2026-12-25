@@ -220,8 +220,10 @@ describe('when a press asks first', () => {
     expect(moved(0)).toEqual(['moved'])
     expect(moved(JUST_MOVED_MS - 1)).toEqual(['moved'])
     expect(moved(JUST_MOVED_MS)).toEqual([])
-    // It changed while the finger was already down: the press is what was there before.
-    expect(moved(-30)).toEqual([])
+    // It changed after the touch and before the page handled it (a slow phone): what the page
+    // then took for the button's is not what the finger saw.
+    expect(moved(-30)).toEqual(['moved'])
+    expect(moved(-450)).toEqual(['moved'])
   })
 
   it('asks for longer after something over the button has closed', () => {
