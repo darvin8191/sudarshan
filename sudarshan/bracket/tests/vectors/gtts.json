@@ -1,0 +1,452 @@
+[
+ {
+  "what": "scheduled",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "SCHEDULED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [
+   [
+    65,
+    [
+     88.0
+    ],
+    true
+   ]
+  ],
+  "gone": []
+ },
+ {
+  "what": "pending",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "PENDING",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [
+   [
+    65,
+    [
+     88.0
+    ],
+    true
+   ]
+  ],
+  "gone": []
+ },
+ {
+  "what": "open with no order named: it has placed none",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "OPEN",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [
+   [
+    65,
+    [
+     88.0
+    ],
+    true
+   ]
+  ],
+  "gone": []
+ },
+ {
+  "what": "triggered, no order named yet",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "TRIGGERED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": [
+   [
+    "",
+    65
+   ]
+  ]
+ },
+ {
+  "what": "open, its order at the exchange",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "OPEN",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": "261227000005"
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": [
+   [
+    "261227000005",
+    65
+   ]
+  ]
+ },
+ {
+  "what": "completed",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "COMPLETED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": "261227000005"
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "cancelled",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "CANCELLED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "expired",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "EXPIRED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "failed",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "FAILED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "a buy closes nothing here",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "SCHEDULED",
+     "trigger_price": 88.0,
+     "transaction_type": "BUY",
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "its side said by the GTT, not by the rule",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "SCHEDULED",
+     "trigger_price": 88.0,
+     "transaction_type": null,
+     "order_id": null
+    }
+   ],
+   "transaction_type": "SELL"
+  },
+  "waiting": [
+   [
+    65,
+    [
+     88.0
+    ],
+    true
+   ]
+  ],
+  "gone": []
+ },
+ {
+  "what": "a stop and a target behind an entry that has not gone",
+  "row": {
+   "transaction_type": "BUY",
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "SCHEDULED",
+     "trigger_price": 100.0,
+     "order_id": null
+    },
+    {
+     "strategy": "STOPLOSS",
+     "status": "INACTIVE",
+     "trigger_price": 88.0,
+     "order_id": null
+    },
+    {
+     "strategy": "TARGET",
+     "status": "INACTIVE",
+     "trigger_price": 140.0,
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "a stop and a target behind an entry that filled",
+  "row": {
+   "transaction_type": "BUY",
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "COMPLETED",
+     "trigger_price": 100.0,
+     "order_id": "261001000001"
+    },
+    {
+     "strategy": "STOPLOSS",
+     "status": "SCHEDULED",
+     "trigger_price": 88.0,
+     "order_id": null
+    },
+    {
+     "strategy": "TARGET",
+     "status": "SCHEDULED",
+     "trigger_price": 140.0,
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [
+   [
+    65,
+    [
+     88.0,
+     140.0
+    ],
+    true
+   ]
+  ],
+  "gone": []
+ },
+ {
+  "what": "the stop has gone and the target still waits: not whole",
+  "row": {
+   "transaction_type": "BUY",
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "COMPLETED",
+     "trigger_price": 100.0,
+     "order_id": "261001000001"
+    },
+    {
+     "strategy": "STOPLOSS",
+     "status": "OPEN",
+     "trigger_price": 88.0,
+     "order_id": "261227000005"
+    },
+    {
+     "strategy": "TARGET",
+     "status": "SCHEDULED",
+     "trigger_price": 140.0,
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [
+   [
+    65,
+    [
+     140.0
+    ],
+    false
+   ]
+  ],
+  "gone": [
+   [
+    "261227000005",
+    65
+   ]
+  ]
+ },
+ {
+  "what": "both ended",
+  "row": {
+   "transaction_type": "BUY",
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "COMPLETED",
+     "trigger_price": 100.0,
+     "order_id": "261001000001"
+    },
+    {
+     "strategy": "STOPLOSS",
+     "status": "COMPLETED",
+     "trigger_price": 88.0,
+     "order_id": "261227000005"
+    },
+    {
+     "strategy": "TARGET",
+     "status": "CANCELLED",
+     "trigger_price": 140.0,
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "a stop and a target behind an entry that was cancelled",
+  "row": {
+   "transaction_type": "BUY",
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "CANCELLED",
+     "trigger_price": 100.0,
+     "order_id": null
+    },
+    {
+     "strategy": "STOPLOSS",
+     "status": "INACTIVE",
+     "trigger_price": 88.0,
+     "order_id": null
+    },
+    {
+     "strategy": "TARGET",
+     "status": "INACTIVE",
+     "trigger_price": 140.0,
+     "order_id": null
+    }
+   ]
+  },
+  "waiting": [],
+  "gone": []
+ },
+ {
+  "what": "a word nobody knows is not guessed at",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "PARKED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ]
+  },
+  "unread": true
+ },
+ {
+  "what": "no rules",
+  "row": {
+   "rules": []
+  },
+  "unread": true
+ },
+ {
+  "what": "no side anywhere",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "SCHEDULED",
+     "trigger_price": 88.0,
+     "transaction_type": null,
+     "order_id": null
+    }
+   ]
+  },
+  "unread": true
+ },
+ {
+  "what": "no quantity",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "SCHEDULED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ],
+   "quantity": null
+  },
+  "unread": true
+ },
+ {
+  "what": "no contract named",
+  "row": {
+   "rules": [
+    {
+     "strategy": "ENTRY",
+     "status": "SCHEDULED",
+     "trigger_price": 88.0,
+     "transaction_type": "SELL",
+     "order_id": null
+    }
+   ],
+   "instrument_token": null
+  },
+  "unread": true
+ }
+]

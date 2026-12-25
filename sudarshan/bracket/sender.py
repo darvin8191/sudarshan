@@ -23,10 +23,12 @@ Two things are added to ``exit_once``'s reading of the books, both under its cla
 * the owner's **own** stop or target resting on the closing side is cancelled first, through the
   app's own cancel, and the books are read once more: the exit goes when they show it gone, is
   sized on what is held then (so one that filled while it was being cancelled is not sold a
-  second time), and is not sent while it still rests (L15 to L18, ``own_orders.py``). Nothing of
-  his is cancelled for an exit that is known not to go now (L21): every reason to send nothing
-  that can be known beforehand is asked before the first cancel, under the same claim, so no
-  hold can be noted between the question and the cancel;
+  second time), and is not sent while it still rests (L15 to L18, ``own_orders.py``). So is a GTT
+  of his that waits at Upstox (L19, ``own_gtts.py``), and before them: while it still waits the
+  exit does not go, so his resting stop stays. Nothing of his is cancelled for an exit that is
+  known not to go now (L21): every reason to send nothing that can be known beforehand is asked
+  before the first cancel, under the same claim, so no hold can be noted between the question and
+  the cancel;
 * a closing order that is not his to cancel (a strategy's, a GTT's leg) and is already the exit
   (a stop that triggered or whose trigger the price has reached, a limit the price has reached)
   counts as working for what it covers: nothing is sent beside it, and when it covers less than
@@ -45,7 +47,7 @@ from typing import Any
 
 from sudarshan.books import exit_guard, surface_exits
 from sudarshan.bracket import contract as c
-from sudarshan.bracket import flag, own_orders, words
+from sudarshan.bracket import flag, own_gtts, own_orders, words
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -55,6 +57,7 @@ STRATEGY = "Server watch"
 #: How far ahead the next trading day is looked for.
 LOOK_AHEAD_DAYS = 15
 STOP_KINDS = frozenset({"SL", "SL-M"})
+GTT = "GTT"  # the kind of a GTT among working orders (``left_words``, ``exit_guard.WorkingOrder``)
 #: The sandbox's words for an order still open.
 SANDBOX_OPEN = ("open", "trigger pending", "trigger_pending")
 
@@ -186,12 +189,12 @@ def _waits_for_trigger(status: Any) -> bool:
     return str(status or "").strip().upper().replace("_", " ") == "TRIGGER PENDING"
 
 
-def named(orders: list[tuple[str, str, int, float]]) -> str:
+def named(orders: list[tuple]) -> str:
     """The same orders named and no more: "Your SELL stop for 65 (trigger ₹88.00)"."""
     return left_words(orders).rsplit(" ", 3)[0] if orders else ""
 
 
-def _as_words(orders: list[Any]) -> list[tuple[str, str, int, float]]:
+def _as_words(orders: list[Any]) -> list[tuple]:
     """Working orders (``exit_guard.WorkingOrder``) as ``left_words`` takes them."""
     return [
         (o.kind, o.side, o.quantity, o.trigger if o.kind in STOP_KINDS else o.price) for o in orders
@@ -211,14 +214,21 @@ def _filled_by(orders: list[dict], ids: list[str]) -> int | None:
     return total if ids else None
 
 
-def left_words(orders: list[tuple[str, str, int, float]]) -> str:
+def _gtt_words(gtts: list[own_gtts.Gtt]) -> list[tuple]:
+    """GTTs as ``left_words`` takes them."""
+    return [(GTT, each.side, each.quantity, each.triggers) for each in gtts]
+
+
+def left_words(orders: list[tuple]) -> str:
     """The owner's working closing orders in words: "Your SELL stop for 65 (trigger ₹88.00) is
-    still working." Empty when there is none."""
+    still working." Empty when there is none. A GTT's place is the prices it waits for."""
     said = []
     for kind, side, quantity, at in orders:
         stop = kind in STOP_KINDS
-        name = "stop" if stop else "order"
-        where = f"{'trigger' if stop else 'at'} {words.money(at)}"
+        name = GTT if kind == GTT else "stop" if stop else "order"
+        where = f"{'trigger' if stop else 'at'} {words.money(at)}" if kind != GTT else (
+            f"trigger{'s' if len(at) > 1 else ''} {' and '.join(map(words.money, at))}"
+        )  # fmt: skip
         said.append(f"your {side} {name} for {words.quantity(quantity)} ({where})")
     if not said:
         return ""
@@ -405,6 +415,7 @@ def _look_sandbox(asked: list[dict], now_ms: int) -> dict[str, Any]:
         held = int(row.quantity) if row is not None else 0
         side = ask.get("side") or (c.LONG if held >= 0 else c.SHORT)
         orders = _sandbox_orders(user_id, exchange, symbol, product, c.closing_side(side))
+        gtts = own_gtts.sandbox(user_id, exchange, symbol, product, c.closing_side(side))
         facts = {
             "held": held,
             "average": float(row.average_price) if row is not None and held else None,
@@ -419,7 +430,7 @@ def _look_sandbox(asked: list[dict], now_ms: int) -> dict[str, Any]:
                 (o.price_type, o.action, int(o.pending_quantity or o.quantity),
                  float((o.trigger_price if o.price_type in STOP_KINDS else o.price) or 0))
                 for o in orders if o.price_type != "MARKET"
-            ]),
+            ] + _gtt_words(list(gtts.waiting))),
             "exit_filled": _sandbox_filled(user_id, ask.get("exit_orders") or []),
         }  # fmt: skip
         out.append({**facts, **contract} if contract is not None else None)
@@ -484,6 +495,7 @@ class _Seen:
         contract = str((rows[0].get("instrument_token") if rows else None)
                        or upstox.get_token(symbol, exchange) or "")  # fmt: skip
         self.rows = [row for row in orders if str(row.get("instrument_token") or "") == contract]
+        self.ids = {str(row.get("order_id") or "").strip() for row in self.rows}
         self.waiting = {
             str(row.get("order_id") or "").strip() for row in orders
             if _waits_for_trigger(row.get("status"))
@@ -509,10 +521,43 @@ def _cancel_live(owner: Any, order_id: str) -> bool:
     return bool(ok)
 
 
+def _cancel_gtt_live(owner: Any, number: str) -> bool:
+    """The app's own cancel for one GTT, as ``_cancel_live``."""
+    from services.cancel_gtt_order_service import cancel_gtt_order_with_auth
+
+    original = {"trigger_id": number, "apikey": owner.api_key, "strategy": STRATEGY}
+    try:
+        ok, _response, _status = cancel_gtt_order_with_auth(
+            number, owner.token, str(owner.broker), original, force_live=True
+        )
+    except Exception:  # it broke on its way: it may have gone, and the GTT book says
+        logger.exception("The owner's own GTT could not be cancelled before a server watch exit")
+        return False
+    return bool(ok)
+
+
+class _GttsCancelled:
+    """The owner's own GTTs asked to be cancelled for one exit, and what became of them by the GTT
+    book read after it: ``taken`` (gone), ``still`` (they wait on, or nobody can say otherwise) and
+    ``asked`` (every cancel of one that waits on was taken)."""
+
+    def __init__(self, book: str, mine: list[own_gtts.Gtt], cancel: Any, read: Any) -> None:
+        answered = {
+            gtt.id: own_orders.may_cancel(book, gtt.id) and cancel(gtt.id) for gtt in mine
+        }
+        self.seen = read()
+        waits = {gtt.id for gtt in self.seen.waiting}
+        went = {number for number, _order, _quantity in self.seen.gone}
+        unread = self.seen.unread
+        self.still = [g for g in mine if (not answered[g.id] if unread else g.id in waits)]
+        self.taken = [g for g in mine if g not in self.still and g.id not in went]
+        self.asked = all(answered[gtt.id] for gtt in self.still)
+
+
 def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any:
     """``exit_once``'s reader: Upstox's books for one close, as ``surface_exits.upstox_book`` reads
-    them (a test holds the two together), after the owner's own resting closing orders were
-    cancelled and the books read once more (the module's text). ``seen`` is told what was
+    them (a test holds the two together), after the owner's own GTTs and resting closing orders
+    were cancelled and the books read once more (the module's text). ``seen`` is told what was
     cancelled, what still rests (then nothing may be sent) and what is held."""
     from broker.upstox.api import order_api as upstox
 
@@ -520,6 +565,11 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
     token = owner.token
 
     def read(exchange: Any, symbol: Any, product: Any, side: Any) -> Any:
+        def gtt_book() -> own_gtts.Seen:
+            contract = str(upstox.get_token(symbol, exchange) or "")
+            return own_gtts.live(token, contract, upstox.map_product_type(product), str(side))
+
+        gtts = gtt_book()  # before the books, which then hold the order of one that goes meanwhile
         now = _Seen(upstox, token, exchange, symbol, product, side)
         if now.failed is not None:
             return now.failed
@@ -532,22 +582,36 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
             return exit_guard.EXITS.hold_verdict(c.LIVE, position, now.statuses) or ""
 
         earlier = earlier_exit()
-        his = set()
-        if left and now.resting and not now.market and not earlier:
-            resting = {order.order_id for order in now.resting}
-            his = own_orders.live_his(
-                upstox, token, str(exchange),
-                [row for row in now.rows if str(row.get("order_id") or "").strip() in resting],
-                str(product), str(side), left,
-            )  # fmt: skip
-        if his and _is_closed_by(now, his, price, left):
-            his = set()  # L21: that order is the exit; his own stays, and is named beside it
-        if his:
-            # L21, asked again after the read of who placed each order, which can take seconds.
+        going = own_gtts.fired_just_now(gtts, now.ids)
+        his: set[str] = set()
+        mine: list[own_gtts.Gtt] = []
+        if left and not now.market and not going and not earlier:
+            if now.resting:
+                resting = {order.order_id for order in now.resting}
+                his = own_orders.live_his(
+                    upstox, token, str(exchange),
+                    [row for row in now.rows if str(row.get("order_id") or "").strip() in resting],
+                    str(product), str(side), left,
+                )  # fmt: skip
+            mine = own_gtts.his(gtts, left)
+        if (his or mine) and _is_closed_by(now, his, price, left):
+            his, mine = set(), []  # L21: that order is the exit; his own stay, and are named
+        if his or mine:
+            # L21, asked again after the read of who placed each of them, which can take seconds.
             earlier = earlier_exit()
             if earlier:
-                his = set()
-        if his:
+                his, mine = set(), []
+        waits: list[own_gtts.Gtt] = []  # his GTTs that could not be cancelled
+        if his or mine:
+            asked = _GttsCancelled(
+                c.LIVE, mine, lambda number: _cancel_gtt_live(owner, number), gtt_book
+            ) if mine else None  # fmt: skip
+            went = 0
+            if asked is not None:
+                gtts, waits = asked.seen, asked.still
+                went = own_gtts.fired_just_now(gtts, now.ids)
+                if waits or went:
+                    his = set()  # L19, L21: the exit does not go now, so his resting stop stays
             before = [order for order in now.resting if order.order_id in his]
             answered = {
                 order.order_id: own_orders.may_cancel(c.LIVE, order.order_id)
@@ -559,22 +623,26 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
             upstox._POSITION_BOOK.invalidate(token)
             now = _Seen(upstox, token, exchange, symbol, product, side)
             taken = [order for order in before if answered[order.order_id]]
+            ended = _gtt_words(asked.taken) if asked is not None else []
             if now.failed is not None:
-                seen["cancelled"] = named(_as_words(taken))
+                seen["cancelled"] = named(ended + _as_words(taken))
                 return now.failed
+            going = went or own_gtts.fired_just_now(gtts, now.ids)
             still = [order for order in now.resting if order.order_id in his]
             rests = {order.order_id for order in still}
             after = surface_exits.closable(side, now.held)
             # Gone after a cancel Upstox took: cancelled. Gone after one with no answer or a
             # refusal: cancelled if all is still held, else it filled (and is not named).
-            seen["cancelled"] = named(_as_words([
+            seen["cancelled"] = named(ended + _as_words([
                 order for order in (before if after == left else taken)
                 if order.order_id not in rests
             ]))  # fmt: skip
             left = after
-            if still and left:
-                seen["rests"] = named(_as_words(still))
-                seen["asked"] = all(answered.get(order.order_id) for order in still)
+            if (still or waits) and left:
+                seen["rests"] = named(_gtt_words(waits) + _as_words(still))
+                seen["asked"] = all(answered.get(order.order_id) for order in still) and (
+                    asked is None or asked.asked
+                )
         seen["held"] = now.held
         seen["elsewhere"] = _elsewhere(upstox, exchange, now.by_product, now.letter, ask["side"])
         theirs = [
@@ -583,12 +651,18 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
             and is_the_exit(order.kind, order.side, order.trigger, order.price,
                             order.order_id in now.waiting, price)
         ]  # fmt: skip
-        seen["resting"] = left_words(_as_words(
-            [o for o in now.resting if o not in theirs and o.order_id not in his]
-        ))  # fmt: skip
+        others = _as_words([o for o in now.resting if o not in theirs and o.order_id not in his])
+        seen["resting"] = left_words(others)
+        # What stays behind the exit, for the message that it went: a GTT that is not his to cancel
+        # too (L20). It is no order at the exchange, so it is never why Upstox refused one.
+        seen["stays"] = left_words(others + _gtt_words(list(gtts.waiting)))
+        seen["gtts_unread"] = gtts.unread
         working, held = list(now.market), now.held
+        if going and left:  # a GTT's order is on its way and no book shows it yet: nothing beside it
+            working.append(exit_guard.WorkingOrder(str(side), going, GTT))
         if seen.get("rests"):
             working += [order for order in now.resting if order.order_id in his]
+            working += [exit_guard.WorkingOrder(g.side, g.quantity, GTT) for g in waits]
         elif theirs and not now.market:
             # L7: an order nobody here may cancel is already closing the position. Nothing goes
             # beside it for what it covers; what it does not cover is still the server's to close.
@@ -682,7 +756,9 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
         logger.info(f"Server watch: exit sent for {symbol} ({side} {sent['quantity']})")
         return _answer(c.SENT, quantity=sent["quantity"], held=abs(seen.get("held") or 0),
                        orders=len(ids), order_ids=c.order_ids(list(ids)),
-                       resting=seen.get("resting") or "", logged_in=True, **cancelled)  # fmt: skip
+                       resting=seen.get("stays") or "",
+                       gtts_unread=bool(seen.get("gtts_unread")),
+                       logged_in=True, **cancelled)  # fmt: skip
     if surface_exits.held(response, status):
         why = str(response.get("why") or "")
         outcome = _HELD_OUTCOMES.get(why, c.BUSY)
@@ -729,14 +805,40 @@ def _his_in_sandbox(orders: list[Any], held: int) -> list[Any]:
     ]  # fmt: skip
 
 
+def _cancel_gtts_in_sandbox(
+    owner: Owner, seen: own_gtts.Seen, held: int, read: Any
+) -> _GttsCancelled | None:
+    """Cancel the owner's own GTTs in the sandbox before its exit, as in Live; None when he has
+    none there."""
+    from database.sandbox_db import db_session
+    from services.sandbox_service import sandbox_cancel_gtt_order
+
+    mine = own_gtts.his(seen, held)
+    if not mine:
+        return None
+
+    def cancel(number: str) -> bool:
+        try:
+            return bool(sandbox_cancel_gtt_order(number, owner.api_key)[0])
+        except Exception:
+            logger.exception("A sandbox GTT could not be cancelled before a server watch exit")
+            return False
+
+    def again() -> own_gtts.Seen:
+        db_session.expire_all()  # the rows as the tables hold them now, not as the first read saw
+        return read()
+
+    return _GttsCancelled(c.SANDBOX, mine, cancel, again)
+
+
 def _cancel_his_in_sandbox(
     owner: Owner, user_id: str, ask: dict, side: str, held: int
-) -> tuple[str, str, bool]:
+) -> tuple[list[tuple], list[tuple], bool]:
     """Cancel the owner's own resting closing orders in the sandbox before its exit, as in Live
     (``own_orders``): placed on one of the app's screens, no leg of a GTT, for no more than is
-    held. Returns what is gone and what still rests, in words, and whether every cancel of one
-    that still rests was taken. The sandbox's own cancel is called with the pipe decided: the
-    app's mode is not read (M2)."""
+    held. Returns what is gone and what still rests, as ``left_words`` takes them, and whether
+    every cancel of one that still rests was taken. The sandbox's own cancel is called with the
+    pipe decided: the app's mode is not read (M2)."""
     from database.sandbox_db import db_session
     from services.sandbox_service import sandbox_cancel_order
 
@@ -750,7 +852,7 @@ def _cancel_his_in_sandbox(
 
     his = _his_in_sandbox(resting(), held)
     if not his:
-        return "", "", True
+        return [], [], True
     before = {order.orderid: _sandbox_words([order], side) for order in his}
     answered = {}
     for order_id in before:
@@ -771,7 +873,7 @@ def _cancel_his_in_sandbox(
     gone = [words_ for order_id, each in before.items()
             if order_id not in still and answered[order_id] for words_ in each]  # fmt: skip
     rests = [words_ for order_id in still for words_ in before[order_id]]
-    return named(gone), named(rests), all(answered[order_id] for order_id in still)
+    return gone, rests, all(answered[order_id] for order_id in still)
 
 
 def _nothing_to_close(rows: list[Any], ask: dict, side: str, held: int) -> dict[str, Any] | None:
@@ -812,8 +914,25 @@ def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
         theirs = _own_exit_in_sandbox(user_id, ask, side, price, abs(held))
         if theirs:
             return _answer(c.OWN_ORDER, message=theirs, cancelled="")
+
+        def gtt_rows() -> own_gtts.Seen:
+            return own_gtts.sandbox(user_id, exchange, symbol, product, side)
+
+        gtts = gtt_rows()
+        if gtts.gone:  # a GTT's order is being placed this moment: it is the exit
+            return _answer(c.BUSY, message=words.GTT_GOING, cancelled="")
+        dropped = _cancel_gtts_in_sandbox(owner, gtts, abs(held), gtt_rows)
+        if dropped is not None and (dropped.still or dropped.seen.gone):
+            # L19, L21: the exit does not go now, so his resting stop stays.
+            cancelled = {"cancelled": named(_gtt_words(dropped.taken))}
+            if not dropped.still:
+                return _answer(c.BUSY, message=words.GTT_GOING, **cancelled)
+            return _answer(c.OWN_RESTS, message=named(_gtt_words(dropped.still)),
+                           asked=dropped.asked, held=held, **cancelled)  # fmt: skip
         gone, rests, asked = _cancel_his_in_sandbox(owner, user_id, ask, side, abs(held))
-        cancelled = {"cancelled": gone}
+        if dropped is not None:
+            gone = _gtt_words(dropped.taken) + gone
+        cancelled = {"cancelled": named(gone)}
         if gone or rests:
             # The books once more: his order may have filled while it was being cancelled.
             rows = _sandbox_rows(user_id, exchange, symbol)
@@ -822,7 +941,8 @@ def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
             if nothing is not None:
                 return {**nothing, **cancelled}
             if rests:
-                return _answer(c.OWN_RESTS, message=rests, asked=asked, held=held, **cancelled)
+                return _answer(c.OWN_RESTS, message=named(rests), asked=asked, held=held,
+                               **cancelled)  # fmt: skip
         own = _own_exit_in_sandbox(user_id, ask, side, price)
         if own:
             return _answer(c.OWN_ORDER, message=own, **cancelled)
@@ -844,7 +964,8 @@ def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
     response = response if isinstance(response, dict) else {}
     if ok and response.get("orderid"):
         return _answer(c.SENT, quantity=abs(held), held=abs(held), orders=1,
-                       order_ids=c.order_ids([str(response["orderid"])]), **cancelled)  # fmt: skip
+                       order_ids=c.order_ids([str(response["orderid"])]),
+                       gtts_unread=gtts.unread, **cancelled)  # fmt: skip
     if ok:  # the sandbox found the position already closed
         return _answer(c.FLAT, held=0, **cancelled)
     if isinstance(status, int) and 400 <= status < 500:

@@ -17,7 +17,7 @@ from services import place_order_service
 from sudarshan.books.tests import books_upstox_world as upstox_world
 from sudarshan.books.tests.books_upstox_world import Broker, FakeResponse
 from sudarshan.bracket import contract as c
-from sudarshan.bracket import flag, sender
+from sudarshan.bracket import flag, own_gtts, sender
 
 CE = "NIFTY27OCT2625900CE"
 ASK = {"book": c.LIVE, "exchange": "NFO", "symbol": CE, "product": "MIS", "side": c.LONG}
@@ -39,6 +39,9 @@ class Upstox(Broker):
         #: "half" (half of it filled first, the rest is cancelled), or a callable for a test.
         self.on_cancel: dict[str, object] = {}
         self.gtts: list[dict] | None = []  # None: the GTT book does not answer
+        self.gtt_reads = 0
+        self.gtt_cancels: list[str] = []
+        self.on_gtt_read: list = []  # each is run, once, as the GTT book is read, first first
 
     def rests(self, side, qty, kind, trigger=0.0, price=0.0, triggered=False, by=None):
         """A resting order. ``by``: "app" (the owner, on one of the app's screens),
@@ -65,6 +68,66 @@ class Upstox(Broker):
                 {"status": "success", "orderid": order_id},
             )  # fmt: skip
         return order_id
+
+    def waits(self, side="SELL", qty=65, *triggers, by="upstox_app", product="I", **more):
+        """A GTT of the contract waiting for its price; two ``triggers`` are a stop and a target
+        behind an entry that has filled. ``by`` as in ``rests``, "protect" for Protect. Returns
+        its id."""
+        number = f"GTT-{len(self.gtts) + 1:04d}"
+        rule = {"trigger_type": "BELOW", "status": "SCHEDULED", "transaction_type": side,
+                "order_id": None}  # fmt: skip
+        rules = [{**rule, "strategy": "ENTRY", "trigger_price": (triggers or (88.0,))[0]}]
+        if len(triggers) == 2:
+            entry = {**rule, "strategy": "ENTRY", "status": "COMPLETED", "trigger_price": 100.0,
+                     "transaction_type": "BUY" if side == "SELL" else "SELL",
+                     "order_id": "261001000001"}  # fmt: skip
+            pair = zip(("STOPLOSS", "TARGET"), triggers, strict=True)
+            rules = [entry] + [{**rule, "strategy": name, "trigger_price": at} for name, at in pair]
+        self.gtts.append({
+            "gtt_order_id": number, "type": "MULTIPLE" if len(triggers) == 2 else "SINGLE",
+            "instrument_token": "NSE_FO|1001", "quantity": qty, "product": product,
+            "trading_symbol": CE, "exchange": "NSE_FO", "rules": rules, **more,
+        })  # fmt: skip
+        if by in ("app", "protect", "strategy"):
+            from database import apilog_db
+
+            name = {"app": "Positions", "protect": "Protect", "strategy": "My strategy"}[by]
+            apilog_db.async_log_order(
+                "placegttorder", {"strategy": name, "symbol": CE, "exchange": "NFO"},
+                {"status": "success", "trigger_id": number},
+            )  # fmt: skip
+        return number
+
+    def gtt_goes(self, number, order_id=None, status="TRIGGERED"):
+        """The GTT's price has come: its rules say so, and name the order it placed, if any."""
+        rules = next(g for g in self.gtts if g["gtt_order_id"] == number)["rules"]
+        going = next(rule for rule in rules if rule["status"] in ("SCHEDULED", "TRIGGERED"))
+        going.update(status=status, order_id=order_id)
+
+    def request(self, method, url, headers=None, content=None, **kwargs):
+        """Upstox's GTT cancel, as the app sends it."""
+        import json
+
+        assert (method, url.endswith("/v3/order/gtt/cancel")) == ("DELETE", True), url
+        number = json.loads(content)["gtt_order_id"]
+        self.gtt_cancels.append(number)
+        how = self.on_cancel.get(number)
+        if callable(how):
+            how = how(number)
+        if how not in ("refuse", "unheard"):
+            for each in self.gtts:
+                if each["gtt_order_id"] == number:
+                    for rule in each["rules"]:
+                        rule["status"] = (
+                            "CANCELLED" if rule["status"] == "SCHEDULED" else rule["status"]
+                        )
+        if how in ("lost", "unheard"):
+            import httpx
+
+            raise httpx.ReadTimeout("The read operation timed out")
+        if how == "refuse":
+            return FakeResponse(400, {"status": "error", "errors": [{"message": "no"}]})
+        return FakeResponse(200, {"status": "success", "data": {"gtt_order_ids": [number]}})
 
     def cancel(self, order_id):
         with self.lock:
@@ -108,6 +171,9 @@ class Upstox(Broker):
 
     def get(self, url, headers=None, **kwargs):
         if url.endswith("/v3/order/gtt"):
+            self.gtt_reads += 1
+            if self.on_gtt_read:
+                self.on_gtt_read.pop(0)()
             if self.gtts is None:
                 return FakeResponse(503, {"status": "error", "errors": [{"message": "down"}]})
             return FakeResponse(200, {"status": "success", "data": self.gtts})
@@ -152,6 +218,9 @@ def account(monkeypatch):
         apilog_db.db_session.commit()
         monkeypatch.setattr("utils.httpx_client.get_httpx_client", lambda *a, **k: broker)
         monkeypatch.setattr("broker.upstox.api.rate_limiter.apply_rate_limit", lambda *_: None)
+        monkeypatch.setattr("broker.upstox.api.gtt_api.get_httpx_client", lambda *a, **k: broker)
+        monkeypatch.setattr("broker.upstox.api.gtt_api.apply_rate_limit", lambda *_: None)
+        monkeypatch.setattr(own_gtts, "FIRED", own_gtts._Fired())
         monkeypatch.setattr(cancel_order_service, "get_analyze_mode", lambda: False)
         monkeypatch.setattr(leftover_cancel, "CLAIMS", leftover_cancel.Claims())
         monkeypatch.setattr(place_order_service, "get_analyze_mode", lambda: False)
