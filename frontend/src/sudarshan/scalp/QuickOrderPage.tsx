@@ -54,7 +54,7 @@ import { type ExitWhat, HeldList } from './HeldList'
 import { dayTotal, isOpenRow, type Listed, listRows, optionRows, waitingBuys } from './held'
 import { Ladder, type LadderRow } from './Ladder'
 import { exitHalf, exitPosition, exitPositions, halfOf, sendBuy } from './orders'
-import { useChangedAt, useFrozen, usePressLock } from './press'
+import { useChangedAt, useFrozen, usePressLock, useTouchedElsewhere } from './press'
 import {
   type AskWhy,
   askReasons,
@@ -157,6 +157,8 @@ function Screen({ settings }: { settings: QuickSettings }) {
   const buys = useBuys()
   const marks = useSentMarks()
   const press = usePressLock()
+  const screen = useRef<HTMLDivElement>(null)
+  const elsewhere = useTouchedElsewhere(screen)
   const { overlay, open, close } = useBookOverlay()
   const header = useHeaderHeight()
 
@@ -295,6 +297,15 @@ function Screen({ settings }: { settings: QuickSettings }) {
   }, [buys.pressedAt])
   const hold = holdOf(buys, sandbox, Date.now())
   const last: Buy | null = sandbox ? buys.sandbox : buys.live
+  const news = last && buyNews(last, now)
+  const oldest = [legs.ce?.price, legs.pe?.price].find((price) => price && priceWarning(price))
+  const warning = oldest ? priceWarning(oldest) : null
+  // What a finger was meant for can go from under it: a question, a sheet or the app's menu closes
+  // on its first tap, and what stands over the rows, the header and the bar, grows and shrinks.
+  const uncovered = useChangedAt(overlay === null ? 'bare' : 'covered')
+  const closedAt = () => Math.max(uncovered.at() ?? 0, elsewhere())
+  const follows = picks.ce === null && picks.pe === null
+  const resized = useChangedAt([header, news?.title, shut?.why, warning, follows].join('|'))
 
   // Not known to have been placed: the order book is read at once and every few seconds.
   const look = books.cover.orders.refresh
@@ -336,6 +347,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
       earlier: unproven(buysNow(), sandbox, at) !== null,
       price: target.price,
       changedAt: changed[side].at(),
+      closedAt: closedAt(),
       pressedAt,
     })
     if (why.length === 0) return send(target)
@@ -381,13 +393,12 @@ function Screen({ settings }: { settings: QuickSettings }) {
   useEffect(() => {
     listed.current = { sandbox, rows: list }
   })
-  // The list stands still under a finger too, and an exit pressed just after it moved asks first.
+  // The list stands still under a finger too.
   const order = useFrozen(
     list.map((each) => each.id),
     press.down,
     mode
   )
-  const moved = useChangedAt(order.join(' '))
   const priced = useFramePrices({ items: rows, bookAt: books.positions.at, marketOpen: isOpen })
   const feed = useBookFeed(
     priced.rows.map((row) => ({
@@ -413,6 +424,10 @@ function Screen({ settings }: { settings: QuickSettings }) {
   }))
   const byId = new Map(heldRows.map((each) => [positionId(each.row.item), each]))
   const shownRows = order.flatMap((id) => byId.get(id) ?? [])
+  // An exit pressed just after a row came, went, or took a line more or less asks first.
+  const moved = useChangedAt(
+    shownRows.map(({ row, mark }) => `${positionId(row.item)}:${mark?.state ?? ''}`).join(' ')
+  )
   const openRows = shownRows.filter(({ row }) => isOpenRow(row.item))
   const freeRows = openRows.filter(({ mark }) => !isHeld(mark))
   const others = books.positions.rows.filter(isOpenRow).length - openRows.length
@@ -443,7 +458,8 @@ function Screen({ settings }: { settings: QuickSettings }) {
       asks,
       earlier,
       price: rowPrice(each),
-      changedAt: moved.at(),
+      changedAt: Math.max(moved.at() ?? 0, resized.at() ?? 0),
+      closedAt: closedAt(),
       pressedAt,
     })
     if (why.length === 0) return exitNow(position, what, ofLot)
@@ -459,7 +475,12 @@ function Screen({ settings }: { settings: QuickSettings }) {
     const said = exitWarning(mark)
     return [...(said ? [said] : []), ...askWarnings(why, { earlier: null, price, contract })]
   }
-  const exiting = askedExit && overlay?.act === 'exit' ? byId.get(askedExit.id) : undefined
+  /** The exit asked about, as the books have it now, and still while a finger is on its answer. */
+  const exiting = useFrozen(
+    askedExit && overlay?.act === 'exit' ? byId.get(askedExit.id) : undefined,
+    press.down,
+    `${overlay?.act}:${askedExit?.id}`
+  )
   const exitQuantity = exiting
     ? askedExit?.what === 'half'
       ? halfOf(exiting.row.item, askedExit.lot)
@@ -480,7 +501,6 @@ function Screen({ settings }: { settings: QuickSettings }) {
     for (const side of ['ce', 'pe'] as const) changed[side].mine(atmRow?.[side]?.symbol ?? null)
     setPicks(FOLLOW)
   }
-  const oldest = [legs.ce?.price, legs.pe?.price].find((price) => price && priceWarning(price))
   const next = useCallback(
     (from: Block) => {
       if (from.next?.to === 'risk') navigate('/risk')
@@ -494,6 +514,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
 
   return (
     <div
+      ref={screen}
       data-quick-order={settings.reach}
       onPointerDownCapture={(event) => {
         press.onPointerDownCapture(event)
@@ -605,9 +626,9 @@ function Screen({ settings }: { settings: QuickSettings }) {
             cap={cap}
             kind={kind}
             step={settings.step}
-            news={last && buyNews(last, now)}
+            news={news}
             block={shut}
-            warning={oldest ? priceWarning(oldest) : null}
+            warning={warning}
             hold={hold}
             press={press}
             onLots={(to) => setWanted(clampLots(to, cap))}

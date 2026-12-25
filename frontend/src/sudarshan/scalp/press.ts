@@ -14,7 +14,7 @@
  * end was never told (a tab put away mid-press) lets go by itself. Two thumbs are two fingers: the
  * screen stands until both have gone, and each button keeps what its own finger landed on.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 /** How long after a finger lifts the screen still stands: the tap it made arrives within this. */
 export const RELEASE_MS = 80
@@ -138,6 +138,23 @@ export function usePressLock(): PressLock {
   }, [])
 
   return { down, onPointerDownCapture, land, take }
+}
+
+/**
+ * When a finger last came down on something that is not the screen itself: a question or a sheet
+ * over it, the app's menu, a message. Those close on the first tap, and a second one lands on what
+ * lay beneath. 0 when none has.
+ */
+export function useTouchedElsewhere(screen: RefObject<HTMLElement | null>): () => number {
+  const at = useRef(0)
+  useEffect(() => {
+    const down = (event: Event) => {
+      if (!screen.current?.contains(event.target as Node | null)) at.current = Date.now()
+    }
+    window.addEventListener('pointerdown', down, true)
+    return () => window.removeEventListener('pointerdown', down, true)
+  }, [screen])
+  return useCallback(() => at.current, [])
 }
 
 /**

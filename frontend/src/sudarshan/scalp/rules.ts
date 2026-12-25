@@ -171,6 +171,12 @@ export function mayBuy(state: PriceState): boolean {
 
 /** What a finger lands on is asked about first when it changed by itself less than this long before. */
 export const JUST_MOVED_MS = 400
+/**
+ * The same after something over the screen has closed (a question, a sheet, the app's menu): a
+ * second tap meant for it lands on whatever lay beneath, an Exit or a Buy, and an impatient one
+ * comes later than a double tap's.
+ */
+export const JUST_CLOSED_MS = 1_000
 
 /** Why a press asks before it sends, whatever the switch says. `closed` is an exit's: a buy is not offered then. */
 export type AskWhy = 'switch' | 'earlier' | 'closed' | 'old' | 'hours' | 'moved'
@@ -178,13 +184,14 @@ export type AskWhy = 'switch' | 'earlier' | 'closed' | 'old' | 'hours' | 'moved'
 /**
  * Every reason this press asks first, the most telling first; none when it may send at once.
  * With "Ask before each order" off, a press still asks when an earlier order was never confirmed,
- * when the price is not current, and when the button changed under the finger's way to it.
+ * when the price is not current, and when what is under the finger changed on its way there.
  */
 export function askReasons({
   asks,
   earlier,
   price,
   changedAt,
+  closedAt = null,
   pressedAt,
 }: {
   /** The switch. */
@@ -192,8 +199,10 @@ export function askReasons({
   /** An earlier order of the same kind ended its hold without being confirmed. */
   earlier: boolean
   price?: PriceState
-  /** When what the button names last changed by itself; null when it has not. */
+  /** When what the button names, or its place, last changed by itself; null when it has not. */
   changedAt: number | null
+  /** When something over the button last closed, or was last tapped. */
+  closedAt?: number | null
   pressedAt: number
 }): AskWhy[] {
   const why: AskWhy[] = []
@@ -201,8 +210,9 @@ export function askReasons({
   if (price?.kind === 'closed') why.push('closed')
   if (price?.kind === 'old') why.push('old')
   if (price?.kind === 'hours') why.push('hours')
-  if (changedAt !== null && pressedAt - changedAt >= 0 && pressedAt - changedAt < JUST_MOVED_MS)
-    why.push('moved')
+  const lately = (at: number | null, within: number) =>
+    at !== null && pressedAt - at >= 0 && pressedAt - at < within
+  if (lately(changedAt, JUST_MOVED_MS) || lately(closedAt, JUST_CLOSED_MS)) why.push('moved')
   if (asks) why.push('switch')
   return why
 }

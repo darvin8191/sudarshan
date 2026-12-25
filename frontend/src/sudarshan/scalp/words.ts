@@ -232,7 +232,7 @@ export function askWarnings(
       )
     if (each === 'hours') said.push('The market’s hours could not be read: it may be shut.')
     if (each === 'moved')
-      said.push(`The button changed just before your press: this is ${contract}.`)
+      said.push(`The screen changed just before your press: this is ${contract}.`)
   }
   return said
 }

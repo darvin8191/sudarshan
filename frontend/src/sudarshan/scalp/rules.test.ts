@@ -6,6 +6,7 @@ import {
   clampLots,
   INDICES,
   indexOf,
+  JUST_CLOSED_MS,
   JUST_MOVED_MS,
   kindFor,
   limitFor,
@@ -221,5 +222,12 @@ describe('when a press asks first', () => {
     expect(moved(JUST_MOVED_MS)).toEqual([])
     // It changed while the finger was already down: the press is what was there before.
     expect(moved(-30)).toEqual([])
+  })
+
+  it('asks for longer after something over the button has closed', () => {
+    const closed = (ago: number) => askReasons({ ...press, closedAt: NOW - ago })
+    expect(closed(JUST_MOVED_MS)).toEqual(['moved'])
+    expect(closed(JUST_CLOSED_MS - 1)).toEqual(['moved'])
+    expect(closed(JUST_CLOSED_MS)).toEqual([])
   })
 })

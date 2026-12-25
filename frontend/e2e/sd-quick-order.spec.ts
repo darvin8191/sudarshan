@@ -333,6 +333,9 @@ async function sound(page: Page, scope = 'main', least = 2) {
   expect(await axeFindings(page, scope)).toEqual([])
 }
 
+/** Past the moment in which what has just come up asks first. */
+const MOMENT = 1_200
+
 const buy = (page: Page, side: 'ce' | 'pe') => page.locator(`[data-buy="${side}"]`)
 
 /** Both Buy buttons whole on the screen, above the bottom menu. */
@@ -421,7 +424,7 @@ for (const phone of PHONES) {
         held: TWO_HELD,
       })
       await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
-      await page.waitForTimeout(600) // past the moment in which a new button asks first
+      await page.waitForTimeout(MOMENT)
       const before = await buy(page, 'ce').boundingBox()
       await buy(page, 'ce').tap()
       await expect(page.getByTestId('quick-news')).toContainText('Sending the buy')
@@ -484,7 +487,7 @@ test.describe('the quick-order screen’s other states at 360 x 740', () => {
   test('the strike under a finger is the one that is bought, though the money moves', async ({ page }) => {
     const { sent, ticks } = await serve(page, { settings: { ...ON, onePress: today } })
     await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
-    await page.waitForTimeout(600)
+    await page.waitForTimeout(MOMENT)
     const box = await buy(page, 'ce').boundingBox()
     if (!box) throw new Error('no Buy button')
     const touch = await page.context().newCDPSession(page)
@@ -508,7 +511,7 @@ test.describe('the quick-order screen’s other states at 360 x 740', () => {
   test('a double tap buys once, and an exit asks and goes once', async ({ page }, info) => {
     const { sent } = await serve(page, { settings: { ...ON, onePress: today }, held: TWO_HELD })
     await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
-    await page.waitForTimeout(600)
+    await page.waitForTimeout(MOMENT)
     const box = await buy(page, 'pe').boundingBox()
     if (!box) throw new Error('no Buy button')
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
@@ -538,6 +541,12 @@ test.describe('the quick-order screen’s other states at 360 x 740', () => {
     const box = await link.boundingBox()
     expect(box && box.height >= 47.5 && box.x >= 0 && box.x + box.width <= 360).toBe(true)
     await page.screenshot({ path: info.outputPath('way-in-chain.png') })
+    await link.tap()
+    await expect(buy(page, 'ce')).toContainText('Buy 25,900 CE')
+    expect(new URL(page.url()).search).toBe(`?u=NIFTY&expiry=${EXPIRY}`)
+    // The menu is in the header, wherever the page behind it stands.
+    await page.goBack()
+    await expect(page).toHaveURL(/\/options\//)
     await page.getByRole('button', { name: 'Toggle menu' }).tap()
     const entry = page.getByRole('dialog').getByRole('link', { name: 'Quick order', exact: true })
     await entry.scrollIntoViewIfNeeded()
@@ -545,10 +554,38 @@ test.describe('the quick-order screen’s other states at 360 x 740', () => {
     await page.screenshot({ path: info.outputPath('way-in-menu.png') })
     await entry.tap()
     await expect(buy(page, 'ce')).toContainText('Buy 25,900 CE')
-    await page.goBack()
-    await link.tap()
-    await expect(buy(page, 'ce')).toContainText('Buy 25,900 CE')
-    expect(new URL(page.url()).search).toBe(`?u=NIFTY&expiry=${EXPIRY}`)
+  })
+
+  test('a second tap on a question, or beside the menu, sends nothing by itself', async ({ page }) => {
+    const { sent, ticks } = await serve(page, { settings: { ...ON, onePress: today }, held: TWO_HELD })
+    await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+    await page.waitForTimeout(MOMENT)
+    const dialog = page.getByRole('dialog')
+    // The money moves just before the press, so this one asks; its answer closes the question.
+    ticks(60)
+    await expect(buy(page, 'ce')).toContainText('Buy 25,950 CE')
+    await buy(page, 'ce').tap()
+    await settled(page, dialog)
+    await expect(dialog).toContainText('The screen changed just before your press: this is 25,950 CE.')
+    await dialog.getByRole('button', { name: 'Buy 25,950 CE' }).tap()
+    await expect(dialog).toHaveCount(0)
+    await page.locator('[data-exit="all"]').first().tap()
+    await settled(page, dialog)
+    await expect(dialog).toContainText('Exit NIFTY 25,900 CE · 17 Nov: sell 130 at market?')
+    expect(sent.map((each) => each.path)).toEqual(['/api/v1/placeorder'])
+    await dialog.getByRole('button', { name: 'Keep it' }).tap()
+    await expect(dialog).toHaveCount(0)
+    // The app's own menu, tapped away.
+    await page.waitForTimeout(MOMENT)
+    await page.getByRole('button', { name: 'Toggle menu' }).tap()
+    await expect(dialog).toBeVisible()
+    await page.waitForTimeout(500)
+    await page.touchscreen.tap(340, 300)
+    await expect(dialog).toHaveCount(0)
+    await buy(page, 'pe').tap()
+    await settled(page, dialog)
+    await expect(dialog).toContainText('Buy NIFTY')
+    expect(sent).toHaveLength(1)
   })
 })
 

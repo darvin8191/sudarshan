@@ -457,7 +457,7 @@ export function SettingsSheet({
         </Group>
         <Group
           title="Ask before each order"
-          note="Off lasts for today and for this mode only. A press still asks when the price is not current, when an earlier buy was never confirmed, and when the button changed just before it."
+          note="Off lasts for today and for this mode only. A press still asks when the price is not current, when an earlier buy was never confirmed, and when the screen changed just before it."
         >
           <Choice
             name="quick-asks"

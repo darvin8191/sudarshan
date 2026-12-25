@@ -773,6 +773,27 @@ describe('what is held', () => {
     expect(row()).toHaveTextContent('One lot cannot be halved.')
   })
 
+  it('Exit half sells the half its button named, though more was bought under the finger', async () => {
+    noQuestions()
+    holding(held())
+    half.mockResolvedValue({ status: 'success', orderid: 'B1' })
+    await open()
+    await ticks()
+    await tick(38_000)
+    await ticks()
+    await tick(1_000) // the word of old prices has gone from over the row
+    fireEvent.pointerDown(button('half'))
+    holding(held({ quantity: 260 }))
+    await tick(8_000) // the read of every 45 s
+    await ticks()
+    expect(button('half')).toHaveTextContent('Exit half 130')
+    fireEvent.pointerUp(button('half'))
+    fireEvent.click(button('half'))
+    await settle()
+    expect(half).toHaveBeenCalledTimes(1)
+    expect(half.mock.calls[0][0]).toMatchObject({ action: 'SELL', quantity: 65 })
+  })
+
   it('Exit all asks though the switch is off, and leaves shares alone', async () => {
     noQuestions()
     holding(
@@ -813,5 +834,96 @@ describe('what is held', () => {
     press(within(dialog()).getByRole('button', { name: 'Exit all' }))
     await settle()
     expect(close.mock.calls.map((call) => call[0])).toEqual([held().symbol, far.symbol])
+  })
+})
+
+describe('a second tap that lands on what lay beneath, with the switch off', () => {
+  const exit = () => document.querySelector('[data-exit="all"]') as HTMLElement
+  beforeEach(() => {
+    noQuestions()
+    holding(held())
+    close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
+  })
+
+  it('a question’s Buy tapped twice does not exit the position under it', async () => {
+    await open()
+    await ticks()
+    await tick(1_000)
+    await ticks(25_962) // the strike has just changed, so this press asks
+    press(buy('ce'))
+    await settle()
+    await tick(1_000)
+    press(within(dialog()).getByRole('button', { name: 'Buy 25,950 CE' }))
+    await settle()
+    await tick(250)
+    press(exit())
+    await settle()
+    expect(place).toHaveBeenCalledTimes(1)
+    expect(close).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('changed just before your press: this is NIFTY 25,900 CE')
+  })
+
+  it('an expiry tapped twice does not buy', async () => {
+    await open()
+    await ticks()
+    await tick(1_000)
+    fireEvent.click(screen.getByRole('button', { name: /Expiry 17 Nov/ }))
+    await settle()
+    await tick(1_000)
+    press(within(dialog()).getByRole('button', { name: /17 Nov/ }))
+    await settle()
+    await tick(250)
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('Buy NIFTY 25,900 CE · 17 Nov?')
+  })
+
+  it('the app’s own menu tapped away twice does not buy or exit', async () => {
+    await open()
+    await ticks()
+    await tick(1_000)
+    fireEvent.pointerDown(document.body) // beside the menu, which closes on it
+    await tick(350)
+    press(buy('pe'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('Buy NIFTY 25,900 PE · 17 Nov?')
+    press(within(dialog()).getByRole('button', { name: 'Cancel' }))
+    await settle()
+    await tick(350)
+    press(exit())
+    await settle()
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it('a note put away, or the bar grown lower, does not exit the row it uncovers', async () => {
+    place.mockResolvedValue({ status: 'error', message: 'This buy is too large.' } as never)
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    await tick(1_000)
+    press(screen.getByRole('button', { name: 'Put this away' }))
+    await tick(250)
+    press(exit())
+    await settle()
+    expect(close).not.toHaveBeenCalled()
+    press(within(dialog()).getByRole('button', { name: 'Keep it' }))
+    await settle()
+    press(cell('pe:25850'))
+    await tick(1_000)
+    press(screen.getByRole('button', { name: 'Follow the ATM' })) // the bar gets lower without it
+    await tick(250)
+    press(exit())
+    await settle()
+    expect(close).not.toHaveBeenCalled()
+    press(within(dialog()).getByRole('button', { name: 'Keep it' }))
+    await settle()
+    await tick(1_000)
+    press(exit()) // well after: his own, and it goes
+    await settle()
+    expect(close).toHaveBeenCalledTimes(1)
   })
 })

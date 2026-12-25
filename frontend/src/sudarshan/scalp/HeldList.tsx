@@ -274,8 +274,12 @@ function Actions({
   const whole = useWhyNot(holds)
   const part = useWhyNot(holds ?? (half > 0 ? null : noHalf))
   const fill = Number(position.quantity) < 0 ? BUY_FILL : SELL_FILL
-  /** When the finger went down on it, for the check that the list had not just moved. */
-  const pressed = (what: ExitWhat) => press.take(`exit:${what}:${id}`, null).at
+  /** An exit sends what its button stood for when the finger landed: half is a figure on it. */
+  const now = { position, lot }
+  const pressed = (what: ExitWhat) => {
+    const { value, at } = press.take(`exit:${what}:${id}`, now)
+    onExit(value.position, what, value.lot, at)
+  }
   const button = 'w-[4.5rem] shrink-0 px-1'
   return (
     <>
@@ -284,8 +288,8 @@ function Actions({
         <button
           type="button"
           data-exit="half"
-          onPointerDown={() => press.land(`exit:half:${id}`, null)}
-          {...part.button(() => onExit(position, 'half', lot, pressed('half')))}
+          onPointerDown={() => press.land(`exit:half:${id}`, now)}
+          {...part.button(() => pressed('half'))}
           className={cn(
             part.why === null ? OUTLINED : UNAVAILABLE,
             button,
@@ -299,8 +303,8 @@ function Actions({
         <button
           type="button"
           data-exit="all"
-          onPointerDown={() => press.land(`exit:all:${id}`, null)}
-          {...whole.button(() => onExit(position, 'all', lot, pressed('all')))}
+          onPointerDown={() => press.land(`exit:all:${id}`, now)}
+          {...whole.button(() => pressed('all'))}
           className={cn(whole.why === null ? cn(ACTION, fill) : UNAVAILABLE, button)}
         >
           Exit

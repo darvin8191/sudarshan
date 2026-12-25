@@ -152,7 +152,7 @@ describe('the confirmation’s warnings', () => {
     expect(said).toEqual([
       'The buy of 130 NIFTY 25,900 CE · 17 Nov at 10:42:06 was never confirmed. If Orders shows it, this buys a second time.',
       'This price is from 10:42:06, not now.',
-      'The button changed just before your press: this is 25,950 CE.',
+      'The screen changed just before your press: this is 25,950 CE.',
     ])
     const plain = { earlier: null, price: { kind: 'ok' } as const, contract: '25,950 CE' }
     expect(askWarnings(['switch'], plain)).toEqual([])
