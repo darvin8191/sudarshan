@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -30,6 +31,7 @@ import blueprints.sudarshan_bracket as bp_module
 from database import settings_db
 from sudarshan.alerts import loopback
 from sudarshan.autologin.handoff import NonceBook, seal
+from sudarshan.autologin.schedule import IST
 from sudarshan.bracket import contract as c
 from sudarshan.bracket import flag, sender
 from sudarshan.bracket.gateway import Gateway
@@ -471,6 +473,60 @@ def test_the_two_halves_understand_each_other(bridge, books):
     assert sent["outcome"] == c.SENT and broke["outcome"] == c.UNCONFIRMED
     assert books.exits[0] == ({"book": "live", **SIDED}, 65, 65, 89.5)
     assert asyncio.run(talk(down)) == [{"outcome": c.UNREACHABLE}] * 4, "nobody listens: not sent"
+
+
+@pytest.fixture
+def login():
+    """The rows a real login leaves (auth, api key, session), on the throwaway database."""
+    from database import auth_db
+
+    auth_db.Base.metadata.create_all(auth_db.engine)
+    models = (auth_db.Auth, auth_db.ApiKeys, auth_db.ActiveSession)
+
+    def clear():
+        for model in models:
+            model.query.delete()
+        auth_db.db_session.commit()
+        auth_db.db_session.remove()
+        for cache in (auth_db.auth_cache, auth_db.verified_api_key_cache):
+            cache.clear()
+
+    def make(*, broker="upstox", hours_ago=0.0, revoked=False):
+        clear()
+        auth_db.upsert_api_key("owner", "a-made-up-key-" + "4" * 20)
+        auth_db.db_session.add(auth_db.Auth(
+            name="owner", auth=auth_db.encrypt_token("a-made-up-token"), broker=broker,
+            user_id="owner", is_revoked=revoked))  # fmt: skip
+        at = datetime.now(IST).replace(tzinfo=None) - timedelta(hours=hours_ago)
+        auth_db.db_session.add(auth_db.ActiveSession(
+            username="owner", session_id="s1", broker=broker, login_time=at, last_seen=at))  # fmt: skip
+        auth_db.db_session.commit()
+        auth_db.db_session.remove()
+
+    yield make
+    clear()
+
+
+@pytest.mark.parametrize(("rows", "token", "fresh"), [
+    ({}, "a-made-up-token", True),
+    ({"hours_ago": 48}, "a-made-up-token", False),  # the token stays stored after it stopped working
+    ({"revoked": True}, None, False),
+    ({"broker": "zerodha"}, None, False),  # an exit goes to Upstox or nowhere
+])  # fmt: skip
+def test_w5_the_login_is_read_from_the_apps_own_records(login, monkeypatch, rows, token, fresh):
+    monkeypatch.setenv(flag.ENV, "on")
+    monkeypatch.setattr(bp_module, "_nonces", NonceBook(480))
+    login(**rows)
+    owner = sender.Owner()
+    assert (owner.name, owner.token, owner.fresh()) == ("owner", token, fresh)
+    said = asks(make_app().test_client(), "ready").get_json()["data"]
+    assert said == {"outcome": "ok", "stage": "on", "logged_in": fresh}
+
+
+def test_w5_a_server_nobody_set_up_yet_is_not_logged_in(login, monkeypatch):
+    monkeypatch.setattr("database.user_db.find_user_by_username", lambda: None)
+    owner = sender.Owner()
+    assert (owner.name, owner.api_key, owner.token, owner.fresh()) == (None, None, None, False)
 
 
 def test_forwards_and_questions_leave_no_descriptor_behind(bridge, watch, books):
