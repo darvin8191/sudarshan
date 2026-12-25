@@ -68,6 +68,7 @@ from .bars import Bar
 from .candles import aggregate
 from .events import contract_expiry
 from .history import after  # M9.20 D4: the next sessions, and the index beside them
+from .types import AFTER_CLOSE as AFTER_THE_CLOSE  # the run; AFTER_CLOSE below is a reason
 from .types import MARKET_CLOSE, MARKET_OPEN, UNVERIFIED
 
 #: What changes what a screen matches: where it looks, when it checks and its conditions. Its
@@ -314,7 +315,25 @@ WORDS = {
         "After 1, 2, 3 and 5 sessions: to that day's close; a holiday is no session. NIFTY 50 is "
         "measured from the same moment to the same close."
     ),
+    # v0.26.0 history review 5, 6: what the session horizons leave out, said where they are read
+    "not_traded": (
+        "A share that did not trade on a day is taken at its last close before it; so is one that "
+        "no longer trades under its old code after a split or a merger, which then shows no move. "
+        "Dividends are not added back."
+    ),
+    "after_close": (
+        "This screen checks after the close: its entries are measured from that day's closing "
+        "price, which could no longer be bought by then."
+    ),
 }
+
+
+def _notes(tf: str) -> list[str]:
+    """What the session horizons do not show, under their own sentence: for a screen that checks
+    after the close, where its entries are measured from; for every screen, a day without a
+    trade and dividends."""
+    first = [WORDS["after_close"]] if tf == AFTER_THE_CLOSE else []
+    return [*first, WORDS["not_traded"]]
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -520,7 +539,7 @@ def report(
                 if past_days
                 else "the screener's own prices."
             ),
-            **({"sessions": WORDS["sessions"]} if past_days else {}),
+            **({"sessions": WORDS["sessions"], "notes": _notes(tf)} if past_days else {}),
         },
     }
 

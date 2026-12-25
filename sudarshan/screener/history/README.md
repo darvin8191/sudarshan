@@ -109,6 +109,9 @@ too. Its days from that day on are used; the earlier ones are not.
 What it cannot see: a bonus smaller than about one for three (the price falls less than 28%) in a
 share no screen followed on that day and the portfolio does not read, if Upstox does not adjust its
 history for it. Upstox's documents do not say whether it does, so nothing here relies on it.
+Such a share is judged, on mixed prices, and no "Not checked" line names it; so the page says it
+where a condition is built, under the candle chips while Day or Week is picked
+(`PAST_DAYS_NOTE` in `frontend/src/sudarshan/screener/operandForm.ts`).
 
 ## What a screen can say with it
 
@@ -142,6 +145,17 @@ option. Each run notes NIFTY 50's level with its entries (`entry.bench`; the ind
 it, one key outside the screens' limit), and every horizon shows the index over the same span. An
 entry made before that has no index beside its horizons; a screen that checks after the close is
 measured from that day's closes.
+
+What the horizons leave out is said on the tab itself, under "In the sessions after"
+(`forward.WORDS`, the answer's `words.notes`):
+
+- for a screen that checks after the close: "its entries are measured from that day's closing
+  price, which could no longer be bought by then" (the first price to be had is the next open);
+- for every screen: a share that did not trade on a day is taken at its last close before it,
+  and dividends are not added back. The same holds for a share that stops trading under its
+  code: a split or a merger that gives it a new ISIN ends the old instrument's days, so the
+  horizons after it repeat its last close and show no move. Nothing here follows a share from
+  one code to the next.
 
 ## The day's option chains
 

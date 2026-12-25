@@ -67,7 +67,13 @@ def test_the_three_moments_past_days_may_be_read_in(tmp_path, at, slot):
 @pytest.mark.parametrize(
     ("session", "is_special"),
     [(20261108, True), (20261106, False), (20261222, False), (20261107, False), (20261225, False)],
-    ids=["a Sunday opened", "a Friday", "a weekday with a second window", "a Saturday", "a holiday"],
+    ids=[
+        "a Sunday opened",
+        "a Friday",
+        "a weekday with a second window",
+        "a Saturday",
+        "a holiday",
+    ],
 )
 def test_a_special_session_is_one_the_extra_days_file_alone_opens(tmp_path, session, is_special):
     assert special(pf.calendar_at(tmp_path, extra=EXTRA), session) is is_special

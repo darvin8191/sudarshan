@@ -159,7 +159,14 @@ describe('the operand sheet', () => {
     )
     await userEvent.clear(ago)
     await userEvent.type(ago, '2')
+    expect(document.querySelector('[data-past-note]')).toBeNull() // minute candles: no past days
     await userEvent.click(screen.getByRole('button', { name: 'Day' }))
+    // v0.26.0 history review 6: what past days cannot see is said where a day candle is picked
+    expect(
+      screen.getByText(
+        'With past days switched on: a bonus of less than about one share for three, in a share no screen was following that day, can go unseen. If Upstox has not adjusted them, its earlier days still show the old, higher prices.'
+      )
+    ).toBeVisible()
     expect(
       (screen.getByRole('button', { name: "Today's first candle" }) as HTMLButtonElement).disabled
     ).toBe(true)

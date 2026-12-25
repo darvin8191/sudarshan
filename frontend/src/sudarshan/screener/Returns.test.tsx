@@ -357,6 +357,26 @@ describe('the After entry tab', () => {
   const SAID =
     'After 1, 2, 3 and 5 sessions: to that day’s close; a holiday is no session. NIFTY 50 is measured from the same moment to the same close.'
 
+  it('says under the sessions what they leave out, in the server’s sentences', async () => {
+    const notes = [
+      'This screen checks after the close: its entries are measured from that day’s closing price, which could no longer be bought by then.',
+      'A share that did not trade on a day is taken at its last close before it. Dividends are not added back.',
+    ]
+    http.get.mockImplementation(() =>
+      ok(
+        answer({
+          tf: 'after_close',
+          horizons: SESSIONS,
+          words: { ...answer().words, sessions: SAID, notes },
+        })
+      )
+    )
+    render(<Returns screen={ROW} />)
+    const later = await screen.findByRole('region', { name: 'In the sessions after' })
+    for (const note of notes) expect(within(later).getByText(note)).toBeVisible()
+    expect(later.querySelectorAll('[data-sessions-note]')).toHaveLength(2)
+  })
+
   it('shows the sessions after an entry with NIFTY 50 beside them while past days are kept', async () => {
     const data = answer()
     const rows = [

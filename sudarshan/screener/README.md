@@ -640,7 +640,10 @@ keeping entries), `rule_since`, `earlier`, `rows` (the newest 50: `entry_id`, `s
 `symbol`, `exchange`, `price` in paise, `moves` and `pending`) and `words` (`title`, `sample`,
 `caution`, `line`). While past days are switched on (`history/README.md`) the horizons after 1, 2, 3
 and 5 sessions follow (`s1`, `s2`, `s3`, `s5`, with `sessions`; `missed` by `no_price`, `split` and
-`no_days`), alone for a screen that checks after the close, and `words.sessions` says what they are.
+`no_days`), alone for a screen that checks after the close, and `words.sessions` says what they are;
+`words.notes` are the sentences under it on what they leave out (a close that could no longer be
+bought for a screen that checks after it, a day without a trade, a share that changed its code,
+dividends).
 Any horizon whose entries have NIFTY 50's level at both ends carries `index`: `n`, `average` (null
 under 10) and `ahead` (how many did better); a row carries `index` by horizon. The moves are price
 moves (a rise is +), before charges and slippage; the caution says it is not a backtest. It reads

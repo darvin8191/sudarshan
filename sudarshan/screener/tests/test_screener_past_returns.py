@@ -115,6 +115,7 @@ def test_the_report_puts_the_sessions_beside_the_days_own_horizons():
     assert "index" not in got["horizons"][4], "the day's close has no index level in this case"
     assert got["rows"][0]["index"]["s1"] == "0.58"
     assert got["words"]["sessions"] == forward.WORDS["sessions"]
+    assert got["words"]["notes"] == [forward.WORDS["not_traded"]], "no word on the close: 15-min"
     assert got["words"]["line"].endswith("from the screener's own prices and the days' closes.")
 
 
@@ -128,8 +129,17 @@ def test_a_screen_that_checks_after_the_close_has_the_sessions_alone():
     got = report(many(3, "after_close"), "after_close", past_days=True)
     assert [h["key"] for h in got["horizons"]] == list(after.KEYS)
     assert got["words"]["sample"] == "From 3 entries on 1 session, 18 Dec 2026."
+    # v0.26.0 history review 5: the close its entries are measured from could not be bought
+    assert got["words"]["notes"] == [
+        "This screen checks after the close: its entries are measured from that day's closing "
+        "price, which could no longer be bought by then.",
+        "A share that did not trade on a day is taken at its last close before it; so is one that "
+        "no longer trades under its old code after a split or a merger, which then shows no move. "
+        "Dividends are not added back.",
+    ]
     off = report(many(3, "after_close"), "after_close")
     assert off["words"]["sample"] == forward.WORDS["day_screen"] and "sessions" not in off["words"]
+    assert "notes" not in off["words"], "past days off: nothing is measured over sessions"
 
 
 # ---- the index inside the day --------------------------------------------------------------------

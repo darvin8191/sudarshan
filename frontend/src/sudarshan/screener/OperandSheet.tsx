@@ -24,6 +24,7 @@ import {
   type OperandTab,
   offsetRefusal,
   operandProblems,
+  PAST_DAYS_NOTE,
   type Pick,
   pickOf,
   rangeWords,
@@ -632,6 +633,14 @@ function TimeFrames({
           </button>
         ))}
       </div>
+      {(value === 'D' || value === 'W') && (
+        <p
+          data-past-note="true"
+          className="text-[0.8125rem] font-medium text-[color:var(--text-secondary)]"
+        >
+          {PAST_DAYS_NOTE}
+        </p>
+      )}
     </fieldset>
   )
 }

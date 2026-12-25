@@ -179,6 +179,15 @@ function Figures({ data }: { data: ReturnsData }) {
               {data.words.sessions}
             </p>
           )}
+          {data.words.notes?.map((note) => (
+            <p
+              key={note}
+              data-sessions-note="true"
+              className="px-1 text-[0.8125rem] font-medium text-[color:var(--text-secondary)]"
+            >
+              {note}
+            </p>
+          ))}
           <Cards horizons={later} />
         </section>
       )}
