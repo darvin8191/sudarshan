@@ -80,10 +80,14 @@ price, no theoretical value stands in.
 
 **The exercise is part of the cost.** The holder of an option that is worth something pays
 securities transaction tax on that worth (the rate card's `options_exercise`: 0.125%, 0.15% from
-1 April 2026), and an exercised or assigned option is one more order for brokerage and GST. A
-worthless option and a future have no such charge. When Upstox's actual charges for the day
-arrive, the exercise takes its share of them like any order. What Upstox charges for an exercise
-or an assignment should be checked against a contract note.
+1 April 2026). That tax is the whole estimate: **no brokerage is estimated for an exercise or an
+assignment** (v0.26.0 review). Nobody places an order at one, Upstox prices its plans "per
+executed order", and no rule of Upstox's for an exercise was found (looked for on 25 Dec 2026 by
+search; its charges page could not be read), so Rs 30 and its GST would have been a guess. The
+trade's sheet says the exercise charge is an estimate and what it holds. A worthless option, a
+writer's assignment and a future have no such charge. When Upstox's actual charges for the day
+arrive, the exercise takes its share of them like any order, brokerage included if Upstox took
+any. To check once against a contract note of an exercised option: what Upstox charges.
 
 **A share contract settles by delivery** since October 2019, so its result here is the contract's
 own; the shares that came or went are a trade of their own, which Upstox reports as holdings.

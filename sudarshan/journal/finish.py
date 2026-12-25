@@ -246,7 +246,8 @@ def settlement_out(tx: Any, trip: Mapping[str, Any], plan: str) -> dict[str, Any
     exercise = exercise_of(trip)
     charged = None
     if exercise is not None:
-        charged = charges_core.estimate_order([exercise], plan)[0]["total"]
+        # The holder's tax; None for the writer, whose assignment has no charge known here.
+        charged = charges_core.estimate_order([exercise], plan)[0]["total"] or None
     return {
         "underlying": contract.underlying,
         "day": int(day),

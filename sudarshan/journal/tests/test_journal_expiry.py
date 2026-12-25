@@ -130,7 +130,8 @@ def report(rig):
 # ---- from the recording -------------------------------------------------------------------------
 def test_an_option_held_to_expiry_has_its_result_at_that_days_close(rig):
     """65 calls of 25,900 bought at 60.00; the last half hour averages 26,000, so each is worth
-    100.00: gross 2,600.00. The exercise pays 0.15% of 6,500.00, 9.75, beside its brokerage."""
+    100.00: gross 2,600.00. The exercise pays 0.15% of 6,500.00, 9.75: the tax, and no brokerage
+    (nobody places an order at an exercise; review rv-money 6)."""
     held(rig)
     tape(rig, EXPIRY, HALF_HOUR)
     line = close(rig, positions=[position(CALL, 65, 260_000)])
@@ -148,7 +149,7 @@ def test_an_option_held_to_expiry_has_its_result_at_that_days_close(rig):
     assert detail["settlement"] == {
         "underlying": "NIFTY", "day": EXPIRY, "basis": "half_hour", "left_qty": 65,
         "server_u": 260_000_000, "server_estimated": True, "owner_u": None, "others": 0,
-        "exercise_paise": 3_000 + 540 + 975, "delivery": False,
+        "exercise_paise": 975, "delivery": False,
     }  # fmt: skip
     assert set(detail["settlement"]) == {f.name for f in kinds.record("Settlement")}
     assert "1 settlement value found, 1 trade finished" in line
@@ -164,7 +165,7 @@ def test_the_day_report_counts_the_contract_once_and_carries_nothing_that_is_ove
     assert (row["realised_paise"], row["unrealised_paise"]) == (0, 260_000)
     assert (row["trades_closed"], row["wins"], row["losses"]) == (1, 1, 0)
     assert row["positions_overnight"] == []
-    assert row["charges_est_paise"] == 3_000 + 540 + 975  # nothing traded: the exercise alone
+    assert row["charges_est_paise"] == 975  # nothing traded: the exercise's tax alone
     said = report(rig)
     assert "Trades 1 · won 1, lost 0" in said and "Carried overnight: none" in said
     assert (f"Held to expiry: 1 contract, net {rupees(trip['net_paise'], True)}, on an estimated "

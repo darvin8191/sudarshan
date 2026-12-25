@@ -1118,7 +1118,7 @@ export function TripSheet({
                 >
                   {`${paiseAmount(trip.settlement.exercise_paise)} of it is for the ${
                     trip.side === 'long' ? 'exercise' : 'assignment'
-                  } at expiry, an estimate.`}
+                  } at expiry. That is an estimate: the tax on the exercised value only. What Upstox itself charges for it shows once its charges for that day are read.`}
                 </p>
               )}
               <Row label="Net">
