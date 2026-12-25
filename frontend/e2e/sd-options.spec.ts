@@ -1756,14 +1756,15 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
  * N15.4: a strike held is marked in the chain, from the positions book the payoff view reads:
  * the leg's signed quantity and LONG or SHORT, in the side's ink, never the colour alone. The
  * book is read when the chain is drawn, after an order event, a reconnect or a return to the
- * page, and never on a timer: a minute on, with the market open, nothing more is read.
+ * page, and (v0.26.0, F6) by the books' slow re-read, once in 45 s, only while the market is open:
+ * a minute on, one read more with the market open and none with it closed.
  */
 test.describe('the legs held, on the Chain tab (N15.4)', () => {
   for (const size of [
     { name: '360 x 800', width: 360, height: 800, larger: false },
     { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
   ])
-    test(`${size.name}: a held leg says its signed quantity and LONG or SHORT, from one read and no timer`, async ({ page }, info) => {
+    test(`${size.name}: a held leg says its signed quantity and LONG or SHORT, from one read and the books' slow re-read`, async ({ page }, info) => {
       await page.setViewportSize({ width: size.width, height: size.height })
       if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
       const { seen } = await serve(page, OPEN)
@@ -1815,8 +1816,16 @@ test.describe('the legs held, on the Chain tab (N15.4)', () => {
       expect(seen.positions, 'one read when the chain is drawn').toBe(1)
       await page.clock.fastForward(60_000)
       await page.clock.runFor(1000)
-      expect(seen.positions, 'no read on a timer').toBe(1)
+      await expect.poll(() => seen.positions, 'one slow re-read while the market is open').toBe(2)
     })
+
+  test('with the market closed the marks are read once and not again', async ({ page }) => {
+    const { seen } = await serve(page, { ...OPEN, name: 'closed', clock: '2026-11-16T16:10:00+05:30', marketOpen: false })
+    await expect(page.locator('[data-strike="25900"] [data-leg="CE"] [data-held]')).toHaveText('+65 LONG')
+    await page.clock.fastForward(60_000)
+    await page.clock.runFor(1000)
+    expect(seen.positions, 'no slow re-read while the market is closed').toBe(1)
+  })
 })
 
 /**
@@ -1940,10 +1949,10 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await expect(held).toHaveCount(0)
       await expect(page.locator('[data-strike="26000"] [data-leg="CE"] [data-held]')).toHaveText('−65 SHORT')
       await page.screenshot({ path: info.outputPath(`held-after-place-${size.width}${size.larger ? 'L' : ''}.png`) })
-      // And nothing on a timer after that.
+      // After that only the books' slow re-read (once in 45 s, the market being open).
       await page.clock.fastForward(60_000)
       await page.clock.runFor(1_000)
-      expect(reads + seen.positions, 'no read on a timer').toBe(3)
+      await expect.poll(() => reads + seen.positions, 'one slow re-read').toBe(4)
     })
 
   // v0.25.0: the leg's own sheet (the watchlist's row sheet, with a product picker) reads the

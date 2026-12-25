@@ -104,13 +104,24 @@ def test_every_default_setting_passes_its_own_bounds():
                 assert len(set(param.choices)) == len(param.choices), where
 
 
+#: The two that are not ready at their usual length on the longest candle, with the length that
+#: is: 90 days of hourly bars make 126 candles of 240 minutes, TEMA(20) needs 181 and ADX(14) 141.
+#: Such a screen is refused in words (vectors/spec.json, SE90: "Use a shorter length...").
+SHORTER_ON_240 = {"tema": 13, "adx": 12}
+
+
 def test_every_indicator_is_ready_with_default_settings_on_every_minute_timeframe():
-    """A screen made of defaults must always fit the history the screener keeps."""
+    """A screen made of defaults must fit the history the screener keeps, but for two on 240 min."""
+    too_long = {}
     for name, spec in cat.IND.items():
         defaults = {p.name: p.default for p in spec.params}
         need = spec.warmup(defaults, spec.default_out) + 1  # one more for a cross
-        for tf in MINUTE_TFS:
-            assert need <= cat.KEPT[tf], (name, tf)
+        too_long |= {(name, tf): need for tf in MINUTE_TFS if need > cat.KEPT[tf]}
+    assert too_long == {("tema", 240): 181, ("adx", 240): 141}
+    for name, length in SHORTER_ON_240.items():
+        spec = cat.IND[name]
+        assert spec.warmup({"length": length}, spec.default_out) + 1 <= cat.KEPT[240]
+        assert spec.warmup({"length": length + 1}, spec.default_out) + 1 > cat.KEPT[240]
 
 
 def test_the_library_indicators_are_the_ones_that_count_toward_the_limit():

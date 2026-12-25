@@ -487,6 +487,6 @@ def test_weeks_from_days(spec):
 
 def test_a_timeframe_not_built_from_minutes_is_refused():
     grid = sessions_on(DEFAULTS["day"])["NSE_EQ"]
-    for tf in ("W", "M", 2, 7, 120, None):
+    for tf in ("W", "M", 7, 45, 90, None):
         with pytest.raises(ValueError):
             C.series([], tf, grid, 0)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import datetime, timedelta
 
 import pytest
 from automation_world import API_KEY, NOW, TV, FakeDesk, at, indicator_alert
@@ -106,12 +107,38 @@ def test_its_name_its_contract_and_its_place_are_free_and_its_number_is_not(
     ):
         control.create({**FORM, "name": "Second"}, desk=desk, store=store)
     delete(store, desk)
+    # Not today: the journal and the card read a strategy's trades by its name and by the day.
+    for name in ("ORB", "orb"):
+        with pytest.raises(control.Refused) as today:
+            control.create({**FORM, "name": name}, desk=desk, store=store)
+        assert today.value.status == 400 and str(today.value) == (
+            f"A strategy named {name} was deleted today, and its trades of today are in the "
+            "journal under that name. Choose another name now; from tomorrow this one can be used "
+            "again."
+        )
+    desk.clock = at("2026-11-17 00:00:00")
     again, _ = control.create(FORM, desk=desk, store=store)  # the same name, the newest row gone
     assert (again.id, again.name) == (2, "ORB")
     assert store.set_state(2, 1, m.ACTIVE).state == m.ACTIVE  # the contract is free
     # A number given twice would hand the new strategy the old one's log, claims and record.
     assert store.alerts(2) == [] and store.record(2, 0)["verdicts"] == {}
     assert [gone["id"] for gone in store.deleted()] == [1]
+
+
+def test_no_strategy_is_renamed_to_a_name_deleted_today(store, desk):
+    make(store)
+    make(store, m.STOPPED, name="Second")
+    delete(store, desk)
+
+    def change():
+        version = store.strategy(2).version
+        return control.update(2, version, {"name": "ORB"}, desk=desk, store=store)
+
+    with pytest.raises(control.Refused, match="A strategy named ORB was deleted today") as why:
+        change()
+    assert why.value.status == 400 and store.strategy(2).name == "Second"
+    desk.clock = at("2026-11-17 00:00:01")
+    assert change().name == "ORB"
 
 
 def test_the_contract_is_owned_until_the_delete(store, desk):
@@ -236,7 +263,8 @@ def test_an_unfilled_entry_holds_it_back_though_its_note_says_flat(store, desk):
     assert first and second and first != second
     desk.working[first] = True
     assert "its order for NIFTY 24 Nov FUT is still open and could fill" in refused(store, desk)
-    assert desk.order_reads == [(True, [first, second])]  # one read for both; no exit among them
+    (closed,) = [line["order_id"] for line in store.alerts(1)[:1]]  # the exit that went
+    assert desk.order_reads == [(True, [first, second, closed])]  # one read for all of the day
     desk.working[first] = False
     delete(store, desk)
     assert store.strategies() == []
@@ -256,17 +284,21 @@ def test_each_order_of_the_day_is_looked_up_in_the_book_it_went_to(store, desk):
             order_id="U1",
         ))  # fmt: skip
         session.commit()
-    sandbox_id = store.alerts(1)[-1]["order_id"]
+    sandbox_ids = [
+        line["order_id"] for line in reversed(store.alerts(1)) if line["mode"] == "sandbox"
+    ]
     desk.working["U1"] = True
     assert "its order for NIFTY 29 Dec FUT is still open and could fill" in refused(store, desk)
-    assert desk.order_reads == [(True, [sandbox_id]), (False, ["U1"])]
+    assert len(sandbox_ids) == 2 and desk.order_reads == [(True, sandbox_ids), (False, ["U1"])]
+    assert desk.book_reads[-2:] == [BOOK, (False, "NFO", "NIFTY29DEC26FUT", "NRML")]
     desk.working["U1"] = False
     delete(store, desk)
     assert store.strategies() == []
 
 
-def test_an_exit_that_was_not_confirmed_does_not_once_the_book_is_flat(store, desk):
-    """The exit went through: the entry it closed is yesterday's, and an exit opens nothing."""
+def test_an_exit_that_was_not_confirmed_holds_it_back_for_the_day(store, desk):
+    """The book is flat, and no order id says whether the exit still rests: it may have filled, or
+    the position was closed by hand and the exit would open the other side."""
     _, token = make(store)
     fire(store, desk, token)
     desk.clock = at("2026-11-17 10:00:00")
@@ -274,8 +306,201 @@ def test_an_exit_that_was_not_confirmed_does_not_once_the_book_is_flat(store, de
     assert fire(store, desk, token, "flat").verdict == "not_confirmed"
     assert store.state(1).held_symbol == NOV
     desk.positions[BOOK] = 0
+    assert "today can still fill could not be read" in refused(store, desk)
+    desk.clock = at("2026-11-18 09:20:00")  # an order ends with its day
     delete(store, desk)
     assert store.strategies() == []
+
+
+# ---- what the note does not say (v0.26.0 review, findings 1 and 2) -------------------------------
+
+
+def test_an_exit_that_was_accepted_and_has_not_filled_holds_it_back(store, desk):
+    """The exit's order came back with an id, so the note says flat; it rests, or the exchange
+    refused it a moment later, and the position is still open."""
+    _, token = make(store)
+    assert fire(store, desk, token).verdict == "sent" and desk.positions[BOOK] == 65
+    desk.script = [(True, {"status": "success", "orderid": "EXIT1"}, 200)]  # accepted, no fill
+    assert fire(store, desk, token, "flat").verdict == "sent"
+    assert desk.positions[BOOK] == 65 and store.state(1).held_symbol is None
+    desk.working["EXIT1"] = True
+    assert refused(store, desk) == (
+        "ORB was not deleted: it holds NIFTY 24 Nov FUT long in the Sandbox, and with ORB gone no "
+        "alert would close it. Close it in Positions first."
+    )
+    desk.positions[BOOK] = 0  # closed by hand; the exit still rests and would open a short
+    assert refused(store, desk) == (
+        "ORB was not deleted: its order for NIFTY 24 Nov FUT is still open and could fill, and "
+        "with ORB gone no alert would close that position. Cancel it in Orders first."
+    )
+    desk.working["EXIT1"] = False
+    delete(store, desk)
+    assert store.strategies() == []
+
+
+def test_a_short_left_open_by_an_unfilled_exit_is_named_as_short(store, desk):
+    _, token = make(store)
+    fire(store, desk, token, "short")
+    desk.script = [(True, {"status": "success", "orderid": "EXIT1"}, 200)]
+    fire(store, desk, token, "flat")
+    assert desk.positions[BOOK] == -65 and store.state(1).held_symbol is None
+    assert "it holds NIFTY 24 Nov FUT short in the Sandbox" in refused(store, desk)
+
+
+def test_an_exit_of_today_whose_book_cannot_be_read_holds_it_back(store, desk):
+    _, token = make(store)
+    fire(store, desk, token)
+    fire(store, desk, token, "flat")
+    assert store.state(1).held_symbol is None and desk.positions[BOOK] == 0
+    desk.books_unreadable = True
+    assert refused(store, desk) == (
+        "ORB was not deleted: whether its position is closed could not be read just now. Look at "
+        "Positions, and try again in a minute."
+    )
+    desk.books_unreadable = False
+    delete(store, desk)
+
+
+def test_a_turn_into_another_contract_leaves_the_older_one_looked_at(store, desk):
+    """Long November since yesterday; today the chart turns short after the roll. Two orders go,
+    the November exit and the December entry, and the line names only December. The exit was
+    accepted and did not fill."""
+    _, token = make(store)
+    fire(store, desk, token)
+    desk.clock = at("2026-11-24 10:00:00")  # expiry day: an entry now takes December
+    dec = "NIFTY29DEC26FUT"
+    desk.script = [(True, {"status": "success", "orderid": "EXIT1"}, 200)]
+    assert fire(store, desk, token, "short").verdict == "sent"
+    state, (line, *_) = store.state(1), store.alerts(1)
+    assert (state.held_symbol, line["symbol"], line["order_id"] != "EXIT1") == (dec, dec, True)
+    assert desk.positions[BOOK] == 65
+    assert "it holds NIFTY 29 Dec FUT short in the Sandbox" in refused(store, desk)
+    desk.positions[(True, "NFO", dec, "NRML")] = 0  # December closed by hand
+    assert "it holds NIFTY 24 Nov FUT long in the Sandbox" in refused(store, desk)
+    desk.positions[BOOK] = 0
+    delete(store, desk)
+
+
+SWING = {"name": "SWING", "kind": "same", "chart": "NSE:RELIANCE", "product": "CNC",
+         "quantity": 10, "direction": "long"}  # fmt: skip
+SHARE = (True, "NSE", "RELIANCE", "CNC")
+LEFT = (
+    "SWING is deleted. Its alert link no longer works, so remove its alert in TradingView too. Its "
+    "log is kept. Your Holdings show 10 RELIANCE in the Sandbox. They stay: deleting SWING sold "
+    "nothing, and no alert will sell them. Sell them yourself from Holdings when you want them "
+    "sold."
+)
+
+
+def bought_and_delivered(store, desk) -> str:
+    """A Delivery share bought today is a holding tomorrow: the position row is gone."""
+    _, token = make(store, **SWING)
+    body = indicator_alert("long", desk.clock, ticker="NSE:RELIANCE")
+    desk.clock += 1
+    assert intake.handle(token, body, TV, desk, store).verdict == "sent"
+    assert desk.positions[SHARE] == 10
+    desk.clock = at("2026-11-17 10:00:00")
+    desk.positions[SHARE], desk.shares[(True, "NSE", "RELIANCE")] = 0, 10
+    return token
+
+
+def test_delivered_shares_are_named_when_their_strategy_goes(store, desk):
+    """No alert of the strategy's sells a holding, so they do not hold the delete back; they are
+    never left without a word, on the page and on Telegram."""
+    bought_and_delivered(store, desk)
+    assert store.state(1).held_symbol == "RELIANCE"
+    assert delete(store, desk) == LEFT
+    assert desk.told[-1] == (1, "deleted", f"{LEFT} Changed from the app.")
+    assert desk.emitted[-1]["sentence"] == f"{LEFT} Changed from the app."
+    assert desk.holdings_reads == [True]
+
+
+def test_delivered_shares_are_named_long_after_the_note_forgot_them(store, desk):
+    """The exit alert found no position and cleared the note; a later buy and sale of the day are
+    done. The first ten are still in Holdings."""
+    token = bought_and_delivered(store, desk)
+    for position in ("flat", "long", "flat"):
+        body = indicator_alert(position, desk.clock, ticker="NSE:RELIANCE")
+        desk.clock += 1
+        intake.handle(token, body, TV, desk, store)
+    assert store.state(1).held_symbol is None and desk.positions[SHARE] == 0
+    desk.clock = at("2026-11-19 10:00:00")
+    assert delete(store, desk) == LEFT
+
+
+def test_holdings_that_cannot_be_read_hold_a_delivery_strategy_back(store, desk):
+    bought_and_delivered(store, desk)
+    desk.shares = None
+    assert refused(store, desk) == (
+        "SWING was not deleted: your Holdings in the Sandbox could not be read just now, so it is "
+        "not known whether shares it bought are still there. Look at Holdings, and try again in a "
+        "minute."
+    )
+    desk.shares = {}
+    assert delete(store, desk).endswith("Its log is kept.")  # sold since: nothing to say
+
+
+def test_holdings_are_not_asked_for_a_strategy_that_bought_nothing_for_delivery(store, desk):
+    _, token = make(store, **SWING)
+    desk.shares = None
+    delete(store, desk)  # it never bought
+    _, token = make(store, name="Other")
+    fire(store, desk, token)
+    fire(store, desk, token, "flat")
+    delete(store, desk, 2)  # a future's strategy holds no shares
+    assert desk.holdings_reads == []
+
+
+def test_the_real_desk_reads_the_sandboxs_holdings(monkeypatch):
+    """The sandbox's own T+1 run moves a Delivery position to holdings: the position read then
+    says 0, and the holdings read says what is there."""
+    import services.sandbox_service as sandbox_service
+    from database import sandbox_db
+    from sandbox.holdings_manager import HoldingsManager
+
+    user = "owner-delete-shares"
+    sandbox_db.Base.metadata.create_all(sandbox_db.engine)
+    monkeypatch.setattr(sandbox_service, "get_user_id_from_apikey", lambda key: user)
+    try:
+        yesterday = datetime.now() - timedelta(days=1)
+        sandbox_db.db_session.add(sandbox_db.SandboxPositions(
+            user_id=user, symbol="RELIANCE", exchange="NSE", product="CNC", quantity=10,
+            average_price=1300, ltp=1300, created_at=yesterday, updated_at=yesterday,
+        ))  # fmt: skip
+        sandbox_db.db_session.commit()
+        assert Desk().held_quantity("NSE", "RELIANCE", "CNC", API_KEY, True) == 10
+        assert Desk().holdings(API_KEY, True) == {}
+        HoldingsManager(user).process_t1_settlement()
+        assert Desk().held_quantity("NSE", "RELIANCE", "CNC", API_KEY, True) == 0
+        assert Desk().holdings(API_KEY, True) == {("NSE", "RELIANCE"): 10}
+        monkeypatch.setattr(sandbox_service, "get_user_id_from_apikey", lambda key: None)
+        assert Desk().holdings(API_KEY, True) is None
+    finally:
+        for table in (sandbox_db.SandboxPositions, sandbox_db.SandboxHoldings):
+            table.query.filter_by(user_id=user).delete()
+        sandbox_db.db_session.commit()
+        sandbox_db.db_session.remove()
+
+
+def test_the_real_desk_reads_upstoxs_holdings(monkeypatch):
+    import services.holdings_service as holdings_service
+
+    made, session = Desk(), ["token", "upstox"]
+    answer = [(True, {"status": "success", "data": {"holdings": [
+        {"symbol": "RELIANCE", "exchange": "NSE", "quantity": 10, "product": "CNC"},
+        {"symbol": "SBIN", "exchange": "BSE", "quantity": "4", "product": "CNC"},
+    ], "statistics": {}}}, 200)]  # fmt: skip
+    monkeypatch.setattr(made, "broker_session", lambda api_key: tuple(session))
+    monkeypatch.setattr(holdings_service, "get_holdings", lambda **given: answer[0])
+    assert made.holdings(API_KEY, False) == {("NSE", "RELIANCE"): 10, ("BSE", "SBIN"): 4}
+    answer[0] = (True, {"status": "success", "data": {"holdings": [], "statistics": {}}}, 200)
+    assert made.holdings(API_KEY, False) == {}
+    answer[0] = (False, {"status": "error", "message": "Upstox did not answer"}, 500)
+    assert made.holdings(API_KEY, False) is None
+    monkeypatch.setattr(holdings_service, "get_holdings", lambda **given: 1 / 0)
+    assert made.holdings(API_KEY, False) is None
+    session[:] = [None, None]
+    assert made.holdings(API_KEY, False) is None
 
 
 def test_an_entry_that_was_not_confirmed_holds_it_back_for_the_day(store, desk):

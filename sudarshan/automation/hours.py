@@ -45,6 +45,12 @@ def india(at_ms: int) -> datetime:
     return datetime.fromtimestamp(at_ms / 1000, IST)
 
 
+def day_start_ms(at_ms: int) -> int:
+    """The first moment of the India date ``at_ms`` falls on."""
+    midnight = india(at_ms).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(midnight.timestamp() * 1000)
+
+
 def session_at(exchange: str, at_ms: int, window_on: WindowOn, holiday_on: HolidayOn) -> Session:
     """The exchange at ``at_ms``. A window that runs past midnight (MCX at some Diwalis) belongs to
     the day it began on, so the day before is asked too."""
