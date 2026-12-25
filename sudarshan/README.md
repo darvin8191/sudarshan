@@ -1057,8 +1057,30 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   the close, so the first alert of a later day says so and picks today's contract. Until that
   alert the Automation page and `/auto` say the position was closed at the session's end; they
   never show it as held.
+- **Nothing is sent while the exchange is closed** (C6), a holiday, a weekend or the hours outside
+  its session: NSE and BSE cash to 15:30, NSE and BSE F&O to 15:45 (15:40 before 7 Dec 2026), and a
+  special session such as Muhurat in its own window. The hours are OpenAlgo's market calendar, so
+  a time you change there counts here too. At 09:15:00 the exchange is open, at the closing
+  second it is not, whatever the alert's own time says.
+  - An alert that would open, add or turn is refused, with its sentence in the log. The first of
+    each closed time is told on Telegram, the rest are only in the log, and none counts towards
+    the day's most alerts.
+  - **An exit alert is not sent either, and it is never sent later by itself.** It is told on
+    Telegram each time the chart and the position part, and the strategy's card says what is
+    still held and that you have to close it, until an alert is applied or the position is gone.
+    An intraday position is squared off before the close, so there the sentence says to check
+    Positions.
+  - If the calendar cannot be read, an entry is refused with that reason and an exit goes.
 - **Sandbox or Live is the strategy's own**, never the app's mode or its order mode. Stopped or
   Active is one switch per strategy; `/auto` on Telegram shows and moves it.
+- **A strategy you no longer use can be deleted** (C6): Edit, then Delete this strategy, and one
+  question. Its link stops working at once (remove its alert in TradingView too), its name, its
+  contract and its place among the 50 are free, and its log can still be read under Deleted
+  strategies, as long as the log keeps a line of it. Its trades stay in the journal under its name,
+  so a new strategy of the same name shares them.
+  - It is not deleted while it holds a position, while an order it sent today could still fill, or
+    while that cannot be read: with the strategy gone, no alert would close the position. Positions
+    decides, not the strategy's own note, so one you closed by hand does not hold it back.
 - **An alert's own time is never trusted more than 5 s ahead of the server's clock.** New link,
   or Stop and then Start, begins the order of alerts again.
 - **If an order went and its result could not be recorded**, you are told at once on Telegram,
@@ -1067,6 +1089,56 @@ positions and fills, and the risk guard all apply as they do to an order you pla
   entry and says so; an exit alert still goes. You are told again after each further day. Only
   after Positions has stayed unreadable for 16 hours, counted from the first read that failed,
   is the alert closed as not confirmed: then check Positions yourself.
+
+**Which chart names a strategy can trade** (M12.10, C6). "Its chart" trades the contract the chart
+shows, found in today's contract list by the name TradingView gives the chart:
+
+| the chart | example | what it trades | a real alert has confirmed the name |
+|---|---|---|---|
+| a share | `NSE:RELIANCE`, `BSE:RELIANCE`, `NSE:M_M`, `NSE:BAJAJ_AUTO` | the share (`_` stands for `&` or `-`) | not yet |
+| NIFTY's or BANKNIFTY's future | `NSE:NIFTY1!`, `NSE:BANKNIFTY2!` | this month's (`1!`) or next month's (`2!`) | not yet |
+| another NSE index's future | `NSE:FINNIFTY1!`, `NSE:MIDCPNIFTY1!`, `NSE:NIFTYNXT501!` | the same | not yet |
+| a stock's future | `NSE:RELIANCE1!`, `NSE:M_M1!` | the same | not yet |
+| one month's future | `NSE:NIFTYZ2026`, `NSE:RELIANCEZ2026` | that month's, and nothing after it stops | not yet |
+| a BSE index's future | `BSE:BSX1!` (SENSEX), `BSE:BKX1!` (BANKEX), `BSE:SX501!` (SENSEX 50), `BSE:BSXZ2026` | the index's future on BSE F&O | not yet |
+| an NSE option | `NSE:NIFTY261124C25000`, `NSE:BAJAJ_AUTO261124C9000` | that option, bought only | not yet |
+
+The month letters are the exchanges' own: F January, G February, H March, J April, K May, M June,
+N July, Q August, U September, V October, X November, Z December. The names are TradingView's, from
+its help pages and its symbol pages. When the first real alert from a chart arrives, the strategy's
+log shows whether the name was read; until then, send one from each new chart in the Sandbox first.
+
+- TradingView calls SENSEX's future `BSE:BSX1!`, not `SENSEX1!`. Either may be typed in the form:
+  the alert is matched to it.
+- A dated chart never moves on. Past its contract's stop, or before the list has it, its alert sends
+  nothing and the sentence names the `1!` chart to use. A carry strategy opens nothing in a dated
+  contract on its last day (a stock's future still held at its end is settled in shares).
+- **Not read, and refused when you save the strategy, with what to choose instead:** a BSE stock's
+  future (BSE's charts name the share by a code, `BSE:RELI1!`), and a BSE option (no page found says
+  how TradingView names one). Choose "A future" or "An option", name the underlying and BFO; the
+  alert may still come from any chart.
+- A stock has futures and options on NSE and on BSE with different expiry days. Each strategy reads
+  the expiry days of its own exchange. (Up to v0.25 the two were read as one list, and a stock's
+  future on NSE could be refused as "not in today's contract list".)
+
+**Before a strategy goes Live** (C6) the page shows one step in front of the button, "Before Live",
+from Stop or Start, Where its orders go. It is there in every stage, so you can read it now:
+
+- how it did in the Sandbox: orders sent and on how many market days, how many were exits, the
+  alerts that had nothing to do and the ones that sent nothing, and the result the journal has
+  under its name (its closed trades, after estimated charges). It counts from the day it was made
+  or from the day you last changed what it trades (its contract, product, size or side; a new
+  name or limit does not start it again);
+- what is still missing for a sound decision: fewer than 3 market days with an order, no exit
+  alert seen, alerts that sent nothing and why, an order that was not confirmed, the risk guard's
+  stage, and whether the alert links are fenced. That last one your own phone checks, as a
+  stranger's would: it asks for an alert link that does not exist and looks whether nginx or the
+  app answers;
+- what its orders will be: the lots and the quantity, the product, and the double order of a turn
+  from long to short.
+
+It informs and holds nothing back. Only what the server refuses is refused: the stage, the risk
+guard, a held position, a contract another strategy trades, and a wrong phrase.
 
 `SUDARSHAN_AUTOMATION` in OpenAlgo's `.env` (set by the release, above):
 
@@ -1105,10 +1177,11 @@ The alert log keeps 90 days, and at most 20,000 lines per strategy. Older lines 
 you open the Automation page.
 
 What it does not do: sell options, limit orders, rolling a held position to the next contract,
-replaying a missed alert, checking market hours, or noticing an order that the exchange rejects
-after Upstox accepted it ("sent" means the order was placed, not that it filled: the order alert
-tells you the rest). While a strategy holds a position, your own trades in the same contract and
-product are part of that position: its next alert will "correct" a manual trade there.
+replaying a missed alert, sending an alert of a closed market when it opens, or noticing an order
+that the exchange rejects after Upstox accepted it ("sent" means the order was placed, not that it
+filled: the order alert tells you the rest). While a strategy holds a position, your own trades in
+the same contract and product are part of that position: its next alert will "correct" a manual
+trade there.
 
 ## Protect: one sell order on a holding (M5.6)
 

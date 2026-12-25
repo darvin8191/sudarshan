@@ -20,7 +20,7 @@ from utils.logging import get_logger
 from . import contract, flag, messages, rules, symbols, words
 from . import model as m
 from .desk import Desk
-from .intake import LOCK_WAIT_S, LOCKS, local_sender_seen_ms
+from .intake import LOCK_WAIT_S, LOCKS, local_sender_seen_ms, settle
 from .store import AutomationStore, Conflict, Missing, Taken, shared
 
 logger = get_logger(__name__)
@@ -73,7 +73,7 @@ def _write(strategy_id: int, change, store: AutomationStore) -> m.Strategy:
         raise Refused(words.CHANGED_ELSEWHERE, 409) from moved
 
 
-def _live_gate(desk: Desk) -> str | None:
+def live_gate(desk: Desk) -> str | None:
     """Why a strategy cannot be Live now, or ``None``."""
     if flag.stage() != flag.ON:
         return words.LIVE_WAITS_FOR_STAGE
@@ -89,6 +89,7 @@ _DAY_ENDED = {
     "held_side": None,
     "held_since_ms": None,
     "last_target": 0,
+    **rules.NOTHING_UNSENT,
 }
 
 
@@ -107,6 +108,18 @@ def held_today(strategy: m.Strategy, state: m.State, now_ms: int) -> tuple[m.Sta
     yesterday = symbols.india_date((state.held_since_ms or 0) + 86_400_000) == today
     note = words.day_closed(state.held_symbol, yesterday)
     return replace(state, **_DAY_ENDED), note
+
+
+def unsent_note(strategy: m.Strategy, state: m.State, now_ms: int) -> str | None:
+    """What the owner still has to do for an alert that came while the market was closed: said
+    while the position it did not close, or turn, is still held. ``None`` when there is none."""
+    points = rules.held_points(strategy, state)
+    if points == 0 or state.unsent_target is None or state.unsent_target == points:
+        return None
+    return words.unsent(
+        strategy.name, state.unsent_target, state.unsent_ms or now_ms, now_ms,
+        state.held_symbol or "", state.held_side or m.LONG, intraday=strategy.product == "MIS",
+    )  # fmt: skip
 
 
 def _state_today(strategy: m.Strategy, state: m.State, desk: Desk, store) -> m.State:
@@ -151,7 +164,7 @@ def switch(
         if before is None:
             raise Missing(strategy_id)
         if state == m.ACTIVE and before.mode == m.LIVE:
-            blocked = _live_gate(desk)
+            blocked = live_gate(desk)
             if blocked:
                 raise Refused(blocked)
             if not desk.phrase_ok(phrase, f"start {before.name} Live", surface):
@@ -205,7 +218,7 @@ def set_mode(
                 )
             )
         if mode == m.LIVE:
-            blocked = _live_gate(desk)
+            blocked = live_gate(desk)
             if blocked:
                 raise Refused(blocked)
             if not desk.phrase_ok(phrase, f"set {before.name} to Live", surface):
@@ -228,7 +241,10 @@ def create(
     try:
         columns = contract.clean(form)
         if store.count() >= contract.STRATEGIES_MOST:
-            raise contract.Refused(f"You can have at most {contract.STRATEGIES_MOST} strategies.")
+            raise contract.Refused(
+                f"You can have at most {contract.STRATEGIES_MOST} strategies. Delete one you no "
+                "longer use first: Edit, then Delete."
+            )
         return store.create(columns)
     except contract.Refused as refused:
         raise Refused(str(refused), 400) from refused
@@ -271,14 +287,102 @@ def update(
             )
         if not moved:
             return before
+        values = {k: columns[k] for k in moved}
+        if moved - contract.HELD_EDITABLE:
+            values["set_ms"] = int(desk.now() * 1000)  # its record starts again (readiness.py)
         try:
-            return store.update(strategy_id, version, {k: columns[k] for k in moved})
+            return store.update(strategy_id, version, values)
         except Taken as taken:
             raise _taken(before.name, taken) from taken
         except contract.Refused as refused:
             raise Refused(str(refused), 400) from refused
 
     return _write(strategy_id, change, store)
+
+
+def _may_still_fill(name: str, sent: list[dict[str, Any]], desk: Desk) -> str | None:
+    """Why the orders a strategy sent today hold it back, or ``None`` when every one has ended. Each
+    is looked up in the book it went to: the strategy's mode may have changed since."""
+    api_key = desk.api_key()
+    for mode in m.MODES:
+        contracts = {entry["order_id"]: entry["symbol"] for entry in sent if entry["mode"] == mode}
+        if not contracts:
+            continue
+        known = api_key and None not in contracts  # None: its answer was not confirmed
+        working = desk.orders_working(list(contracts), api_key, mode != m.LIVE) if known else None
+        if working is None:
+            return words.delete_unsure(name, contracts.get(None) or list(contracts.values())[-1])
+        if working:
+            return words.delete_working(name, contracts[working[0]])
+    return None
+
+
+def _in_the_way(
+    strategy: m.Strategy, state: m.State, desk: Desk, store: AutomationStore
+) -> str | None:
+    """Why a strategy cannot be deleted now, or ``None``: the position its note names is open, or an
+    order it sent today may still open one, whatever the note says (an exit alert that found nothing
+    to close clears the note while the entry still rests). The book decides, not the note: a position
+    closed by hand stays on the note until the next alert."""
+    name = strategy.name
+    if state.held_symbol:
+        api_key, quantity = desk.api_key(), None
+        if api_key:
+            quantity = desk.held_quantity(
+                state.held_exchange, state.held_symbol, strategy.product, api_key,
+                strategy.mode != m.LIVE,
+            )  # fmt: skip
+        if quantity is None:
+            return words.delete_unread(name)
+        if quantity:
+            side = state.held_side or ""
+            return words.delete_holds(name, state.held_symbol, side, strategy.mode)
+    now_ms = int(desk.now() * 1000)
+    today = symbols.india_date(now_ms)
+    # An order ends with its day, so nothing of an earlier one can still fill.
+    sent = [
+        entry
+        for entry in store.entries_since(strategy.id, now_ms - 86_400_000)
+        if symbols.india_date(entry["received_ms"]) == today
+    ]
+    return _may_still_fill(name, sent, desk)
+
+
+def delete(
+    strategy_id: int,
+    version: int,
+    surface: str,
+    *,
+    desk: Desk | None = None,
+    store: AutomationStore | None = None,
+) -> str:
+    """Take a strategy away for good, and return what the owner reads. Holding its lock.
+
+    An alert being handled finishes first, and is then seen here; one that waited for the lock finds
+    a link nobody holds. Refused while the strategy holds a position, while an order it sent today
+    can still fill, and while either is not known: with the strategy gone, no alert would ever close
+    that position. Its alert log is kept.
+    """
+    desk, store = desk or Desk(), store or shared()
+
+    def change() -> m.Strategy:
+        before = store.strategy(strategy_id)
+        if before is None:
+            raise Missing(strategy_id)
+        # An answer that was never written is settled from the books first, as the next alert would.
+        if settle(strategy_id, desk, store, before):
+            raise Refused(words.delete_unread(before.name))
+        state = _state_today(before, store.state(strategy_id), desk, store)
+        why = _in_the_way(before, state, desk, store)
+        if why:
+            raise Refused(why)
+        store.delete(strategy_id, version, int(desk.now() * 1000))
+        return replace(before, state=m.STOPPED)
+
+    gone = _write(strategy_id, change, store)
+    said = words.deleted(gone.name)
+    _said(desk, gone, f"{said} Changed from {surface}.", "deleted")
+    return said
 
 
 CLAIMED_STALE_MS = 180_000
@@ -325,14 +429,15 @@ def view(
         held_note=held_note,
         alerts_today=state.alerts_today,
         last_alert=alert_line(last, strategy.name, now_ms) if last else None,
-        sandbox_run=store.sandbox_run(strategy.id),
         quiet_days=quiet,
         held_book=None,
+        unsent_note=unsent_note(strategy, state, now_ms),
     )
     if book is not None and state.held_symbol and state.held_exchange:
-        out["held_book"] = book(
-            strategy.mode, state.held_exchange, state.held_symbol, strategy.product
-        )
+        row = book(strategy.mode, state.held_exchange, state.held_symbol, strategy.product)
+        out["held_book"] = row
+        if row is not None and row["quantity"] == 0:
+            out["unsent_note"] = None  # closed since, by hand: nothing is left to do
     return out
 
 
@@ -364,7 +469,7 @@ def listing(*, desk: Desk | None = None, store: AutomationStore | None = None) -
     now_ms = int(desk.now() * 1000)
     _prune_once_a_day(store, now_ms)
     stage = flag.stage()
-    blocked = _live_gate(desk)
+    blocked = live_gate(desk)
     notes = []
     if now_ms - local_sender_seen_ms() < 86_400_000 and local_sender_seen_ms():
         notes.append(words.SENDER_HIDDEN)
@@ -382,6 +487,7 @@ def listing(*, desk: Desk | None = None, store: AutomationStore | None = None) -
             view(strategy, store, now_ms, desk.trading_day, desk.held_book)
             for strategy in store.strategies()
         ],
+        "deleted": store.deleted(),
     }
 
 

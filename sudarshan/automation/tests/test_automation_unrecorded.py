@@ -219,7 +219,7 @@ def test_n1_one_failed_read_long_after_the_alert_does_not_give_up(store, desk, m
     send(store, desk, token, "long")
     assert desk.position(CE, product="NRML") == 65
     intake._unrecorded.clear()  # a restart
-    desk.clock = NOW + 16 * 3600 + 60  # the next morning; the contract has not expired
+    desk.clock = NOW + 24 * 3600  # the next morning; the contract has not expired
     desk.books_unreadable = True  # one read fails
     refused = send(store, desk, token, "short")
     assert refused.verdict == "order_refused" and "Positions could not be read" in refused.sentence
@@ -240,7 +240,7 @@ def test_n1_an_exit_still_goes_on_that_one_failed_read(store, desk, monkeypatch)
     failing_writes(monkeypatch, store, 2)
     send(store, desk, token, "long")
     intake._unrecorded.clear()
-    desk.clock = NOW + 16 * 3600 + 60
+    desk.clock = NOW + 24 * 3600
     desk.books_unreadable = True
     assert send(store, desk, token, "flat").verdict == "sent"  # to the contract the row names
     assert desk.position(CE, product="NRML") == 0

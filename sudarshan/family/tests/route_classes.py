@@ -911,10 +911,12 @@ protected     /sudarshan/alerts/api/test                                        
 protected     /sudarshan/automation/api/alerts                                          sudarshan_automation_bp.api_alerts
 protected     /sudarshan/automation/api/check                                           sudarshan_automation_bp.api_check
 protected     /sudarshan/automation/api/create                                          sudarshan_automation_bp.api_create
+protected     /sudarshan/automation/api/delete                                          sudarshan_automation_bp.api_delete
 protected     /sudarshan/automation/api/list                                            sudarshan_automation_bp.api_list
 protected     /sudarshan/automation/api/mode                                            sudarshan_automation_bp.api_mode
 protected     /sudarshan/automation/api/one                                             sudarshan_automation_bp.api_one
 protected     /sudarshan/automation/api/others                                          sudarshan_automation_bp.api_others
+protected     /sudarshan/automation/api/record                                          sudarshan_automation_bp.api_record
 protected     /sudarshan/automation/api/state                                           sudarshan_automation_bp.api_state
 protected     /sudarshan/automation/api/token                                           sudarshan_automation_bp.api_token
 protected     /sudarshan/automation/api/update                                          sudarshan_automation_bp.api_update

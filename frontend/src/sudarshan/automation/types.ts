@@ -15,7 +15,7 @@ export type Kind = 'same' | 'future' | 'option'
 export type Direction = 'both' | 'long' | 'short'
 export type SizeMode = 'fixed' | 'scaled'
 export type Product = 'MIS' | 'NRML' | 'CNC'
-export type Verdict = 'sent' | 'no_action' | 'repeat' | 'out_of_order' | 'late' | 'stopped' | 'not_mapped' | 'not_sized' | 'mode_refused' | 'capped' | 'order_refused' | 'not_confirmed' | 'bad_message' | 'claimed'
+export type Verdict = 'sent' | 'no_action' | 'repeat' | 'out_of_order' | 'late' | 'stopped' | 'not_mapped' | 'not_sized' | 'mode_refused' | 'capped' | 'order_refused' | 'not_confirmed' | 'bad_message' | 'claimed' | 'market_closed'
 
 export interface StrategyForm {
   name: string
@@ -74,7 +74,7 @@ export interface Strategy {
   held_note: string | null
   alerts_today: number
   last_alert: AlertLine | null
-  sandbox_run: SandboxRun
+  unsent_note: string | null
   quiet_days: number
   held_book: HeldBook | null
 }
@@ -97,11 +97,28 @@ export interface AlertLine {
   answer_ms: number | null
 }
 
-export interface SandboxRun {
+export interface SandboxRecord {
+  since_ms: number
+  since: 'made' | 'changed' | 'log'
   alerts: number
-  sessions: number
+  days: number
   sent: number
+  exits: number
+  nothing: number
+  not_confirmed: number
   refused: number
+}
+
+export interface LiveCheck {
+  key: string
+  ok: boolean
+  sentence: string
+}
+
+export interface DeletedStrategy {
+  id: number
+  name: string
+  deleted_ms: number
 }
 
 export interface HeldBook {
@@ -163,6 +180,11 @@ export interface TokenRequest {
   version: number
 }
 
+export interface DeleteRequest {
+  id: number
+  version: number
+}
+
 export interface CheckRequest {
   id: number
   message: string
@@ -177,6 +199,7 @@ export interface ListAnswer {
   kill_switch_on: boolean
   notes: string[]
   strategies: Strategy[]
+  deleted: DeletedStrategy[]
 }
 
 export interface OneAnswer {
@@ -191,6 +214,11 @@ export interface CreateAnswer {
   token: string
   link_path: string
   messages: AlertMessages
+}
+
+export interface DeleteAnswer {
+  status: 'success'
+  message: string
 }
 
 export interface AlertsAnswer {
@@ -211,6 +239,15 @@ export interface OthersAnswer {
   others: OtherAutomation[]
 }
 
+export interface RecordAnswer {
+  status: 'success'
+  record: SandboxRecord
+  checks: LiveCheck[]
+  orders: string[]
+  live_allowed: boolean
+  live_blocked_why: string | null
+}
+
 export interface Refusal {
   status: 'error'
   message: string
@@ -225,7 +262,9 @@ export const AUTOMATION_ROUTES = {
   state: { method: 'POST', path: '/sudarshan/automation/api/state' }, // OneAnswer
   mode: { method: 'POST', path: '/sudarshan/automation/api/mode' }, // OneAnswer
   token: { method: 'POST', path: '/sudarshan/automation/api/token' }, // CreateAnswer
+  delete: { method: 'POST', path: '/sudarshan/automation/api/delete' }, // DeleteAnswer
   alerts: { method: 'GET', path: '/sudarshan/automation/api/alerts' }, // AlertsAnswer
   check: { method: 'POST', path: '/sudarshan/automation/api/check' }, // CheckAnswer
   others: { method: 'GET', path: '/sudarshan/automation/api/others' }, // OthersAnswer
+  record: { method: 'GET', path: '/sudarshan/automation/api/record' }, // RecordAnswer
 } as const

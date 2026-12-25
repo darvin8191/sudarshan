@@ -1,8 +1,18 @@
 // SUDARSHAN M12.1: the switch of one strategy. Stop and Start, and where its orders go. The
 // default Stop keeps the exit alert working (owner decision D6); Stop everything asks again,
 // because it leaves a position without its exit. Each button sends once however it is tapped.
+// Set to Live opens the step in front of it (LiveSheet, C6); the way back to the Sandbox is here.
 import { useQueryClient } from '@tanstack/react-query'
-import { FlaskConical, Loader2, LogOut, Pause, Play, Radio, TriangleAlert } from 'lucide-react'
+import {
+  ClipboardList,
+  FlaskConical,
+  Loader2,
+  LogOut,
+  Pause,
+  Play,
+  Radio,
+  TriangleAlert,
+} from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -19,11 +29,14 @@ export function SwitchSheet({
   onClose,
   strategy,
   list,
+  onLive,
 }: {
   open: boolean
   onClose: () => void
   strategy: Strategy | null
   list: ListAnswer
+  /** Open the step in front of "Set to Live". */
+  onLive: () => void
 }) {
   const queryClient = useQueryClient()
   const [asking, setAsking] = useState(false)
@@ -196,28 +209,24 @@ export function SwitchSheet({
                 </Button>
               ) : (
                 <>
-                  {list.live_allowed ? (
-                    phraseBox
-                  ) : (
-                    <p
-                      data-testid="auto-live-blocked"
-                      className="flex items-start gap-2 text-[0.875rem] font-semibold text-[color:var(--warning-text)]"
-                    >
-                      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                      {list.live_blocked_why ?? 'Live is not available on this server yet.'} {name}{' '}
-                      stays in the Sandbox.
-                    </p>
-                  )}
+                  <p className="text-[0.875rem] text-[color:var(--text-secondary)]">
+                    {list.live_allowed
+                      ? 'To the Sandbox. Before it goes Live you see how it did there and what its orders will be.'
+                      : 'To the Sandbox. See how it did there, and what is missing before Live.'}
+                  </p>
                   <Button
                     variant="outline"
                     className="h-12"
-                    disabled={sending !== null || !list.live_allowed || !phrase.trim()}
-                    onClick={() =>
-                      send('mode', () => automationApi.setMode(id, version, 'live', phrase))
-                    }
+                    aria-haspopup="dialog"
+                    disabled={sending !== null}
+                    onClick={onLive}
                   >
-                    {spin('mode') || <Radio aria-hidden="true" className="size-5" />}
-                    Set to Live
+                    {list.live_allowed ? (
+                      <Radio aria-hidden="true" className="size-5" />
+                    ) : (
+                      <ClipboardList aria-hidden="true" className="size-5" />
+                    )}
+                    {list.live_allowed ? 'Set to Live' : 'Its record, before Live'}
                   </Button>
                 </>
               )}

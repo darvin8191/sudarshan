@@ -644,7 +644,7 @@ def test_h1_the_two_steps_second_order_does_not_ask_the_order_mode_either(store,
     still goes to the sandbox."""
     desk = RealSender()
     strategy, token = make(store)
-    desk.clock = at("2026-11-24 15:41:00")  # the November future has stopped: December is entered
+    desk.clock = at("2026-11-25 10:00:00")  # the November future has stopped: December is entered
     store.write_state(strategy.id, {
         "last_target": 1, "held_exchange": "NFO", "held_symbol": "NIFTY25JAN27FUT",
         "held_side": m.LONG,

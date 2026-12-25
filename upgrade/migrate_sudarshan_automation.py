@@ -18,7 +18,8 @@ first opens the file; this script is what reaches a server that upgrades. It is 
 migration: if it fails, migrate_all.py fails and the deploy rolls back.
 
 Idempotent and safe to re-run. A table that exists keeps its rows; a column or index a later
-release adds is added in place. A unique index that the rows already in the file break is
+release adds is added in place, and a strategy's contract key from before v0.26.0 is brought to
+the spelling the app writes now (one share, one key). A unique index that the rows already in the file break is
 reported and nothing is deleted to make room for it. The DDL comes from the ORM metadata, so the
 migration cannot disagree with the models it creates.
 
@@ -121,8 +122,12 @@ def status(path):
             print(f"  {table.name}.{column.name:<16} MISSING")
         for index in indexes:
             print(f"  index {index.name:<20} MISSING")
+        # The table as it is on disk may lack a column, never this one: it is as old as the table.
+        keys = [] if "auto_strategy" in tables else _schema().old_keys(engine)
+        if keys:
+            print(f"  contract keys              {len(keys)} in the old spelling")
         print("-" * 46)
-        if tables or columns or indexes:
+        if tables or columns or indexes or keys:
             print("Migration needed.")
             return False
         print("Up to date. Nothing to do.")
@@ -161,6 +166,9 @@ def apply(path):
             for index in missing_indexes(engine):
                 print(f"  [FAIL] {index.name} cannot be made: rows in {index.table.name} repeat")
             return False
+        settled = _schema().settle_keys(engine)
+        if settled:
+            print(f"  [OK] Brought {settled} contract key(s) to one spelling")
         left = missing_tables(engine) or missing_columns(engine) or missing_indexes(engine)
         if left:
             print(f"  [FAIL] Still missing after the migration: {left}")
