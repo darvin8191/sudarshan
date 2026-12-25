@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M3.1): the account's funds on the member's Dashboard, there only for a member
+// SUDARSHAN v0.27.0 (M3.1): the account's funds on the member's Dashboard, there only for a member
 // the owner shows funds to (the Funds switch on their card; off for everyone by default). What is
 // free to trade, how it is made up and the margin in use, with the time of the read. The amounts
 // are hidden with the member's profit and loss, as every amount of the account is: the free

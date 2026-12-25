@@ -925,7 +925,7 @@ watch has not looked for over 10 minutes. It is the page a support session asks 
 and every token already handed out is refused at its next call. Use it whenever an AI
 connection should end and trading should go on: the kill switch ends it too, and stops your
 orders with it. The card also says which AI app is connected, since when, and when it last read
-something (v0.26.0). Nothing comes back by itself; you connect and approve again.
+something (v0.27.0). Nothing comes back by itself; you connect and approve again.
 
 **After the release that brings the watch is installed, once:** run the `--check` line above and
 read it; then, outside market hours, stop the screener for 5 minutes
@@ -1868,7 +1868,7 @@ and the Sunday summary carries the sizes.
 
 SUDARSHAN's assistant is your own AI app connected to OpenAlgo's remote MCP, read-only. It ships
 **switched off** and stays off until you turn Remote MCP on yourself (Admin, Remote MCP). From
-v0.26.0 it can read your journal, portfolio, risk layer, alerts, screens, TRINETRA's published
+v0.27.0 it can read your journal, portfolio, risk layer, alerts, screens, TRINETRA's published
 readings and the server's health beside OpenAlgo's prices and books. **How to add it in Claude,
 what it can and cannot see and how to end it: [`sudarshan/assistant/README.md`](assistant/README.md).**
 It can never place, change or cancel an order, and its access ends the moment you want it to.
@@ -1887,13 +1887,13 @@ the app starts as usual **without** the assistant (its address answers "not foun
 says: "The assistant is switched off: its settings would allow orders. Set
 OPENALGO_MCP_READ_ONLY=1 and MCP_OAUTH_WRITE_SCOPE_ENABLED=False." An AI setting never stops
 trading. Under these locks nothing else changed: every order from any source still meets the risk
-guards and the kill switch. A third lock needs no setting (v0.26.0): SUDARSHAN names every tool
+guards and the kill switch. A third lock needs no setting (v0.27.0): SUDARSHAN names every tool
 that may run, and one that is not on its list is not registered, not listed and not answered.
 
 **Ending its access, at once.** Each of these ends every AI connection on its next request, not
 after the 15 minutes its pass would otherwise last, and closes any connection it holds open:
 
-- the kill switch, at every stage of the risk guard (from v0.26.0; before that only once the guard
+- the kill switch, at every stage of the risk guard (from v0.27.0; before that only once the guard
   covered Live orders);
 - Disconnect the assistant on the System page;
 - the Remote MCP page's own kill switch ("Revoke all MCP tokens");

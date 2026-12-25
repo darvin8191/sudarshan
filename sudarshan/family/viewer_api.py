@@ -198,7 +198,7 @@ class ViewerApi:
         try:
             return await handler(request, args, session)
         except FamilyError as exc:
-            if session is not None:  # v0.26.0: in the member's own language where there is one
+            if session is not None:  # v0.27.0: in the member's own language where there is one
                 exc.spoken(session.member.get("language"))
             raise
 

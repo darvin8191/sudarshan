@@ -1137,7 +1137,7 @@ for (const screen of [
 }
 
 /**
- * Convert to NRML on a position's sheet (M6.9, v0.26.0), where the server's setting offers it. The
+ * Convert to NRML on a position's sheet (M6.9, v0.27.0), where the server's setting offers it. The
  * server's route is answered here with what it says of a conversion (sudarshan/books/convert.py);
  * no conversion is asked of anyone. Every value is synthetic.
  */

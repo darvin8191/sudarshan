@@ -1,4 +1,4 @@
-"""The family review of v0.26.0, fixed in v0.27.0: each finding as a test that fails on the code
+"""The review of the family's parts (v0.27.0): each finding as a test that fails on the code
 it was found in. Every server binds an ephemeral port on 127.0.0.1; names and figures are invented.
 
 1. a part switched off lets its prices go on an open socket, whatever else is switched on;

@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0: what the owner can switch on for one member beyond the books and the lists,
+// SUDARSHAN v0.27.0: what the owner can switch on for one member beyond the books and the lists,
 // in the order the member's sheet shows it. One row is one switch: a share of its kind and ref
 // for that member alone (sudarshan/family/contract.py, `MEMBER_KINDS`), off until the owner turns
 // it on. Nothing here is on by default, and nothing here is ever given to a role or to everyone.

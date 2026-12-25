@@ -315,7 +315,7 @@ WORDS = {
         "After 1, 2, 3 and 5 sessions: to that day's close; a holiday is no session. NIFTY 50 is "
         "measured from the same moment to the same close."
     ),
-    # v0.26.0 history review 5, 6: what the session horizons leave out, said where they are read
+    # v0.27.0 history review 5, 6: what the session horizons leave out, said where they are read
     "not_traded": (
         "A share that did not trade on a day is taken at its last close before it; so is one that "
         "no longer trades under its old code after a split or a merger, which then shows no move. "

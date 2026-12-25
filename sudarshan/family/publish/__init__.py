@@ -1,4 +1,4 @@
-"""What OpenAlgo publishes for the family view beyond the shared lists (v0.26.0): the publisher's
+"""What OpenAlgo publishes for the family view beyond the shared lists (v0.27.0): the publisher's
 half of every part the owner switches on for one member.
 
 OpenAlgo's bridge (``blueprints/sudarshan_family.py``) runs this, in the owner's own process; the

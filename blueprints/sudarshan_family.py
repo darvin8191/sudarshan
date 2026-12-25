@@ -64,7 +64,7 @@ OpenAlgo never reads, so every route below answers it as it answers a stranger.
    ``share_list`` forgets every entry whose share the service no longer has (v0.12.0 review L7:
    the vault is not rolled back with family.db).
 
-4. **The parts switched on for one member** (v0.26.0), ``POST /sudarshan/family/internal/<part>``,
+4. **The parts switched on for one member** (v0.27.0), ``POST /sudarshan/family/internal/<part>``,
    one route for each of the contract's ``INTERNAL_PARTS``. The door is the internal route's own:
    the same key, principal, checks and order, the fields read against the contract, and each
    member's own pace (``MEMBER_PACE``: the parts together, and the symbol search apart from
@@ -551,7 +551,7 @@ INTERNAL_WORDS = {
     "busy": "Too many requests in the last two minutes.",
     "paced": "Too many requests for this member in the last minute.",
     "failed": "The lists could not be read just now.",
-    # v0.26.0, the parts: read by the family service, which has its own words for the member
+    # v0.27.0, the parts: read by the family service, which has its own words for the member
     "not_shared": "The owner has not switched this on for that member.",
     "unreadable": "The request did not carry the fields this part takes.",
 }
@@ -685,7 +685,7 @@ def internal_watchlists():
     return _admitted("lists", member_id, message) or _internal_lists(ids, member_id, role)
 
 
-# -- the parts switched on for one member (v0.26.0) -----------------------------------------------
+# -- the parts switched on for one member (v0.27.0) -----------------------------------------------
 
 
 def _granted(member_id: int, role: str) -> publish.Grant:
@@ -919,7 +919,7 @@ def _share_set(op, fields):
 
 
 def _switch_set(op, fields):
-    """A part switched on for one member, or its level changed (v0.26.0): sent, and noted once the
+    """A part switched on for one member, or its level changed (v0.27.0): sent, and noted once the
     service confirms it, exactly as it confirmed it. A change that is refused or not confirmed
     leaves the note as it was: with the level lowered at the service alone, the member sees the
     lower one, since the family service applies its own row again."""

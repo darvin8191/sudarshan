@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M9.27, M7.34): the things the owner keeps that can be shared one by one: his saved
+// SUDARSHAN v0.27.0 (M9.27, M7.34): the things the owner keeps that can be shared one by one: his saved
 // scans and his goals, one switch each on a member's sheet, up to ten of each. The names come as his
 // own Screener and Goals pages read them. One added later is shared with nobody by itself.
 import { useQuery } from '@tanstack/react-query'

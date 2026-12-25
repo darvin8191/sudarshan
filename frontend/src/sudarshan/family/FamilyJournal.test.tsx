@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M14.9, M16.14): the journal through the real page, with a fake service: counts
+// SUDARSHAN v0.27.0 (M14.9, M16.14): the journal through the real page, with a fake service: counts
 // without money, the money where the owner switched it on, one day's report, what a hidden figure
 // says, and that no trade is ever named.
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
@@ -177,7 +177,7 @@ describe('what is hidden or missing is said', () => {
   })
 
   it('orders hidden: no count of any kind, only the share that won and the money', async () => {
-    // Family review of v0.26.0, finding 4: won, lost and even add up to the number of trades.
+    // Family review of v0.27.0, finding 4: won, lost and even add up to the number of trades.
     service(
       viewOf({
         totals: { trades: null, won: null, lost: null, flat: null, won_percent: 67 },

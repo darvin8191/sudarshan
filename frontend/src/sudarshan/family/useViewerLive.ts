@@ -2,7 +2,7 @@
 // tab's `useUpstoxLive` (`useFrameLines` for the ticks, `useBookFeed` for where the feed
 // stands), over instruments the caller has already chosen, with the status line corrected by
 // what the server's feed says (`withFeedState`). Nothing polls: the book is the first snapshot and
-// ticks move it. v0.26.0: a symbol with no tick yet shows the last price the service sent when it
+// ticks move it. v0.27.0: a symbol with no tick yet shows the last price the service sent when it
 // was followed (never real-time: it is what a screen opened after the close has), and one past
 // the feed's own limit is labelled as not real-time, as one past the socket's cap always was.
 import { useMemo, useRef } from 'react'

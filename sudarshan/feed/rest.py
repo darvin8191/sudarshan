@@ -20,7 +20,7 @@ rules G1-G8 (27 Oct 2026):
   and 30-minute windows); TOTAL binds first come within a priority, and the ceilings stop any one
   client from taking it all. The journal's candle calls are bulk (after 16:00, Y19.3); a trade
   sheet the owner opens may ask as interactive. The family service has the journal's share since
-  the phone chart (M4.17, v0.26.0): one read as a phone opens a chart, interactive.
+  the phone chart (M4.17, v0.27.0): one read as a phone opens a chart, interactive.
 - G4: repair first, then interactive, then bulk, first come first served within a class. Bulk
   (warm starts, backfills, the 16:10 option chains) is refused at once from 08:30 to 16:00 IST on
   a trading day, and around a special day's own window with the same margins. A request waits at

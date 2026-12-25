@@ -1,4 +1,4 @@
-"""v0.26.0: how the family's publisher asks a SUDARSHAN service on this server (``publish/ring.py``),
+"""v0.27.0: how the family's publisher asks a SUDARSHAN service on this server (``publish/ring.py``),
 and the parts made of what a service answers. The reads it may ask are named one by one; nothing
 that writes, sends or orders is among them, and the family process holds none of these keys.
 """
@@ -361,7 +361,7 @@ def test_the_portfolios_goals_switched_off_are_off_and_not_a_fault(world, portfo
     assert data_of(ask(world.client, "goals")) == {"state": "down", "goals": []}
 
 
-# ---- the member's own privacy, at the publisher too (family review of v0.26.0, finding 7) ----------
+# ---- the member's own privacy, at the publisher too (family review of v0.27.0, finding 7) ----------
 @pytest.mark.parametrize(
     ("choice", "totals", "money", "day"),
     [

@@ -306,7 +306,7 @@ WORD_KEYS = (
     "push_failing",  # F10 (feat/family-t2): a phone's device line after three failures in a row
     "book_share",  # v0.12.0 review H1: why a share of a part of the books is refused
     "not_signed_in",  # v0.24.0 switch-on rehearsal F1: a phone that sent no sign-in at all
-    "one_member",  # v0.26.0: a member's switch is one member's, never a role's or everyone's
+    "one_member",  # v0.27.0: a member's switch is one member's, never a role's or everyone's
     "own_full",
     "own_unknown",
     "search_short",

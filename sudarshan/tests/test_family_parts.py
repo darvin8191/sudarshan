@@ -1,4 +1,4 @@
-"""v0.26.0: OpenAlgo's side of what the owner switches on for one member of the family (M8.15, and
+"""v0.27.0: OpenAlgo's side of what the owner switches on for one member of the family (M8.15, and
 every part after it): the sealed door each part has, the note that alone decides whether a member
 is given one, and the fields each may answer.
 
@@ -191,7 +191,7 @@ def test_a_part_must_say_which_member_it_is_for(world, bad):
 
 
 def test_each_member_has_a_pace_of_their_own_counted_after_the_seal(monkeypatch, tmp_path):
-    """Family review of v0.26.0, finding 2: the parts' limit was one count for every member, so
+    """Family review of v0.27.0, finding 2: the parts' limit was one count for every member, so
     one member's phone could spend it for all. Fails on the old code: the other member's search,
     after the first member's 60, was answered 429."""
     with opened(monkeypatch, tmp_path, ROWS) as world:

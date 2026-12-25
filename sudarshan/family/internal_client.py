@@ -1,5 +1,5 @@
 """The family service's calls into OpenAlgo: the lists the owner shares (M8.15; design 2.4; the
-mid-point review's M3), and the parts he switched on for one member (v0.26.0).
+mid-point review's M3), and the parts he switched on for one member (v0.27.0).
 
     POST 127.0.0.1:5000/sudarshan/family/internal/watchlists
         one Fernet token sealed for ``watchlists`` under ``sudarshan/family/internal/v1``

@@ -44,7 +44,7 @@ function Index({
   quote: Quote
   ltp: number | null
   stale: boolean
-  /** Where the owner switched charts on (v0.26.0): what the tile, a link to its chart, says. */
+  /** Where the owner switched charts on (v0.27.0): what the tile, a link to its chart, says. */
   chart?: string
 }) {
   const lines = (

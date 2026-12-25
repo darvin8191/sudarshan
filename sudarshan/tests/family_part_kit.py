@@ -1,4 +1,4 @@
-"""OpenAlgo's side of the family view's parts, under test (v0.26.0): the bridge with a note and a
+"""OpenAlgo's side of the family view's parts, under test (v0.27.0): the bridge with a note and a
 contract list of the test's own, and the sealed request the family service makes for a part.
 
 Nothing here reaches a service or a vendor: a part that asks a SUDARSHAN service on this server is

@@ -62,7 +62,7 @@ export function announceSignedOut(): void {
 
 const notSharedListeners = new Set<() => void>()
 
-/** v0.26.0: a part answered "not shared": what the owner switched on has changed since `me` was
+/** v0.27.0: a part answered "not shared": what the owner switched on has changed since `me` was
  *  read, so the shell reads it again and the menu follows. */
 export function onNotShared(listener: () => void): () => void {
   notSharedListeners.add(listener)
@@ -110,7 +110,7 @@ function bodyOf(route: string, args: Record<string, unknown>): Record<string, un
   return body
 }
 
-/** What a read carries beyond its path (v0.26.0): market words only, never a figure or a name. */
+/** What a read carries beyond its path (v0.27.0): market words only, never a figure or a name. */
 function queryOf(route: string, args: Record<string, unknown>): string {
   const query = new URLSearchParams()
   for (const [name, value] of Object.entries(bodyOf(route, args))) {
@@ -205,13 +205,13 @@ export const familyApi = {
   // watchlists
   watchlists: (): Res<'watchlists'> => familyCall('watchlists'),
   watchlist: (id: number): Res<'watchlist'> => familyCall('watchlist', { id }),
-  // the member's own small list, where the owner switched it on (v0.26.0)
+  // the member's own small list, where the owner switched it on (v0.27.0)
   ownList: (): Res<'own_list'> => familyCall('own_list'),
   ownAdd: (body: Args<'own_add'>): Res<'own_add'> => familyCall('own_add', body),
   ownRemove: (body: Args<'own_remove'>): Res<'own_remove'> => familyCall('own_remove', body),
   symbols: (q: string, signal?: AbortSignal): Res<'symbols'> =>
     familyCall('symbols', { q }, signal),
-  // the parts the owner switches on for one member (v0.26.0), view only
+  // the parts the owner switches on for one member (v0.27.0), view only
   chart: (args: Args<'chart'>, signal?: AbortSignal): Res<'chart'> =>
     familyCall('chart', args, signal),
   chain: (args: Args<'chain'>, signal?: AbortSignal): Res<'chain'> =>

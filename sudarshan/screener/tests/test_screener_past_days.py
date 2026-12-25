@@ -141,7 +141,7 @@ def weekdays_to(last: date, count: int) -> tuple[Day, ...]:
 
 @pytest.mark.parametrize("pause_days", [11, 21, 60])
 def test_after_a_pause_the_newest_days_kept_are_whole_although_they_begin_later(pause_days):
-    """v0.26.0 review 1: both sides are cut to the sessions kept, so after more than ten days
+    """v0.27.0 review 1: both sides are cut to the sessions kept, so after more than ten days
     without a read the answer begins later than what is held. It was refused as a part three
     times, and taken half a day later."""
     last, keep = date(2026, 12, 1), days.KEEP_SESSIONS

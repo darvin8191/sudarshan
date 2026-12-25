@@ -254,7 +254,7 @@ def without(feed, session: str):
 
 
 def test_a_special_session_upstox_gives_for_the_index_alone(store, tmp_path):
-    """v0.26.0 review 4: a Saturday session with a day candle for the indices and none for the
+    """v0.27.0 review 4: a Saturday session with a day candle for the indices and none for the
     shares. Every F&O share waited for it through Sunday and Monday morning, and read "past days
     end on Friday" all Monday."""
     calendar = pf.calendar_at(tmp_path, extra="2026-12-05 10:00-11:30  # a special session\n")
@@ -401,7 +401,7 @@ def test_half_an_answer_never_takes_the_place_of_the_whole(store, calendar):
 
 
 def test_after_three_weeks_off_the_first_evening_reads_everybody(store, calendar):
-    """v0.26.0 review 1: the governor off for three weeks, then on. The index's whole answer was
+    """v0.27.0 review 1: the governor off for three weeks, then on. The index's whole answer was
     taken for a part, and nobody was asked behind it until the next day."""
 
     async def scenario():
@@ -432,7 +432,7 @@ def test_after_three_weeks_off_the_first_evening_reads_everybody(store, calendar
     ids=["failed and emptied", "failed, the old table still there", "emptied, called a success"],
 )
 def test_a_master_download_that_failed_throws_no_days_away(store, calendar, status, indices):
-    """v0.26.0 review 2: only "downloading" kept the list held. A failed download leaves the
+    """v0.27.0 review 2: only "downloading" kept the list held. A failed download leaves the
     table empty, nobody was wanted any more, and all but the newest hundred lost their days."""
 
     async def scenario():

@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0: the owner's switches for one member. Each is off until it is tapped, is made
+// SUDARSHAN v0.27.0: the owner's switches for one member. Each is off until it is tapped, is made
 // for that member alone (never a role, never everyone), and is taken away at its own version.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'

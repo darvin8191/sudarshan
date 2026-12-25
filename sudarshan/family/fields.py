@@ -1,4 +1,4 @@
-"""One field of an answer that came from somewhere else (v0.26.0). Both halves of a part (OpenAlgo's
+"""One field of an answer that came from somewhere else (v0.27.0). Both halves of a part (OpenAlgo's
 ``publish/`` and the service's own module) build what they pass on field by field with these: a value
 of another type than the contract names is nothing, and is never passed through. No I/O.
 """

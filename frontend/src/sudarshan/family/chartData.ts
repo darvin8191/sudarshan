@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M4.17): the numbers behind the family phone's view-only chart, free of React
+// SUDARSHAN v0.27.0 (M4.17): the numbers behind the family phone's view-only chart, free of React
 // so each rule is a function a test calls. A candle here is a row; the service sends columns.
 import type { ChartCandles } from './types'
 

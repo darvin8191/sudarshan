@@ -7,7 +7,7 @@ import { chartHref } from '@/lib/trading/chartLink'
 import { cn } from '@/lib/utils'
 import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess, useReadWhenReady } from '@/sudarshan/access'
-// SUDARSHAN M6.9 (v0.26.0): convert MIS to NRML or Delivery, where the setting offers it.
+// SUDARSHAN M6.9 (v0.27.0): convert MIS to NRML or Delivery, where the setting offers it.
 import { ConvertEntry } from '@/sudarshan/books/convert/ConvertEntry'
 import { useExitOrderReads } from '@/sudarshan/books/exitOrders'
 import { type FeedRow, useBookFeed } from '@/sudarshan/books/feed'
@@ -1165,7 +1165,7 @@ function PositionSheet({
               exitHeld={held !== null}
               modifyHere
             />
-            {/* SUDARSHAN M6.9 (v0.26.0): draws nothing unless the server's setting offers it. */}
+            {/* SUDARSHAN M6.9 (v0.27.0): draws nothing unless the server's setting offers it. */}
             <ConvertEntry
               position={position}
               apiKey={apiKey}

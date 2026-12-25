@@ -1,4 +1,4 @@
-"""M11.12 (v0.26.0): the read-only option chain of the indices the owner shares. One switch an
+"""M11.12 (v0.27.0): the read-only option chain of the indices the owner shares. One switch an
 index; the contracts from OpenAlgo's part, the figures from the price feed alone; only the strikes
 near the index are followed, with their open interest, inside the family's share of the feed.
 """

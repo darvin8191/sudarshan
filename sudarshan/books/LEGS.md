@@ -1,4 +1,4 @@
-# Three order features, each off until the owner turns it on (v0.26.0)
+# Three order features, each off until the owner turns it on (v0.27.0)
 
 | Feature | Setting in OpenAlgo's `.env` | What it adds |
 |---|---|---|

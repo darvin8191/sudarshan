@@ -1,4 +1,4 @@
-"""The family process stays apart from what trades (v0.26.0): what it loads, what it may ask for,
+"""The family process stays apart from what trades (v0.27.0): what it loads, what it may ask for,
 and where it may connect. Each part added to the family view is held to these, so a new screen
 cannot bring the owner's credentials, books or order code into the internet-facing process.
 """

@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M7.34, M13.7, M3.1): the goals, TRINETRA's reading and the funds, through the real
+// SUDARSHAN v0.27.0 (M7.34, M13.7, M3.1): the goals, TRINETRA's reading and the funds, through the real
 // page and the real cards with a fake service: what each says, what a hidden figure says, what is
 // not there at all until the owner switches it on, and that nothing here can change a thing.
 import { cleanup, screen, waitFor, within } from '@testing-library/react'

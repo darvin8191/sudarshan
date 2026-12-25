@@ -1,4 +1,4 @@
-"""Seats what the owner switches on for one member in the data plane (v0.26.0): the switches
+"""Seats what the owner switches on for one member in the data plane (v0.27.0): the switches
 themselves (``switches.py``) and each part they open, with its viewer routes, what its rows let the
 socket follow, and its line in /health.
 

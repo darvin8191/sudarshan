@@ -306,7 +306,7 @@ describe('an order’s own time', () => {
   })
 })
 
-describe('review v0.26.0: what the order book proves, and what it only suggests', () => {
+describe('review v0.27.0: what the order book proves, and what it only suggests', () => {
   const noAnswer = () => {
     const buy = claim() as Buy
     settleBuy(buy.id, { phase: 'unsure', noAnswer: true, said: null }, NOW + 8_000)
@@ -370,7 +370,7 @@ describe('review v0.26.0: what the order book proves, and what it only suggests'
   })
 })
 
-describe('review v0.26.0: a buy the server took in the other book', () => {
+describe('review v0.27.0: a buy the server took in the other book', () => {
   it('is filed there, in the phase it had', () => {
     const buy = claimBuy(CE, { sandbox: true, now: NOW }) as Buy
     settleBuy(buy.id, { phase: 'sent', orderid: 'L9' }, NOW + 90)

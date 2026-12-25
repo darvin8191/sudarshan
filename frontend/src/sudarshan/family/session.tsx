@@ -38,7 +38,7 @@ const NOTHING: Shows = {
 }
 
 /**
- * v0.26.0: which parts the owner switched on for the member. A page outside the shell, and an
+ * v0.27.0: which parts the owner switched on for the member. A page outside the shell, and an
  * answer from a service older than this page (the minute of a deploy), show none of them.
  */
 export const showsOf = (me: Me | null): Shows => ({ ...NOTHING, ...me?.shows })

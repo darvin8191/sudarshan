@@ -156,7 +156,7 @@ def test_the_shares_are_40_percent_and_each_ceiling_fits_inside_it():
         "sudarshan-portfolio": (2, 25, 100),
         "sudarshan-alerts": (2, 25, 100),
         "sudarshan-journal": (1, 10, 50),  # Y19
-        "sudarshan-family": (1, 10, 50),  # M4.17 (v0.26.0): the phone chart's
+        "sudarshan-family": (1, 10, 50),  # M4.17 (v0.27.0): the phone chart's
     }
     for factor in (1.0, 0.5):
         for i, total in enumerate(rest.TOTAL):

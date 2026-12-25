@@ -1,4 +1,4 @@
-"""M9.27 (v0.26.0): the saved scans the owner shares with a member. One switch a scan; its name,
+"""M9.27 (v0.27.0): the saved scans the owner shares with a member. One switch a scan; its name,
 where it looks, what it found and when, and what could not be checked; never a condition.
 """
 

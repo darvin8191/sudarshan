@@ -57,7 +57,7 @@ order to a position size of 0 that finds the position flat is a late or repeated
 order to a size other than 0 claims the position the same way when, as the positions row says,
 it reduces or crosses the position; one that only adds is never refused.
 
-A position being converted to another product (``sudarshan/books/convert.py``, v0.26.0) is busy
+A position being converted to another product (``sudarshan/books/convert.py``, v0.27.0) is busy
 too, from before the read the conversion is sized from: its row is about to move to another
 product with no order behind it, and an exit sized from the old row would open a position there.
 It stays busy, in the product it had and in the one it was converted to, after a conversion
