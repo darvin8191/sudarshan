@@ -69,8 +69,13 @@ class Gateway:
     async def look(self, book: str, records: list[Record]) -> dict[str, Any]:
         """What OpenAlgo's books say of these positions (``sender.look``)."""
         answer = await self._ask(
-            "look", LOOK_TIMEOUT_S, book=book, positions=[position_of(r) for r in records]
-        )
+            "look", LOOK_TIMEOUT_S, book=book,
+            positions=[
+                # The orders of an exit that is out: the books then say what those filled.
+                {**position_of(r), "exit_orders": r.claim.orders if r.claim else []}
+                for r in records
+            ],
+        )  # fmt: skip
         return answer if answer.get("outcome") != c.UNCONFIRMED else {"outcome": c.UNREACHABLE}
 
     async def exit(self, record: Record, claim: Claim) -> dict[str, Any]:

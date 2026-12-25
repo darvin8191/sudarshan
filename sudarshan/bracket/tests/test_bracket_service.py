@@ -63,7 +63,9 @@ def test_l1_a_stop_set_on_the_sheet_closes_the_position_once(tmp_path):
             shown = await ring.set(stop=90, target=140)
             assert (shown["stop"], shown["target"], shown["state"]) == (90, 140, "watching")
             await until(lambda: ring.feed.claims == {"sudarshan-protect": {KEY: "ltpc"}})
-            assert (await ring.watching())["status"]["text"] == "The server is watching."
+            assert (await ring.watching())["status"]["text"].startswith(
+                "The server is watching. Last price "
+            )
             await until(lambda: ring.service.engine.orders_up)
             assert ring.proxy.heard[0] == {"action": "authenticate", "api_key": "a made-up key"}
             await ring.feed.price(KEY, 95)

@@ -350,6 +350,10 @@ def change(ident: int) -> Answer:
     book = body.get("book")
     if book not in contract.BOOKS or contract.whole(body.get("version")) is None:
         return _error("bad_request")
+    if not flag.covers(flag.stage(), book):
+        return _refused("live_off" if book == contract.LIVE else "off")
+    if book != _app_book():
+        return _refused("old_copy", "conflict")  # the mode changed under the page, as for a set
     facts, refusal = _facts(book, position)
     if refusal is not None:
         return refusal
@@ -411,7 +415,14 @@ def internal_look() -> Answer:
     ):
         return _closed(400, "Bad request")
     try:
-        positions = [_position_in(each, side=True) for each in asked if isinstance(each, dict)]
+        positions = [
+            {
+                **_position_in(each, side=True),
+                "exit_orders": contract.order_ids(each.get("exit_orders")),
+            }
+            for each in asked
+            if isinstance(each, dict)
+        ]
     except _Unreadable:
         return _closed(400, "Bad request")
     from sudarshan.bracket import sender

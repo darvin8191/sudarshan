@@ -289,6 +289,19 @@ describe('while it is watched', () => {
     expect(document.body.textContent).not.toContain('The server is watching.')
   })
 
+  it.each([
+    ['first_price', 'Server watch: waiting for the first price today.'],
+    ['next_price', 'Server watch: waiting for the next price.'],
+    ['checking', 'Server watch: checking your position.'],
+  ])('shows no levels on the card as if kept while it is %s', async (code, line) => {
+    const status = { code, ok: false, text: 'Not judging yet.', do: '' }
+    server({ watches: [{ ...WATCH, status }] })
+    show()
+    const said = await screen.findByText(line)
+    expect(said.parentElement?.getAttribute('data-server-watch')).toBe('waiting')
+    expect(document.body.textContent).not.toContain('Server watch: stop')
+  })
+
   it('never goes on saying "watching" once the state cannot be read', async () => {
     server({ watches: [WATCH] })
     show()
@@ -385,8 +398,8 @@ describe('while it is watched', () => {
     show({ orders: [stop] })
     const said = (await screen.findByText(/Your own closing order also rests at Upstox/))
       .textContent
-    expect(said).toContain('cancel yours in Orders at once: left there, it could open a new')
-    expect(said).toContain("Upstox may refuse the server's exit while it rests")
+    expect(said).toContain('the server cancels your order and then closes the position')
+    expect(said).toContain('the server sends nothing beside it and tells you to cancel')
   })
 
   it('says why the last one ended', async () => {

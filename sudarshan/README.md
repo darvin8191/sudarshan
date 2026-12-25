@@ -1293,6 +1293,10 @@ trails behind the best price, or any mix. `sudarshan-bracket` judges the prices 
 takes and, when a level is reached, asks OpenAlgo to close the whole position at market, through the
 same guarded exit as the app's own Exit. It never opens a position and never sells more than is held.
 
+When your own stop or target rests at Upstox as the server's level is reached, the server cancels
+it first and sends its exit once it is gone, so the two never both fill; if it cannot be cancelled
+the server sends nothing beside it and says so.
+
 **A stop order resting at Upstox is safer.** The server's stop works only while the server, its
 internet, the price feed and the Upstox login work. When one of them does not, the sheet says so at
 once and Telegram after 20 seconds, with what to do instead.

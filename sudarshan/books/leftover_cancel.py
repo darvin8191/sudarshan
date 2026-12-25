@@ -87,6 +87,14 @@ class Claims:
             self._taken[key] = now
             return True
 
+    def age(self, book: str, order_id: str) -> float | None:
+        """SUDARSHAN M5.20 D20: how long ago the order was claimed, None when it never was. The
+        server watch asks before it cancels the owner's own order ahead of its exit
+        (``sudarshan/bracket/own_orders.py``): the two share this one claim."""
+        with self._lock:
+            at = self._taken.get((book, order_id))
+        return None if at is None else time.monotonic() - at
+
 
 CLAIMS = Claims()
 
