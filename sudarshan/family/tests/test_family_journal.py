@@ -13,7 +13,7 @@ from family_planekit import CHILD, VIEWER
 from family_shapes import assert_shape, names_in
 from family_testkit import close
 
-from sudarshan.family import words
+from sudarshan.family import privacy, words
 from sudarshan.family.journal import day_of, shown
 
 DAY = 20261116
@@ -92,7 +92,8 @@ def test_the_money_is_a_second_switch_and_goes_again_at_once(tmp_path):
         (VIEWER, 7, 4, []),
         ({**VIEWER, "pnl": False}, 7, None, ["pnl"]),
         ({**VIEWER, "qty": False}, 7, None, ["pnl"]),  # hiding quantities hides P&L (Y24)
-        ({**VIEWER, "orders": False}, None, 4, ["orders"]),
+        # Orders hidden: won, lost and even add up to the number of trades, so they go too
+        ({**VIEWER, "orders": False}, None, None, ["orders"]),
         (CHILD, None, None, ["pnl", "orders"]),
         ({"funds": True}, None, None, ["pnl", "orders"]),  # a choice never made hides
     ],
@@ -113,6 +114,13 @@ def test_the_members_own_mask_comes_on_top_even_of_the_money_switch(
                 assert all(d["net_paise"] is None and d["won"] is None for d in view["days"])
             if hidden == ["pnl", "orders"]:
                 assert view["days"] == []  # not even which days were traded
+            if hidden == ["orders"]:
+                totals, money = view["totals"], view["money"]
+                assert {totals[n] for n in ("trades", "won", "lost", "flat")} == {None}
+                assert totals["won_percent"] == 67.0  # a whole percent: 66.67 narrows the count
+                assert money["net_paise"] == 123_456 and money["charges_missing"] is None
+                assert all(d["trades"] is None and d["won"] is None for d in view["days"])
+                assert all(d["net_paise"] is not None for d in view["days"])
 
     run(go())
 
@@ -181,3 +189,19 @@ def test_money_that_is_not_whole_is_no_money_and_a_figure_is_never_a_guess():
     assert shown({}, money=True, hidden=()) == {"totals": None, "money": None, "days": []}
     assert day_of("20261116") == day_of(DAY) == DAY
     assert [day_of(x) for x in ("2026111", "20260230", None, 1.0, "2026-11-16")] == [None] * 5
+
+
+def test_with_orders_hidden_nothing_gives_the_number_of_trades_away():
+    """Family review of v0.26.0, finding 4: won + lost + even were sent with the number of trades
+    hidden, and they are that number. Fails on the old code: 21 + 14 + 2."""
+    data = {"state": "ok",
+            "totals": {"trades": 37, "won": 21, "lost": 14, "flat": 2, "won_percent": 60.0},
+            "money": None,
+            "days": [{"day": DAY, "trades": 5, "won": 3, "net_paise": None}]}  # fmt: skip
+    hidden = privacy.hidden_categories({**VIEWER, "orders": False})
+    out = shown(data, money=False, hidden=hidden)
+    assert out["totals"] == {"trades": None, "won": None, "lost": None, "flat": None,
+                             "won_percent": 60.0}  # fmt: skip
+    assert out["days"] == []  # a day with no money shown has nothing left to say
+    figures = [v for v in out["totals"].values() if type(v) is int]
+    assert figures == [] and "37" not in str(out) and "21" not in str(out)

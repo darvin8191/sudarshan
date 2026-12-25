@@ -2,7 +2,7 @@
 // in the order the member's sheet shows it. One row is one switch: a share of its kind and ref
 // for that member alone (sudarshan/family/contract.py, `MEMBER_KINDS`), off until the owner turns
 // it on. Nothing here is on by default, and nothing here is ever given to a role or to everyone.
-import { CHAIN_INDICES, LIMITS, type ShareKind, type ShareLevel } from '../types'
+import { type Category, CHAIN_INDICES, LIMITS, type ShareKind, type ShareLevel } from '../types'
 
 export interface MemberPart {
   kind: ShareKind
@@ -12,6 +12,8 @@ export interface MemberPart {
   line: string
   /** One of several of a kind, drawn together as small buttons under one heading (`GROUPS`). */
   short?: string
+  /** What the member gets instead while that privacy category of theirs is hidden above. */
+  without?: { category: Category; line: string }
   /** What the switch gives while it is on: `view` unless it says less. */
   level?: ShareLevel
   /** A second switch under it, there while it is on: the same share at a level that gives more. */
@@ -44,6 +46,10 @@ export const MEMBER_PARTS: readonly MemberPart[] = [
     ref: 'trades',
     name: 'Journal and day report',
     line: 'How many trades you closed, by day, and how many won and lost. Never a symbol, a price, a note or a strategy.',
+    without: {
+      category: 'orders',
+      line: 'Their orders are hidden above, so they see no number of trades, and not how many won or lost: only the share that won, as a whole percent.',
+    },
     level: 'restricted',
     more: {
       level: 'view',
@@ -72,3 +78,12 @@ export const PARTS_TITLE = 'Also show them'
 export const PARTS_NOTE =
   'Off until you switch it on, for this member only. Each switch works at once.'
 export const PARTS_UNREAD = 'What is switched on for them could not be read just now.'
+/** A switch the family service has and OpenAlgo's note does not, or not at this level (v0.27.0):
+ *  the member is shown less than the switch says, or nothing. English, then Gujarati. */
+export const PART_UNNOTED: readonly [string, string] = [
+  'Switched on here, but OpenAlgo has no matching note of it, so they see less than this, or nothing. Switch it off, then on again.',
+  'અહીં ચાલુ છે, પણ OpenAlgo પાસે તેની મેળ ખાતી નોંધ નથી, તેથી તેમને આના કરતાં ઓછું દેખાય છે, અથવા કંઈ નહીં. તેને બંધ કરીને ફરી ચાલુ કરો.',
+]
+/** Several of a kind drawn as small buttons: which of them are not noted. */
+export const partsUnnoted = (names: readonly string[]): string =>
+  `${names.join(', ')}: ${PART_UNNOTED[0].charAt(0).toLowerCase()}${PART_UNNOTED[0].slice(1)} ${PART_UNNOTED[1]}`

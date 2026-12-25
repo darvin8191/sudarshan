@@ -466,7 +466,7 @@ export interface JournalMoney {
   gross_paise: number
   charges_paise: number
   charges_estimated: boolean
-  charges_missing: number
+  charges_missing: number | null
 }
 
 export interface JournalDay {
@@ -511,7 +511,7 @@ export interface GoalList {
 
 export interface RegimeRow {
   instrument: string
-  label: string
+  label: string | null
   bias: RegimeBias
   quality: RegimeQuality
   since: number | null
@@ -722,6 +722,7 @@ export interface MemberCard {
   telegram_linked: boolean
   created_at: number
   version: number
+  privacy_noted?: boolean
 }
 
 export interface Invite {
@@ -757,6 +758,7 @@ export interface Share {
   expires_at: number | null
   created_at: number
   version: number
+  noted?: boolean
 }
 
 export interface AdminState {

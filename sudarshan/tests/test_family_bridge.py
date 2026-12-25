@@ -1133,7 +1133,7 @@ def test_l7_reading_the_shares_forgets_note_entries_the_service_no_longer_has(
         assert set(bp_module._note()) == {kept, lost}
     family.answers["share_list"] = (200, {"status": "success", "data": [row]})
     response = send(bridge, OP["share_list"], headers=headers)
-    assert response.get_json()["data"] == [row]
+    assert response.get_json()["data"] == [{**row, "noted": True}]
     assert set(bp_module._note()) == {kept}
     seen = shown(bridge, [lists["swing"], lists["empty"]], member_id=2, role="viewer")
     assert [lst["id"] for lst in seen["lists"]] == [lists["swing"]]

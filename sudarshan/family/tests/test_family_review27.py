@@ -6,7 +6,10 @@ it was found in. Every server binds an ephemeral port on 127.0.0.1; names and fi
    is ``sudarshan/tests/test_family_parts.py``);
 3. the chart and a member's kept search need both halves, as every part does;
 5. a list the owner shares takes its place on the feed before a scan's rows and a chain's legs;
-6. the candles of an earlier day go at the day's change, not when somebody opens a chart.
+6. the candles of an earlier day go at the day's change, not when somebody opens a chart;
+4, 7, 8 and the suspicion: one rule (``partmask.py``) for what a member's privacy and the switch's
+   level leave of the journal, a goal and TRINETRA's label, applied by both halves (the
+   publisher's is ``sudarshan/tests/test_family_ring.py``).
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from test_family_chain import listing, spot_at
 from test_family_ownlist import book_of, share
 from test_family_scans import answers
 
-from sudarshan.family import partread, words
+from sudarshan.family import partmask, partread, words
 from sudarshan.family.chart import Bars, Charts
 from sudarshan.family.errors import FamilyError, StoreError
 
@@ -371,3 +374,95 @@ def test_candles_of_an_earlier_day_go_with_the_first_tick_of_the_next(tmp_path):
                 )
         assert len(charts.bars) == 60, n
     assert isinstance(charts.bars, Bars)
+
+
+# ---- 4, 7, 8, the suspicion: one rule for both halves ---------------------------------------------
+TOTALS = {"trades": 37, "won": 21, "lost": 14, "flat": 2, "won_percent": 56.76}
+CASH = {"net_paise": 9_000, "gross_paise": 10_000, "charges_paise": 1_000,
+        "charges_estimated": True, "charges_missing": 3}  # fmt: skip
+DAYS = [{"day": 20261221, "trades": 5, "won": 3, "net_paise": 700}]
+
+
+@pytest.mark.parametrize(
+    ("pnl", "orders", "amounts", "totals", "money", "days"),
+    [
+        (True, True, True, TOTALS, CASH, DAYS),
+        (True, True, False, TOTALS, None, [{**DAYS[0], "net_paise": None}]),
+        (False, True, True, {**dict.fromkeys(TOTALS), "trades": 37}, None,
+         [{"day": 20261221, "trades": 5, "won": None, "net_paise": None}]),
+        (True, False, True, {**dict.fromkeys(TOTALS), "won_percent": 57.0},
+         {**CASH, "charges_missing": None},
+         [{"day": 20261221, "trades": None, "won": None, "net_paise": 700}]),
+        (True, False, False, {**dict.fromkeys(TOTALS), "won_percent": 57.0}, None, []),
+        (False, False, True, dict.fromkeys(TOTALS), None, []),
+    ],
+    ids=["all", "no money", "P&L hidden", "orders hidden", "orders hidden, no money", "both"],
+)  # fmt: skip
+def test_the_journals_rule(pnl, orders, amounts, totals, money, days):
+    assert partmask.journal(TOTALS, CASH, DAYS, pnl=pnl, orders=orders, amounts=amounts) == (
+        totals, money, days)  # fmt: skip
+    if not orders:  # nothing left adds up to, or bounds, the number of trades
+        left = [v for v in (*totals.values(), *(money or {}).values()) if type(v) is int]
+        assert not {37, 21, 14, 2, 3, 5} & set(left)
+
+
+def test_the_journals_rule_keeps_a_zero_of_missing_charges_and_no_totals():
+    cash = {**CASH, "charges_missing": 0}
+    assert partmask.journal(None, cash, [], pnl=True, orders=False, amounts=True) == (
+        None, cash, [])  # fmt: skip
+
+
+GOAL = {"id": 7, "name": "A house", "percent": 42.1, "on_track": True, "value_paise": 1,
+        "target_paise": 2, "monthly_paise": 3, "months_left": 48, "problem": False}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("pnl", "amounts", "problem", "percent", "on_track", "value"),
+    [
+        (True, True, False, 42.1, True, 1),
+        (True, False, False, None, True, None),  # without the amounts: not how far either
+        (False, True, False, None, None, None),
+        (True, True, True, None, None, None),
+    ],
+    ids=["with the amounts", "without", "P&L hidden", "not worked out"],
+)
+def test_a_goals_rule(pnl, amounts, problem, percent, on_track, value):
+    out = partmask.goal({**GOAL, "problem": problem}, pnl=pnl, amounts=amounts)
+    assert (out["percent"], out["on_track"], out["value_paise"]) == (percent, on_track, value)
+    assert (out["name"], out["months_left"]) == ("A house", 48)
+    assert (out["target_paise"] is None, out["monthly_paise"] is None) == (value is None,) * 2
+
+
+@pytest.mark.parametrize("words_", ["Trending up", "range bound", "Risk-off", "FII distribution",
+                                    "  Strong   uptrend "])  # fmt: skip
+def test_a_label_of_the_known_words_passes(words_):
+    assert partmask.label(words_) == " ".join(words_.split())
+
+
+@pytest.mark.parametrize("text", ["Above 25000", "Buy NIFTY", "Trending up 71.5%", "up/down",
+                                  "Trending\nup", "", " ", None, 5, ["up"], "up " * 14,
+                                  "Sell on rise", "INFY strong", "up - down"])  # fmt: skip
+def test_a_label_with_anything_else_in_it_is_left_out(text):
+    assert partmask.label(text) is None
+
+
+def test_the_service_passes_trinetras_label_only_when_it_is_the_known_words(tmp_path):
+    """The suspicion: the label went on as free text, here as at the publisher."""
+
+    def reading(asked: dict) -> dict:
+        row = {"bias": "bull", "quality": "ok", "since": 1, "as_of": 2}
+        return {"state": "ok", "fresh": "fresh", "read_at": 3, "rows": [
+            {**row, "instrument": "NIFTY", "label": "Buy above 25000"},
+            {**row, "instrument": "BANKNIFTY", "label": "Range bound"},
+            {**row, "instrument": "INFY", "label": "Trending up"}]}  # fmt: skip
+
+    async def go():
+        async with PartsWorld(tmp_path) as world:
+            mid, cookie = await world.member()
+            world.openalgo.parts["regime"] = reading
+            await world.switch(mid, "regime", "market")
+            rows = (await world.get("/regime", cookie))[1]["data"]["rows"]
+            assert [(r["instrument"], r["label"]) for r in rows] == [
+                ("NIFTY", None), ("BANKNIFTY", "Range bound")]  # fmt: skip
+
+    run(go())

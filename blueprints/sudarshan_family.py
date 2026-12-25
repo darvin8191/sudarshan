@@ -81,6 +81,12 @@ OpenAlgo never reads, so every route below answers it as it answers a stranger.
    ``member_create`` or ``member_update`` that the service confirmed with the same choices. A
    member the note does not name is treated as shown nothing (less, never more) until the owner
    saves their privacy once more; a removed member's entry is forgotten.
+
+6. **What the owner's page is told beside the service's answer** (v0.27.0), so that it says what a
+   member really gets after a reload: each row of ``share_list`` carries ``noted`` (false when
+   the note does not hold that share as the service has it, so the family sees none of it, or
+   less), and each card of ``member_list``, ``member_create`` and ``member_update`` carries
+   ``privacy_noted`` (false when the note of their privacy is not what the card says).
 """
 
 import json
@@ -113,6 +119,7 @@ from sudarshan.autologin.handoff import (
     use_nonce,
 )
 from sudarshan.family import contract, publish
+from sudarshan.family import privacy as member_privacy
 from sudarshan.family.words import BOOK_SHARE_REFUSED
 from sudarshan.vault import (
     FAMILY_ADMIN_INFO,
@@ -693,7 +700,8 @@ def _granted(member_id: int, role: str) -> publish.Grant:
         given = level in levels and contract.switch_ref_ok(kind, ref)
         if entry.get("member") == member_id and live and given:
             kinds.setdefault(kind, {})[ref] = level
-    return publish.Grant(member_id, role, kinds)
+    hidden = member_privacy.hidden_categories(_privacy_note().get(str(member_id)))
+    return publish.Grant(member_id, role, kinds, frozenset(hidden))
 
 
 def _part_view(op: contract.SealedOp):
@@ -751,6 +759,8 @@ NOTE_WORDS = {
     "switch_unnoted": "It was switched on, but OpenAlgo could not keep its note of it, so the "
     "member cannot see it yet. Switch it off, then on again.",
 }
+#: The note of each member's privacy (5. in the module's note): member id -> the four choices.
+PRIVACY_NOTE_NAME = "family_member_privacy"
 _vault_lazy = LazyInit(lambda: Vault(pepper=pepper_from(os.environ)), "sudarshan-family-vault")
 #: One change of the note at a time. Plain on purpose: it is held across the vault's file I/O, so
 #: under eventlet it is the hub's lock, as every request here runs on the hub (no real thread takes
@@ -788,6 +798,39 @@ def _note_change(change) -> None:
             _vault_lazy.get().set_secret(NOTE_NAME, text)
         else:
             _vault_lazy.get().clear_secret(NOTE_NAME)
+
+
+def _privacy_note() -> dict:
+    """Each member's privacy as the owner last saved it through the bridge, by member id; empty
+    when there is none or it cannot be opened (then every member is shown no figure of a part)."""
+    try:
+        raw = _vault_lazy.get().get_secret(PRIVACY_NOTE_NAME)
+        found = json.loads(raw) if raw else {}
+    except (SecretUnreadable, ValueError):
+        _warn_once("privacy", "Family: the note of the members' privacy cannot be opened; the "
+                   "owner saves each member's privacy again to show them a part's figures")  # fmt: skip
+        return {}
+    members = found.get("members") if isinstance(found, dict) and found.get("v") == 1 else None
+    return {k: v for k, v in members.items() if isinstance(v, dict)} if isinstance(members, dict) \
+        else {}  # fmt: skip
+
+
+def _privacy_change(change) -> None:
+    """``change(members)`` under the note's lock, written when it says it changed something."""
+    with _note_lock:
+        members = _privacy_note()
+        if not change(members):
+            return
+        if members:
+            text = json.dumps({"v": 1, "members": members}, separators=(",", ":"))
+            _vault_lazy.get().set_secret(PRIVACY_NOTE_NAME, text)
+        else:
+            _vault_lazy.get().clear_secret(PRIVACY_NOTE_NAME)
+
+
+def _privacy_noted(card: dict, noted: dict) -> bool:
+    """Whether the note of the member's privacy is what their card says."""
+    return type(card.get("id")) is int and noted.get(str(card["id"])) == card.get("privacy")
 
 
 def _noted_for(member_id: int, role: str) -> dict:
@@ -934,6 +977,18 @@ def _share_remove(op, fields):
     return response
 
 
+def _share_noted(row: dict, shares: dict) -> bool:
+    """Whether the note holds the share ``row`` as the service has it: a list by its id, a switch
+    by its kind, ref, member and level."""
+    entry = shares.get(str(row.get("id")))
+    if entry is None:
+        return False
+    if row.get("kind") == "watchlist":
+        return str(entry.get("list")) == row.get("ref")
+    return (entry.get("kind"), entry.get("ref"), entry.get("level"), entry.get("member")) == (
+        row.get("kind"), row.get("ref"), row.get("level"), row.get("member_id"))  # fmt: skip
+
+
 def _share_list(op, fields):
     """The shares read: note entries the service no longer has are forgotten (v0.12.0 review L7).
     The note lives in the owner vault, which a restore of family.db never rolls back, so after
@@ -957,14 +1012,70 @@ def _share_list(op, fields):
         _note_change(tidy)
     except Exception:
         logger.exception("Family: the note of shared lists could not be tidied")
-    return response
+    # What the page shows as shared must be what the family is really given (6.).
+    shares = _note()
+    told = [{**row, "noted": _share_noted(row, shares)} if isinstance(row, dict) else row
+            for row in data]  # fmt: skip
+    return _answer({"status": "success", "data": told})
+
+
+def _member_saved(op, fields):
+    """A member made or changed: the privacy the owner sent is noted once the service confirms the
+    member with those same choices, and the card says whether the note has them (5., 6.)."""
+    response = _send(op, fields)
+    card, sent = _data_of(response), fields.get("privacy")
+    if not (isinstance(card, dict) and type(card.get("id")) is int):
+        return response  # refused, switched off or not confirmed
+    if isinstance(sent, dict) and card.get("privacy") == sent:
+
+        def note(members: dict) -> bool:
+            before = members.get(str(card["id"]))
+            members[str(card["id"])] = dict(sent)
+            return before != sent
+
+        try:
+            _privacy_change(note)
+        except Exception:
+            logger.exception("Family: a member's privacy could not be noted")
+    return _answer({"status": "success",
+                    "data": {**card, "privacy_noted": _privacy_noted(card, _privacy_note())}})  # fmt: skip
+
+
+def _member_list(op, fields):
+    """The members read: each card says whether the note of their privacy is what it shows, and
+    the note forgets a member the service no longer has."""
+    response = _send(op, fields)
+    data = _data_of(response)
+    if not isinstance(data, list):
+        return response
+    have = {str(card.get("id")) for card in data if isinstance(card, dict)}
+
+    def tidy(members: dict) -> bool:
+        gone = [k for k in members if k not in have]
+        for k in gone:
+            del members[k]
+        return bool(gone)
+
+    try:
+        _privacy_change(tidy)
+    except Exception:
+        logger.exception("Family: the note of the members' privacy could not be tidied")
+    noted = _privacy_note()
+    told = [{**card, "privacy_noted": _privacy_noted(card, noted)} if isinstance(card, dict)
+            else card for card in data]  # fmt: skip
+    return _answer({"status": "success", "data": told})
 
 
 def _member_remove(op, fields):
-    """A member removed: their own shares are forgotten once the service confirms it."""
+    """A member removed: their own shares and the note of their privacy are forgotten once the
+    service confirms it."""
     response = _send(op, fields)
     if _done(response):
         member = fields.get("id")
+        try:
+            _privacy_change(lambda members: members.pop(str(member), None) is not None)
+        except Exception:
+            logger.exception("Family: a removed member's privacy could not be forgotten")
 
         def forget(shares: dict) -> bool:
             theirs = [k for k, entry in shares.items() if entry.get("member") == member]
@@ -981,7 +1092,8 @@ def _member_remove(op, fields):
 
 #: The owner's ops that change what is shared, each with its step in the note.
 _NOTED = {"share_set": _share_set, "share_remove": _share_remove, "member_remove": _member_remove,
-          "share_list": _share_list}  # fmt: skip
+          "share_list": _share_list, "member_create": _member_saved,
+          "member_update": _member_saved, "member_list": _member_list}  # fmt: skip
 
 
 @sudarshan_family_bp.record_once

@@ -57,8 +57,13 @@ def test_a_goal_is_off_until_its_own_switch_and_says_how_far_without_an_amount(t
             # the publisher sent a goal that is not theirs and the amounts of the one that is
             assert [g["id"] for g in view["goals"]] == [7]
             shown = view["goals"][0]
-            assert (shown["percent"], shown["months_left"]) == (42.1, 48)
+            # without the amounts, how far it is goes too: beside the portfolio's value the
+            # share reached would give the target away (family review of v0.26.0, finding 8)
+            assert (shown["percent"], shown["months_left"], shown["on_track"]) == (None, 48, False)
             assert [shown[name] for name in AMOUNTS] == [None] * 3
+            await world.switch(mid, "goal", "8", "view")
+            _, second = (await world.get("/goals", cookie))[1]["data"]["goals"]
+            assert second["percent"] == 42.1 and second["value_paise"] == 1_234_567
             assert "1234567" not in str(view) and not names_in(view) & {"tab_ids", "rate_bp"}
 
     run(go())

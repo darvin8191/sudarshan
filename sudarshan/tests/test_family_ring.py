@@ -11,7 +11,17 @@ from pathlib import Path
 
 import pytest
 from family_bridge_app import reset_users
-from family_part_kit import MEMBER, ask, data_of, give, opened, refused, ring_service
+from family_part_kit import (
+    MEMBER,
+    OTHER,
+    ask,
+    data_of,
+    give,
+    opened,
+    privacy_of,
+    refused,
+    ring_service,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "family" / "tests"))
 
@@ -322,9 +332,11 @@ def test_the_goals_are_the_ones_the_note_gives_each_at_its_own_level(world, port
     answer = data_of(ask(world.client, "goals"))
     assert_shape(answer, "InternalGoals")
     first, second = answer["goals"]
-    assert (first["id"], first["percent"], first["months_left"]) == (3, 42.2, 48)
+    # without the amounts the share reached is left out too (v0.27.0: it gives the target away)
+    assert (first["id"], first["percent"], first["months_left"]) == (3, None, 48)
     amounts = ("value_paise", "target_paise", "monthly_paise")
     assert [first[a] for a in amounts] == [None, None, None]
+    assert second["percent"] == 42.2
     assert [second[a] for a in amounts] == [4_217_391, 10_000_000, 77_700]
     assert not names_in(answer) & {"tab_ids", "rate_bp", "member_id", "fixed_paise", "archived",
                                    "version", "value_now_paise"}  # fmt: skip
@@ -347,6 +359,61 @@ def test_the_portfolios_goals_switched_off_are_off_and_not_a_fault(world, portfo
     portfolio.answers["goals_list"] = (400, {"status": "error", "error": {
         "code": "bad_request", "message": "No."}})  # fmt: skip
     assert data_of(ask(world.client, "goals")) == {"state": "down", "goals": []}
+
+
+# ---- the member's own privacy, at the publisher too (family review of v0.26.0, finding 7) ----------
+@pytest.mark.parametrize(
+    ("choice", "totals", "money", "day"),
+    [
+        ({"pnl": False}, {"trades": 5, "won": None, "lost": None, "flat": None,
+                          "won_percent": None}, False,
+         {"day": 20261116, "trades": 2, "won": None, "net_paise": None}),
+        ({"qty": False}, {"trades": 5, "won": None, "lost": None, "flat": None,
+                          "won_percent": None}, False,
+         {"day": 20261116, "trades": 2, "won": None, "net_paise": None}),
+        ({"orders": False}, {"trades": None, "won": None, "lost": None, "flat": None,
+                             "won_percent": 75.0}, True,
+         {"day": 20261116, "trades": None, "won": None, "net_paise": 30_000}),
+        ({"pnl": False, "orders": False}, {"trades": None, "won": None, "lost": None,
+                                           "flat": None, "won_percent": None}, False, None),
+        ({"noted": False}, {"trades": None, "won": None, "lost": None, "flat": None,
+                            "won_percent": None}, False, None),
+    ],
+    ids=["P&L hidden", "quantities hidden", "orders hidden", "both hidden", "no note"],
+)  # fmt: skip
+def test_the_publisher_masks_the_journal_by_the_members_own_privacy(
+    world, journal, choice, totals, money, day
+):
+    """The member's P&L and Orders privacy was applied in the family service only, so a figure
+    was masked once. The publisher now cuts by OpenAlgo's own note of it, before the seal, with
+    the money switch on. Fails on the old code: every figure left OpenAlgo."""
+    privacy_of(MEMBER, **choice)
+    give("journal", "trades", level="view")
+    answer = data_of(ask(world.client, "journal", period="month"))
+    assert_shape(answer, "InternalJournal")
+    assert answer["totals"] == totals
+    assert (answer["money"] is not None) == money
+    assert (answer["days"][0] if answer["days"] else None) == day
+    if money:
+        assert answer["money"]["charges_missing"] is None  # how many: a count of trades
+
+
+def test_another_members_privacy_is_their_own(world, journal):
+    privacy_of(MEMBER, pnl=False)
+    give("journal", "trades", level="view")
+    give("journal", "trades", level="view", member=OTHER)
+    mine = data_of(ask(world.client, "journal", period="month"))
+    theirs = data_of(ask(world.client, "journal", period="month", member_id=OTHER))
+    assert mine["money"] is None and theirs["money"]["net_paise"] == 45_000
+
+
+def test_the_publisher_hides_a_goals_figures_with_the_members_pnl(world, portfolio):
+    privacy_of(MEMBER, pnl=False)
+    give("goal", "4", level="view")
+    (found,) = data_of(ask(world.client, "goals"))["goals"]
+    assert (found["name"] != "", found["months_left"]) == (True, 48)
+    assert {found[k] for k in ("percent", "on_track", "value_paise", "target_paise",
+                               "monthly_paise")} == {None}  # fmt: skip
 
 
 # ---- TRINETRA's reading of the market (M13.7) --------------------------------------------------------------
@@ -384,6 +451,26 @@ def test_the_market_reading_is_the_regime_alone_and_never_a_reason(world, trinet
     said = str(answer)
     assert not [w for w in ("OWNERS", "71.5", "0.82", "25000", "24800", "26000") if w in said]
     assert trinetra.calls == [("state", {})]
+
+
+@pytest.mark.parametrize("label", ["NIFTY above 25000", "Buy 24800 CE", "Trending up 71.5",
+                                   "x" * 40, "Sell INFY", "", None, 7, "Trending  up!"])  # fmt: skip
+def test_a_label_that_is_not_the_known_words_alone_is_left_out(world, trinetra, label):
+    """The family review's suspicion: TRINETRA's 40-character label went on as free text, so a
+    level, a score or a symbol written into it would have reached a member."""
+    trinetra.answers["state"]["readings"] = [reading("regime", "NIFTY", label=label)]
+    give("regime", "market")
+    (row,) = data_of(ask(world.client, "regime"))["rows"]
+    assert (row["instrument"], row["label"], row["bias"]) == ("NIFTY", None, "bull")
+
+
+@pytest.mark.parametrize("label", ["Trending up", "Range bound", "FII distribution",
+                                   "Risk-off", "sideways"])  # fmt: skip
+def test_a_label_made_of_the_known_words_is_passed_as_written(world, trinetra, label):
+    trinetra.answers["state"]["readings"] = [reading("regime", "NIFTY", label=label)]
+    give("regime", "market")
+    (row,) = data_of(ask(world.client, "regime"))["rows"]
+    assert row["label"] == label
 
 
 def test_a_reading_that_lapsed_or_was_never_there_is_no_line(world, trinetra):

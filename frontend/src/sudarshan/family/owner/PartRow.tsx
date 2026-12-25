@@ -1,9 +1,9 @@
 // SUDARSHAN v0.26.0 (M20.6): one switch of a member's "Also show them": a row with a line under it, or
 // one of several of a kind as a small button. A part can have a second switch under it (its money
 // or its amounts), there only while the first is on: the same share at a level that gives more.
-import { Check } from 'lucide-react'
+import { Check, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { MemberPart } from './memberParts'
+import { type MemberPart, PART_UNNOTED } from './memberParts'
 import { SwitchRow } from './parts'
 
 export interface SwitchProps {
@@ -11,23 +11,36 @@ export interface SwitchProps {
   on: boolean
   disabled: boolean
   onFlip: (on: boolean) => void
+  /** On here, but OpenAlgo's note does not hold it as it is: the member is shown less. */
+  unnoted: boolean
+  /** The member's privacy category that `part.without` names is hidden. */
+  cut: boolean
   /** The second switch (`MemberPart.more`): whether it is on, whether the member's hidden profit
    *  and loss makes it empty, and what its tap does. */
   more: { on: boolean; hides: boolean; onFlip: (on: boolean) => void }
 }
 
-export function PartRow({ part, on, disabled, onFlip, more }: SwitchProps) {
+export function PartRow({ part, on, disabled, onFlip, unnoted, cut, more }: SwitchProps) {
   const id = `part-${part.kind}-${part.ref}`
   return (
     <>
       <SwitchRow
         id={id}
         name={part.name}
-        line={part.line}
+        line={cut && part.without ? part.without.line : part.line}
         checked={on}
         disabled={disabled}
         onCheckedChange={onFlip}
       />
+      {on && unnoted && (
+        <p
+          data-testid={`${id}-unnoted`}
+          className="flex items-start gap-2 text-[0.8125rem] text-[color:var(--warning-text)]"
+        >
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>{PART_UNNOTED.join(' ')}</span>
+        </p>
+      )}
       {part.more && on && (
         <div className="border-l-2 border-[color:var(--divider)] pl-3">
           <SwitchRow

@@ -176,6 +176,40 @@ describe('what is hidden or missing is said', () => {
     expect(dayRow(20261216).textContent).not.toContain('won')
   })
 
+  it('orders hidden: no count of any kind, only the share that won and the money', async () => {
+    // Family review of v0.26.0, finding 4: won, lost and even add up to the number of trades.
+    service(
+      viewOf({
+        totals: { trades: null, won: null, lost: null, flat: null, won_percent: 67 },
+        money: { ...MONEY, charges_missing: null },
+        days: [{ day: 20261216, trades: null, won: null, net_paise: 5_000_00 }],
+        hidden: ['orders'],
+      })
+    )
+    mount(showing({ journal: 'money' }))
+    expect((await screen.findByTestId('journal-hidden')).textContent).toBe(EN('journalNoOrders'))
+    expect(screen.getByTestId('journal-share').textContent).toBe('67% won')
+    expect(screen.queryByTestId('journal-trades')).toBeNull()
+    expect(result('won')).toBeNull()
+    expect(screen.getByTestId('journal-money').textContent).toContain(EN('journalMissingSome'))
+    expect(dayRow(20261216).textContent).not.toMatch(/trade|won/)
+    expect(screen.queryByText(EN('journalNone'))).toBeNull()
+  })
+
+  it('orders hidden and nothing decided: no empty card and no zero', async () => {
+    service(
+      viewOf({
+        totals: { trades: null, won: null, lost: null, flat: null, won_percent: null },
+        days: [],
+        hidden: ['orders'],
+      })
+    )
+    mount()
+    await screen.findByTestId('journal-hidden')
+    expect(screen.queryByRole('region', { name: EN('menuJournal') })).toBeNull()
+    expect(screen.queryByText(EN('journalNone'))).toBeNull()
+  })
+
   it('both hidden: no figure and no zero at all', async () => {
     service(
       viewOf({

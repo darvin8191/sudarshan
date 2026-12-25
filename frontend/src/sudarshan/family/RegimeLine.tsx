@@ -37,7 +37,8 @@ function Row({ row, current, say }: { row: RegimeRow; current: boolean; say: Say
       <span className="flex min-w-0 flex-col">
         <span className="text-xs font-semibold text-muted-foreground">{row.instrument}</span>
         <span className="text-[0.9375rem] leading-tight font-bold break-words">
-          {known ? row.label : say('regimeNoData')}
+          {/* no label: TRINETRA's words were not the known ones, so the lean is said instead */}
+          {known ? (row.label ?? say(lean.word)) : say('regimeNoData')}
         </span>
         {row.quality === 'degraded' && (
           <span className="text-xs font-medium text-[color:var(--warning-text)]">

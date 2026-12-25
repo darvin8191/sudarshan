@@ -33,6 +33,7 @@ from family_part_kit import (
     listed,
     now_ms,
     opened,
+    privacy_of,
     refused,
     ring_service,
 )
@@ -386,6 +387,98 @@ def test_a_switch_the_service_no_longer_has_is_forgotten_when_the_shares_are_rea
     world.family.answers["share_list"] = (200, {"status": "success", "data": [share_row(9)]})
     world.client.get(f"{bridge.API_PREFIX}/share_list", headers=headers)
     assert set(bridge._note()) == {"9"}
+
+
+# ---- the owner's page is told what a member really gets (family review, findings 7 and 8) -----------
+def card(member: int = MEMBER, **privacy: bool) -> dict:
+    return {"id": member, "handle": None, "display_name": "Member A", "role": "viewer",
+            "status": "active", "language": "en", "devices": 0, "last_seen_at": None,
+            "invite_expires_at": None, "invite_opened_at": None, "locked_until": None,
+            "telegram_linked": False, "created_at": 1, "version": 2,
+            "privacy": {c: privacy.get(c, True) for c in contract.CATEGORIES}}  # fmt: skip
+
+
+def save_member(world, headers, op: str, answer, **fields):
+    world.family.answers[op] = answer
+    return world.client.post(f"{bridge.API_PREFIX}/{op}", json=fields, headers=headers)
+
+
+def test_a_members_privacy_is_noted_only_as_the_owner_sent_it_and_the_service_confirmed_it(world):
+    headers = as_owner(world.client)
+    privacy_of(MEMBER, noted=False)
+    sent = {"pnl": False, "qty": True, "funds": True, "orders": False}
+    update = {"id": MEMBER, "version": 1, "privacy": sent}
+    for answer in [
+        (200, {"status": "success", "data": {"enabled": False, "message": "Off."}}),
+        (409, {"status": "error", "code": "conflict", "message": "Changed elsewhere."}),
+        (200, {"status": "success", "data": card(orders=False)}),  # not the choices he sent
+        (200, b"not json"),
+    ]:
+        save_member(world, headers, "member_update", answer, **update)
+        assert str(MEMBER) not in bridge._privacy_note(), answer
+    # a change of the name alone notes nothing: the note is only ever what the owner sent
+    told = save_member(world, headers, "member_update",
+                       (200, {"status": "success", "data": card()}), id=MEMBER, version=1,
+                       display_name="Member A")  # fmt: skip
+    assert told.get_json()["data"]["privacy_noted"] is False
+    assert str(MEMBER) not in bridge._privacy_note()
+    confirmed = (200, {"status": "success", "data": card(pnl=False, orders=False)})
+    told = save_member(world, headers, "member_update", confirmed, **update)
+    assert told.get_json()["data"]["privacy_noted"] is True
+    assert bridge._privacy_note()[str(MEMBER)] == sent
+    made = save_member(world, headers, "member_create",
+                       (200, {"status": "success", "data": card(7)}), display_name="Member B",
+                       role="viewer", privacy=card()["privacy"])  # fmt: skip
+    assert made.get_json()["data"]["privacy_noted"] is True
+    assert bridge._granted(7, "viewer").hidden == frozenset()
+    assert bridge._granted(MEMBER, "viewer").hidden == {"pnl", "orders"}
+    assert bridge._granted(99, "viewer").hidden == set(contract.CATEGORIES)  # nobody's: nothing
+
+
+def test_the_members_list_says_whose_privacy_openalgo_has_not_noted_and_forgets_the_gone(world):
+    headers = as_owner(world.client)
+    privacy_of(MEMBER, pnl=False, orders=False)  # the note; the service says everything is shown
+    privacy_of(OTHER)
+    privacy_of(41)  # a member the service no longer has
+    world.family.answers["member_list"] = (200, {"status": "success",
+                                                 "data": [card(MEMBER), card(OTHER), card(8)]})  # fmt: skip
+    cards = world.client.get(f"{bridge.API_PREFIX}/member_list", headers=headers).get_json()["data"]
+    assert [(c["id"], c["privacy_noted"]) for c in cards] == [(MEMBER, False), (OTHER, True),
+                                                               (8, False)]  # fmt: skip
+    assert set(bridge._privacy_note()) == {str(MEMBER), str(OTHER)}
+    ok = (200, {"status": "success", "data": {"ok": True, "words": None}})
+    save_member(world, headers, "member_remove", ok, id=OTHER, version=1)
+    assert set(bridge._privacy_note()) == {str(MEMBER)}
+    for off in [(200, {"status": "success", "data": {"enabled": False, "message": "Off."}}),
+                (503, {"status": "error", "code": "busy", "message": "Busy. Wait a minute."})]:  # fmt: skip
+        world.family.answers["member_list"] = off
+        world.client.get(f"{bridge.API_PREFIX}/member_list", headers=headers)
+        assert set(bridge._privacy_note()) == {str(MEMBER)}  # not the list: nothing forgotten
+
+
+def test_the_shares_list_says_which_switch_openalgo_has_not_noted(world, monkeypatch):
+    """Finding 8: a switch the service kept and OpenAlgo could not note showed as on after a
+    reload, though the member is given nothing. Fails on the old code: no row said so."""
+    headers = as_owner(world.client)
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    vault = bridge._vault_lazy.get()
+    with monkeypatch.context() as patch:
+        patch.setattr(vault, "set_secret", broken)
+        said = set_switch(world, headers, (200, {"status": "success", "data": share_row(9)}),
+                          kind="own_list", ref="own", level="view", member_id=MEMBER)  # fmt: skip
+        assert said.get_json()["message"] == bridge.NOTE_WORDS["switch_unnoted"]
+    give("journal", "trades", level="restricted", key="10")
+    give("chart", "prices", key="11")
+    rows = [share_row(9), share_row(10, kind="journal", ref="trades", level="view"),
+            share_row(11, kind="chart", ref="prices")]  # fmt: skip
+    world.family.answers["share_list"] = (200, {"status": "success", "data": rows})
+    told = world.client.get(f"{bridge.API_PREFIX}/share_list", headers=headers).get_json()["data"]
+    # not noted at all; noted at a lower level than the service has; noted as it is
+    assert [(r["id"], r["noted"]) for r in told] == [(9, False), (10, False), (11, True)]
+    assert [{k: v for k, v in r.items() if k != "noted"} for r in told] == rows
 
 
 # ---- the symbols a member's own list may hold ------------------------------------------------------
