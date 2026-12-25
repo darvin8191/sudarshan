@@ -189,7 +189,7 @@ class FakeDesk:
         return self.key
 
     def semi_auto(self, api_key: str) -> bool | None:
-        return self.semi  # None: the order mode could not be read
+        return self.semi
 
     def broker_session(self, api_key: str):
         return ("token", "upstox")
