@@ -124,6 +124,7 @@ from blueprints.sudarshan_family import sudarshan_family_bp  # SUDARSHAN M20.6 f
 from blueprints.sudarshan_journal import sudarshan_journal_bp  # SUDARSHAN M14.1 journal bridge
 from blueprints.sudarshan_options import sudarshan_options_bp  # SUDARSHAN M11.1 option chain
 from blueprints.sudarshan_portfolio import sudarshan_portfolio_bp  # SUDARSHAN M7.18 portfolio bridge
+from blueprints.sudarshan_push import sudarshan_push_bp  # SUDARSHAN M10.6 phone notifications
 from blueprints.sudarshan_risk import sudarshan_risk_bp  # SUDARSHAN M5.13 kill switch, risk
 from blueprints.sudarshan_screener import (  # SUDARSHAN M9 screener bridge
     sudarshan_screener_bp,
@@ -427,6 +428,7 @@ def create_app():
     app.register_blueprint(sudarshan_system_bp)  # SUDARSHAN M20.8: the System page, Disconnect
     app.register_blueprint(sudarshan_switches_bp)  # SUDARSHAN M20.8 D25: features on and off
     app.register_blueprint(sudarshan_signals_bp)  # SUDARSHAN M13: sudarshan/signals/README.md
+    app.register_blueprint(sudarshan_push_bp)  # SUDARSHAN M10.6: sudarshan/push/README.md
     app.register_blueprint(sudarshan_charts_bp)  # SUDARSHAN M4.18: sudarshan/charts/README.md
     app.register_blueprint(sudarshan_books_bp)  # SUDARSHAN M5.20 N10.4: sudarshan/books/LEGS.md
 

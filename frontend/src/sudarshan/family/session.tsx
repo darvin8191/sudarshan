@@ -7,7 +7,7 @@
 // new one is stored, and the shell renders no screen while the cache was filled for another member.
 import type { QueryClient } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
-import type { Me } from './types'
+import type { Me, Shows } from './types'
 
 export const ME_KEY = ['family', 'me'] as const
 export const FAMILY_KEY = ['family'] as const
@@ -24,6 +24,27 @@ export function useFamilyMe(): Me {
 /** The member, or null outside the layout (a test of one screen with no shell). */
 export function useFamilyMeOptional(): Me | null {
   return useContext(FamilyMeContext)
+}
+
+/** Nothing beyond the books and the lists: what a member has until the owner switches a part on. */
+const NOTHING: Shows = {
+  own_list: false,
+  chart: false,
+  chain: [],
+  scans: false,
+  journal: 'none',
+  goals: false,
+  regime: false,
+}
+
+/**
+ * v0.26.0: which parts the owner switched on for the member. A page outside the shell, and an
+ * answer from a service older than this page (the minute of a deploy), show none of them.
+ */
+export const showsOf = (me: Me | null): Shows => ({ ...NOTHING, ...me?.shows })
+
+export function useShows(): Shows {
+  return showsOf(useContext(FamilyMeContext))
 }
 
 /** Which member each query client's family queries were filled for. */

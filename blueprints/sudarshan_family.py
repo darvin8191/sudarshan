@@ -60,6 +60,15 @@ OpenAlgo never reads, so every route below answers it as it answers a stranger.
    service answered that it still has the share; a removed member's shares are forgotten; and a
    ``share_list`` forgets every entry whose share the service no longer has (v0.12.0 review L7:
    the vault is not rolled back with family.db).
+
+4. **The parts switched on for one member** (v0.26.0), ``POST /sudarshan/family/internal/<part>``,
+   one route for each of the contract's ``INTERNAL_PARTS``. The door is the internal route's own:
+   the same key, principal, checks and order, the fields read against the contract, and a limit of
+   its own counted last. What a part answers is ``sudarshan/family/publish/``: only while the note
+   (3.) holds the owner's switch for that member (a ``share_set`` of a kind of ``MEMBER_KINDS``
+   that the service confirmed is noted with its ref, its level and its end), at that level, and
+   with the fields of the contract's record alone. A member without the switch is answered 403
+   ``not_shared``, whatever the family service says it has.
 """
 
 import json
@@ -89,7 +98,7 @@ from sudarshan.autologin.handoff import (
     open_sealed,
     seal,
 )
-from sudarshan.family import contract
+from sudarshan.family import contract, publish
 from sudarshan.family.words import BOOK_SHARE_REFUSED
 from sudarshan.vault import (
     FAMILY_ADMIN_INFO,
@@ -126,6 +135,9 @@ INTERNAL_OP, INTERNAL_PRINCIPAL = "watchlists", contract.SERVICE
 INTERNAL_MAX_BYTES = 4 * 1024
 MAX_LIST_IDS = 50
 INTERNAL_LIMIT = "120 per minute"
+#: v0.26.0: the parts together (each is kept by the family service between reads), and the symbol
+#: search apart from them, so that typing in one phone never holds back another's screen.
+PART_LIMITS = {"parts": "120 per minute", "symbols": "60 per minute"}
 #: Set by nginx on every proxied location: the family service calls 127.0.0.1:5000 directly. L7
 #: (feat/family-c): the contract's list, so the family service's sealed doors refuse the same five.
 PROXY_HEADERS = contract.FORWARDED_HEADERS
@@ -475,6 +487,9 @@ INTERNAL_WORDS = {
     "forbidden": "The request was not sealed by this server's family service.",
     "busy": "Too many requests in the last two minutes.",
     "failed": "The lists could not be read just now.",
+    # v0.26.0, the parts: read by the family service, which has its own words for the member
+    "not_shared": "The owner has not switched this on for that member.",
+    "unreadable": "The request did not carry the fields this part takes.",
 }
 
 
@@ -553,35 +568,110 @@ _internal_counted = limiter.shared_limit(INTERNAL_LIMIT, scope="sudarshan-family
 )
 
 
-@sudarshan_family_bp.route("/internal/watchlists", methods=["POST"])
-def internal_watchlists():
+def _opened(op: str):
+    """The message of a request sealed for ``op`` by this server's family service, or the answer
+    to give instead: ``(message, None)`` or ``(None, refusal)``. Every internal route asks this
+    first, in this order: a header nginx or a browser sets, the length, the size, the seal."""
     if any(header in request.headers for header in (*PROXY_HEADERS, *BROWSER_HEADERS)):
-        return _refused(404, "not_found")
+        return None, _refused(404, "not_found")
     length = request.content_length
     if length is None:
-        return _answer({"status": "error", "code": "invalid", "message": "Length required."}, 411)
+        refusal = {"status": "error", "code": "invalid", "message": "Length required."}
+        return None, _answer(refusal, 411)
     if length > INTERNAL_MAX_BYTES:
-        return _refused(413, "too_large")
+        return None, _refused(413, "too_large")
     try:
         message = open_sealed(
-            _internal_lazy.get(), request.get_data(cache=False), op=INTERNAL_OP, seen=_nonces,
+            _internal_lazy.get(), request.get_data(cache=False), op=op, seen=_nonces,
             max_bytes=INTERNAL_MAX_BYTES,
         )  # fmt: skip
     except NoncesFull:
         _warn_once("busy", "Family: too many internal requests in the last two minutes")
-        return _refused(503, "busy")
+        return None, _refused(503, "busy")
     except HandoffRejected as exc:
         _warn_once("refused", "Family: refused an internal request not sealed here (%s)", exc)
-        return _refused(403, "forbidden")
+        return None, _refused(403, "forbidden")
     if message.get("principal") != INTERNAL_PRINCIPAL:
         _warn_once("principal", "Family: refused an internal request from another principal")
-        return _refused(403, "forbidden")
+        return None, _refused(403, "forbidden")
+    return message, None
+
+
+def _member_ok(member_id, role) -> bool:
+    return type(member_id) is int and 0 < member_id <= 2**31 - 1 and role in contract.ROLES
+
+
+@sudarshan_family_bp.route("/internal/watchlists", methods=["POST"])
+def internal_watchlists():
+    message, refusal = _opened(INTERNAL_OP)
+    if refusal is not None:
+        return refusal
     ids = _list_ids(message.get("list_ids"))
     member_id, role = message.get("member_id"), message.get("role")  # M3 (feat/family-c)
-    member_ok = type(member_id) is int and 0 < member_id <= 2**31 - 1 and role in contract.ROLES
-    if ids is None or not member_ok:
+    if ids is None or not _member_ok(member_id, role):
         return _refused(400, "invalid")
     return _internal_counted(ids, member_id, role)
+
+
+# -- the parts switched on for one member (v0.26.0) -----------------------------------------------
+
+
+def _granted(member_id: int, role: str) -> publish.Grant:
+    """What the note gives the member, unexpired: the owner's switches for them."""
+    now = int(time.time() * 1000)
+    kinds: dict[str, dict[str, str]] = {}
+    for entry in _note().values():
+        kind, ref, level = entry.get("kind"), entry.get("ref"), entry.get("level")
+        levels = contract.MEMBER_KINDS.get(kind, ((), ()))[1]
+        until = entry.get("until")
+        live = until is None or (type(until) is int and until > now)
+        given = level in levels and contract.switch_ref_ok(kind, ref)
+        if entry.get("member") == member_id and live and given:
+            kinds.setdefault(kind, {})[ref] = level
+    return publish.Grant(member_id, role, kinds)
+
+
+def _part_view(op: contract.SealedOp):
+    """The sealed route of one part: opened, read against the contract, counted, answered."""
+    fields_of = contract.parse_fields(op.req)
+
+    def served(fields: dict):
+        try:
+            part = publish.parts()[op.name]
+            data = part(fields, _granted(fields["member_id"], fields["role"]))
+        except publish.NotShared:
+            return _refused(403, "not_shared")
+        except publish.Unreadable:
+            return _refused(400, "unreadable")
+        except Exception:
+            logger.exception("Family: the part %s could not be answered", op.name)
+            return _refused(500, "failed")
+        return _answer({"status": "success", "data": data})
+
+    served.__name__ = f"family_part_{op.name}"  # one name a part for the limiter
+    scope = op.name if op.name in PART_LIMITS else "parts"
+    counted = limiter.shared_limit(PART_LIMITS[scope], scope=f"sudarshan-family-{scope}")(served)
+
+    def view():
+        message, refusal = _opened(op.name)
+        if refusal is not None:
+            return refusal
+        try:
+            fields = _clean_fields(message, fields_of)
+        except _Bad:
+            return _refused(400, "unreadable")
+        if not _member_ok(fields["member_id"], fields["role"]):
+            return _refused(400, "unreadable")
+        return counted(fields)
+
+    view.__name__ = f"internal_{op.name}"
+    return view
+
+
+_PART_VIEWS = {op.name: _part_view(op) for op in contract.INTERNAL_PARTS}
+for _name, _part in _PART_VIEWS.items():
+    sudarshan_family_bp.add_url_rule(f"/internal/{_name}", endpoint=f"internal_{_name}",
+                                     view_func=_part, methods=["POST"])  # fmt: skip
 
 
 # -- the note of shared lists (review M3; SUDARSHAN feat/family-c) --------------------------------
@@ -595,6 +685,8 @@ NOTE_WORDS = {
     "cannot see it yet. Remove that share, then share the list again.",
     "unforgotten": "The share could not be removed just now. Nothing was changed; try again in a "
     "minute.",
+    "switch_unnoted": "It was switched on, but OpenAlgo could not keep its note of it, so the "
+    "member cannot see it yet. Switch it off, then on again.",
 }
 _vault_lazy = LazyInit(lambda: Vault(pepper=pepper_from(os.environ)), "sudarshan-family-vault")
 #: One change of the note at a time. Plain on purpose: it is held across the vault's file I/O, so
@@ -684,6 +776,8 @@ def _done(response) -> bool:
 def _share_set(op, fields):
     """A list shared: checked to be the owner's, sent, and noted once the service confirms it."""
     ref = fields.get("ref")
+    if fields.get("kind") in contract.MEMBER_KINDS:
+        return _switch_set(op, fields)
     if fields.get("kind") == "book":
         # SUDARSHAN v0.12.0 review H1: nothing enforces a share of a part of the books, so the
         # owner's side refuses it before anything is sent, in the family service's own sentence.
@@ -715,6 +809,35 @@ def _share_set(op, fields):
     except Exception:
         logger.exception("Family: a shared list could not be noted")
         return _error("failed", NOTE_WORDS["unnoted"])
+    return response
+
+
+def _switch_set(op, fields):
+    """A part switched on for one member, or its level changed (v0.26.0): sent, and noted once the
+    service confirms it, exactly as it confirmed it. A change that is refused or not confirmed
+    leaves the note as it was: with the level lowered at the service alone, the member sees the
+    lower one, since the family service applies its own row again."""
+    response = _send(op, fields)
+    share = _data_of(response)
+    kind, ref, level = fields.get("kind"), fields.get("ref"), fields.get("level")
+    member = fields.get("member_id")
+    if not (isinstance(share, dict) and type(share.get("id")) is int and share.get("kind") == kind
+            and share.get("ref") == ref and share.get("level") == level
+            and type(member) is int and share.get("member_id") == member):  # fmt: skip
+        return response  # refused, switched off or not confirmed: nothing to note
+    entry = {"kind": kind, "ref": ref, "level": level, "member": member,
+             "until": share.get("expires_at")}  # fmt: skip
+
+    def note(shares: dict) -> bool:
+        shares[str(share["id"])] = entry
+        _note_adds[0] += 1
+        return True
+
+    try:
+        _note_change(note)
+    except Exception:
+        logger.exception("Family: a part switched on for a member could not be noted")
+        return _error("failed", NOTE_WORDS["switch_unnoted"])
     return response
 
 
@@ -800,9 +923,9 @@ _NOTED = {"share_set": _share_set, "share_remove": _share_remove, "member_remove
 
 @sudarshan_family_bp.record_once
 def _csrf_in_the_view(state):
-    """CSRF is checked in each owner view after the session and the owner; the internal route is
+    """CSRF is checked in each owner view after the session and the owner; the internal routes are
     sealed. So the app's own check, which runs first, is let go for these views only."""
     csrf = state.app.extensions.get("csrf") or getattr(state.app, "csrf", None)
     if csrf is not None:
-        for view in (*_VIEWS, internal_watchlists):
+        for view in (*_VIEWS, internal_watchlists, *_PART_VIEWS.values()):
             csrf.exempt(view)

@@ -538,6 +538,9 @@ def test_the_screens_are_the_apps_own():
     assert named and named <= leftover_books.OWN_SCREENS
     terminal = (source / "lib" / "trading" / "terminal.ts").read_text(encoding="utf-8")
     assert "export const STRATEGY = 'chart-trading'" in terminal
+    quick = (source / "sudarshan" / "scalp" / "orders.ts").read_text(encoding="utf-8")
+    assert "export const STRATEGY = 'Quick order'" in quick
+    assert leftover_books.OWN_SCREENS == named | {"chart-trading", "Quick order"}
 
 
 def test_the_server_watch_is_named_as_it_names_itself():

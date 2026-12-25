@@ -92,7 +92,8 @@ positions lag the last fill) and, where the sandbox can hold it, against the san
 
 "His own" is read from the name an order was placed under: the app's ticket names the screen it
 was opened on (Positions, Orders, Holdings, Options, OptionChain, Payoff, Build-up, Watchlist,
-Screener, chart-trading). Those names, and the server watch's, are kept for the app
+Screener, chart-trading), and the quick-order screen itself (Quick order). Those names, and the
+server watch's, are kept for the app
 (`own_names.py`): an order sent to the API under one of them without the owner's own logged-in
 session is recorded as "Options (outside sender)", and is a strategy's or an alert's from then on.
 The order itself goes exactly as it was asked; nothing is refused over a name. A sender inside

@@ -188,7 +188,7 @@ One switch, the portfolio's too, read from OpenAlgo's `.env`; off in code.
   never a figure; a delivery sale names the depository charge as left out.
 - **The records pack** (report kind `records`, M19.10; `jobs/fypack.py`) is the year's zip:
   the Tax pack, `trades.csv`, `orders.csv`, `risk-history.csv`, `alerts.csv`,
-  `assistant-calls.csv` (its header only until the assistant's tools exist),
+  `assistant-calls.csv` (`sudarshan/assistant/calls.py`),
   `server-diary.jsonl` and a one-page `00-read-first.pdf` with the checklist of what the owner
   adds from Upstox and his bank. The fy job builds it straight after the Tax pack, on 1 April
   and again on 4 April at 07:00, so it is in the year's archive; `report_build` with kind

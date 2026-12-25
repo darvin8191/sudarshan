@@ -2116,6 +2116,129 @@
     "seen": 1,
     "on": 0
    }
+  },
+  {
+   "name": "phone notifications switched off and answering is fine",
+   "check": "service_push",
+   "readings": {
+    "health": {
+     "push": {
+      "service": "sudarshan-push",
+      "state": "off",
+      "push": "off"
+     }
+    },
+    "enabled": {
+     "push": true
+    }
+   },
+   "memory": {},
+   "level": "fine",
+   "facts": {
+    "view": "off"
+   },
+   "keep": {
+    "seen": 1,
+    "on": 0
+   }
+  },
+  {
+   "name": "phone notifications switched on and answering is fine",
+   "check": "service_push",
+   "readings": {
+    "health": {
+     "push": {
+      "service": "sudarshan-push",
+      "state": "running",
+      "push": "on"
+     }
+    },
+    "enabled": {
+     "push": true
+    }
+   },
+   "memory": {
+    "seen": 1,
+    "on": 0
+   },
+   "level": "fine",
+   "facts": {
+    "view": "on"
+   },
+   "keep": {
+    "seen": 1,
+    "on": 1
+   }
+  },
+  {
+   "name": "phone notifications silent after they last said off: off, nobody is told",
+   "check": "service_push",
+   "readings": {
+    "health": {
+     "push": null
+    },
+    "enabled": {
+     "push": true
+    }
+   },
+   "memory": {
+    "seen": 1,
+    "on": 0
+   },
+   "level": "off",
+   "facts": {
+    "view": "off"
+   },
+   "keep": {
+    "seen": 1,
+    "on": 0
+   }
+  },
+  {
+   "name": "phone notifications silent twice in a row while on fail",
+   "check": "service_push",
+   "readings": {
+    "health": {
+     "push": null
+    },
+    "enabled": {
+     "push": true
+    }
+   },
+   "memory": {
+    "seen": 1,
+    "on": 1,
+    "misses": 1
+   },
+   "level": "failing",
+   "facts": {
+    "service": "push",
+    "minutes": "4"
+   },
+   "keep": {
+    "seen": 1,
+    "misses": 2,
+    "on": 1
+   }
+  },
+  {
+   "name": "phone notifications not asked at all: unread, and what they last said is kept",
+   "check": "service_push",
+   "readings": {
+    "health": {},
+    "enabled": {
+     "push": true
+    }
+   },
+   "memory": {
+    "seen": 1,
+    "on": 1
+   },
+   "level": "unread",
+   "keep": {
+    "seen": 1,
+    "on": 1
+   }
   }
  ],
  "sequences": [

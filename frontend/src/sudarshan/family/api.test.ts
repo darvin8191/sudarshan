@@ -5,6 +5,7 @@ import {
   familyApi,
   familyCall,
   NO_ANSWER,
+  onNotShared,
   onSignedOut,
 } from './api'
 import { fail, ok, routeFetch } from './testing/fixtures'
@@ -39,6 +40,12 @@ describe('every viewer route of the contract has a call', () => {
     settings_set: { version: 1, language: 'en' },
     push_subscribe: { endpoint: 'https://push.example/x', keys: { p256dh: 'a', auth: 'b' } },
     push_unsubscribe: { endpoint: 'https://push.example/x' },
+    own_add: { symbol: 'INFY', exchange: 'NSE' },
+    own_remove: { symbol: 'INFY', exchange: 'NSE' },
+    symbols: { q: 'infy' },
+    chart: { symbol: 'NIFTY', exchange: 'NSE_INDEX', span: 'day' },
+    chain: { index: 'NIFTY' },
+    scan: { id: 7 },
   }
   it.each(VIEWER_OPS.map((spec) => [spec.name, spec]))('%s', async (_name, spec) => {
     const router = routeFetch({ '/family/api': ok({}) })
@@ -85,6 +92,28 @@ describe('what a call sends', () => {
     expect(router.calls[0].url).toBe('/family/api/devices/device%201')
     expect(router.calls[0].method).toBe('PATCH')
     expect(router.calls[0].body).toEqual({ label: 'My phone' })
+  })
+
+  it("puts a read's words in the query, and nothing where there are none", async () => {
+    const router = routeFetch({ '/family/api': ok({ hits: [] }) })
+    await familyApi.symbols('Tata & Sons')
+    await familyApi.ownList()
+    expect(router.urls()).toEqual(['/family/api/symbols?q=Tata+%26+Sons', '/family/api/own_list'])
+    expect(router.calls.every((call) => call.body === undefined)).toBe(true)
+  })
+
+  it('tells the shell when a part is no longer shared, once for each refusal', async () => {
+    routeFetch(
+      { '/family/api/own_list': fail('not_shared', 'Not shared with you.') },
+      { '/family/api/own_list': 403 }
+    )
+    const heard = vi.fn()
+    const stop = onNotShared(heard)
+    await expect(familyApi.ownList()).rejects.toMatchObject({ code: 'not_shared' })
+    expect(heard).toHaveBeenCalledTimes(1)
+    stop()
+    await expect(familyApi.ownList()).rejects.toMatchObject({ code: 'not_shared' })
+    expect(heard).toHaveBeenCalledTimes(1)
   })
 
   it('sends the join code in the body of the join itself', async () => {

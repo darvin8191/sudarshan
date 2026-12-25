@@ -42,7 +42,8 @@ logger = get_logger(__name__)
 #: Each book is read once and cut off after this long.
 READ_LIMIT_S = 4.0
 #: The names the app's own order ticket writes, one per screen it opens on (the ``strategy`` of
-#: ``PlaceOrderDialog``; a test holds this list to the screens' own code).
+#: ``PlaceOrderDialog``), and the quick-order screen's (M5.22), which sends without that ticket; a
+#: test holds this list to the screens' own code.
 OWN_SCREENS = frozenset(
     {
         "Positions",
@@ -54,6 +55,7 @@ OWN_SCREENS = frozenset(
         "Build-up",
         "Watchlist",
         "Screener",
+        "Quick order",
         "chart-trading",
     }
 )

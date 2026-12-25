@@ -19,8 +19,13 @@ import { formatPrice } from '@/sudarshan/dashboard/format'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { FamilyError, familyApi, NO_ANSWER } from '../api'
 import { instrumentOf, isOpen, type MaskedPosition, positionFigures, totalOf } from '../books'
+import { FundsCard } from '../FundsCard'
 import { useFamilyFeed } from '../familyManager'
 import { familyMarketOpen } from '../feedLine'
+import { useSay } from '../lang'
+import { chartPath } from '../navigation'
+import { RegimeLine } from '../RegimeLine'
+import { useShows } from '../session'
 import type { Quote } from '../types'
 import { useFamilyBoard } from '../useBoard'
 import { useFamilyScreen } from '../useBook'
@@ -28,24 +33,57 @@ import { useViewerLive } from '../useViewerLive'
 
 const MARKET_KEY = ['family', 'market'] as const
 
-function Index({ quote, ltp, stale }: { quote: Quote; ltp: number | null; stale: boolean }) {
-  return (
-    <li
-      data-index={quote.symbol}
-      data-stale={stale || undefined}
-      className="flex min-h-12 flex-col justify-center gap-px rounded-[1rem] border bg-card px-3 py-2"
-    >
+const INDEX_BODY = 'flex min-h-12 flex-col justify-center gap-px px-3 py-2'
+
+function Index({
+  quote,
+  ltp,
+  stale,
+  chart,
+}: {
+  quote: Quote
+  ltp: number | null
+  stale: boolean
+  /** Where the owner switched charts on (v0.26.0): what the tile, a link to its chart, says. */
+  chart?: string
+}) {
+  const lines = (
+    <>
       <span className="truncate text-xs font-semibold text-muted-foreground">{quote.name}</span>
       <span className={cn('text-[0.9375rem] font-bold', stale && STALE)}>
         {ltp === null ? '-' : formatPrice(ltp)}
         {stale && <span className="sr-only"> Stale</span>}
       </span>
+    </>
+  )
+  return (
+    <li
+      data-index={quote.symbol}
+      data-stale={stale || undefined}
+      className="flex flex-col rounded-[1rem] border bg-card"
+    >
+      {chart ? (
+        <Link
+          to={chartPath(quote)}
+          aria-label={`${chart}, ${ltp === null ? '-' : formatPrice(ltp)}`}
+          className={cn(
+            INDEX_BODY,
+            'rounded-[1rem] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring'
+          )}
+        >
+          {lines}
+        </Link>
+      ) : (
+        <span className={INDEX_BODY}>{lines}</span>
+      )}
     </li>
   )
 }
 
 export default function FamilyDashboard() {
   useFamilyScreen('dashboard')
+  const say = useSay()
+  const shows = useShows()
   const feed = useFamilyFeed().state
   const market = useQuery({
     queryKey: MARKET_KEY,
@@ -124,12 +162,15 @@ export default function FamilyDashboard() {
                   quote={quote}
                   ltp={tick?.ltp ?? quote.ltp}
                   stale={live.stale({ symbol: quote.symbol, exchange: quote.exchange })}
+                  chart={shows.chart ? say('chartOpen', { symbol: quote.name }) : undefined}
                 />
               )
             })}
           </ul>
         )}
       </section>
+
+      <RegimeLine />
 
       <section
         aria-labelledby="sd-family-glance"
@@ -196,6 +237,8 @@ export default function FamilyDashboard() {
           onEveryOrder
         />
       </section>
+
+      <FundsCard />
     </div>
   )
 }

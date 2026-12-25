@@ -64,6 +64,8 @@ MAX_TTL_S = 28 * 24 * 3600  # Google's notification service keeps a message 4 we
 TIMEOUT = httpx.Timeout(10.0, connect=5.0, pool=5.0)
 DEADLINE_S = 20.0
 MAX_RETRY_AFTER_S = 24 * 3600
+#: httpx's failures before a connection exists: not a byte of the message has left.
+_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 #: The VAPID contact when the owner sets none: a placeholder that names nobody (RFC 2606).
 DEFAULT_SUBJECT = "mailto:push@example.invalid"
@@ -466,13 +468,16 @@ class Outcome(enum.StrEnum):
 @dataclass(frozen=True)
 class PushResult:
     """One push's outcome. ``reason`` is a sentence; ``status`` the push service's answer (None:
-    there was none); ``retry_after`` the seconds it asked for, at most a day."""
+    there was none); ``retry_after`` the seconds it asked for, at most a day. ``reached`` is False
+    only when no connection was made, so the message cannot have been taken: a sender that must
+    never show a message twice sends again only then, or after an answer that says no."""
 
     outcome: Outcome
     reason: str
     service: str
     status: int | None = None
     retry_after: int | None = None
+    reached: bool = True
 
 
 def parse_retry_after(value: str | None, now: float) -> int | None:
@@ -596,13 +601,15 @@ class PushSender:
         try:
             async with asyncio.timeout(self.deadline_s):
                 answer = await self.client.send(request, auth=None, follow_redirects=False)
-        except (httpx.TimeoutException, TimeoutError):
+        except (httpx.TimeoutException, TimeoutError) as exc:
             why = f"{company}'s notification service did not answer in time; try again later."
-            return self._done(PushResult(Outcome.FAILING, why, company))
+            reached = not isinstance(exc, _NEVER_SENT)
+            return self._done(PushResult(Outcome.FAILING, why, company, reached=reached))
         except (httpx.HTTPError, OSError) as exc:  # its text can hold the address: only its kind
             log.debug("A push to %s's service failed with %s", company, type(exc))
             why = f"{company}'s notification service could not be reached; try again later."
-            return self._done(PushResult(Outcome.FAILING, why, company))
+            reached = not isinstance(exc, _NEVER_SENT)
+            return self._done(PushResult(Outcome.FAILING, why, company, reached=reached))
         verdict = judge_answer(
             answer.status_code, answer.headers.get("Retry-After"), target.service, self.wall()
         )

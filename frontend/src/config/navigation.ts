@@ -31,11 +31,13 @@ import {
   MessageSquare,
   MonitorSmartphone,
   NotebookPen,
+  Pointer,
   ScanSearch,
   Search,
   ServerCog,
   Settings,
   ShieldAlert,
+  Smartphone,
   ToggleRight,
   TrendingUp,
   User,
@@ -117,6 +119,9 @@ export const profileMenuItems: NavItem[] = [
   // SUDARSHAN M11.1: the option chain on the phone. Under Trade it follows Chart; it sits after
   // Market alerts here because Market alerts is pinned right after Chart.
   { href: '/options', label: 'Options', icon: Layers3, group: 'Trade' },
+  // SUDARSHAN M5.22: buying index options with one hand. Shown whether it is on or not: off, the
+  // page says what it is and how to turn it on.
+  { href: '/quick-order', label: 'Quick order', icon: Pointer, group: 'Trade' },
   // SUDARSHAN: upstream's bar has the Agent; here it stays in this menu, since it is left as it
   // ships, not set up. Its settings are reached from its own page.
   { href: '/agent', label: 'Agent', icon: Bot, group: 'System' },
@@ -137,6 +142,13 @@ export const profileMenuItems: NavItem[] = [
   // SUDARSHAN: upstream's one page for every order-alert channel (Telegram, WhatsApp, Slack,
   // Discord: which orders each hears). Named Order alerts, apart from Market alerts above.
   { href: '/alerts', label: 'Order alerts', icon: BellDot, group: 'System' },
+  // SUDARSHAN M10.6 (D13): the same messages on the owner's own phone, beside Telegram.
+  {
+    href: '/phone-notifications',
+    label: 'Phone notifications',
+    icon: Smartphone,
+    group: 'System',
+  },
   // SUDARSHAN (cross-design Y36): Watchlist, Screener, Portfolio, Journal, Reports, then Holdings.
   // M8.2: the watchlist, for a wide screen where the bottom bar is hidden.
   { href: '/watchlist', label: 'Watchlist', icon: Bookmark, group: 'Trade' },

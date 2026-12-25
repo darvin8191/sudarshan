@@ -33,6 +33,7 @@ FINE = {
         "alerts": {"state": "connected"},
         **{name: {"state": "running"} for name in ("screener", "family", "journal")},
         "signals": {"state": "off", "signals": "off"},  # installed and running, switched off
+        "push": {"state": "off", "push": "off"},  # D13: the same
         # GA5.1: the portfolio publishes what Upstox said of the Analytics Token at its last
         # holdings or positions read (v0.16.0 review H1).
         "portfolio": {

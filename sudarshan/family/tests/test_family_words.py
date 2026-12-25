@@ -84,3 +84,30 @@ def test_every_refusal_is_a_code_with_its_status_and_envelope():
     assert "disk full" not in str(StoreError("disk full"))
     with pytest.raises(ValueError):
         FamilyError("teapot")
+
+
+# ---- in Gujarati (v0.26.0) -------------------------------------------------------------------------
+GUJARATI = re.compile(r"[\u0a80-\u0aff]")
+
+
+@pytest.mark.parametrize("key", sorted(words.GU))
+def test_each_gujarati_sentence_is_one_of_the_contracts_and_is_for_a_person(key):
+    text = words.GU[key]
+    assert key in words.WORDS and GUJARATI.search(text), key
+    assert text == text.strip() and text[-1] in ".?", key
+    assert not BANNED.search(text), (key, text)
+    # the same facts in both: a sentence never loses its time or its number in translation
+    fields = lambda line: sorted(re.findall(r"\{(\w+)\}|(\d+)", line))  # noqa: E731
+    assert fields(text) == fields(words.WORDS[key]), key
+    for ch in text:
+        kind = unicodedata.category(ch)[0]
+        assert ch.isascii() or kind in "LMNPZ", (key, ch)  # no icon
+
+
+def test_a_member_is_answered_in_their_language_and_everyone_else_in_english():
+    assert words.in_language("not_shared", "gu") == words.GU["not_shared"]
+    assert words.in_language("not_shared", "en") == words.WORDS["not_shared"]
+    assert words.in_language("not_shared", None) == words.WORDS["not_shared"]
+    assert words.in_language("locked", "gu", time="19:05") == words.say("locked", time="19:05")
+    made = FamilyError("limit", "own_full").spoken("gu")
+    assert made.message == words.GU["own_full"] and made.body()["code"] == "limit"

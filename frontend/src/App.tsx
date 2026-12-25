@@ -8,6 +8,7 @@ import { ScrollToTop } from '@/components/layout/ScrollToTop'
 import { PageLoader } from '@/components/ui/page-loader'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { useBrokerStore } from '@/stores/brokerStore'
+import { AppPhone } from '@/sudarshan/push/AppPhone' // SUDARSHAN M10.6 (D13)
 
 // Lazy load all pages for code splitting
 // Public pages
@@ -63,6 +64,7 @@ const Features = lazy(() => import('@/sudarshan/system/switches/Features')) // S
 const Journal = lazy(() => import('@/sudarshan/pages/Journal')) // SUDARSHAN M14
 const Reports = lazy(() => import('@/sudarshan/pages/Reports')) // SUDARSHAN M15.10
 const Trinetra = lazy(() => import('@/sudarshan/pages/Trinetra')) // SUDARSHAN M13.7
+const PhoneNotifications = lazy(() => import('@/sudarshan/push/PhoneNotifications')) // SUDARSHAN M10.6
 
 // SUDARSHAN P6 D2 (M2.7): the family view, a separate shell of view-only screens, and the owner's
 // Family page. The family screens are the viewer's, so they never mount the owner's providers.
@@ -76,6 +78,11 @@ const FamilyOrders = lazy(() => import('@/sudarshan/family/pages/FamilyOrders'))
 const FamilyTrades = lazy(() => import('@/sudarshan/family/pages/FamilyTrades'))
 const FamilyWatchlist = lazy(() => import('@/sudarshan/family/pages/FamilyWatchlist'))
 const FamilyPortfolio = lazy(() => import('@/sudarshan/family/pages/FamilyPortfolio'))
+const FamilyChart = lazy(() => import('@/sudarshan/family/pages/FamilyChart'))
+const FamilyChain = lazy(() => import('@/sudarshan/family/pages/FamilyChain'))
+const FamilyScans = lazy(() => import('@/sudarshan/family/pages/FamilyScans'))
+const FamilyJournal = lazy(() => import('@/sudarshan/family/pages/FamilyJournal'))
+const FamilyGoals = lazy(() => import('@/sudarshan/family/pages/FamilyGoals'))
 const FamilySettings = lazy(() => import('@/sudarshan/family/pages/FamilySettings'))
 const FamilyLogin = lazy(() => import('@/sudarshan/family/pages/FamilyLogin'))
 const FamilyJoin = lazy(() => import('@/sudarshan/family/pages/FamilyJoin'))
@@ -101,6 +108,7 @@ const Playground = lazy(() => import('@/pages/Playground'))
 const Trading = lazy(() => import('@/pages/Trading'))
 const PhoneChart = lazy(() => import('@/sudarshan/chart/ChartPage')) // SUDARSHAN M4.15
 const OptionsPage = lazy(() => import('@/sudarshan/options/OptionsPage')) // SUDARSHAN M11.1
+const QuickOrderPage = lazy(() => import('@/sudarshan/scalp/QuickOrderPage')) // SUDARSHAN M5.22
 const Historify = lazy(() => import('@/pages/Historify'))
 const HistorifyCharts = lazy(() => import('@/pages/HistorifyCharts'))
 
@@ -211,6 +219,7 @@ function App() {
       <BrowserRouter>
         <PageTitleUpdater />
         <ScrollToTop />
+        <AppPhone /> {/* SUDARSHAN M10.6 (D13): a tapped notification, this phone's address */}
         <AuthSync>
           <Suspense fallback={<PageLoader />}>
             <Routes>
@@ -233,6 +242,11 @@ function App() {
                 <Route path="trades" element={<FamilyTrades />} />
                 <Route path="watchlist" element={<FamilyWatchlist />} />
                 <Route path="portfolio" element={<FamilyPortfolio />} />
+                <Route path="chart" element={<FamilyChart />} />
+                <Route path="chain" element={<FamilyChain />} />
+                <Route path="scans" element={<FamilyScans />} />
+                <Route path="journal" element={<FamilyJournal />} />
+                <Route path="goals" element={<FamilyGoals />} />
                 <Route path="settings" element={<FamilySettings />} />
               </Route>
               <Route path="/error" element={<ServerError />} />
@@ -257,6 +271,8 @@ function App() {
                 {/* SUDARSHAN M11.1: the option chain on the phone; a bare /options opens the last one. */}
                 <Route path="/options" element={<OptionsPage />} />
                 <Route path="/options/:exchange/:underlying" element={<OptionsPage />} />
+                {/* SUDARSHAN M5.22: buying index options on the phone; it ships off. */}
+                <Route path="/quick-order" element={<QuickOrderPage />} />
                 {/* SUDARSHAN M9: the screener */}
                 <Route path="/screener" element={<Screener />} />
                 <Route path="/positions" element={<Positions />} />
@@ -393,6 +409,8 @@ function App() {
                 <Route path="/system" element={<System />} />
                 {/* SUDARSHAN M20.8 D25: features on and off from the phone */}
                 <Route path="/system/switches" element={<Features />} />
+                {/* SUDARSHAN M10.6 (D13): notifications on the owner's own phone */}
+                <Route path="/phone-notifications" element={<PhoneNotifications />} />
                 {/* SUDARSHAN M14: the trade journal */}
                 <Route path="/journal" element={<Journal />} />
                 {/* SUDARSHAN M15.10: the reports archive and settings */}

@@ -228,12 +228,13 @@ hour ever holds more.
 | `sudarshan-portfolio` (5%) | 2 | 25 | 100 |
 | `sudarshan-alerts` (5%) | 2 | 25 | 100 |
 | `sudarshan-journal` | 1 | 10 | 50 |
+| `sudarshan-family` | 1 | 10 | 50 |
 
-- **The ceilings may sum above SUDARSHAN's total** (G3b): with the journal they come to 20 a
-  second, 210 a minute and 850 per 30 minutes. SUDARSHAN's 20, 200 and 800 bind first come
+- **The ceilings may sum above SUDARSHAN's total** (G3b): with the journal and the family they come
+  to 21 a second, 220 a minute and 900 per 30 minutes. SUDARSHAN's 20, 200 and 800 bind first come
   within a priority, so one service cannot take more than its ceiling and all of them together
   never pass the total. The journal's candle calls are bulk (after 16:00); the family service
-  gets the same share when the phone chart arrives (M4.15), not before.
+  has the same share for its phones' chart (M4.17, v0.26.0), one interactive read as a chart opens.
 - **Order of service**: repair, then interactive, then bulk; first come first served within a
   class. At most 4 calls are in flight to Upstox and 64 wait; a request waits at most 30 s. When
   64 wait, the last of them in that order is told it is busy: the newcomer, unless it outranks

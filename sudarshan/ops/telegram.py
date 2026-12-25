@@ -66,6 +66,7 @@ CHECK_WORDS = {
     "service_family": "family view",
     "service_journal": "journal",
     "service_signals": "TRINETRA reader",
+    "service_push": "phone notifications service",
     "openalgo": "OpenAlgo",
     "login": "Upstox login",
     "feed": "price feed's connection",

@@ -155,9 +155,9 @@ def test_the_shares_are_40_percent_and_each_ceiling_fits_inside_it():
         "sudarshan-screener": (15, 150, 600),
         "sudarshan-portfolio": (2, 25, 100),
         "sudarshan-alerts": (2, 25, 100),
-        "sudarshan-journal": (1, 10, 50),  # Y19; the family joins with M4.15, not yet
+        "sudarshan-journal": (1, 10, 50),  # Y19
+        "sudarshan-family": (1, 10, 50),  # M4.17 (v0.26.0): the phone chart's
     }
-    assert "sudarshan-family" not in rest.CEILINGS
     for factor in (1.0, 0.5):
         for i, total in enumerate(rest.TOTAL):
             for ceiling in rest.CEILINGS.values():  # no one client passes the total
@@ -165,7 +165,7 @@ def test_the_shares_are_40_percent_and_each_ceiling_fits_inside_it():
     # G3b: the ceilings may sum above the total (the minute and 30-minute windows do now); the
     # total then binds, first come within a priority
     sums = [sum(c[i] for c in rest.CEILINGS.values()) for i in range(3)]
-    assert sums == [20, 210, 850] and sums[1] > rest.TOTAL[1] and sums[2] > rest.TOTAL[2]
+    assert sums == [21, 220, 900] and sums[1] > rest.TOTAL[1] and sums[2] > rest.TOTAL[2]
     assert (rest.MAX_WAITING, rest.MAX_IN_FLIGHT, rest.WAIT_CAP_S) == (64, 4, 30.0)
     assert (rest.FREEZE_S, rest.HALF_RATE_S, rest.MAX_BODY) == (60.0, 600.0, 8 << 20)
 
@@ -1487,9 +1487,10 @@ def test_the_journal_has_its_own_share_and_asks_in_bulk_after_the_close(feed_env
             # a trade sheet the owner opens may ask as interactive, in market hours
             now[0] = ff.ist(2026, 10, 28, 10, 0)
             assert (await ask(http, DAYS, "sudarshan-journal")).status_code == 200
-            # the family has no share until the phone chart (M4.15)
-            family = await ask(http, DAYS, "sudarshan-family")
-            assert (family.status_code, family.headers["X-Sudarshan-Reason"]) == (403, "client")
+            # the family's phone chart (M4.17) reads history in market hours, on a share of its own
+            assert (await ask(http, DAYS, "sudarshan-family")).status_code == 200
+            stranger = await ask(http, DAYS, "sudarshan-phone")
+            assert (stranger.status_code, stranger.headers["X-Sudarshan-Reason"]) == (403, "client")
             clients = svc.health()["rest"]["apis"]["historical-candle"]["clients"]
             assert clients["sudarshan-journal"]["calls"] == 3
             assert clients["sudarshan-journal"]["refusals"] == 1

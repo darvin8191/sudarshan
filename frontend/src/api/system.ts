@@ -48,6 +48,15 @@ export interface AssistantState {
   /** The address to type into Claude; '' while it is off. */
   address: string
   words: string
+  /** Whether an AI app holds a sign-in that is still good; null when it could not be read.
+   *  Absent from a server that does not say. */
+  connected?: boolean | null
+  /** Those apps, by the name each gave, and since when. */
+  apps?: { name: string; since_ms: number | null }[]
+  /** The last question it was answered: when, and which tool in words. Null: none yet. */
+  last_read?: { at_ms: number; what: string } | null
+  /** What it may read, a sentence an area. */
+  reads?: string[]
 }
 
 export interface SystemStatus {

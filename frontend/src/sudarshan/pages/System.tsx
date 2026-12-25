@@ -5,70 +5,24 @@
 //
 // None of this is market data: the watch looks every 2 minutes, so the page reads once, again
 // when it comes back into view, and every 2 minutes while it is open.
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
-  Bot,
-  CircleCheck,
-  CircleHelp,
-  CircleMinus,
   HeartPulse,
   Loader2,
   MonitorSmartphone,
-  OctagonX,
   RefreshCw,
   ServerCog,
   TriangleAlert,
-  Unplug,
 } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import {
-  type AssistantState,
-  type CheckLevel,
-  type SystemStatus,
-  systemApi,
-  type WatchCheck,
-} from '@/api/system'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { type CheckLevel, type SystemStatus, systemApi, type WatchCheck } from '@/api/system'
 import { Button } from '@/components/ui/button'
-import { GROUPS, type Group, LEVEL_WORDS, lineOf, whenOf } from '@/sudarshan/system/words'
-import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
+import { AssistantCard, SYSTEM_STATUS_KEY } from '@/sudarshan/system/AssistantCard'
+import { Card, LevelMark } from '@/sudarshan/system/parts'
+import { GROUPS, type Group, lineOf, whenOf } from '@/sudarshan/system/words'
 
-export const SYSTEM_STATUS_KEY = ['sudarshan-system-status'] as const
 const LOOK_EVERY_MS = 120_000
-
-const CARD = 'rounded-[1.125rem] border bg-card px-4 py-4 shadow-[var(--shadow-card)] md:px-5'
-const TITLE = 'flex items-center gap-2 text-[1.0625rem] font-bold'
-
-const LEVEL_ICONS: Record<CheckLevel, { icon: typeof CircleCheck; tone: string }> = {
-  fine: { icon: CircleCheck, tone: 'text-[color:var(--live-ink)]' },
-  warning: { icon: TriangleAlert, tone: 'text-[color:var(--warning-text)]' },
-  failing: { icon: OctagonX, tone: 'text-[color:var(--down)]' },
-  unread: { icon: CircleHelp, tone: 'text-[color:var(--text-secondary)]' },
-  off: { icon: CircleMinus, tone: 'text-[color:var(--text-secondary)]' },
-}
-
-/** A level as an icon and its word, never colour alone. */
-function LevelMark({ level }: { level: CheckLevel }) {
-  const { icon: Icon, tone } = LEVEL_ICONS[level] ?? LEVEL_ICONS.unread
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1 text-[0.8125rem] font-bold ${tone}`}
-      data-level={level}
-    >
-      <Icon aria-hidden="true" className="size-4" />
-      {LEVEL_WORDS[level] ?? LEVEL_WORDS.unread}
-    </span>
-  )
-}
 
 function Row({
   label,
@@ -90,18 +44,6 @@ function Row({
       <p className="text-[0.875rem] leading-snug text-[color:var(--text-secondary)]">{detail}</p>
       {since && <p className="text-[0.8125rem] text-[color:var(--text-tertiary)]">Since {since}</p>}
     </li>
-  )
-}
-
-function Card({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
-  return (
-    <section className={CARD} aria-label={title}>
-      <h2 className={TITLE}>
-        {icon}
-        {title}
-      </h2>
-      <div className="mt-2 flex flex-col gap-3">{children}</div>
-    </section>
   )
 }
 
@@ -134,108 +76,6 @@ function ChecksCard({
         ))}
         {extra}
       </ul>
-    </Card>
-  )
-}
-
-function AssistantCard({ assistant }: { assistant: AssistantState }) {
-  const queryClient = useQueryClient()
-  const [asking, setAsking] = useState(false)
-  const [sending, setSending] = useState(false)
-  const [answer, setAnswer] = useState<{ ok: boolean; message: string } | null>(null)
-  const guard = useOpenGuard(asking)
-
-  const disconnect = async () => {
-    if (sending) return
-    setSending(true)
-    try {
-      setAnswer(await systemApi.disconnect())
-    } catch {
-      setAnswer({
-        ok: false,
-        message:
-          'SUDARSHAN could not confirm this. Turn on the kill switch on the Risk page: it ends the assistant too.',
-      })
-    } finally {
-      setSending(false)
-      setAsking(false)
-      queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_KEY })
-    }
-  }
-
-  return (
-    <Card title="AI assistant" icon={<Bot aria-hidden="true" className="size-5" />}>
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-[0.9375rem] leading-snug">{assistant.words}</p>
-        <LevelMark level={assistant.running ? 'fine' : assistant.switched_on ? 'warning' : 'off'} />
-      </div>
-      {assistant.switched_on && !assistant.approval_required && (
-        <p className="flex items-start gap-2 text-[0.875rem]">
-          <TriangleAlert
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-[color:var(--warning-text)]"
-          />
-          A new AI client would be approved without asking you. Set MCP_OAUTH_REQUIRE_APPROVAL=True
-          in OpenAlgo's settings.
-        </p>
-      )}
-      <p className="text-[0.875rem] text-[color:var(--text-secondary)]">
-        Disconnect ends every AI connection at once, also while the kill switch is off or checks the
-        sandbox only. Nothing comes back by itself: you connect and approve again.
-      </p>
-      {answer && (
-        <output
-          role={answer.ok ? 'status' : 'alert'}
-          className={answer.ok ? 'flex items-start gap-2 text-[0.9375rem]' : 'sd-risk-note'}
-        >
-          {answer.ok ? (
-            <CircleCheck
-              aria-hidden="true"
-              className="mt-0.5 size-5 shrink-0 text-[color:var(--live-ink)]"
-            />
-          ) : (
-            <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          )}
-          <span>{answer.message}</span>
-        </output>
-      )}
-      <Button
-        variant="destructive"
-        className="h-12 text-base"
-        onClick={() => setAsking(true)}
-        aria-haspopup="dialog"
-      >
-        <Unplug aria-hidden="true" className="size-5" />
-        Disconnect the assistant
-      </Button>
-      <AlertDialog open={asking} onOpenChange={(open) => !sending && setAsking(open)}>
-        <AlertDialogContent
-          {...guard.handlers}
-          data-settling={guard.settling ? '' : undefined}
-          onEscapeKeyDown={(event) => sending && event.preventDefault()}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect the assistant?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Every AI connection to SUDARSHAN ends now. To use the assistant again you connect it
-              again in Claude and approve it.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="h-12" disabled={sending}>
-              Keep connected
-            </AlertDialogCancel>
-            <Button variant="destructive" className="h-12" onClick={disconnect} disabled={sending}>
-              {sending ? (
-                <Loader2 aria-hidden="true" className="size-5 animate-spin" />
-              ) : (
-                <Unplug aria-hidden="true" className="size-5" />
-              )}
-              {sending ? 'Disconnecting' : 'Disconnect'}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </Card>
   )
 }
