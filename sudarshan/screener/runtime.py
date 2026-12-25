@@ -807,8 +807,10 @@ class LiveSource:
             for m in self._universes.get(RECORD_FUTURES, ())
         }
 
+        since = record.near_since(self._listings[key] for key in near if key in self._listings)
+
         def write(tx: Tx) -> dict[str, Any]:
-            tx.oi_near_fill(near, session)
+            tx.oi_near_fill(near, session, since)
             tx.daily_put("oi_daily", rows + record.near_rows(rows, near))
             tx.vix_put(session, vix)
             tx.record_prune(now)
