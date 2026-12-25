@@ -25,6 +25,11 @@ UNITS = {WATCHER: "multi-user.target", SERVICE: WATCHER, TIMER: WATCHER}
 APP = Path(__file__).resolve().parents[2]
 MAX_FILE = 1 << 20
 AGAIN = "Do steps 1 to 3 of the README again."
+#: The files of root's that it goes by or changes for a switch, beside OpenAlgo's own .env and the
+#: family view's folder: it refuses every one that is no plain file of its own (helper.Host._plain).
+ROOTS_FILES = ("deploy.env", "nse_holidays.txt", "nse_extra_trading_days.txt",
+               *sorted({f"{name}.env" for switch in helper.SWITCHES.values()
+                        for name in switch.files if name not in ("app", "family")}))  # fmt: skip
 
 Line = tuple[bool, str]
 
@@ -33,12 +38,7 @@ def look(seen: Seen, program: Path = PROGRAM, root: int = 0) -> list[Line]:
     """Every line of the report, in the order of the install's steps."""
     ours = seen.app / "sudarshan" / "switches" / "root"
     lines = [_program(program, root), _same(program, ours / "helper.py")]
-    lines.append(
-        (True, "Only root can change the settings folders.")
-        if seen.guarded()
-        else (False, "Somebody other than root could change a settings folder, so no change is made. "
-                     "Have the server looked at.")
-    )  # fmt: skip
+    lines.append(_settings(seen))
     lines.append(_units(seen, ours))
     lines.append(_watching(seen))
     knows = set(seen.knows)
@@ -77,6 +77,26 @@ def _same(program: Path, ours: Path) -> Line:
         "The program is not this release's. The deploy tool brings it to the next release it "
         "installs; to have it now, do steps 1 and 2 of the README again."
     )
+
+
+def _settings(seen: Seen) -> Line:
+    """The settings folders, and the files in the first that root would refuse a change for."""
+    if not seen.guarded():
+        return False, (
+            "Somebody other than root could change a settings folder, so no change is made. "
+            "Have the server looked at."
+        )
+    for name in ROOTS_FILES:
+        try:
+            info = (seen.etc / name).lstat()
+        except FileNotFoundError:
+            continue  # not every server has each of them
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != seen.owner or info.st_nlink != 1:
+            return False, (
+                f"{name} in the settings folder is not a plain file that belongs to root, so a "
+                "change that needs it is refused. Have the server looked at."
+            )
+    return True, "Only root can change the settings folders."
 
 
 def _units(seen: Seen, ours: Path) -> Line:
