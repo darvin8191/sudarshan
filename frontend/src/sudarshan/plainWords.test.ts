@@ -185,8 +185,13 @@ describe('a failed request, through the real clients', () => {
     serve(502, NGINX)
     expect((await failure(read())).message).toBe(NOT_ANSWERING)
     expect((await failure(readByPost())).message).toBe(NOT_ANSWERING)
+    // Some tools show the error, some the answer's own message: both say the same.
     serve(500, { status: 'error', message: 'An unexpected error occurred' })
-    expect((await failure(read())).message).toBe(NOT_DONE)
+    for (const ask of [read, readByPost]) {
+      const error = await failure(ask())
+      expect(error.message).toBe(NOT_DONE)
+      expect(error.response?.data.message).toBe(NOT_DONE)
+    }
     serve(404, '')
     expect((await failure(read())).message).toBe(NOT_READ)
     serve(429, '')
@@ -205,7 +210,11 @@ describe('a failed request, through the real clients', () => {
     expect((await failure(change())).message).toBe(MAY_BE_DONE)
     expect((await failure(order())).message).toBe(MAY_BE_DONE)
     serve(500, { status: 'error', message: 'Internal server error' })
-    expect((await failure(change())).message).toBe(MAY_BE_DONE)
+    for (const ask of [change, order]) {
+      const error = await failure(ask())
+      expect(error.message).toBe(MAY_BE_DONE)
+      expect(error.response?.data.message).toBe(MAY_BE_DONE)
+    }
     // A refusal is one: the request was answered, and with a no.
     serve(400, '')
     expect((await failure(change())).message).toBe(REFUSED)
@@ -250,6 +259,8 @@ describe('a failed request, through the real clients', () => {
     const refused = await failure(order())
     expect(thrownOutcome(refused)).toBe('refused')
     expect(refusalReason(refused)).toBe('Quantity must be a multiple of the lot size, 65.')
+    serve(400, { status: 'error', message: '' })
+    expect(refusalReason(await failure(order()))).toBeNull()
   })
 
   it('says that nothing was sent when the page could not get ready to send', async () => {

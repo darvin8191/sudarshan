@@ -102,7 +102,7 @@ describe('the Agent, which nobody has set up', () => {
       screen.getByText(/^This is OpenAlgo's own chat with an AI model\. SUDARSHAN does not need it/)
     ).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/API|database|configuration file|provider/)
-    // 48 dp below 48rem: theme.css reads h-11 so (its width at 320 px: e2e/sd-upstream-words).
+    // 48 dp below 48rem: theme.css reads h-11 so (its size at 320 px: e2e/sd-failed-reads).
     expect(screen.getByRole('link', { name: 'Configure the agent' })).toHaveClass('max-md:h-11')
   })
 })

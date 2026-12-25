@@ -73,7 +73,7 @@ export function PageNotRead({
         to={back.to}
         className="inline-flex h-12 items-center self-start font-semibold text-[color:var(--brand)] underline"
       >
-        Back to {back.name}
+        {`Back to ${back.name}`}
       </Link>
     </div>
   )

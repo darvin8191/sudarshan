@@ -182,13 +182,17 @@ export function sayPlainly(error: unknown): void {
   if (!(error instanceof Error) || axios.isCancel(error)) return
   const failed = axios.isAxiosError(error) ? error : null
   const sent = sends(failed?.config)
+  const byStatus = wordsForStatus(failed?.response?.status, sent)
   const body: unknown = failed?.response?.data
   let own: string | null = null
   if (isRecord(body)) {
     // A form's errors stay as they are for a send: the order ticket reads them for itself.
     own = isRecord(body.message) && !sent ? NOT_ACCEPTED : readable(body.message)
     if (own !== null) body.message = own
+    // "An unexpected error occurred" is all most routes say of a fault of their own. An empty
+    // reason stays empty: the order screens have their own words for a refusal without one.
+    else if (typeof body.message === 'string' && body.message.trim()) body.message = byStatus
   }
   // Upstream's client may have put anything here: the answer's text, or a form's errors.
-  error.message = readable(error.message) ?? own ?? wordsForStatus(failed?.response?.status, sent)
+  error.message = readable(error.message) ?? own ?? byStatus
 }
