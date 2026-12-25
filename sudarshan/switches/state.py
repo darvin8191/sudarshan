@@ -176,6 +176,8 @@ def _switch(seen: Seen, switch: str, group: str) -> dict:
     refused = {}
     for to in (helper.ON, helper.OFF):
         code, sentence = why_not(seen, switch, to)
+        if code in (helper.MARKET, helper.MARKET_RESTART):
+            sentence = words.waits(to, switch, seen.until)
         refused[to] = "" if code == helper.SAME else sentence
     return {
         "id": switch,

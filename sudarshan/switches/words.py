@@ -63,6 +63,15 @@ def market(to: str, switch: str, until: str = USUAL_CLOSE) -> str:
     )
 
 
+def waits(to: str, switch: str, until: str = USUAL_CLOSE) -> str:
+    """The same on the feature's own card, below the page's line that the market is open."""
+    if to != OFF:
+        return f"It can be turned on after {until}."
+    feed = switch in helper.SWITCHES and "feed" in helper.SWITCHES[switch].units
+    who = SERVICES["feed" if feed else "openalgo"].name
+    return f"Turning it off restarts {who}, so that waits until {until}."
+
+
 def why_not(code: str, switch: str = "", to: str = "", until: str = USUAL_CLOSE) -> str:
     """Why a change was not made, or cannot be made now; the caller adds that nothing changed."""
     if code in NEEDS:
@@ -73,7 +82,7 @@ def why_not(code: str, switch: str = "", to: str = "", until: str = USUAL_CLOSE)
         NOT_READY: "This server cannot change settings from the phone yet.",
         OLDER: "The server's own part of this page does not know this feature yet. The next release "
         "brings it.",
-        helper.SAME: f"{title(switch)} is already {way(to)}.",
+        helper.SAME: f"{title(switch)}: already {way(to)}.",
         helper.STALE: "The server took too long to pick this up. Try again.",
         helper.REPEATED: "The server has answered this request already.",
         helper.TOO_MANY: f"Settings were changed {helper.MAX_CHANGES} times in the last hour, the "
@@ -123,13 +132,13 @@ def result(answer: dict, until: str = USUAL_CLOSE) -> tuple[bool, str]:
     switch, to = str(answer.get("switch") or ""), str(answer.get("to") or "")
     if outcome == "done":
         late = " The server had stopped half way and finished it after its start."
-        return True, f"{title(switch)} is {way(to)}.{late if why == 'cut_off' else ''}"
+        return True, f"{title(switch)}: now {way(to)}.{late if why == 'cut_off' else ''}"
     if outcome == "same":
         return True, f"{why_not(helper.SAME, switch, to)} {NOTHING}"
     was = "on" if to == OFF else "off"
     if outcome == "put_back":
         return False, (
-            f"{title(switch)} could not be turned {way(to)}, so it is {was} as before. "
+            f"{title(switch)} could not be turned {way(to)}: still {was}, as before. "
             f"{_trouble(why, switch, to)} {HAVE_IT_LOOKED_AT}"
         )
     if outcome == "failed":

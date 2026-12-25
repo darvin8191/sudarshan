@@ -17,7 +17,7 @@ import { NO_ANSWER } from './ChangeSheet'
 import Features, { FEATURES_KEY } from './Features'
 import { RESTARTING } from './progress'
 
-const MARKET = 'The market is open. A feature can be turned on after 15:45.'
+const MARKET = 'It can be turned on after 15:45.'
 const PASSWORD = 'Fake-Pass-123!' // pragma: allowlist secret
 
 function feature(id: string, over: Partial<FeatureSwitch> = {}): FeatureSwitch {
@@ -211,7 +211,12 @@ describe('a change', () => {
       'autocomplete',
       'current-password'
     )
-    api.state.mockResolvedValue(state({ change: run('Restarting the alerts service.') }))
+    api.state.mockResolvedValue(
+      state({
+        switches: [{ ...ALERTS, state: 'on' }, JOURNAL], // the file has it before it is over
+        change: run('Restarting the alerts service.'),
+      })
+    )
     await user.dblClick(within(sheet).getByRole('button', { name: 'Turn on' }))
     expect(api.change.mock.calls).toEqual([['market_alerts', 'on', PASSWORD]])
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -220,6 +225,7 @@ describe('a change', () => {
       expect(alerts).toHaveTextContent('Turning on. Restarting the alerts service.')
     )
     expect(within(alerts).queryByRole('button')).toBeNull()
+    expect(within(alerts).getByText('Changing')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Turn off Journal and reports' })).toBeDisabled()
 
     api.state.mockRejectedValue(new Error('502')) // the change took the app away with it

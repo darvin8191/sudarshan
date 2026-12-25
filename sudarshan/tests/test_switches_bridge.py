@@ -123,7 +123,7 @@ def test_the_owner_turns_a_feature_on_and_reads_what_came_of_it(box, client):
     box.host.run()  # systemd starts root's part
     data = client.get(STATE).get_json()["data"]
     assert data["change"] is None
-    assert (data["last"][0]["id"], data["last"][0]["text"]) == (ident, "Market alerts is on.")
+    assert (data["last"][0]["id"], data["last"][0]["text"]) == (ident, "Market alerts: now on.")
     assert "SUDARSHAN_MARKET_ALERTS='on'" in box.text("alerts") and box.log == ["alerts"]
 
 
@@ -142,7 +142,7 @@ def test_a_server_without_roots_part_gives_the_steps_and_takes_no_request(box, c
 def test_what_cannot_be_done_now_is_refused_with_the_reason(box, client):
     refused = post(client, to="off")
     assert refused.status_code == 409
-    assert refused.get_json()["message"] == "Market alerts is already off. Nothing was changed."
+    assert refused.get_json()["message"] == "Market alerts: already off. Nothing was changed."
     (box.app / ".env").write_text("SUDARSHAN_PORTFOLIO='off'\n")
     said = post(client, switch="tax").get_json()["message"]
     assert said.startswith("Turn on Portfolio first") and said.endswith("Nothing was changed.")

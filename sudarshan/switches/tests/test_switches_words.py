@@ -43,6 +43,7 @@ def every_sentence() -> list[str]:
     for switch in helper.SWITCHES:
         for to in (helper.OFF, helper.ON):
             said += [words.why_not(code, switch, to) for code in [*REFUSALS.values(), *NEEDS]]
+            said.append(words.waits(to, switch))
             for why in TROUBLES:
                 for outcome in ("done", "same", "refused", "put_back", "failed"):
                     answer = {"outcome": outcome, "why": why, "switch": switch, "to": to}
@@ -100,25 +101,25 @@ def test_what_came_of_a_change():
     def said(outcome, why="", switch="screener", to="on"):
         return words.result({"outcome": outcome, "why": why, "switch": switch, "to": to})
 
-    assert said("done") == (True, "Screener is on.")
-    assert said("done", to="off") == (True, "Screener is off.")
+    assert said("done") == (True, "Screener: now on.")
+    assert said("done", to="off") == (True, "Screener: now off.")
     assert said("done", "cut_off") == (
         True,
-        "Screener is on. The server had stopped half way and finished it after its start.",
+        "Screener: now on. The server had stopped half way and finished it after its start.",
     )
-    assert said("same", "same") == (True, "Screener is already on. Nothing was changed.")
+    assert said("same", "same") == (True, "Screener: already on. Nothing was changed.")
     assert said("refused", "portfolio", "tax") == (
         False,
         "Turn on Portfolio first: this reads your account through it. Nothing was changed.",
     )
     assert said("put_back", "down") == (
         False,
-        "Screener could not be turned on, so it is off as before. With it on, the screener did not "
+        "Screener could not be turned on: still off, as before. With it on, the screener did not "
         "come up. Have the server looked at.",
     )
     assert said("put_back", "down", "tax", "off") == (
         False,
-        "Tax view and actual charges could not be turned off, so it is on as before. With it off, "
+        "Tax view and actual charges could not be turned off: still on, as before. With it off, "
         "the portfolio service and the journal did not come up. Have the server looked at.",
     )
     assert said("failed", "down")[1].endswith(
@@ -172,7 +173,7 @@ def test_the_words_of_each_notice():
         "(Profile, Account): that signs out every device."
     ]
     assert told(event("switch_put_back", why="down", **facts)) == [
-        "From the Features page at 20:00 IST: Market alerts could not be turned on, so it is off as "
+        "From the Features page at 20:00 IST: Market alerts could not be turned on: still off, as "
         "before. With it on, the alerts service did not come up. Have the server looked at. Not you? "
         "Change your password (Profile, Account): that signs out every device."
     ]

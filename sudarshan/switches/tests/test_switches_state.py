@@ -204,10 +204,24 @@ def test_the_page_says_when_the_market_closes(ready, hours, minutes, until):
     assert state.page(ready.seen(), {})["market_until"] == until
 
 
+def test_a_card_says_in_market_hours_what_waits_and_why(ready):
+    for switch in ("watchlists", "feed_rest", "screener"):
+        assert ready.ask_for(switch, "on", ident=switch.encode().hex()[:16].ljust(32, "0"))
+    ready.now = MARKET
+    assert card(ready, "watchlists")["why_not"]["off"] == (
+        "Turning it off restarts SUDARSHAN itself, so that waits until 15:45."
+    )
+    assert card(ready, "feed_rest")["why_not"]["off"] == (
+        "Turning it off restarts the price feed, so that waits until 15:45."
+    )
+    assert card(ready, "screener")["why_not"]["off"] == "", "what misbehaves can be turned off"
+
+
 def test_a_special_session_has_its_own_end(ready):
     (ready.etc / "nse_extra_trading_days.txt").write_text("2026-12-28 19:30-21:15  # one evening\n")
     assert ready.seen().until == "21:15"
-    assert "after 21:15" in card(ready, "screener")["why_not"]["on"]
+    assert card(ready, "screener")["why_not"]["on"] == "It can be turned on after 21:15."
+    assert "after 21:15" in state.why_not(ready.seen(), "screener", "on")[1]
     (ready.etc / "nse_extra_trading_days.txt").write_text("2026-12-28 15:30-17:00\n")
     ready.now = MARKET
     assert ready.seen().until == "17:00", "one window that runs into the other"
@@ -290,7 +304,7 @@ def test_the_steps_of_a_change(ready):
     assert page["change"] is None
     assert page["last"][0] == {
         "id": ident, "switch": "tax", "to": "on", "ok": True,
-        "text": "Tax view and actual charges is on.", "at": int(ready.now),
+        "text": "Tax view and actual charges: now on.", "at": int(ready.now),
     }  # fmt: skip
 
 

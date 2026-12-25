@@ -26,6 +26,7 @@ const OWN_HEADING: ReadonlySet<string> = new Set([
   '/risk',
   '/automation',
   '/system',
+  '/system/switches', // D25: Features
   '/journal',
   '/reports',
   '/trinetra',

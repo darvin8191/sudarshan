@@ -59,11 +59,10 @@ export function SwitchCard({
   const ways: Way[] =
     feature.state === 'on' ? ['off'] : feature.state === 'off' ? ['on'] : ['on', 'off']
   const running = track !== null && track.done === null
+  // The server's file says the new state before the change is over: it is not said until it is.
+  const word = running ? 'Changing' : feature.state ? WORDS[feature.state] : 'Not clear'
   return (
-    <Card
-      title={feature.title}
-      aside={<StateMark word={feature.state ? WORDS[feature.state] : 'Not clear'} />}
-    >
+    <Card title={feature.title} aside={<StateMark word={word} />}>
       <p className="text-[0.9375rem] leading-snug">{feature.what}</p>
       {feature.note && feature.state !== 'on' && (
         <p className="text-[0.875rem] leading-snug text-[color:var(--text-secondary)]">

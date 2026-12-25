@@ -1,10 +1,18 @@
-import { CircleCheck, CircleHelp, CircleMinus, CirclePause, type LucideIcon } from 'lucide-react'
+import {
+  CircleCheck,
+  CircleHelp,
+  CircleMinus,
+  CirclePause,
+  type LucideIcon,
+  RefreshCw,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 
 const MARKS: Record<string, { icon: LucideIcon; tone: string }> = {
   On: { icon: CircleCheck, tone: 'text-[color:var(--live-ink)]' },
   Off: { icon: CircleMinus, tone: 'text-[color:var(--text-secondary)]' },
   'Sandbox only': { icon: CirclePause, tone: 'text-[color:var(--warning-text)]' },
+  Changing: { icon: RefreshCw, tone: 'text-[color:var(--text-secondary)]' },
 }
 const OTHER = { icon: CircleHelp, tone: 'text-[color:var(--text-secondary)]' }
 
