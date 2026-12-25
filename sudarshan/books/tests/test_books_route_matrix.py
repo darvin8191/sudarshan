@@ -10,6 +10,8 @@ import pytest
 import route_world
 from route_world import CASES, LOT, ROUTES, STATES, X
 
+from sudarshan.books import kept
+
 #: What v0.28.0 changed for a request that names no mode, and nothing else: the app's own Exit
 #: waited in the Action Center in this one state. No outside platform can ask this route: it needs
 #: the owner's login and the page's token.
@@ -42,17 +44,25 @@ def test_a_request_that_names_no_mode_does_byte_for_byte_what_v0270_did(
 ):
     """The recording is of the release before (``route_world.py --write`` run at v0.27.0): the
     status, the bytes of the answer, what reached Upstox or the sandbox and with which figures, and
-    what was left waiting."""
-    assert route_world.did(monkeypatch, what, pipe, mode) == _was(what, pipe, mode)
+    what was left waiting.
+
+    The scalping terminal's closes are kept with one note of ours beside the order, whoever asked:
+    that it is a close, and in which mode. It is taken off before the order is sent, and only the
+    owner's own login and page can ask these two routes."""
+    did = route_world.did(monkeypatch, what, pipe, mode)
+    notes = [order.pop(kept.KEY, None) for _kind, order in did["waiting"]]
+    assert did == _was(what, pipe, mode)
+    a_close = what in ("/scalping/api/close_leg", "/scalping/api/close_all")
+    assert notes == [{"decided_in": pipe, "closes": True} if a_close else None for _ in notes]
 
 
 def test_the_recording_covers_every_order_route_and_every_state():
-    kept = json.loads(route_world.UNNAMED.read_text(encoding="utf-8"))
-    assert set(kept) == set(ROUTES) | {f"approve {route}" for route in route_world.QUEUED}
+    recorded = json.loads(route_world.UNNAMED.read_text(encoding="utf-8"))
+    assert set(recorded) == set(ROUTES) | {f"approve {route}" for route in route_world.QUEUED}
     for route in ROUTES:
-        assert set(kept[route]) == {f"{pipe} {mode}" for pipe, mode in STATES}
+        assert set(recorded[route]) == {f"{pipe} {mode}" for pipe, mode in STATES}
     # Each is a request that did something: sent, left waiting, or refused in words.
-    for states in kept.values():
+    for states in recorded.values():
         for one in states.values():
             assert one["sent"] or one["waiting"] or one["status"] == 403
 
@@ -138,7 +148,6 @@ def test_a_cancel_all_by_key_is_still_refused_in_semi_auto(world):
     for route in ("/api/v1/cancelallorder", "/api/v1/cancelorder", "/scalping/api/cancel_all"):
         did = world.ask(route)
         assert (did["status"], did["sent"], did["waiting"]) == (403, [], []), route
-
 
 
 # -- an order kept for approval is never called sent ------------------------------------------------

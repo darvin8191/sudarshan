@@ -30,6 +30,9 @@ export class OrderWaits extends Error {
   }
 }
 
+/** Beside a close that waits: its quantity is what was held as it was pressed (`approved.py`). */
+export const CLOSES_WHAT_IS_HELD = ' · a close: sells or buys back only what is still held'
+
 /** How long the Action Center's page shows why an approval placed nothing, or not all of it. */
 export const APPROVAL_READ_MS = { duration: 12_000 }
 

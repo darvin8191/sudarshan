@@ -12,7 +12,7 @@ from database.action_center_db import (
     update_broker_status,
 )
 from database.auth_db import get_api_key_for_tradingview, get_auth_token
-from sudarshan.books import kept  # SUDARSHAN D22
+from sudarshan.books import approved, kept  # SUDARSHAN D22, M6.9
 from utils.broker_backpressure import BrokerBusyError, RefusalRecorder
 from utils.logging import get_logger
 
@@ -212,7 +212,13 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
             # 2. Skip routing check (because auth_token and broker are present)
             # 3. Execute order with proper authentication
 
-            if api_type == "placeorder":
+            if note.closes and api_type in ("placeorder", "splitorder"):
+                # SUDARSHAN M6.9 (v0.28.0): at what is held now, under the claim every exit takes
+                success, response_data, status_code = approved.close(
+                    api_type, order_data, api_key, auth_token, broker
+                )
+
+            elif api_type == "placeorder":
                 from services.place_order_service import place_order
 
                 success, response_data, status_code = place_order(
@@ -298,7 +304,8 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
                             "back in the pending list"
                         )
                         return offered_back
-                update_broker_status(pending_order_id, None, "rejected")
+                # SUDARSHAN M6.9: a close that sent nothing by its own rule was not rejected
+                update_broker_status(pending_order_id, None, approved.left(response_data))
                 logger.warning(f"Order rejected by broker: pending_order_id={pending_order_id}")
 
             elif api_type == "placegttorder":

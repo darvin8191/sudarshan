@@ -226,9 +226,7 @@ def test_an_approved_order_upstox_refuses_says_its_reason(world):
     world.broker_says["place_order_api"] = refused
     body = _approve(world, "/api/v1/placeorder")
     assert (body["code"], body["status"]) == (400, "warning")
-    assert body["message"] == (
-        "The order was approved, but it was not placed. Insufficient funds."
-    )
+    assert body["message"] == ("The order was approved, but it was not placed. Insufficient funds.")
 
 
 def test_an_approved_order_whose_answer_never_came_is_not_confirmed_never_failed(world):

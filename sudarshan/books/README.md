@@ -100,7 +100,7 @@ nothing, "refused" is 403 in words):
 | The scalping terminal's Cancel all | `/scalping/api/cancel_all` | at once, at once (**refused** until v0.28.0; still so for a request that names no mode) | at once, at once |
 | The `/trading` chart's line: x and drag of an order, x of the position | the three routes above (an API key's until v0.28.0: **refused**, **refused**, **waited**) | at once, at once | at once, at once |
 | The order ticket, a basket, a new Protect, the terminal's Buy | `/api/v1/placeorder`, `basketorder`, `placegttorder`, `/scalping/api/order` | at once, waits | at once, waits |
-| The terminal's Close, Close all and its stop | `/scalping/api/close_leg`, `close_all` | at once, waits | at once, waits |
+| The terminal's Close, Close all and its stop | `/scalping/api/close_leg`, `close_all` | at once, waits, and goes at what is held when it is approved | the same |
 | Quick order's Exit half | `/scalping/api/close_leg` | at once, refused | at once, waits |
 | An alert or a script: an order, a smart order, a basket, a split, options | `/api/v1/...` | at once, waits | at once, waits |
 | An alert or a script: a cancel, a change, a close | `/api/v1/...` | at once, refused | at once, at once |
@@ -140,6 +140,36 @@ as for any refusal, and shows the server's mode from then on.
   failed" or "executed successfully". In the Approved list such an order says "Nothing sent" or "Not
   confirmed".
 
+## A close that is approved later (M6.9, v0.28.0)
+
+The scalping terminal's Close, Close all and stop still wait in Semi-Auto, as a plain order for what
+was held as they were pressed. Approved after an Exit, a second Close or a stop had already closed the
+position, that order opened one the other way round, outside the claim every exit takes (run on
+v0.27.0: 130 asked, nothing held, SELL 130 sent). Such an order is now kept as a close
+(`kept.a_close`), and its approval goes through that claim and reads what is held under it
+(`approved.close`; `tests/vectors/approved_close.json`, the same cases in Live and in Analyze):
+
+| Held when it is approved | What goes | What the page says |
+|---|---|---|
+| as much as was asked, or more | what was asked, never more | OpenAlgo's own words |
+| less | only that | "Approved. Only 65 of the 130 was still held, so 65 went out." |
+| nothing, or the other side | nothing | "Approved, but nothing was sent. NIFTY 25900 CE is no longer held as MIS." |
+| it cannot be read | nothing | "... could not be read just now. Use Exit in Positions if it is still open." |
+| another exit is being placed, is not seen ended, or a market order works | nothing | that sentence |
+
+- **In Live** it is `surface_exits.exit_once`, with the terminal's own reader: the claim, the hold of
+  an earlier exit, Upstox's positions corrected by the order book's fills, the hold noted after. In
+  the sandbox, which `exit_once` leaves alone, it is the claim the app's Exit takes there and the
+  sandbox's own positions, with a market order still open counted as an exit on its way.
+- **An approval is one attempt.** Whatever came of it, the row in the Action Center ends (`left`):
+  "Nothing sent" in the Approved list, never waiting again. The claim is let go with it.
+- **Approved in the other mode it waits on**, whoever asked: the stop's close, which comes with no
+  request, is kept with its mode too.
+- **The stop is left as it was**: the server's watch of a scalping stop counts a close that waits as
+  done and drops the stop (upstream's, `scalping_risk_monitor_service._exit_worker`). In Semi-Auto the
+  position is then watched by nobody until the close is approved. Not changed here: kept, the stop
+  would leave another close waiting on every tick.
+
 ## One exit at a time: what the review of v0.27.0 changed
 
 - **An order that waits for approval is not an exit.** In Semi-Auto an order that comes by API
@@ -149,7 +179,7 @@ as for any refusal, and shows the server's mode from then on.
   longer. Quick order's Exit half in Live is refused before that, in words ("Semi-Auto is on:
   ...", `approval.exit_refusal`, asked in `blueprints/scalping.close_leg` only for a request that
   asks to go `at_once`, which only that half does). The scalping terminal's own closes are
-  upstream's: they are still queued.
+  upstream's: they are still queued, and sized when they are approved (above).
 - **A refusal is repeated only to a surface that reads the books the same way.** The 2 s memory
   (`surface_exits.REFUSALS`) is shared by the scalping terminal and the strategy module, which use
   one reader; the server watch's reader also judges the owner's own resting orders, so its

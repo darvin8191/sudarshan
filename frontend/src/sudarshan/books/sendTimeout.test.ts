@@ -97,6 +97,7 @@ describe('a change of a working order', () => {
         pricetype: 'SL-M',
         quantity: 65,
         trigger_price: 92,
+        expected_mode: 'live',
       },
       { timeout: 45_000 }
     )

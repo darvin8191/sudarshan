@@ -289,6 +289,10 @@ class Routes:
         patch(surface_exits, "upstox_book",
               lambda *args: surface_exits.Book(statuses={}, held=self.held))  # fmt: skip
         patch(surface_exits, "REFUSALS", surface_exits._Refusals())
+        patch(sandbox, "sandbox_get_positions",
+              lambda *args: (True, {"status": "success", "data": row()}, 200))  # fmt: skip
+        patch(sandbox, "sandbox_get_orderbook",
+              lambda *args: (True, {"status": "success", "data": {"orders": []}}, 200))  # fmt: skip
 
         contract = {"symbol": X, "exchange": "NFO", "underlying_ltp": 25900.0}
         found = lambda *args, **kwargs: (True, dict(contract), 200)  # noqa: E731

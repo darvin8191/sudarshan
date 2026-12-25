@@ -454,6 +454,7 @@ describe('an exit of half', () => {
       quantity: 65,
       product: 'MIS',
       expected_mode: 'live',
+      at_once: true, // refused in words where it would only wait for approval
     })
     expect(close).not.toHaveBeenCalled()
     expect(isHalf(false, idOf(three))).toBe(true)

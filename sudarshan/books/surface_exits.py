@@ -121,7 +121,8 @@ UNCONFIRMED, NO_POSITION, OTHER_WAY, ELSEWHERE = (
 )
 
 
-def _held_answer(said: str, status: int = 409, why: str = "") -> Answer:
+def held_answer(said: str, status: int = 409, why: str = "") -> Answer:
+    """``exit_once``'s own refusal: nothing was sent, ``said`` why."""
     body = {"status": "error", "message": said, "nothing_sent": True, HELD: True}
     if why:
         body["why"] = why
@@ -479,7 +480,7 @@ def exit_once(
     with exit_guard.EXITS.one(book, position) as busy:
         if busy:
             logger.warning(f"Exit for {position[1]} not sent: an exit for it is on its way")
-            return worded(_held_answer(busy, why=BUSY), tries_again)
+            return worded(held_answer(busy, why=BUSY), tries_again)
         send_quantity = None
         if read_book is None:
             if position in exit_guard.EXITS.placed_lately(book):
@@ -487,7 +488,7 @@ def exit_once(
                 said = exit_guard.EXITS.hold_verdict(book, position, read)
                 if said:
                     logger.warning(f"Exit for {position[1]} not sent: an earlier exit is not ended")
-                    return worded(_held_answer(said, why=EARLIER), tries_again)
+                    return worded(held_answer(said, why=EARLIER), tries_again)
         else:
             key = _refusal_key(book, position, side, surface)
             kept = REFUSALS.get(key)
@@ -503,7 +504,7 @@ def exit_once(
                 said = exit_guard.EXITS.hold_verdict(book, position, read.statuses)
             if said:
                 logger.warning(f"Exit for {position[1]} not sent: an earlier exit is not ended")
-                return worded(_held_answer(said, why=EARLIER), tries_again)
+                return worded(held_answer(said, why=EARLIER), tries_again)
             if read.sized:
                 send_quantity, refusal = sized(position, side, quantity, read)
                 if refusal is None and send_quantity != int(quantity) and resize is None:
@@ -511,7 +512,7 @@ def exit_once(
                 if refusal is not None:
                     logger.warning(f"Exit for {position[1]} not sent: its size is not confirmed")
                     # The memory keeps the shared words; each surface gets its own on the way out.
-                    return worded(REFUSALS.keep(key, _held_answer(*refusal)), tries_again)
+                    return worded(REFUSALS.keep(key, held_answer(*refusal)), tries_again)
                 if send_quantity != int(quantity):
                     logger.warning(
                         f"Exit for {position[1]} made smaller: {send_quantity} is held, "

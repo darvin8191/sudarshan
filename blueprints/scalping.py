@@ -27,7 +27,7 @@ from services.expiry_service import get_expiry_dates
 from services.history_service import get_history
 from services.option_chain_service import get_option_chain
 from services.option_symbol_service import no_underlying_future_message, resolve_underlying_quote
-from sudarshan.books import approval, expected_mode  # SUDARSHAN D22, v0.28.0
+from sudarshan.books import approval, expected_mode, kept  # SUDARSHAN D22, v0.28.0
 from utils.latency_monitor import track_latency
 from utils.logging import get_logger
 from utils.session import check_session_validity
@@ -846,17 +846,20 @@ def _reducing_exit(symbol, exchange, product, action, quantity, auth_token, brok
     switched = expected_mode.refusal(not live)
     if switched:
         return switched
-    answer = surface_exits.exit_once(
-        "live" if live else "sandbox",
-        exchange,
-        symbol,
-        product,
-        send,
-        side=action,
-        quantity=quantity,
-        read_book=surface_exits.book_reader(api_key, auth_token, broker),
-        resize=resize,
-    )
+    # SUDARSHAN M6.9 (v0.28.0): where it has to wait for approval (Semi-Auto) it is kept as a close,
+    # and goes at what is held when it is approved, not now (sudarshan/books/approved.close).
+    with kept.a_close(expected_mode.LIVE if live else expected_mode.ANALYZE):
+        answer = surface_exits.exit_once(
+            "live" if live else "sandbox",
+            exchange,
+            symbol,
+            product,
+            send,
+            side=action,
+            quantity=quantity,
+            read_book=surface_exits.book_reader(api_key, auth_token, broker),
+            resize=resize,
+        )
     # SUDARSHAN M6.9 (v0.15.0 verify V1b): with a stop loss or target set on this position the
     # risk monitor sends its own exit when one is reached, so a refusal that sends the trader to
     # the Upstox app says to close there with a market order, never a limit order left waiting,

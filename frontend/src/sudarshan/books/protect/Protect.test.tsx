@@ -83,7 +83,10 @@ vi.mock('@/stores/authStore', () => ({
 const theme = vi.hoisted(() => ({ appMode: 'live' }))
 vi.mock('@/stores/themeStore', () => ({
   onModeChange: () => () => {},
-  useThemeStore: (pick: (state: { appMode: string }) => unknown) => pick(theme),
+  useThemeStore: Object.assign(
+    (pick: (state: { appMode: string }) => unknown) => pick(theme),
+    { getState: () => theme } // the request names the mode on the screen (books/namedMode.ts)
+  ),
 }))
 const calendar = vi.hoisted(() => ({
   isMarketOpen: () => true,
@@ -283,6 +286,7 @@ describe('Protect on a holding (M5.6)', () => {
         price: 1420,
         triggerprice_sl: 1420,
         triggerprice_tg: 0,
+        expected_mode: 'live',
       },
     ])
     // TD6: what it will do, never an order placed; the sandbox's own event shares the toast.

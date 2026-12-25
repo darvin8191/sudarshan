@@ -54,7 +54,7 @@ import { PHONE_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
 import { useAlertStore } from '@/stores/alertStore'
 // SUDARSHAN D22: an approval names the mode on this page, and approved is not the same as placed.
-import { APPROVAL_READ_MS, notPlaced } from '@/sudarshan/books/approvalWords'
+import { APPROVAL_READ_MS, CLOSES_WHAT_IS_HELD, notPlaced } from '@/sudarshan/books/approvalWords'
 import { inThisMode, named } from '@/sudarshan/books/namedMode'
 import { showToast } from '@/utils/toast'
 
@@ -74,6 +74,8 @@ interface PendingOrder {
   raw_order_data: Record<string, unknown>
   /** SUDARSHAN D22: the mode one of the app's own orders was placed in: "Live", "Analyze mode". */
   placed_in?: string
+  /** SUDARSHAN M6.9: it closes a position: approved, it goes at what is still held then. */
+  closes?: true
   /** What the broker said once the order was sent, e.g. open, complete, rejected. */
   broker_status?: string | null
   broker_order_id?: string | null
@@ -709,6 +711,7 @@ export default function ActionCenterPage() {
                         {order.api_type}
                         {/* SUDARSHAN D22: approved in the other mode it would go nowhere. */}
                         {order.placed_in && <span> · placed in {order.placed_in}</span>}
+                        {order.closes && <span>{CLOSES_WHAT_IS_HELD}</span>}
                       </div>
                     </TableCell>
                     <TableCell className="font-mono font-medium max-xl:order-[1]">
