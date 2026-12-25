@@ -1020,7 +1020,11 @@ def test_the_engine_line_is_the_best_of_its_sessions(alerts, quick):
         await office.call("create", {"alert": draft(
             symbol="NIFTY", exchange="NFO", instrument_key="NSE_FO|45450", expiry="2026-11-25")})  # fmt: skip
         clock.advance(5 * 3600 + 35 * 60)
-        await asyncio.sleep(0.1)
+        future = "NSE_FO|45450"  # it trades: an alert that waits for its price would be counted
+        await wait_until(lambda: future in rt.link.topics)
+        while rt.last_frame(future) is None:
+            await feed.tick(future, 26_000.0)
+            await asyncio.sleep(0.05)
         state = await office.call("state", {})
         assert state["segments"]["NSE_EQ"]["code"] != "ok"
         assert state["segments"]["NSE_FO"]["code"] == "ok"
