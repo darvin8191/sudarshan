@@ -282,17 +282,10 @@ class Routes:
             patch(sandbox, call, boxed(call, answer, at))
 
         # What is held, as each end's own books say it.
-        row = lambda: [
-            {
-                "symbol": X,
-                "exchange": "NFO",
-                "product": "MIS",  # noqa: E731
-                "quantity": self.held,
-                "average_price": 100.0,
-                "ltp": 101.0,
-                "pnl": 0,
-            }
-        ]
+        def row():
+            held = {"symbol": X, "exchange": "NFO", "product": "MIS", "quantity": self.held}
+            return [{**held, "average_price": 100.0, "ltp": 101.0, "pnl": 0}]
+
         patch("services.positionbook_service.get_positionbook",
               lambda **kwargs: (True, {"status": "success", "data": row()}, 200))  # fmt: skip
         patch(surface_exits, "upstox_book",
