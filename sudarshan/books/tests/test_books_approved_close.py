@@ -19,7 +19,11 @@ from types import SimpleNamespace
 import pytest
 import route_world
 from route_world import KEY, LOT, OWNER, X
-from test_books_sandbox_day import USER, sandbox  # noqa: F401 - the real sandbox, a throwaway file
+from test_books_sandbox_day import (  # noqa: F401 - the real sandbox, a throwaway file, no network
+    USER,
+    _no_outside_connection,
+    sandbox,
+)
 
 from sudarshan.books import approved, exit_guard, expected_mode, kept, surface_exits
 
@@ -149,6 +153,27 @@ def test_approve_all_sends_the_closes_first(world, pipe, named):
     did = world.ask("/action-center/approve-all", **({"expected_mode": pipe} if named else {}))
     assert [(end, order["action"]) for end, _call, order in did["sent"]] == [(END[pipe], "BUY")]
     assert (_row(old), _row(entry)) == (("approved", "no_action"), ("approved", "open"))
+
+
+@pytest.mark.parametrize("newest", ["the sell", "the close"])
+@pytest.mark.parametrize("pipe", PIPES)
+def test_approve_all_sends_a_sell_of_the_same_contract_before_its_close(world, pipe, newest):
+    """An alert's sell and a Close of one position both wait. With the close first the sell then opened
+    a short, and the page said that both were executed. The close is sized at its turn: it goes last,
+    and finds nothing left."""
+    from database.action_center_db import PendingOrder, db_session
+
+    close = _close(world, pipe)
+    asked = {"symbol": X, "exchange": "NFO", "action": "SELL", "product": "MIS",
+             "pricetype": "MARKET", "quantity": LOT}  # fmt: skip
+    sell = world.post("/api/v1/placeorder", **asked).get_json()["pending_order_id"]
+    old = sell if newest == "the close" else close
+    PendingOrder.query.filter_by(id=old).update({"created_at": datetime(2026, 12, 1, 10, 15)})
+    db_session.commit()
+    world.on_send = lambda call: _hold(world, 0)  # filled as it reaches the end
+    did = world.ask("/action-center/approve-all", expected_mode=pipe)
+    assert [(end, order["action"]) for end, _call, order in did["sent"]] == [(END[pipe], "SELL")]
+    assert (_row(sell), _row(close)) == (("approved", "open"), ("approved", "no_action"))
 
 
 def test_without_a_close_approve_all_keeps_its_order_newest_first():
@@ -358,10 +383,17 @@ def test_a_mark_left_over_from_one_close_never_reaches_the_next_order():
 def real_sandbox(sandbox, monkeypatch):
     import services.sandbox_service as service
     from database import settings_db
+    from sandbox.position_manager import PositionManager
 
     settings_db.init_db()
     settings_db.set_analyze_mode(True)
     monkeypatch.setattr(service, "get_user_id_from_apikey", lambda key: USER)
+    # The positions are read with their price: a fixed one, or each run asked Upstox for it.
+    quote = {"ltp": 800.0}
+    monkeypatch.setattr(PositionManager, "_fetch_quote", lambda self, symbol, exchange: quote)
+    monkeypatch.setattr(
+        PositionManager, "_fetch_quotes_batch", lambda self, symbols: dict.fromkeys(symbols, quote)
+    )
     yield sandbox
     settings_db.set_analyze_mode(False)
     settings_db.db_session.remove()

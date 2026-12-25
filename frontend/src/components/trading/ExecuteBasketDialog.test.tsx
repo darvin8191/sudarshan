@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import axios, { AxiosError } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { tradingApi } from '@/api/trading'
 import type { StrategyLeg } from '@/lib/strategyMath'
+import { useThemeStore } from '@/stores/themeStore'
+import { forgetTurnForTests } from '@/sudarshan/books/namedMode'
 import { axiosFailure } from '@/test/axiosAnswer'
 import { showToast } from '@/utils/toast'
 import { BASKET_NOT_CONFIRMED, ExecuteBasketDialog } from './ExecuteBasketDialog'
@@ -95,6 +97,44 @@ describe('ExecuteBasketDialog', () => {
     executeOne(onOpenChange)
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(toast.error).toHaveBeenCalledWith(message)
+  })
+
+  it('sends nothing once the screen has turned under it, says so and closes', async () => {
+    useThemeStore.getState().setAppMode('analyzer')
+    const onOpenChange = vi.fn()
+    render(
+      <ExecuteBasketDialog
+        open
+        onOpenChange={onOpenChange}
+        exchange="NFO"
+        strategyName="One leg"
+        apiKey="api-key"
+        legs={[leg({ contractValid: true })]}
+      />
+    )
+    act(() => useThemeStore.getState().setAppMode('live'))
+    fireEvent.click(screen.getByRole('button', { name: /Execute \(1\)/ }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(submitBasket).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith(
+      'The app was switched to Live meanwhile. Nothing was sent.'
+    )
+    forgetTurnForTests()
+  })
+
+  it('never calls a leg failed whose answer was lost: it says how many went, and why', async () => {
+    // It read "Basket partial: 0 ok, 1 failed".
+    const message = 'Upstox did not answer in time, so this order may have been placed'
+    submitBasket.mockResolvedValue({
+      status: 'success',
+      results: [{ symbol: 'A', status: 'error', message }],
+    })
+    executeOne()
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledTimes(1))
+    expect(toast.warning).toHaveBeenCalledWith(
+      `The order is not confirmed. ${message}. Look at Orders before you place any of them again.`
+    )
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it("says a basket with no answer may have gone, never in the transport's words", async () => {

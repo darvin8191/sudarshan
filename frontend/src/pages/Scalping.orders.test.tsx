@@ -151,7 +151,7 @@ describe('in Semi-Auto the terminal says that its order waits', () => {
     await terminal()
     await key('ArrowUp')
     expect(api.placeOrder).toHaveBeenCalledTimes(1)
-    expect(said()).toEqual([WAITS.order])
+    expect(said()).toEqual([WAITS.orderNoStop])
     expect(api.saveSL).not.toHaveBeenCalled()
     expect(toasts.success).not.toHaveBeenCalled()
   })

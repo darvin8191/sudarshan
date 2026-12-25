@@ -36,6 +36,7 @@ from sudarshan.books.surface_exits import (
     Answer,
     Book,
 )
+from utils.httpx_client import UNANSWERED_ORDER_MESSAGE
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -65,6 +66,9 @@ _NOT_LISTED = (
     "Upstox's positions do not list {0} just now, so how much you hold of it is not known. Look in "
     "the Upstox app, and close it there with a market order if it is still open."
 )
+#: What a smart order to size 0 (an alert's exit) answers from flat, with a 500 and no mark: it sent
+#: nothing (``broker/upstox/api/order_api.place_smartorder_api``).
+_NOTHING_TO_EXIT = "No open position found. Not placing exit order."
 #: The same for a market order open in the sandbox, which is no order at Upstox.
 _ON_ITS_WAY = "An exit for {0} is already on its way. Check Orders."
 
@@ -215,7 +219,9 @@ def left(response: Any) -> str:
     sent nothing by its own rule, else OpenAlgo's ``rejected``."""
     from database.action_center_db import NO_ACTION
 
-    nothing_sent = isinstance(response, dict) and response.get(surface_exits.HELD) is True
+    nothing_sent = isinstance(response, dict) and (
+        response.get(surface_exits.HELD) is True or response.get("message") == _NOTHING_TO_EXIT
+    )
     return NO_ACTION if nothing_sent else "rejected"
 
 
@@ -252,9 +258,16 @@ def outcome(answer: Answer) -> str | None:
             return None
         why = _ended(missing[0].get("message") or missing[0].get("error"))
         went = len(parts) - len(missing)
+        if any(part.get("message") == UNANSWERED_ORDER_MESSAGE for part in missing):
+            return (
+                f"Approved. {went} of its {len(parts)} orders went out; the rest are not confirmed and "
+                "may have gone through. Check Orders before you place any of them again."
+            )
         return f"Approved, but only {went} of its {len(parts)} orders were placed. {why}".strip()
     if body.get("message") == _NO_LOGIN_ANSWER:
         return NO_LOGIN
+    if body.get("message") == _NOTHING_TO_EXIT:
+        return "Approved, but nothing was sent. No open position was found."
     if body.get(surface_exits.HELD) is True:
         return f"Approved, but nothing was sent. {_ended(body.get('message'))}"
     if surface_exits.refused(answer):

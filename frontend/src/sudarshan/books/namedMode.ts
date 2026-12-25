@@ -43,20 +43,48 @@ let turned: { until: number; said: string; mode: ModeWord } | null = null
 
 /**
  * Turn this screen to the server's mode because of a press decided in the other one; `said` is why
- * nothing went. Every order button of the app rests from now for `TURNED_HOLD_MS`.
+ * nothing went. Every order button of the app rests from now for `TURNED_HOLD_MS`. `pressedIn` is
+ * the mode the press was made in: the app's own look on waking (`access.ts`) can have turned the
+ * screen before the refusal came, and the finger's second tap is no decision then either.
  */
-export function turnScreen(mode: ModeWord, said: string): void {
-  if (modeOnScreen() === mode) return
+export function turnScreen(
+  mode: ModeWord,
+  said: string,
+  pressedIn: ModeWord = modeOnScreen()
+): void {
+  if (pressedIn === mode) return
   useThemeStore.getState().setAppMode(mode === 'analyze' ? 'analyzer' : 'live')
   turned = { until: performance.now() + TURNED_HOLD_MS, said, mode }
+}
+
+/** The server's refusal of an order decided in the other mode, as its send would have thrown it. */
+function refusal(mode: ModeWord, said: string): Error {
+  const data = { status: 'error', message: said, mode_changed: true, platform_mode: mode }
+  return asThrown(said, { status: 412, data })
 }
 
 /** The refusal a press meets while the screen has just been turned; null when it may go. */
 function justTurned(): Error | null {
   if (turned === null || performance.now() >= turned.until) return null
-  const { said, mode } = turned
-  const data = { status: 'error', message: said, mode_changed: true, platform_mode: mode }
-  return asThrown(said, { status: 412, data })
+  return refusal(turned.mode, turned.said)
+}
+
+/** What the server says then (`sudarshan/books/expected_mode.py`), for a form that asks itself. */
+const SWITCHED: Readonly<Record<ModeWord, string>> = {
+  live: 'The app was switched to Live meanwhile. Nothing was sent.',
+  analyze: 'The app was switched to Analyze mode meanwhile. Nothing was sent.',
+}
+
+/**
+ * For a form the trader fills in (the order ticket, a basket, a spread): throws that refusal when the
+ * screen is no longer in the mode the form was opened in. The app looks at the server's mode as the
+ * phone wakes, so the screen can turn under an open form, and an order filled in as practice then
+ * named Live. Nothing is asked of the server, and the form closes as for its refusal.
+ */
+export function stillIn(openedIn: ModeWord, now: ModeWord = modeOnScreen()): void {
+  if (now === openedIn) return
+  turnScreen(now, SWITCHED[now], openedIn)
+  throw refusal(now, SWITCHED[now])
 }
 
 /** A test starts with no screen turned a moment ago. */
@@ -65,7 +93,7 @@ export function forgetTurnForTests(): void {
 }
 
 /** Take the server's mode when `body` is its refusal of an order decided in the other one. */
-export function takeServerMode(body: unknown): boolean {
+export function takeServerMode(body: unknown, pressedIn?: ModeWord): boolean {
   const answer = body as
     | { mode_changed?: unknown; platform_mode?: unknown; message?: unknown }
     | null
@@ -73,7 +101,7 @@ export function takeServerMode(body: unknown): boolean {
   if (answer?.mode_changed !== true) return false
   const { platform_mode: now, message } = answer
   if (now !== 'analyze' && now !== 'live') return false
-  turnScreen(now, String(message ?? ''))
+  turnScreen(now, String(message ?? ''), pressedIn)
   return true
 }
 
@@ -99,12 +127,13 @@ export function saidBySandbox(appMode: AppMode, error: unknown): boolean {
 export async function inThisMode<T extends { data: unknown }>(send: () => Promise<T>): Promise<T> {
   const refused = justTurned()
   if (refused) throw refused
+  const pressedIn = modeOnScreen()
   try {
     const answer = await send()
-    takeServerMode(answer?.data)
+    takeServerMode(answer?.data, pressedIn)
     return answer
   } catch (error) {
-    takeServerMode(answerBody(error))
+    takeServerMode(answerBody(error), pressedIn)
     throw error
   }
 }

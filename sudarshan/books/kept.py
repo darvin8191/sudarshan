@@ -32,6 +32,8 @@ from sudarshan.books import expected_mode
 #: The one key of ours in a waiting order's body.
 KEY = "sudarshan"
 _DECIDED_IN, _CLOSES = "decided_in", "closes"
+#: What makes another waiting order one that closes the same position as a close does.
+_SAME_CLOSE = ("exchange", "symbol", "product", "action")
 
 _NAMES = {expected_mode.ANALYZE: "Analyze mode", expected_mode.LIVE: "Live"}
 
@@ -116,17 +118,24 @@ def taken(order_data: dict[str, Any]) -> tuple[dict[str, Any], Note]:
 
 
 def closes_first(rows: Iterable[Any]) -> list[Any]:
-    """The waiting orders as Approve all sends them: the closes first, and otherwise in the order they
-    came. The newest goes first there, so an entry of a contract went before an old close of it, which
-    then found the entry held and closed that."""
+    """The waiting orders as Approve all sends them: the closes before the entries, and otherwise in
+    the order they came. The newest goes first there, so an entry of a contract went before an old
+    close of it, which then found the entry held and closed that. Any other order on a close's own
+    contract and side (an alert's sell, the chart's half) goes before the close: the close is sized
+    when its turn comes and sends what is left, and that order, sent after it, opened a position."""
 
-    def closes(row: Any) -> bool:
+    def read(row: Any) -> tuple[tuple, bool]:
         try:
-            return taken(json.loads(row.order_data))[1].closes
+            order, note = taken(json.loads(row.order_data))
+            what = [str(order.get(name) or "").upper() for name in _SAME_CLOSE]
+            return tuple(what), note.closes
         except (TypeError, ValueError, AttributeError):  # its own approval says why
-            return False
+            return (), False
 
-    return sorted(rows, key=lambda row: not closes(row))
+    read_as = [(row, *read(row)) for row in rows]
+    closed = {what for _row, what, closes in read_as if closes and all(what)}
+    turn = sorted(read_as, key=lambda each: 1 if each[2] else 0 if each[1] in closed else 2)
+    return [row for row, _what, _closes in turn]
 
 
 def shown(order_data: dict[str, Any]) -> dict[str, Any]:

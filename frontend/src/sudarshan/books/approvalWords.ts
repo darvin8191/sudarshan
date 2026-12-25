@@ -10,12 +10,14 @@
 import { showToast } from '@/utils/toast'
 import { answerBody, answeredHeld, heldText, refusalReason, thrownOutcome } from './sendOutcome'
 
-export type WaitKind = 'order' | 'orders' | 'exit' | 'close' | 'closes' | 'protect'
+export type WaitKind = 'order' | 'orderNoStop' | 'orders' | 'exit' | 'close' | 'closes' | 'protect'
 
 const AT = 'for your approval in the Action Center'
 
 export const WAITS: Readonly<Record<WaitKind, string>> = {
   order: `Nothing has gone out yet: this order waits ${AT}.`,
+  // The scalping terminal, with its stop or target for every entry switched on.
+  orderNoStop: `Nothing has gone out yet: this order waits ${AT}. Your stop and target are not set for it: set them on the position once you have approved it.`,
   orders: `Nothing has gone out yet: these orders wait ${AT}.`,
   exit: `Nothing has gone out yet: this exit waits ${AT}.`,
   close: `Nothing has gone out yet: this close waits ${AT}. Approved, it closes only what you still hold then. To be out now, use Exit in Positions.`,
@@ -96,4 +98,22 @@ export function sayWaits(kind: WaitKind): string {
   const category = kind === 'exit' || kind === 'close' || kind === 'closes' ? 'positions' : 'orders'
   showToast.warning(WAITS[kind], category, { id: `sudarshan-waits:${kind}`, duration: READ_MS })
   return WAITS[kind]
+}
+
+/**
+ * A set of orders of which not all went out (a basket, a spread), with the first reason given. A leg
+ * whose answer was lost may have gone, so none is ever called failed: it read "1 ok, 1 failed", and
+ * a spread's one leg "placed: 1/2 legs" in green.
+ */
+export function partlyWent(went: number, all: number, why?: string): string {
+  const said = why?.trim() ?? ''
+  return [
+    went > 0
+      ? `Only ${went} of the ${all} orders went out.`
+      : `${all === 1 ? 'The order is not' : `None of the ${all} orders is`} confirmed.`,
+    said && (/[.!?]$/.test(said) ? said : `${said}.`),
+    'Look at Orders before you place any of them again.',
+  ]
+    .filter(Boolean)
+    .join(' ')
 }

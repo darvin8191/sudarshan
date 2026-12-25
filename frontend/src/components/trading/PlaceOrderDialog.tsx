@@ -30,7 +30,7 @@ import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN v0.28.0: an order kept for approval (Semi-Auto) is said as waiting, never as failed.
 import { OrderWaits, sayWaits } from '@/sudarshan/books/approvalWords'
 // SUDARSHAN M5.20 (N9): what a ticket opened from a position is told; it changes nothing sent.
-import { modeChanged } from '@/sudarshan/books/namedMode'
+import { type ModeWord, modeChanged, stillIn } from '@/sudarshan/books/namedMode'
 import { type PositionTicket, stopLimitFor } from '@/sudarshan/books/positionOrders'
 // SUDARSHAN: where the quote stands (Real-time, Reconnecting, Updated, Market closed).
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
@@ -317,6 +317,10 @@ export function PlaceOrderDialog({
   // SUDARSHAN M5.20 (N9): once the price box is touched, the limit is the trader's own.
   const [priceTouched, setPriceTouched] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  // SUDARSHAN D22: the mode it was filled in for. The app looks at the server's mode when the phone
+  // wakes, so the screen can turn under an open ticket: that order is refused, never sent (stillIn).
+  const mode: ModeWord = sandbox ? 'analyze' : 'live'
+  const [openedIn, setOpenedIn] = useState(mode)
   // SUDARSHAN (v0.13.0 verify N1): the guard against a second Place. State is read as the last
   // render left it, so presses in one task all saw "not submitting" and each sent an order.
   const sending = useRef(false)
@@ -379,6 +383,7 @@ export function PlaceOrderDialog({
   ) {
     setSeenInputs(formInputs)
     if (open) {
+      setOpenedIn(mode)
       setFormAction(initialAction)
       setFormQuantity(initialQuantity ?? lotSize)
       setFormPriceType(initialPriceType)
@@ -504,6 +509,7 @@ export function PlaceOrderDialog({
       onOpenChange(false)
     }
     try {
+      stillIn(openedIn, mode) // SUDARSHAN D22
       // A caller's own route (the chart's trade feed, which checks the mode
       // before it posts) takes the order whole and reports by throwing.
       if (place) {

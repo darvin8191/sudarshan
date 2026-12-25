@@ -40,7 +40,9 @@ vi.mock('@/api/arbitrage', () => {
 const toasts = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
 vi.mock('@/utils/toast', () => ({ showToast: toasts }))
 
-import { WAITS } from '@/sudarshan/books/approvalWords'
+import { useThemeStore } from '@/stores/themeStore'
+import { partlyWent, WAITS } from '@/sudarshan/books/approvalWords'
+import { forgetTurnForTests } from '@/sudarshan/books/namedMode'
 import { asThrown } from '@/sudarshan/books/sendOutcome'
 import { feed } from '@/test/marketDataHarness'
 import { render, screen } from '@/test/test-utils'
@@ -60,7 +62,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-async function placeSpread() {
+async function placeSpread(meanwhile = () => {}) {
   render(<Arbitrage />)
   await pass()
   await pass()
@@ -71,11 +73,41 @@ async function placeSpread() {
   await pass(1_000)
   fireEvent.click(screen.getAllByRole('button', { name: /trade|sell|buy|short|long/i })[0])
   await pass()
+  act(meanwhile)
   fireEvent.click(screen.getByRole('button', { name: 'Place spread order' }))
   await pass()
 }
 
 describe('a spread order', () => {
+  it('sends nothing once the screen has turned under its form, says so and closes', async () => {
+    useThemeStore.getState().setAppMode('analyzer')
+    await placeSpread(() => useThemeStore.getState().setAppMode('live'))
+    expect(place).not.toHaveBeenCalled()
+    expect(toasts.error.mock.calls.map(([text]) => text)).toEqual([
+      'The app was switched to Live meanwhile. Nothing was sent.',
+    ])
+    expect(screen.queryByRole('button', { name: 'Place spread order' })).toBeNull()
+    forgetTurnForTests()
+  })
+
+  it('of which one leg went is never green: it says which way it stands and why', async () => {
+    const why = 'Upstox did not answer in time, so this order may have been placed. Check Orders.'
+    place.mockResolvedValue({
+      status: 'success',
+      results: [
+        { symbol: NEAR, status: 'success', orderid: '1' },
+        { symbol: FAR, status: 'error', message: why },
+      ],
+    })
+    await placeSpread()
+    expect(toasts.success).not.toHaveBeenCalled()
+    expect(toasts.warning.mock.calls.map(([text]) => text)).toEqual([partlyWent(1, 2, why)])
+    expect(partlyWent(1, 2, why)).toBe(
+      `Only 1 of the 2 orders went out. ${why} Look at Orders before you place any of them again.`
+    )
+    expect(screen.queryByRole('button', { name: 'Place spread order' })).toBeNull()
+  })
+
   it('kept for approval says that it waits, never "placed", and its form closes', async () => {
     place.mockResolvedValue({ status: 'success', mode: 'semi_auto', pending_order_id: 7 })
     await placeSpread()

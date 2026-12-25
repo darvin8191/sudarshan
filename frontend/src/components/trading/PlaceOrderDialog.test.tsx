@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tradingApi } from '@/api/trading'
 import { useThemeStore } from '@/stores/themeStore'
+import { forgetTurnForTests } from '@/sudarshan/books/namedMode'
 import { setNumberGrouping } from '@/sudarshan/dashboard/numberStyle'
 import { noteKillSwitch, resetKillSwitchForTests } from '@/sudarshan/risk/killSwitch'
 import { TICKET_NOT_SENT } from '@/sudarshan/ticket/ticketFailure'
@@ -117,6 +118,27 @@ describe('PlaceOrderDialog', () => {
         product: 'NRML',
       })
     )
+  })
+
+  // SUDARSHAN D22: filled in for Analyze, the phone sleeps, the app is switched to Live elsewhere; on
+  // waking the app's own look turns the screen under the open ticket. Place was a real order then.
+  it.each([
+    ['its own post', false],
+    ['the chart’s route', true],
+  ])('sends nothing by %s once the screen has turned under it, says so and closes', async (_n, chart) => {
+    useThemeStore.getState().setAppMode('analyzer')
+    const place = vi.fn(async () => ({ orderId: 'ORD-9' }))
+    const onOpenChange = vi.fn()
+    render(<PlaceOrderDialog {...nifty} onOpenChange={onOpenChange} {...(chart && { place })} />)
+    act(() => useThemeStore.getState().setAppMode('live'))
+    await userEvent.click(screen.getByRole('button', { name: 'Place BUY Order' }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(placeOrder).not.toHaveBeenCalled()
+    expect(place).not.toHaveBeenCalled()
+    expect(vi.mocked(showToast.error).mock.lastCall?.[0]).toBe(
+      'The app was switched to Live meanwhile. Nothing was sent.'
+    )
+    forgetTurnForTests()
   })
 
   it('keeps the API post disabled without a key in the auth store', () => {
@@ -764,9 +786,7 @@ describe('PlaceOrderDialog: one press, and the line is the order', () => {
 
   // v0.26.0: beside Place the contract was its code, where a wrong strike or expiry costs money.
   it('names a contract in words beside Place, as the title does, and a share by its symbol', () => {
-    const ticket = render(
-      <PlaceOrderDialog {...nifty} symbol="NIFTY28MAR3320800CE" />
-    )
+    const ticket = render(<PlaceOrderDialog {...nifty} symbol="NIFTY28MAR3320800CE" />)
     expect(screen.getByTestId('ticket-summary')).toHaveTextContent(
       /^BUY 150 \(2 lots\) NIFTY 20,800 CE · 28 Mar 2033 · MARKET · NRML$/
     )

@@ -25,8 +25,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { type ExecutableStrategyLeg, isLegExecutable, type StrategyLeg } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
-import { sayWaits } from '@/sudarshan/books/approvalWords'
-import { modeChanged } from '@/sudarshan/books/namedMode'
+import { partlyWent, sayWaits } from '@/sudarshan/books/approvalWords'
+import { modeChanged, modeOnScreen, stillIn } from '@/sudarshan/books/namedMode'
 import { contractOf } from '@/sudarshan/books/sandboxToast'
 import {
   answerBody,
@@ -206,7 +206,9 @@ export function ExecuteBasketDialog({
   const [pricetype, setPricetype] = useState<PriceType>('LIMIT')
   const [submitting, setSubmitting] = useState(false)
   const [results, setResults] = useState<BasketOrderResult[] | null>(null)
+  const [openedIn, setOpenedIn] = useState(modeOnScreen) // SUDARSHAN D22: the mode it is filled in for
   const [rows, setRows] = useBasketRows(open, executableLegs, () => {
+    setOpenedIn(modeOnScreen())
     setResults(null)
     setProduct('NRML')
     setPricetype('LIMIT')
@@ -264,6 +266,7 @@ export function ExecuteBasketDialog({
 
     setSubmitting(true)
     try {
+      stillIn(openedIn) // SUDARSHAN D22
       const resp = await tradingApi.placeBasketOrder(apiKey, strategyName.trim(), orders)
       if (resp.status !== 'success') {
         showToast.error(resp.message || 'Basket order failed')
@@ -284,7 +287,9 @@ export function ExecuteBasketDialog({
         showToast.success(`Basket placed: ${successCount}/${resultList.length} orders`)
         setTimeout(() => onOpenChange(false), 800)
       } else {
-        showToast.error(`Basket partial: ${successCount} ok, ${failCount} failed`)
+        // SUDARSHAN v0.28.0: a leg whose answer was lost may have gone, so none is called failed.
+        const why = resultList.find((r) => r.status !== 'success')?.message
+        showToast.warning(partlyWent(successCount, resultList.length, why))
       }
     } catch (err) {
       // SUDARSHAN: a refusal (the risk guard holds a basket whole) is the server's own sentence

@@ -919,7 +919,7 @@ export default function Scalping() {
         if (waitsForApproval(res)) {
           // SUDARSHAN v0.28.0: kept for approval: said so, and no stop is set for a position that
           // is not there. It said nothing at all, and the stop was set.
-          sayWaits('order')
+          sayWaits(predefRef.current.slOn || predefRef.current.tgtOn ? 'orderNoStop' : 'order')
         } else if (res.status === 'success') {
           attachPredefinedSL(leg, action, quantity, s.product)
           // Books refresh from this order's SocketIO event (order_event / analyzer_update)

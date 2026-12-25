@@ -34,6 +34,7 @@ import {
   modeChanged,
   named,
   saidBySandbox,
+  stillIn,
   TURNED_HOLD_MS,
   takeServerMode,
 } from './namedMode'
@@ -203,6 +204,40 @@ describe('every order from the app’s own pages names the mode on the screen', 
       expect(takeServerMode(body)).toBe(false)
     }
     expect(useThemeStore.getState().appMode).toBe('analyzer')
+  })
+})
+
+// The app looks at the server's mode as the phone wakes (access.ts), so the screen can have turned
+// before a press's own refusal comes, or under a form that is open.
+describe('when the app’s own look turned the screen', () => {
+  const wake = () => useThemeStore.getState().setAppMode('live')
+
+  it.each([
+    ['the order ticket', () => tradingApi.placeOrder(LEG)],
+    ['the terminal’s Buy', () => scalpingApi.placeOrder(LEG)],
+  ])('%s: the second tap of the same finger still sends nothing', async (_name, press) => {
+    refuses()
+    const first = press().catch(() => {})
+    wake()
+    await first
+    await expect(press()).rejects.toThrow(LIVE_NOW)
+    expect(asked.map(([, body]) => body.expected_mode)).toEqual(['analyze'])
+  })
+
+  it('a form filled in before it refuses itself, in the server’s words, and rests the buttons', async () => {
+    expect(() => stillIn('analyze')).not.toThrow()
+    wake()
+    let thrown: unknown
+    try {
+      stillIn('analyze')
+    } catch (error) {
+      thrown = error
+    }
+    expect(modeChanged(thrown)).toBe(true)
+    expect((thrown as Error).message).toBe(LIVE_NOW)
+    await expect(tradingApi.placeOrder(LEG)).rejects.toThrow(LIVE_NOW)
+    expect(asked).toEqual([])
+    expect(() => stillIn('live')).not.toThrow()
   })
 })
 

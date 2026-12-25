@@ -116,13 +116,13 @@ async function whyNotNow(
   if (mode === null) return liveExit ? null : MODE_UNREAD
   if ((mode === 'analyzer') === sandbox) return null
   // The page follows the server at once: its banner, its accent, and the other book's positions.
-  return follow(mode)
+  return follow(mode, expected(sandbox))
 }
 
 /** Turn the page to the server's mode, and rest every order button for a moment (`turnScreen`). */
-function follow(mode: AppMode): string {
+function follow(mode: AppMode, pressedIn?: 'analyze' | 'live'): string {
   const said = modeChanged(mode === 'analyzer')
-  turnScreen(mode === 'analyzer' ? 'analyze' : 'live', said)
+  turnScreen(mode === 'analyzer' ? 'analyze' : 'live', said, pressedIn)
   return said
 }
 

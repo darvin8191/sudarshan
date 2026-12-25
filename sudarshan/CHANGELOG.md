@@ -32,6 +32,9 @@ itself, the server watch and your GTTs, stays behind the watch's own switch, whi
   sends nothing and waits on, and the page says why.
 - **A close from the scalping terminal that you approve later** closes only what you still hold,
   and with nothing held it sends nothing. You need not reject it by hand any more.
+- **A Buy from the scalping terminal that waits for your approval gets no stop yet.** With a stop or
+  a target for every entry switched on, the terminal used to keep a stop for a position that was
+  not there. Now it says so: set them on the position once you have approved it.
 - **The x on a position in the chart terminal (/trading)** is the app's own Exit now, sized by the
   server. It was a plain market order of the size drawn there.
 - **Market today** is a new page (menu, Analyse), with a small card on the Dashboard.
@@ -69,7 +72,10 @@ itself, the server watch and your GTTs, stays behind the watch's own switch, whi
   Quick order, the scalping terminal, baskets, splits and options orders.
 - **After such a refusal** the screen turns to the other mode and sends nothing for a second and a
   half, exits included, so that the second tap of a fast finger is not an order in a mode you did
-  not mean. The order ticket closes.
+  not mean.
+- **An order ticket, a basket or a spread you had filled in before the switch** is never sent in the
+  other mode, also when the phone was asleep meanwhile. It says that the app was switched, and
+  closes.
 - **An order in several parts** is asked again for each part: a switch in the middle stops the
   rest.
 - **Orders from outside** (TradingView, scripts, other programs) name no mode and go exactly as
@@ -80,11 +86,13 @@ itself, the server watch and your GTTs, stays behind the watch's own switch, whi
   other mode approves nothing.
 - **It says what an approval did:** why nothing was placed, that only two of a basket's three went,
   or that it is not confirmed and to look at Orders before you approve or place it again. In the
-  Approved list such an order says "Nothing sent" or "Not confirmed".
+  Approved list such an order says "Nothing sent" or "Not confirmed". A basket or a spread of which
+  only a part went says how many and why, never "failed" and never in green.
 - **A scalping close is sized when you approve it.** "Approved. Only 65 of the 130 was still held,
   so 65 went out." or "Approved, but nothing was sent. ... is no longer held as MIS." It never
   closes more than you hold, and never while another exit of the position is on its way.
-- **Approve all** takes the closes first.
+- **Approve all** sends the closes before new entries. Another waiting order that sells the same
+  position goes before its close, so that the close finds only what is left.
 
 ### Market today (on by itself; it only reads)
 - **FII and DII, cash:** what each bought and sold in the last published session, net; the last ten
@@ -219,6 +227,8 @@ Orders in Analyze mode only, each once, by your own hand, in market hours.
   whether its "available" cash is already less the margin in use.
 - **In Semi-Auto a scalping stop stands down once its close waits for you:** OpenAlgo does it so.
   Until you approve, nothing protects that position. The Exit in Positions goes at once.
+- **"Close half" in the chart terminal (/trading)** waits in Semi-Auto as a plain order at its own
+  size. If you get out before you approve it, reject it. Older than this release.
 - **A scalping close above the exchange's freeze quantity** whose every part Upstox refuses reads
   "not confirmed", and other exits of it are held for up to 150 seconds. Older than this release.
 - **Shares still arriving (T1)** are counted in Performance and Risk, and not in Net worth. The
@@ -240,22 +250,30 @@ Orders in Analyze mode only, each once, by your own hand, in market hours.
   every member.
 - **An approval is one attempt:** a close that found nothing to close ends as "Nothing sent" and
   does not wait again.
-- **Approve all** sends the closes first, then the rest in the order it had.
+- **Approve all** sends closes before entries, and otherwise keeps the order it had.
+- **A Buy that waits** in the scalping terminal has no stop kept for it until it is approved.
 - **A GTT for delivery** is never cancelled by the server.
 - **The chain alerts** look at the 21 strikes nearest the money, as the screener does, not at the
   whole chain.
 - **Standing:** Cancel all's switch stays off until your own Live check and your word.
 
 ### Reviews
-- **Every part was read by someone who had not built it,** and each review said: fix first. All
-  their points are mended, each with a test that fails without the mend, but for one that stands
-  under "Still to check" (a scalping close above the freeze quantity).
+- **Every part was read by someone who had not built it,** and each review said: fix first. Their
+  points are mended, each with a test that fails without the mend, but for two older ones that stand
+  under "Still to check": "Close half" in the chart terminal, and a scalping close above the freeze
+  quantity.
 - **The orders were read twice.** The first review found that an approved close could be answered
   from a refusal two seconds old and end while the position was still held. The second found that
   after a refused order the same button could send it again at once, now in the other mode; that an
   approval with no answer read as failed; that Approve all could buy and then sell the same
   contract; and that an order from the chart terminal whose answer was lost said to try again. Of
   the server watch it found two faults about a GTT that sells while it is being cancelled.
+- **The whole order path was read once more** with everything put together, **and that review said:
+  fix first,** for two. Approve all sent a close before an alert's sell of the same contract, and the
+  sell then opened a short. And a Buy that waited lost its stop without a word. Both are mended, with
+  an older one: a ticket filled in for Analyze, on a phone that slept while the app was switched to
+  Live, was sent as a real order. It found nothing that sends, changes or cancels an order by itself
+  that v0.27.0 did not.
 - **Market today:** it read the past days of 51 shares so fast that an order from the same phone
   could have waited seconds, and it named the wrong day when one kind of figure was late.
 - **30 levels:** the install could have taken out packages the app still needs. Now only what a

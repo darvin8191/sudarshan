@@ -29,8 +29,8 @@ import { TABLET_UP_QUERY } from '@/lib/breakpoints'
 import { MarketDataManager, type SymbolData } from '@/lib/MarketDataManager'
 import { serverSentence } from '@/lib/serverSentence'
 import { useAuthStore } from '@/stores/authStore'
-import { sayWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
-import { modeChanged } from '@/sudarshan/books/namedMode' // SUDARSHAN v0.28.0
+import { partlyWent, sayWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
+import { modeChanged, modeOnScreen, stillIn } from '@/sudarshan/books/namedMode' // SUDARSHAN v0.28.0
 import { waitsForApproval } from '@/sudarshan/books/sendOutcome' // SUDARSHAN v0.28.0
 import { showToast } from '@/utils/toast'
 
@@ -284,6 +284,7 @@ export default function Arbitrage() {
 
   // ---- Trade dialog state ----
   const [tradeRow, setTradeRow] = useState<SpreadRow | null>(null)
+  const openedIn = useRef(modeOnScreen()) // SUDARSHAN D22: the mode its order form is filled in for
   const [tradeDir, setTradeDir] = useState<Direction>('SHORT_SPREAD')
   const [lots, setLots] = useState('1')
   const [pricetype, setPricetype] = useState<'LIMIT' | 'MARKET'>('LIMIT')
@@ -319,6 +320,7 @@ export default function Arbitrage() {
   const openTrade = useCallback(
     (row: SpreadRow) => {
       const dir = row.direction ?? 'SHORT_SPREAD'
+      openedIn.current = modeOnScreen()
       setTradeRow(row)
       setTradeDir(dir)
       setLots('1')
@@ -398,6 +400,7 @@ export default function Arbitrage() {
 
     setSubmitting(true)
     try {
+      stillIn(openedIn.current) // SUDARSHAN D22
       const res = await tradingApi.placeBasketOrder(apiKey, 'calendar_arbitrage', orders)
       if (waitsForApproval(res)) {
         // SUDARSHAN v0.28.0: kept for approval; it read "Spread order placed: 0/2 legs".
@@ -406,7 +409,12 @@ export default function Arbitrage() {
       } else if (res.status === 'success') {
         const ok = (res.results || []).filter((r) => r.status === 'success').length
         const modeNote = res.mode === 'analyze' ? ' (analyzer)' : ''
-        showToast.success(`Spread order placed: ${ok}/${orders.length} legs${modeNote}`, 'orders')
+        if (ok < orders.length) {
+          // SUDARSHAN v0.28.0: one leg alone is an open position; it read "1/2 legs", in green.
+          const why = res.results?.find((r) => r.status !== 'success')?.message
+          showToast.warning(partlyWent(ok, orders.length, why), 'orders')
+        } else
+          showToast.success(`Spread order placed: ${ok}/${orders.length} legs${modeNote}`, 'orders')
         setTradeRow(null)
       } else {
         showToast.error(res.message || 'Basket order failed')
