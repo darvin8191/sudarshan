@@ -12,6 +12,9 @@ note says the owner switched on for that member, and at what level. The rules ev
   Nothing is passed through whole, so a field added at the source reaches nobody by itself;
 * **the money comes off here first**: at the level ``restricted`` a part leaves out its amounts
   before the answer is sealed for the family service, which then masks what it gets again;
+* **the member's own privacy too**: a part's figures are cut by what OpenAlgo's own note says the
+  member's P&L and Orders choices are (``Grant.hidden``; a member the note does not name is shown
+  no figure), by the rule the family service applies again on its own row (``partmask.py``);
 * **no broker call and no order**: a part reads OpenAlgo's own records, or asks a SUDARSHAN
   service on this server as the owner's pages do (``ring.py``). The family's data runs on the
   read-only Analytics Token, so none of these ever uses the owner's daily token.
@@ -22,6 +25,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+from ..contract import CATEGORIES
 
 
 class NotShared(Exception):
@@ -34,11 +39,16 @@ class Unreadable(Exception):
 
 @dataclass(frozen=True)
 class Grant:
-    """What the note gives one member, unexpired: kind -> {ref: level} (``MEMBER_KINDS``)."""
+    """What the note gives one member, unexpired: kind -> {ref: level} (``MEMBER_KINDS``), and
+    the privacy categories the note says they are not shown (every one, unless it says otherwise)."""
 
     member_id: int
     role: str
     kinds: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    hidden: frozenset[str] = frozenset(CATEGORIES)
+
+    def shows(self, category: str) -> bool:
+        return category not in self.hidden
 
     def refs(self, kind: str) -> tuple[str, ...]:
         return tuple(self.kinds.get(kind, {}))
@@ -58,8 +68,8 @@ Part = Callable[[Mapping[str, Any], Grant], dict[str, Any]]
 def parts() -> dict[str, Part]:
     """The contract's ``INTERNAL_PARTS``, each with its function (imported when first asked:
     OpenAlgo's bridge loads no part before one is read)."""
-    from . import chain, goals, journal, regime, scans, symbols
+    from . import chain, goals, journal, noted, regime, scans, symbols
 
     return {"symbols": symbols.answer, "chain": chain.answer, "scans": scans.listed,
             "scan": scans.one, "journal": journal.answer, "goals": goals.answer,
-            "regime": regime.answer}  # fmt: skip
+            "regime": regime.answer, "noted": noted.answer}  # fmt: skip

@@ -121,7 +121,8 @@ class Dialect:
         self.judge, self.symbols, self.books, self.mono = judge, symbols, books, monotonic
         self.feed: Any = None  # the FeedLink, seated by install
         self.sources: list[Source] = []
-        #: The sources whose symbols are claimed after everyone else's (a member's own list).
+        #: The sources whose symbols are claimed after everyone else's, in this order (a chain's
+        #: legs, a scan's rows, and last a member's own list).
         self.last: list[Source] = []
         self.on_screen: list[Callable[[Seat], None]] = []
         self.seats: dict[Any, Seat] = {}
@@ -326,6 +327,13 @@ class Dialect:
         if seat is not None:
             self.settle(seat.member)
 
+    def settle_now(self, member_id: int) -> None:
+        """``settle_member`` after a change of the member's switches: a read that is still owed
+        is made at once, not at the next half minute, so a part switched off is let go within
+        seconds whatever else was asked for lately."""
+        self._ensured.pop(member_id, None)
+        self.settle_member(member_id)
+
     def _ensure(self, member: Mapping[str, Any]) -> None:
         member_id, now = int(member["id"]), self.mono()
         if now - self._ensured.get(member_id, -1e9) < ENSURE_EVERY_S:
@@ -342,23 +350,31 @@ class Dialect:
 
     # ---- what the feed link asks and tells -----------------------------------------------------
     def wanted(self) -> tuple[list[str], list[str]]:
-        """Followed keys in the order first followed: the members' book rows, then the rest, and
-        after them what only a member's own list holds (``last``): it takes no place from the
-        account's positions or from what the owner shared."""
+        """Followed keys in the order first followed: the members' book rows, then the lists the
+        owner shares, and after them what is held only through a source of ``last``, in that
+        list's order (a chain's legs, a scan's rows, then a member's own list): none of those
+        takes a place from the account's positions or from a shared list, whoever asked first."""
         book = self.books.book_keys()
         keys = sorted(self.by_key, key=lambda k: self.order.get(k, 0))
         first = [k for k in keys if k in book and k not in INDEX_KEYS]
         rest = [k for k in keys if k not in book and k not in INDEX_KEYS]
-        mine = self._only_last(rest) if self.last and rest else frozenset()
-        return first, [k for k in rest if k not in mine] + [k for k in rest if k in mine]
+        late = self._only_last(rest) if self.last and rest else {}
+        after = sorted((k for k in rest if k in late), key=late.__getitem__)  # stable
+        return first, [k for k in rest if k not in late] + after
 
-    def _only_last(self, keys: list[str]) -> frozenset[str]:
-        """The keys among ``keys`` that every member following them holds only through a source
-        of ``last``."""
+    def _only_last(self, keys: list[str]) -> dict[str, int]:
+        """The keys among ``keys`` that no member with a socket open holds through a source
+        outside ``last``, each with the place in ``last`` of the first source that holds it."""
         members = {int(seat.member["id"]) for seat in self.seats.values()}
         others = [source for source in self.sources if source not in self.last]
         shared = set().union(*(s.keys(m) for s in others for m in members)) if members else set()
-        return frozenset(k for k in keys if k not in shared)
+        held = [set().union(*(s.keys(m) for m in members)) if members else set()
+                for s in self.last]  # fmt: skip
+        out = {}
+        for key in keys:
+            if key not in shared:
+                out[key] = next((n for n, found in enumerate(held) if key in found), len(held))
+        return out
 
     def sockets(self) -> int:
         return len(self.seats)

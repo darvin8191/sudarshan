@@ -86,6 +86,14 @@ export const MADE_NO_FLOOR =
 export const MADE_FLOOR_UNSURE =
   'Member added; whether their privacy reached the portfolio is not confirmed. Open the member to check.'
 
+/** OpenAlgo's own note of a member's privacy is not what the card shows (v0.27.0): the journal
+ *  and the goals are cut by that note before they reach the family service. English, then
+ *  Gujarati. */
+export const PRIVACY_UNNOTED: readonly [string, string] = [
+  'OpenAlgo has not noted these choices yet, so the journal and the goals show this member no figures. Save to send them.',
+  'OpenAlgo એ આ પસંદગીઓ હજી નોંધી નથી, તેથી જર્નલ અને લક્ષ્યમાં આ સભ્યને કોઈ આંકડા દેખાતા નથી. તેને મોકલવા માટે સેવ કરો.',
+]
+
 /** What the sheet says of a floor that is not the card's, or null when they agree. */
 export function floorNotice(drift: FloorDrift | null): string | null {
   if (drift === null || drift.kind === 'same') return null
@@ -413,7 +421,9 @@ export function MemberSheet({
     refetchOnWindowFocus: true,
   })
   const drift = card && floors.data ? driftOf(floorOf(floors.data, card.id), card) : null
-  const behind = drift !== null && drift.kind !== 'same'
+  // The bridge says when its own note of their privacy differs from the card: a save sends it again.
+  const unnoted = card?.privacy_noted === false
+  const behind = (drift !== null && drift.kind !== 'same') || unnoted
   const floorProblem = floors.error ? fromPortfolio(floors.error) : null
   const floorWords = floorProblem ? `${floorProblem.message} ${FLOOR_WAITS}` : floorNotice(drift)
 
@@ -475,7 +485,7 @@ export function MemberSheet({
     if (fields.display_name !== card.display_name) changed.display_name = fields.display_name
     if (fields.role !== card.role) changed.role = fields.role
     if (fields.language !== card.language) changed.language = fields.language
-    if (CATEGORIES.some((c) => fields.privacy[c] !== card.privacy[c]))
+    if (unnoted || CATEGORIES.some((c) => fields.privacy[c] !== card.privacy[c]))
       changed.privacy = fields.privacy
     if (!('privacy' in changed) && !('role' in changed) && !behind) {
       // Nothing the portfolio keeps: the family service's row alone.
@@ -636,6 +646,7 @@ export function MemberSheet({
       <div className="flex flex-col gap-5">
         <SaidLine said={once.said} />
         {card ? <FloorNotice text={floorWords} /> : null}
+        {unnoted ? <FloorNotice text={PRIVACY_UNNOTED.join(' ')} /> : null}
         <Fields
           key={fieldsKey}
           card={card}

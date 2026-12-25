@@ -380,12 +380,17 @@ class FakeOpenAlgo:
         self.part_calls.append((op, asked))
         if self.down:
             return 500, {"status": "error", "code": "failed", "message": "Not now."}
-        kind, ref = self.KIND_OF[op], asked.get(self.REF_IN.get(op, ""))
+        if op == "noted":  # the note itself, asked for one switch
+            kind, ref = asked.get("kind"), asked.get("ref")
+        else:
+            kind, ref = self.KIND_OF[op], asked.get(self.REF_IN.get(op, ""))
         ref = str(ref) if type(ref) is int else ref
-        mine = [1 for member, k, r in self.switched
+        mine = [level for (member, k, r), level in self.switched.items()
                 if (member, k) == (asked["member_id"], kind) and ref in (None, r)]  # fmt: skip
         if not mine and not self.trusting:
             return 403, {"status": "error", "code": "not_shared", "message": "Not switched on."}
+        if op == "noted" and op not in self.parts:
+            return ok({"level": mine[0] if mine else "view"})
         return ok(self.parts[op](asked))
 
     def _judge(self, body: bytes) -> tuple[int, Any]:

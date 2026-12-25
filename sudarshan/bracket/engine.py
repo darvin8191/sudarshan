@@ -77,6 +77,11 @@ SAME_AGAIN_S = 300.0
 SENT_AGAIN_S = 60.0
 #: A trail's new stop reaches the file at most this often.
 SAVE_EVERY_S = 1.5
+#: A contract whose last trade is older than this while the feed is connected is asked about at
+#: Upstox (default B9): its price there, beside what is held. No more often than every
+#: ``PRICE_CHECK_S``, and never for one that trades.
+PRICE_OLD_MS = 180_000
+PRICE_CHECK_S = 300.0
 #: What is shown of the ones that ended.
 ENDED_SHOWN_MS = 24 * 3_600_000
 ENDED_SHOWN = 20
@@ -87,7 +92,7 @@ UNFILLED = "unfilled"
 
 #: Status codes that mean the server is not doing its job; told on Telegram.
 CANNOT = frozenset(
-    {"off", "fault", "claim", "feed_down", "feed_silent", "openalgo", "login", "books"}
+    {"off", "fault", "claim", "feed_down", "feed_silent", "no_price", "openalgo", "login", "books"}
 )
 #: A fault of this program's own with one position is said for this long after it last happened.
 FAULT_LASTS_S = 60.0
@@ -228,6 +233,20 @@ class Engine:
         future.add_done_callback(self._saved)
         return future
 
+    def _save_soon(self, w: Watched) -> None:
+        """A trail's new stop goes to the file at once, one write at a time: a stop that moved
+        up is never the looser one again after a crash. While one write is on its way the next
+        waits for it and then carries the record as it stands."""
+        if w.saving:
+            return
+        w.saving = True
+        self._save(w).add_done_callback(lambda _done: self._save_next(w))
+
+    def _save_next(self, w: Watched) -> None:
+        w.saving = False
+        if w.dirty and w.record.open:
+            self._save_soon(w)
+
     def _saved(self, future: asyncio.Future) -> None:
         if future.cancelled():
             return
@@ -258,10 +277,31 @@ class Engine:
         if not watched or found is None or found <= 0:
             return
         self.stats["prices"] += 1
-        self.last_price = self.mono()
+        now, ms = self.mono(), c.whole(at_ms)
+        self.last_price = now
+        self._feed_back()  # a feed just lost sets aside what was heard before this price
         for w in list(watched):
-            w.price, w.price_ms = found, c.whole(at_ms)
+            # The feed says the price that stands again and again (its snapshot, a new claim).
+            # The same trade heard twice is no news: it never makes a price judged that was set
+            # aside (a feed outage, a change of the levels made on another price).
+            repeat = (found, ms) == (w.price, w.price_ms)
+            w.price, w.price_ms = found, ms
+            if not repeat:
+                w.price_at, w.unfed = now, False
             self._safely(w, self._judge)
+
+    def _feed_back(self) -> bool:
+        """Whether the feed is well again just now. The moment it is lost, every price heard
+        before is set aside (W1, W2): the market moved while nobody could see it, and a level
+        changed meanwhile was never checked against that price. A price that comes during the
+        fault is a newer trade; it is judged when the feed is well again."""
+        ok = self._feed_ok()
+        if not ok and self._was_ok:
+            for w in self.open.values():
+                w.price_at = None
+        back = ok and not self._was_ok
+        self._was_ok = ok
+        return back
 
     def _safely(self, w: Watched, step: Callable[..., None], *args: Any) -> bool:
         """One step for one position. A failure nobody planned for stops neither the others nor the
@@ -280,6 +320,8 @@ class Engine:
         r, now = w.record, self.clock()
         if r.state != c.WATCHING or r.claim is not None or w.price is None:
             return
+        if w.price_at is None:
+            return  # W1: heard before the feed was lost, or before the levels were changed
         if not flag.covers(self.stage, r.book) or not self._feed_ok():
             return
         if self._maybe_flat(w):
@@ -297,6 +339,7 @@ class Engine:
             started = judged.trailing and not r.trailing
             r.stop_now, r.best, r.trailing = judged.stop_now, judged.best, judged.trailing
             w.dirty = True
+            self._save_soon(w)
             if started:
                 self._say(w, f"The trail started: the stop is now {words.rupees(r.stop_now)}.")
         if judged.leg is None or judged.level is None:
@@ -365,6 +408,13 @@ class Engine:
         w.epoch += 1
         if out != c.BUSY:
             w.held_back_at = None
+        gone = str(answer.get("cancelled") or "")
+        if gone:
+            # L15: his own order was cancelled for this exit. Whatever became of the exit, it
+            # is no longer at Upstox, and he is told so in its own message.
+            self._say(w, f"{gone} was cancelled before the server's exit.")
+            self.tell(self._told(w).own_cancelled(gone, sent=out in (c.SENT, c.UNCONFIRMED),
+                                                  closed=out == c.FLAT))  # fmt: skip
         log.info("exit %s for watch %d (%s): %s", claim.token, r.id, claim.leg, out)
         if out in (c.SENT, c.UNCONFIRMED):
             claim.state = SENT if out == c.SENT else MAYBE
@@ -372,6 +422,7 @@ class Engine:
             # What the books held just before it went: more than the record knew when more was
             # bought a moment ago, and the rest then goes as the next part (L14).
             claim.held = c.whole(answer.get("held")) or claim.held
+            claim.orders = c.order_ids(answer.get("order_ids"))
             w.looks, w.look_at = 0, self.mono() + AFTER_EXIT_S[0]
             told = self._told(w)
             if out == c.SENT:
@@ -457,6 +508,10 @@ class Engine:
             code = {c.LOGIN: "login", c.UNREACHABLE: "openalgo", c.OFF: "off"}[out]
             note = why = words.status(code, r.book)[0]
             text = told.cannot_send(*at, code)
+        elif out == c.OWN_RESTS:
+            # L16: said on the sheet and on Telegram at once, with what to do; tried again (B5).
+            note = why = words.own_rests(said, r.book)
+            text = told.own_rests(*at, why)
         elif out == UNFILLED:
             note = why = words.not_filled(r.book, r.quantity, confirmed=claim.state == SENT)
             text = told.not_closed(*at, why)
@@ -475,7 +530,9 @@ class Engine:
             self.tell(told.still_refused(claim.leg, int((now - w.refused_at) // 60), why))
 
     # ---- ending ------------------------------------------------------------------------------
-    def _end(self, w: Watched, code: str, *, quiet: bool = False, **facts: Any) -> None:
+    def _end(self, w: Watched, code: str, *, quiet: bool = False, **facts: Any) -> asyncio.Future:
+        """End a watch; the answer is the write of it to the file, for a caller that must know
+        it was written."""
         r = w.record
         r.state, r.claim, r.note = c.ENDED, None, None
         r.end_code, r.end_text = code, words.ended(r, code, **facts)
@@ -483,11 +540,12 @@ class Engine:
         r.version += 1
         self.open.pop(r.key, None)
         self.ended = self._lately([*self.ended, r])
-        self._save(w)
+        saved = self._save(w)
         self._index()
         log.info("watch %d ended (%s)", r.id, code)
         if not quiet:
             self.tell(self._told(w).ended(code, **facts))
+        return saved
 
     # ---- the books ---------------------------------------------------------------------------
     def on_order(self, book: str, exchange: str | None, symbol: str | None) -> None:
@@ -593,11 +651,32 @@ class Engine:
             if r.claim is None:  # P1, P2, P3; an exit filling is told by its own words
                 self._say(w, words.covers_now(r.quantity) + (
                     " Your levels stay where they are." if grew else ""))  # fmt: skip
+        self._price_compared(w, rules.number(facts.get("price")), now)
         if r.claim is not None:
-            self._exit_looked(w, r.claim, session.on(now), busy=facts.get("busy"))
+            self._exit_looked(w, r.claim, session.on(now), busy=facts.get("busy"),
+                              filled=c.whole(facts.get("exit_filled")))  # fmt: skip
+            if not r.open:
+                return
         if w.dirty:
             self._save(w)
         self._judge(w)
+
+    def _price_compared(self, w: Watched, at_upstox: float | None, now_ms: int) -> None:
+        """Upstox's own last price of the contract, read with the books, beside the feed's. When
+        the feed's is minutes old and Upstox's is another, the feed is not sending this contract
+        although it is connected: the server says it is not watching, and puts its claim again
+        (which also asks the feed for the price that stands). The sandbox's rows hold no price of
+        their own that is known to be current, so only Upstox's are compared."""
+        r = w.record
+        if r.book != c.LIVE or at_upstox is None or w.price is None or w.price_ms is None:
+            return
+        if abs(at_upstox - w.price) < r.tick / 2:
+            w.unfed = False
+        elif now_ms - w.price_ms > PRICE_OLD_MS and not w.unfed:
+            w.unfed = True
+            log.warning("watch %d: the feed's last price is %d s old and Upstox shows another",
+                        r.id, (now_ms - w.price_ms) // 1000)  # fmt: skip
+            self.keys_changed.set()
 
     def _nothing_held(self, w: Watched, facts: Mapping[str, Any]) -> None:
         r = w.record
@@ -624,9 +703,13 @@ class Engine:
             return
         self._end(w, c.CLOSED)
 
-    def _exit_looked(self, w: Watched, claim: Claim, trading: bool, busy: Any) -> None:
+    def _exit_looked(
+        self, w: Watched, claim: Claim, trading: bool, busy: Any, filled: int | None = None
+    ) -> None:
         """The position is still held after an exit: is that exit still working (``busy``), or did
-        it end without closing it all (L9, L10, L11, L14)? ``trading``: its market is open."""
+        it end without closing it all (L9, L10, L11, L14)? ``trading``: its market is open.
+        ``filled``: what the exit's own orders filled, when the books name them; without it, what
+        is held now is compared with what was held."""
         r = w.record
         if claim.state == ASKED:
             self._look_soon(w, 1.0)
@@ -640,7 +723,15 @@ class Engine:
                 if self._once(w, "working", remind_after(age) - 1):
                     self.tell(self._told(w).still_working(r.quantity, int(age // 60)))
             return
-        closed = claim.held - r.quantity
+        if filled is not None and filled >= claim.held > 0:
+            # P7: the exit's own orders closed all that was held. What is held now was bought
+            # after it: another position, which nobody asked the server to sell.
+            leg, told = claim.leg, self._told(w)
+            self._say(w, "Closed by the server's exit. What is held now was bought after it.")
+            self._end(w, c.DONE, quiet=True, bought_after=r.quantity)
+            self.tell(told.done_and_bought_again(leg, r.quantity))
+            return
+        closed = claim.held - r.quantity if filled is None else filled
         self._let_go(w)
         if closed >= claim.quantity > 0 and trading:
             # L14: that order filled whole and was one part of a larger exit: the rest goes now,
@@ -712,11 +803,9 @@ class Engine:
         for w in list(self.open.values()):
             self._safely(w, self._by_the_clock, now_ms, now)
         self._look_due()
-        ok = self._feed_ok()
-        if ok and not self._was_ok:
-            for w in list(self.open.values()):  # W1, W2: the price that stood when it came back
+        if self._feed_back():
+            for w in list(self.open.values()):  # W1, W2: a price that came while it was lost
                 self._safely(w, self._judge)
-        self._was_ok = ok
         in_hours = any(self._near_hours(w, now_ms) for w in self.open.values())
         if in_hours and now >= self.ready_at:
             self.ready_at = now + READY_EVERY_S
@@ -753,6 +842,16 @@ class Engine:
                 self._look_soon(w, 0.0)  # the open: the books before the first price is judged
             if r.state == c.WATCHING and w.try_at and now >= w.try_at:
                 self._judge(w)  # a contract that rarely trades sends no new price to try again on
+            if (
+                r.book == c.LIVE
+                and r.claim is None
+                and w.price_ms is not None
+                and now_ms - w.price_ms > PRICE_OLD_MS
+                and now - w.price_checked >= PRICE_CHECK_S
+                and self._feed_ok()
+            ):
+                w.price_checked = now  # W9: quiet, or not sent by the feed? Upstox's price says
+                self._look_soon(w, 0.0)
         elif s.end_ms is not None and now_ms >= s.end_ms and r.claim is None:
             if s.last:
                 self._end(w, c.EXPIRED)
@@ -798,7 +897,11 @@ class Engine:
         feed = self._feed_code()
         if feed is not None:
             return feed
-        return "watching" if s.traded(w.price_ms) else "first_price"
+        if w.unfed:
+            return "no_price"
+        if not s.traded(w.price_ms):
+            return "first_price"
+        return "watching" if w.price_at is not None else "next_price"
 
     def _faults(self, now_ms: int, now: float) -> tuple[dict[str, list[Watched]], list[Watched]]:
         """How each position is doing now: those whose fault is due to be told, by cause, and
@@ -855,7 +958,8 @@ class Engine:
             at = s.start_ms if s.start_ms is not None and now_ms < s.start_ms else s.next_start_ms
             opens = f"{words.clock(at)} on {words.day(at)}" if at else None
         since = words.clock(w.cannot_ms) if w.cannot == code else None
-        text, do = words.status(code, w.record.book, since=since, opens=opens)
+        last = (w.price, w.price_ms) if w.price is not None and w.price_ms else None
+        text, do = words.status(code, w.record.book, since=since, opens=opens, last=last)
         return {
             **w.record.shown(),
             "status": {"code": code, "ok": code == "watching", "text": text, "do": do},
@@ -948,15 +1052,25 @@ class Engine:
         out (R1). A percent is counted from the average as it is now."""
         w = self._found(ident, version)
         r = w.record
+        named = tuple(facts.get(k) for k in ("book", "exchange", "symbol", "product"))
+        if None in named or c.position_key(*named) != r.key:
+            # The books were read for another position than the one this watch is on: its price
+            # and average must never check this one's levels.
+            raise _refuse("conflict", "old_copy")
         if r.claim is not None:
             raise _refuse("conflict", "exit_out")
         average = rules.number(facts.get("average")) or r.average_now or r.average
-        fresh_price = w.price if self._feed_ok() and self.code(w) == "watching" else None
+        judged_on_it = w.price_at is not None and self._feed_ok() and self.code(w) == "watching"
+        fresh_price = w.price if judged_on_it else None
         price = fresh_price or rules.number(facts.get("price"))
         changed = self._asked(replace(r, average=average), asked, price)
         changed.version, changed.changed_ms, changed.note = r.version + 1, self.clock(), None
         w.record = changed
         w.tries, w.try_at = 0, 0.0
+        if fresh_price is None:
+            # The new levels were checked against the books' price, not the feed's last one,
+            # which may be from before an outage: that one is never judged against them.
+            w.price_at = None
         self._say(w, "You changed the levels.")
         try:
             await self._save(w)
@@ -972,6 +1086,17 @@ class Engine:
         w = self._found(ident, version)
         if w.record.claim is not None and w.record.claim.state == ASKED:
             raise _refuse("conflict", "exit_out")
+        before = w.record.copy()
         self._say(w, "You removed it.")
-        self._end(w, c.REMOVED, quiet=True)
+        try:
+            await self._end(w, c.REMOVED, quiet=True)
+        except StoreError as exc:
+            # Not written: after a restart the file would bring it back and it would sell. What
+            # the owner is told is what is so: it is still watched, and he may try again.
+            log.error("a removed watch could not be written (%s)", exc.cause)
+            self.ended = [each for each in self.ended if each is not w.record]
+            w.record = before
+            self.open[before.key] = w
+            self._index()
+            raise Refused("unavailable", str(exc)) from exc
         return w.record.shown()

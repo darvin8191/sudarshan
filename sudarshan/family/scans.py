@@ -18,7 +18,7 @@ from .errors import Invalid
 from .fields import count, number, text
 from .internal_client import InternalClient
 from .listener import Response
-from .partread import PartReader, state_of
+from .partread import Pace, PartReader, state_of
 from .switches import Switches
 from .symbol_map import KEY_RE, Listing, pair_of
 
@@ -76,8 +76,8 @@ class Scans:
     """The members' shared scans: two routes and a ``viewer_ws.Source``. One event loop."""
 
     def __init__(self, *, client: InternalClient, symbols: Any, dialect: Any, switches: Switches,
-                 clock: Callable[[], int]):  # fmt: skip
-        self.reader = PartReader(client, words="scans_down", clock=clock)
+                 clock: Callable[[], int], pace: Pace | None = None):  # fmt: skip
+        self.reader = PartReader(client, words="scans_down", clock=clock, pace=pace)
         self.symbols, self.dialect = symbols, dialect
         self.switches, self.clock = switches, clock
         self.opened = 0

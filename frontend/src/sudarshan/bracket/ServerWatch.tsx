@@ -50,7 +50,7 @@ const watchable = (exchange: string, product: string): boolean =>
 const NOTE = 'text-[0.8125rem] leading-snug font-medium text-[color:var(--text-secondary)]'
 
 /** Codes that are neither watching nor a fault: there is nothing to do but wait. */
-const QUIET = new Set(['closed', 'first_price', 'checking', 'exiting'])
+const QUIET = new Set(['closed', 'first_price', 'next_price', 'checking', 'exiting'])
 
 /** How it is doing, with an icon and in words, never by colour alone. */
 function StatusLine({ status }: { status: Pick<WatchStatus, 'code' | 'ok' | 'text' | 'do'> }) {
@@ -138,10 +138,10 @@ function Beside({ position, sandbox, cover }: Pick<Props, 'position' | 'sandbox'
   return (
     <p className={NOTE}>
       Your own closing order also rests {sandbox ? 'in the sandbox' : 'at Upstox'}. If it is reached
-      first it closes the position and the server sends nothing. If the server closes it first,
-      cancel yours in Orders at once: left there, it could open a new position.
-      {!sandbox &&
-        " Upstox may refuse the server's exit while it rests; the server then says so on Telegram."}
+      first it closes the position and the server sends nothing. If the server's level is reached
+      first, the server cancels your order and then closes the position, and Telegram says so. If
+      your order cannot be cancelled, the server sends nothing beside it and tells you to cancel it
+      in Orders.
     </p>
   )
 }

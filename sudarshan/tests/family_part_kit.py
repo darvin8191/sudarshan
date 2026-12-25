@@ -72,6 +72,8 @@ def opened(monkeypatch: Any, tmp_path: Any, rows: list[Any] | None = None,
     monkeypatch.setattr(ring, "get_httpx_client", lambda: http)
     with FakeFamily() as family:
         monkeypatch.setenv("SUDARSHAN_FAMILY_API_URL", family.url)
+        for member in (MEMBER, OTHER):
+            privacy_of(member)  # a member the owner chose to show everything, unless a test says
         try:
             yield SimpleNamespace(client=make_app(rate_limits=limits).test_client(),
                                   family=family, master=readers, http=http)  # fmt: skip
@@ -90,6 +92,21 @@ def give(kind: str, ref: str, level: str = "view", member: int = MEMBER, until: 
         return True
 
     bridge._note_change(note)
+
+
+def privacy_of(member: int = MEMBER, **shown: bool) -> None:
+    """Note a member's privacy as the bridge notes it once the service confirmed it: every
+    category shown but those named false. ``privacy_of(member, noted=False)`` forgets it."""
+    if shown.pop("noted", True) is False:
+        bridge._privacy_change(lambda members: members.pop(str(member), None) is not None)
+        return
+    choice = {c: shown.get(c, True) for c in contract.CATEGORIES}
+
+    def note(members: dict) -> bool:
+        members[str(member)] = choice
+        return True
+
+    bridge._privacy_change(note)
 
 
 def path_of(op: str) -> str:

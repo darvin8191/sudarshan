@@ -6,6 +6,7 @@ app writes them. One open record per position; the record is what the phone is s
 
 from __future__ import annotations
 
+import re
 from typing import Any, NamedTuple
 
 SERVICE = "sudarshan-bracket"
@@ -74,6 +75,7 @@ UNCONFIRMED = "unconfirmed"
 REFUSED = "refused"  # Upstox, the sandbox or the risk guard said no
 BUSY = "busy"  # another exit of the position is being placed or still works
 OWN_ORDER = "own_order"  # the owner's own closing order is the exit: triggered or reached
+OWN_RESTS = "own_rests"  # the owner's own closing order could not be cancelled and still rests
 UNSIZED = "unsized"  # the books cannot say how much is held
 FLAT = "flat"  # nothing held any more
 REVERSED = "reversed"  # held the other way now
@@ -81,7 +83,8 @@ ELSEWHERE = "elsewhere"  # held in another product now (converted)
 LOGIN = "login"  # no Upstox login to send with
 OFF = "off"  # the setting does not cover this book
 UNREACHABLE = "unreachable"  # OpenAlgo took no request (the service's own verdict)
-OUTCOMES = (SENT, UNCONFIRMED, REFUSED, BUSY, OWN_ORDER, UNSIZED, FLAT, REVERSED, ELSEWHERE,
+OUTCOMES = (SENT, UNCONFIRMED, REFUSED, BUSY, OWN_ORDER, OWN_RESTS, UNSIZED, FLAT, REVERSED,
+            ELSEWHERE,
             LOGIN, OFF, UNREACHABLE)  # fmt: skip
 
 #: Why a record ended.
@@ -119,6 +122,20 @@ def closing_side(side: str) -> str:
     if side == SHORT:
         return "BUY"
     raise ValueError(f"a position is long or short, not {side!r}")
+
+
+#: An order's id as OpenAlgo names it, and how many one exit may name (a split order, L14).
+ORDER_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
+MAX_EXIT_ORDERS = 20
+
+
+def order_ids(value: Any) -> list[str]:
+    """The order ids in ``value``, each one checked; an empty list for anything else."""
+    if not isinstance(value, list) or len(value) > MAX_EXIT_ORDERS:
+        return []
+    if not all(isinstance(each, str) and ORDER_ID.fullmatch(each) for each in value):
+        return []
+    return list(value)
 
 
 def whole(value: Any) -> int | None:

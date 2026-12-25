@@ -189,6 +189,15 @@ JOURNAL_SHOWN = ("none", "counts", "money")
 REGIME_BIASES = ("bull", "bear", "neutral")
 REGIME_QUALITIES = ("ok", "degraded", "no_data")
 REGIME_FRESH = ("fresh", "stale", "stopped", "never")
+#: The words a reading's short label may be made of (``partmask.label``): a label with any other
+#: word, a number or a name in it is not passed on. Small letters; the owner adds to it here.
+REGIME_LABEL_WORDS = frozenset(
+    "a accumulation and bear bearish bias bound breakdown breakout bull bullish buying choppy "
+    "compression consolidation correction dii distribution down downtrend downward expansion "
+    "fading fii flat high in lean leaning likely low market mild mixed momentum neutral no of off "
+    "on range ranging recovery reversal risk selling sideways squeeze strong the to trend "
+    "trending unclear up uptrend upward volatile volatility weak with".split()
+)
 CHAIN_INDICES = MEMBER_KINDS["chain"][0]
 #: What a leg's change in open interest is counted from (M11.12): yesterday's close, or the first
 #: open interest this service saw today while no history says it.
@@ -303,7 +312,11 @@ WORD_KEYS = (
     "search_short",
     "search_down",
     "search_busy",
+    "own_busy",
+    "own_down",
+    "part_busy",
     "chart_busy",
+    "chart_down",
     "chain_down",
     "chain_expiry",
     "scan_full",
@@ -417,8 +430,9 @@ RECORDS = {
     "JournalTotals": "trades:int|null, won:int|null, lost:int|null, flat:int|null, "
     "won_percent:number|null",
     # ``charges_missing``: the trades no charges are counted for (an exchange the estimate lacks)
+    # (null: some, and how many is hidden with the member's orders)
     "JournalMoney": "net_paise:int, gross_paise:int, charges_paise:int, charges_estimated:bool, "
-    "charges_missing:int",
+    "charges_missing:int|null",
     "JournalDay": "day:int, trades:int|null, won:int|null, net_paise:int|null",
     "JournalView": "state:RingState, period:JournalPeriod|null, day:int|null, "
     "totals:JournalTotals|null, money:JournalMoney|null, days:JournalDay[], hidden:Category[], "
@@ -433,7 +447,8 @@ RECORDS = {
     "GoalList": "state:RingState, goals:Goal[], hidden:Category[], at:int",
     # What TRINETRA reads in the market now (M13.7), one row an index: its own short words and which
     # way it leans. ``since``: from when it reads so; ``read_at``: when it last published.
-    "RegimeRow": "instrument:string, label:string, bias:RegimeBias, quality:RegimeQuality, "
+    # ``label``: TRINETRA's own short words, or null when they are not the known words alone
+    "RegimeRow": "instrument:string, label:string|null, bias:RegimeBias, quality:RegimeQuality, "
     "since:int|null, as_of:int|null",
     "Regime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
@@ -481,17 +496,23 @@ RECORDS = {
     # The goals switched on for the member (M7.34), the amounts only of those at the level view.
     "InternalGoals": "state:RingState, goals:Goal[]",
     "InternalRegime": "state:RingState, fresh:RegimeFresh, read_at:int|null, rows:RegimeRow[]",
+    "InternalNoted": "level:ShareLevel",
     # ---- the owner's admin ops (sealed) ----
     "MemberCard": "id:int, handle:string|null, display_name:string, role:Role, "
     "status:MemberStatus, privacy:Privacy, language:Language, devices:int, "
     "last_seen_at:int|null, invite_expires_at:int|null, invite_opened_at:int|null, "
-    "locked_until:int|null, telegram_linked:bool, created_at:int, version:int",
+    "locked_until:int|null, telegram_linked:bool, created_at:int, version:int, "
+    # added by OpenAlgo's owner bridge: false when its note of the member's privacy is not what
+    # the card says, so the journal and the goals show them no figure until it is saved again
+    "privacy_noted?:bool",
     "Invite": "member_id:int, code:string, path:string, expires_at:int",
     "AuditLine": "id:int, at:int, actor:string, member_id:int|null, kind:AuditKind, "
     "device:string|null, place:string|null, detail:json",
     "AuditPage": "lines:AuditLine[], older:int|null",
+    # ``noted``: added by OpenAlgo's owner bridge, never by this service: false when OpenAlgo's
+    # own note does not hold the share as it is here, so the family is not given it (or less).
     "Share": "id:int, kind:ShareKind, ref:string, member_id:int|null, role:Role|null, "
-    "level:ShareLevel, expires_at:int|null, created_at:int, version:int",
+    "level:ShareLevel, expires_at:int|null, created_at:int, version:int, noted?:bool",
     # F8 (feat/family-t2): ``bot`` and ``check``, sent while the view is on (the owner's page reads
     # them as optional): the family bot's state, and whether the install check passed and when.
     "AdminState": "enabled:bool, message:string|null, store_version:int|null, members:int, "
@@ -630,6 +651,9 @@ INTERNAL_PARTS = (
              "InternalJournal"),
     SealedOp("goals", "member_id:int, role:Role", "InternalGoals"),
     SealedOp("regime", "member_id:int, role:Role", "InternalRegime"),
+    # Whether OpenAlgo's own note holds one switch for the member: the half a part asks that
+    # reads nothing else of OpenAlgo's (the chart, a member's own list).
+    SealedOp("noted", "member_id:int, role:Role, kind:ShareKind, ref:string", "InternalNoted"),
 )  # fmt: skip
 
 VIEWER_OP_NAMES = tuple(op.name for op in VIEWER_OPS)

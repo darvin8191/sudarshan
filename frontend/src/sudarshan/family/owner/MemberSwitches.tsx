@@ -13,6 +13,7 @@ import {
   PARTS_NOTE,
   PARTS_TITLE,
   PARTS_UNREAD,
+  partsUnnoted,
 } from './memberParts'
 import { GoalSwitches, ScanSwitches } from './OwnedSwitches'
 import { PartChip, PartRow, type SwitchProps } from './PartRow'
@@ -82,6 +83,9 @@ export function MemberSwitches({ card }: { card: MemberCard }) {
       on: row !== undefined,
       disabled: once.pending || shares.isPending,
       onFlip: (on) => flip(part, row, on),
+      // What the bridge says of its own note (absent from an older server: taken as noted).
+      unnoted: row !== undefined && row.noted === false,
+      cut: part.without !== undefined && !card.privacy[part.without.category],
       more: {
         on: row !== undefined && row.level === part.more?.level,
         hides: !card.privacy.pnl,
@@ -116,6 +120,16 @@ export function MemberSwitches({ card }: { card: MemberCard }) {
                     <PartChip key={part.ref} {...switchOf(part)} />
                   ))}
                 </div>
+                {parts.some((part) => switchOf(part).unnoted) && (
+                  <p
+                    data-testid={`parts-${kind}-unnoted`}
+                    className="text-[0.8125rem] text-[color:var(--warning-text)]"
+                  >
+                    {partsUnnoted(
+                      parts.filter((part) => switchOf(part).unnoted).map((p) => p.short ?? p.name)
+                    )}
+                  </p>
+                )}
               </fieldset>
             )
           })}

@@ -2,7 +2,8 @@
 
 Read from the TRINETRA view's own service as the owner's page reads it (``ring.py``, op ``state``);
 with that service switched off there is nothing to say. What leaves is the market regime of NIFTY and
-BANKNIFTY: TRINETRA's own short words for it, which way it leans, since when, and when it was read.
+BANKNIFTY: TRINETRA's own short words for it (only while they are the known words of a reading,
+``partmask.label``; else they are left out), which way it leans, since when, and when it was read.
 
 Never its score or confidence, a level, an input, its explanation, an alert, or another of its
 readings: a member is shown how the market is read, not a trade.
@@ -13,25 +14,22 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from .. import partmask
 from ..contract import REGIME_BIASES, REGIME_FRESH, REGIME_QUALITIES
-from ..fields import rows, text, whole
+from ..fields import rows, whole
 from . import Grant, ring
 
 KIND, REF = "regime", "market"
 MODULE = "regime"
 INSTRUMENTS = ("NIFTY", "BANKNIFTY")
-LABEL = 40
 
 
 def _row(raw: Mapping[str, Any]) -> dict[str, Any] | None:
-    label = text(raw.get("label"), LABEL)
-    if (
-        raw.get("bias") not in REGIME_BIASES
-        or raw.get("quality") not in REGIME_QUALITIES
-        or not label
-    ):
+    if raw.get("bias") not in REGIME_BIASES or raw.get("quality") not in REGIME_QUALITIES:
         return None
-    return {"instrument": raw["instrument"], "label": label, "bias": raw["bias"],
+    # TRINETRA's label is free text: passed only when it is made of the known words alone.
+    return {"instrument": raw["instrument"], "label": partmask.label(raw.get("label")),
+            "bias": raw["bias"],
             "quality": raw["quality"], "since": whole(raw.get("since_ms")),
             "as_of": whole(raw.get("as_of_ms"))}  # fmt: skip
 

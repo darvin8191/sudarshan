@@ -831,6 +831,9 @@ def test_w7_a_claim_the_feed_refuses_is_said(world):
         assert w.one["status"]["code"] == "claim" and len(w.told) == 1
         w.engine.on_claims({KEY})
         await w.pass_time(1)
+        # What was heard before the feed dropped the contract is not judged: the next trade is.
+        assert w.one["status"]["code"] == "next_price" and not w.one["status"]["ok"]
+        await w.tick(101.0)
         assert w.one["status"]["code"] == "watching"
 
     run(case())

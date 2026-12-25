@@ -2,6 +2,9 @@
 member the owner switched charts on for. Prices only: no order, no position, no line of the
 owner's is on it, and there is nothing on it to tap but the span and the candle size.
 
+* **Both halves**: the switch is asked of this service's own rows and then of OpenAlgo's note
+  (``partread.Noted``), though the chart reads nothing else of OpenAlgo's: a row in family.db
+  alone opens no chart.
 * **Which symbols**: one the member already sees (an index, a row of their books, of a list shared
   with them, of their own list), exactly what the socket lets them follow (``Dialect.visible``).
   Any other is "Not shared with you", known here or not.
@@ -45,6 +48,7 @@ from .contract import CHART_SPANS
 from .errors import FamilyError, Invalid
 from .feedlink import CLIENT, TOKEN_FILE
 from .listener import Response
+from .partread import Noted, Pace
 from .switches import Switches
 
 log = logging.getLogger("sudarshan.family")
@@ -182,7 +186,9 @@ class Charts:
 
     def __init__(self, *, http: httpx.AsyncClient, feed_url: str, etc_dir: Path, symbols: Any,
                  dialect: Any, market: Any, switches: Switches, clock: Callable[[], int],
+                 client: Any, pace: Pace | None = None,
                  monotonic: Callable[[], float] = time.monotonic):  # fmt: skip
+        self.noted = Noted(client, words="chart_down", clock=clock, pace=pace)
         self.http, self.url, self.etc_dir = http, feed_url.rstrip("/"), etc_dir
         self.symbols, self.dialect, self.market = symbols, dialect, market
         self.switches, self.clock, self.mono = switches, clock, monotonic
@@ -192,12 +198,26 @@ class Charts:
         self._flights: dict[tuple[str, str, date], asyncio.Task] = {}
         self._asked: dict[int, deque[float]] = {}
         self._warned: dict[str, float] = {}
+        self._day_ends = 0  # epoch ms: when the day the candles were last cleared for ends
 
     # ---- the feed link tells it ----
     def tick(self, key: str, data: Mapping[str, Any]) -> None:
         price, at = data.get("ltp"), data.get("timestamp")
         if isinstance(price, int | float) and type(at) is int:
+            now = self.clock()
+            if now >= self._day_ends:
+                # A new day by the service's own clock: the candles of earlier days go now,
+                # whether or not anybody opens a chart (a symbol nobody follows any more never
+                # ticks again, so its own next tick would never clear it).
+                today = ist_day(now)
+                self.bars.drop_before(today)
+                midnight = datetime(today.year, today.month, today.day, tzinfo=IST)
+                self._day_ends = round((midnight + timedelta(days=1)).timestamp() * 1000)
             self.bars.tick(key, float(price), at)
+
+    def forget(self, member_id: int) -> None:
+        """The member's switches changed: OpenAlgo's note is asked again."""
+        self.noted.forget(member_id)
 
     # ---- the day on the chart ----
     def _day(self, now: int) -> date | None:
@@ -319,6 +339,7 @@ class Charts:
         if span not in CHART_SPANS:
             raise Invalid(field="span")
         self._pace(int(member["id"]))
+        await self.noted.need(member, KIND, REF)
         visible = await self._visible(member)
         listing = self.symbols.get(args.get("symbol"), args.get("exchange"))
         if listing is None or listing.instrument_key not in visible:

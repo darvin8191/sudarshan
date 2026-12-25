@@ -117,6 +117,15 @@ function GoalCard({
         </span>
       )}
       {pace && <span className="text-[0.8125rem] font-semibold">{pace}</span>}
+      {goal.percent === null && goal.on_track !== null && (
+        // Shared without its amounts: how far it has come is one of them (v0.27.0).
+        <span
+          className="text-[0.8125rem] font-medium text-[color:var(--text-secondary)]"
+          data-testid="goal-no-percent"
+        >
+          {say('goalNoPercent')}
+        </span>
+      )}
       {goal.problem && <Warning>{say('goalProblem')}</Warning>}
       {goal.partial && !goal.problem && goal.percent !== null && (
         <Warning>{say('goalPartial')}</Warning>

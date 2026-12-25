@@ -145,15 +145,28 @@ def level_name(leg: str) -> str:
     return {c.STOP: "stop", c.TARGET: "target", c.TRAIL: "trailing stop"}[leg]
 
 
+def own_rests(orders: str, book: str = c.LIVE) -> str:
+    """Why the exit did not go: the owner's own closing order could not be cancelled first."""
+    where = "Orders" if book == c.SANDBOX else "Orders, or in the Upstox app"
+    return (
+        f"{orders} could not be cancelled and still rests, so the server did not send its exit "
+        "beside it: the two could fill together and leave you short. The position is still "
+        f"open. Cancel that order in {where}; the server tries again by itself and sends the "
+        "exit once it is gone."
+    )
+
+
 # ---- the sheet's status line -------------------------------------------------------------------
 def status(code: str, book: str = c.LIVE, **facts: Any) -> tuple[str, str]:
     """(what is so, what to do) for one watched position in ``book``. ``do`` is empty when nothing
     is needed."""
     since = facts.get("since")
     opens = facts.get("opens")
+    last = facts.get("last")
+    at = f" Last price {money(last[0])} at {clock(last[1])}." if last else ""
     instead, sandbox = INSTEAD[book], book == c.SANDBOX
     texts = {
-        "watching": ("The server is watching.", ""),
+        "watching": (f"The server is watching.{at}", ""),
         "exiting": ("An exit is on its way. Check Orders for its fill.", ""),
         "unconfirmed": (
             f"The exit is not confirmed: it may have {'been placed' if sandbox else 'reached Upstox'}"
@@ -170,6 +183,17 @@ def status(code: str, book: str = c.LIVE, **facts: Any) -> tuple[str, str]:
             "Waiting for the first price of this contract today. The server judges it as soon as "
             "it trades.",
             "",
+        ),
+        "next_price": (
+            "Waiting for the next price of this contract: the last one is from before the price "
+            "feed was lost or your levels were changed. The server judges the next one as soon "
+            f"as it comes.{at}",
+            "",
+        ),
+        "no_price": (
+            "The server is not watching: the price feed is connected but is not sending this "
+            f"contract's prices.{at}",
+            "It is asked for again by itself. " + instead,
         ),
         "checking": ("The server is checking your position before it watches.", ""),
         "books": (
@@ -315,6 +339,23 @@ class Told:
             "cancel it in Orders and the server closes the position at market, or change it there."
         )
 
+    def own_rests(self, leg: str, level: float, price: float, why: str) -> str:
+        return f"{self._head('exit NOT sent')}\n{self._due(leg, level, price)} {why}"
+
+    def own_cancelled(self, orders: str, *, sent: bool, closed: bool = False) -> str:
+        """The owner's own order was cancelled for the server's exit: it is gone, whatever became
+        of the exit."""
+        if sent:
+            then = "The server's exit went after it, so the two cannot both fill."
+        elif closed:
+            then = "Nothing is held any more."
+        else:
+            then = (
+                "The server's exit did NOT go (the next message says why): the position has no "
+                f"order of yours protecting it now. {BY_HAND[self.r.book]}"
+            )
+        return f"{self._head('your order was cancelled')}\n{orders} was cancelled first. {then}"
+
     def still_working(self, qty: int, minutes: int = 0) -> str:
         for_ = f", {minutes} min now" if minutes else ""
         return (
@@ -334,6 +375,13 @@ class Told:
     def done(self, leg: str) -> str:
         return (
             f"{self._head('closed')}\nThe {level_name(leg)} closed the position. Nothing is held."
+        )
+
+    def done_and_bought_again(self, leg: str, held: int) -> str:
+        return (
+            f"{self._head('closed')}\nThe {level_name(leg)} closed the position. The "
+            f"{quantity(held)} held now were bought after it: the server is not watching them. "
+            "Set a new watch on the position if you want one."
         )
 
     def settled(self) -> str:
@@ -371,6 +419,9 @@ class Told:
 def ended(record: Any, code: str, **facts: Any) -> str:
     """Why the server stopped watching a position, for the sheet and for Telegram."""
     if code == c.DONE:
+        if facts.get("bought_after"):
+            return ("Closed by the server's exit. What is held now was bought after it and is "
+                    "not watched.")  # fmt: skip
         return "Closed after the server sent its exit. Nothing is held."
     if code == c.CLOSED:
         return "The position was closed elsewhere, so the server sent nothing."

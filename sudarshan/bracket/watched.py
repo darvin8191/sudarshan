@@ -52,6 +52,9 @@ class Watched:
     session: Session | None = None
     price: float | None = None
     price_ms: int | None = None  # its trade time
+    #: When that price came (monotonic); None: it is not to be judged (heard before the feed was
+    #: lost, or before the levels were changed on another price). Only a new trade sets it.
+    price_at: float | None = None
     compared: str | None = None  # the session day whose books were read since this start
     look_at: float | None = 0.0  # when the books are due to be read (monotonic); None: not due
     look_fails: int = 0
@@ -67,6 +70,9 @@ class Watched:
     task: asyncio.Task | None = None
     asked_at: float = 0.0  # when the exit on its way was asked for
     saved_at: float = 0.0
+    saving: bool = False  # a trail's write is on its way; the next one waits for it
+    unfed: bool = False  # the feed's price is minutes old and Upstox shows another (W9)
+    price_checked: float = 0.0  # when Upstox was last asked for a quiet contract's price
     dirty: bool = False
     fault_at: float | None = None  # when this program last failed on this position (monotonic)
     cannot: str | None = None  # why it is not being watched now, and since when

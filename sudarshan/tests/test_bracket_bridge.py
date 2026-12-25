@@ -539,3 +539,36 @@ def test_forwards_and_questions_leave_no_descriptor_behind(bridge, watch, books)
         assert asks(bridge, "exit", **EXIT).status_code == 200
         assert asks(bridge, "look", **LOOK).status_code == 200
     seen.assert_clean()
+
+
+# ---- the review of 25 Dec ------------------------------------------------------------------------
+@pytest.mark.parametrize(("page", "analyze"), [("live", True), ("sandbox", False)])
+def test_s10_a_change_from_a_page_of_the_other_mode_is_refused_like_a_set(
+    bridge, watch, books, monkeypatch, page, analyze
+):
+    """A change read the books of whatever book its body named, in whatever mode the app was."""
+    monkeypatch.setattr(settings_db, "get_analyze_mode", lambda: analyze)
+    body = {**BODY, "book": page, "version": 3}
+    got = send(bridge, "PATCH", "/watches/7", body, as_owner(bridge))
+    assert got.status_code == 409 and error_of(got)["message"] == REFUSALS["old_copy"]
+    assert watch.calls == [] and books.looked == []
+
+
+def test_s10_a_live_change_is_refused_at_the_sandbox_stage(bridge, watch, books, monkeypatch):
+    monkeypatch.setenv(flag.ENV, "sandbox")
+    got = send(bridge, "PATCH", "/watches/7", {**BODY, "version": 3}, as_owner(bridge))
+    assert got.status_code == 422 and error_of(got)["message"] == REFUSALS["live_off"]
+    assert watch.calls == [] and books.looked == []
+
+
+@pytest.mark.parametrize(("sent", "read"), [
+    (["261027000001", "A-b_2"], ["261027000001", "A-b_2"]),
+    (None, []), ("261027000001", []), ([1], []), (["a b"], []), (["x" * 41], []),
+    (["1"] * (c.MAX_EXIT_ORDERS + 1), []),
+])  # fmt: skip
+def test_p7_a_look_names_the_exits_orders_and_nothing_that_is_not_an_order_id(
+    bridge, books, sent, read
+):
+    position = SIDED if sent is None else {**SIDED, "exit_orders": sent}
+    assert asks(bridge, "look", book="live", positions=[position]).status_code == 200
+    assert books.looked == [("live", [{**SIDED, "exit_orders": read}])]

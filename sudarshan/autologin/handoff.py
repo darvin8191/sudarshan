@@ -115,6 +115,55 @@ def seal(fernet: Fernet, op: str, *, now: float | None = None, **fields) -> byte
     return fernet.encrypt_at_time(data, int(now if now is not None else time.time()))
 
 
+def read_sealed(
+    fernet: Fernet,
+    blob: bytes,
+    *,
+    op: str,
+    now: float | None = None,
+    ttl: int = SEAL_TTL_S,
+    max_bytes: int = MAX_SEALED_BYTES,
+) -> dict:
+    """Verify and decrypt one sealed request for ``op`` without using it up.
+
+    SUDARSHAN v0.27.0 (family review, finding 2): for a route that must count the request against
+    its caller before anything is kept for it. Such a route follows this with ``use_nonce``; every
+    other caller uses ``open_sealed``, which is the two together.
+
+    Raises:
+        HandoffRejected: wrong key, tampered, expired (or from the future), wrong op, or a nonce
+            that is not one.
+    """
+    if not blob or len(blob) > max_bytes:
+        raise HandoffRejected("size")
+    try:
+        plain = fernet.decrypt_at_time(blob, ttl, int(now if now is not None else time.time()))
+        message = json.loads(plain.decode("utf-8"))
+    except (InvalidToken, ValueError, UnicodeError) as exc:
+        raise HandoffRejected("seal") from exc
+    if not isinstance(message, dict) or message.get("op") != op:
+        raise HandoffRejected("op")
+    nonce = message.get("nonce")
+    if not isinstance(nonce, str) or len(nonce) != 32:
+        raise HandoffRejected("nonce")
+    return message
+
+
+def use_nonce(seen: MutableMapping, message: dict) -> None:
+    """Record the nonce of a message ``read_sealed`` returned, so it cannot be used again.
+
+    Raises:
+        HandoffRejected: replayed.
+        NoncesFull: ``seen`` is a full NonceBook: answer busy, the request was not used.
+    """
+    nonce = message["nonce"]
+    lock = getattr(seen, "lock", None)
+    with lock if lock is not None else contextlib.nullcontext():
+        if nonce in seen:
+            raise HandoffRejected("replay")
+        seen[nonce] = True
+
+
 def open_sealed(
     fernet: Fernet,
     blob: bytes,
@@ -133,23 +182,8 @@ def open_sealed(
         HandoffRejected: wrong key, tampered, expired (or from the future), wrong op, or replayed.
         NoncesFull: ``seen`` is a full NonceBook: answer busy, the request was not used.
     """
-    if not blob or len(blob) > max_bytes:
-        raise HandoffRejected("size")
-    try:
-        plain = fernet.decrypt_at_time(blob, ttl, int(now if now is not None else time.time()))
-        message = json.loads(plain.decode("utf-8"))
-    except (InvalidToken, ValueError, UnicodeError) as exc:
-        raise HandoffRejected("seal") from exc
-    if not isinstance(message, dict) or message.get("op") != op:
-        raise HandoffRejected("op")
-    nonce = message.get("nonce")
-    if not isinstance(nonce, str) or len(nonce) != 32:
-        raise HandoffRejected("nonce")
-    lock = getattr(seen, "lock", None)
-    with lock if lock is not None else contextlib.nullcontext():
-        if nonce in seen:
-            raise HandoffRejected("replay")
-        seen[nonce] = True
+    message = read_sealed(fernet, blob, op=op, now=now, ttl=ttl, max_bytes=max_bytes)
+    use_nonce(seen, message)
     return message
 
 
