@@ -486,7 +486,7 @@ for (const size of [
       await expect(form.getByText('NRML · long 1,050')).toBeVisible()
       await expect(form.getByText('Now a profit of ₹14,700.00.')).toBeAttached()
       await form.getByLabel('Profit in ₹, this much or more').fill('12000')
-      await expect(form.getByText(/already: the alert goes at the next trade/)).toBeAttached()
+      await expect(form.getByText(/already: the alert goes at once, or at the next trade/)).toBeAttached()
       await measured(page, 'the form on one position', '[role="dialog"]')
       await page.screenshot({ path: info.outputPath(`position-${name}.png`) })
 

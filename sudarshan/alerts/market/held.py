@@ -23,7 +23,8 @@ sold in it that day. ``follow`` compares it with the next look at the books:
   the order stream, in the order they came, say whether it was ever flat. When they do not add up to
   what the books show, that is not known, and an alert never carries over to what may be a new
   position: it ends, and says so;
-- it is gone and no order closed it: converted to another product, or moved to holdings overnight.
+- it is gone and no order of today's closed it: converted to another product, or moved to holdings; or,
+  when the last look was on an earlier day, closed after that look: that day's orders are in no book now.
 """
 
 from __future__ import annotations
@@ -85,6 +86,9 @@ class End(NamedTuple):
     code: str
     at: int | None
     quantity: int
+    #: The last look that still showed it, when that was on an earlier day: what became of it after
+    #: that look is in no book any more. None: today's own orders were asked.
+    seen: int | None = None
 
 
 def _number(value) -> Decimal | None:
@@ -144,7 +148,9 @@ def follow(tie: Tie, look: Look, heard: Iterable[Fill] = ()) -> Tie | End | None
     if bought < 0 or sold < 0:
         return None
     if (sold if side > 0 else bought) < abs(tie.quantity):  # too little to have closed it
-        return look if look.quantity * side > 0 else End(GONE, None, look.quantity)
+        if look.quantity * side > 0:
+            return look
+        return End(GONE, None, look.quantity, tie.at if tie.session != look.session else None)
     heard = [fill for fill in heard if fill.at >= tie.at]
     flat = _flat_at(tie.quantity, heard)
     if look.quantity == 0:

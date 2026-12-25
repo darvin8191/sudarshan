@@ -33,6 +33,7 @@
     { "name": "carried overnight: yesterday's trades are not today's", "tie": [20261228, 65, 65, 0, 1000], "look": [20261229, 65, 0, 0, 90000], "heard": [], "want": "same" },
     { "name": "carried, then part closed today", "tie": [20261228, 130, 130, 0, 1000], "look": [20261229, 65, 0, 65, 90000], "heard": [[80000, -65]], "want": "same" },
     { "name": "carried, then closed today", "tie": [20261228, 65, 65, 0, 1000], "look": [20261229, 0, 0, 65, 90000], "heard": [[80000, -65]], "want": { "code": "position_closed", "at": 80000, "quantity": 0 } },
+    { "name": "carried, and flat today with no order of today's: what closed it is in no book now", "tie": [20261228, 65, 65, 0, 1000], "look": [20261229, 0, 0, 0, 90000], "heard": [], "want": { "code": "position_gone", "at": null, "quantity": 0, "seen": 1000 } },
     { "name": "gone, and no order closed it: converted, or in holdings", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 0, 65, 0, 2000], "heard": [], "want": { "code": "position_gone", "at": null, "quantity": 0 } },
     { "name": "part of it converted: the rest is the same position", "tie": [20261228, 130, 130, 0, 1000], "look": [20261228, 65, 130, 0, 2000], "heard": [], "want": "same" },
     { "name": "books older than what was known say nothing", "tie": [20261228, 65, 130, 65, 1000], "look": [20261228, 65, 65, 0, 2000], "heard": [], "want": "older" }

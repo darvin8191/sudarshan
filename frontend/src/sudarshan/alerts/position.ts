@@ -50,6 +50,10 @@ export function reached(own: Pick<PositionForm, 'side' | 'amount'>, pnl: number 
   return own.side === 'profit' ? pnl >= amount : pnl <= -amount
 }
 
+/** A delivery buy leaves the positions by itself, and its alert ends with that. */
+const TO_HOLDINGS =
+  ' A delivery buy moves to your holdings by the next trading day, and the alert ends then.'
+
 export const POSITION: KindPart<PositionForm> = {
   label: 'Profit or loss',
   start: { frequency: 'once', candle: 'day', cooldown: 0 },
@@ -69,7 +73,7 @@ export const POSITION: KindPart<PositionForm> = {
     return amountOf(amount) === null ? { field: 'amount', text: amountWords(side) } : null
   },
   shown: () => ['product', 'side', 'amount'],
-  note: () =>
-    'The figure is the one Positions shows for this position, with what was booked on it today, and it is checked on every trade. The alert ends when the position is closed; one opened later is not it.',
+  note: ({ product }) =>
+    `The figure is the one Positions shows for this position, with what was booked on it today, and it is checked on every trade. The alert ends when the position is closed; one opened later is not it.${product === 'CNC' ? TO_HOLDINGS : ''}`,
   looks: (params) => ((params as PositionParams).side === 'profit' ? 'at_or_above' : 'at_or_below'),
 }

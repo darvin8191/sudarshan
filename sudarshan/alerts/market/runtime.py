@@ -1341,9 +1341,25 @@ class MarketRuntime:
         return [(self._sessions[segment].start, self._sessions[segment].end) for segment in found]
 
     def _positions_changed(self, alert_ids: list[int]) -> None:
-        """The books were read, or say nothing for now: the engine judges on it from here, and the
-        cards of these alerts follow."""
+        """The books were read, or say nothing for now: the engine judges on it from here, on the last
+        trade first (after the owner's own fill in a quiet contract no other may come for minutes),
+        and the cards of these alerts follow."""
         self._rebuild()
+        now = self._now()
+        for alert_id in alert_ids:
+            alert = self._alerts.get(alert_id)
+            frame = self._last.get(alert.key) if alert is not None else None
+            if frame is None or self._down_since is not None:
+                continue
+            try:
+                if outcomes := self.book.again(alert_id, frame, now, self.market):
+                    self._handle(outcomes, now)
+            except (
+                Exception
+            ):  # as a frame's: it costs this one look, never the reading of the books
+                self._throttle.exception(
+                    "again", "a position could not be judged on its last trade"
+                )
         self._time_moved(alert_ids)
 
     def _save_look(self, alert_id: int, look) -> None:

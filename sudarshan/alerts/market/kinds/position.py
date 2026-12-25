@@ -14,8 +14,9 @@ way, or its contract expires; a position opened later in the same contract is no
 the books have been read again and show it; while the order stream is down (a fill would not be
 heard) or the books cannot be read; while the app is in the other mode; with no average price.
 
-A level check, so one that is already met when the alert is set fires on the next trade, and a gap
-past the level fires on the day's first. Once, or once a day.
+A level check, so a gap past the level fires on the day's first trade. The last trade is judged once
+more each time a read of the books settles (Book.again), so a level already met when the alert is set
+fires at once, and an own fill in a quiet contract waits for no other trade. Once, or once a day.
 """
 
 from __future__ import annotations
@@ -202,7 +203,7 @@ def ended(end: held.End, product: str, was: int) -> str:
     """Why the alert ended, on its card; ``was``: the units it was set on (sold: below 0)."""
     when = f" {_on(end.at)}" if end.at is not None else ""
     if end.code == held.CLOSED:
-        return f"Position closed{when}"
+        return f"Position closed{when}" if when else "Position closed; no order update came for it"
     if end.code == held.TURNED:
         return (f"Position closed and turned{when}: you now hold it {size(end.quantity)}. This "
                 f"alert was for the {LONG if was > 0 else SHORT} one")  # fmt: skip
@@ -211,19 +212,27 @@ def ended(end: held.End, product: str, was: int) -> str:
     if end.code == held.REOPENED:
         return ("This position may have been closed and opened again: enough was traded to close "
                 "it. Set the alert again for what you hold now")  # fmt: skip
+    if end.seen is not None:  # that day's orders are not there to ask any more
+        how = {"MIS": "squared off, or converted to another product",
+               "CNC": "sold, or moved to your holdings"}.get(product, "closed, or converted")  # fmt: skip
+        return f"Your positions no longer list it under {product}: after {hm(end.seen)} on " \
+               f"{day_month(end.seen)} it was {how}"  # fmt: skip
     return (f"Your positions no longer list it under {product}, and no order closed it: it was "
             "converted, or moved to your holdings")  # fmt: skip
 
 
 def ended_line(name: str, alert, end: held.End, was: int) -> str:
-    """The Telegram line when an alert ends while something is still held in its contract: the
-    owner may count on it. ('' when nothing is held: his own close needs no message.)"""
-    if end.code == held.CLOSED:
+    """The Telegram line when an alert ends: the owner may count on it while something is still held in
+    its contract, and a close no order update told of was told by nobody. '' for a close that was
+    heard: the order alerts tell it."""
+    if end.code == held.CLOSED and end.at is not None:
         return ""
     check_ = condition(alert)
-    why = ended(end, alert.cond.extra[1], was)
-    return (f"Alert ended: {name}: {check_[0].lower()}{check_[1:]}. {why}. It watches nothing now; "
-            "set it again if you still want it.")  # fmt: skip
+    line = f"Alert ended: {name}: {check_[0].lower()}{check_[1:]}. " \
+           f"{ended(end, alert.cond.extra[1], was)}."  # fmt: skip
+    if end.code == held.CLOSED:
+        return line
+    return f"{line} It watches nothing now; set it again if you still want it."
 
 
 NOTES = {
@@ -231,13 +240,13 @@ NOTES = {
     DOUBT: "Reading your position again after an order",
     BEHIND: "Waiting for your positions to show your last order",
     UNCLEAR: "Not checking: what you hold could not be worked out from the order book. It is read "
-    "again every minute",
+    "again every 15 seconds",
     FAILED: lambda since: (
         f"Not checking since {hm(since)}: your positions could not be read. They "
-        "are asked for again every minute"
+        "are asked for again every 15 seconds"
     ),
     MISSING: "Not checking: your positions do not list this one now. They are read again every "
-    "half minute",
+    "15 seconds",
     APP_ANALYZE: "Not checking: the app is in Analyze mode, so your Live positions cannot be read",
     APP_LIVE: "Not checking: this alert is on a sandbox position and the app is in Live mode",
     ORDERS_DOWN: "Not checking: order updates are reconnecting, so a change of your position would "

@@ -135,7 +135,9 @@ export function PositionKind({
       </Field>
       {pnl !== null &&
         (reached(own, pnl) ? (
-          <WarningLine text={`${nowWords(pnl)} already: the alert goes at the next trade.`} />
+          <WarningLine
+            text={`${nowWords(pnl)} already: the alert goes at once, or at the next trade.`}
+          />
         ) : (
           <p className="-mt-2 text-sm font-medium text-[color:var(--text-secondary)]">
             {nowWords(pnl)}.

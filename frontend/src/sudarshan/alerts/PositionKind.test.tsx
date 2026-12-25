@@ -195,7 +195,9 @@ describe('the form, opened from the position’s sheet', () => {
     const amount = within(sheet).getByLabelText('Loss in ₹, this much or more')
     fireEvent.change(amount, { target: { value: '2000' } })
     expect(
-      within(sheet).getByText('Now a loss of ₹2,500.00 already: the alert goes at the next trade.')
+      within(sheet).getByText(
+        'Now a loss of ₹2,500.00 already: the alert goes at once, or at the next trade.'
+      )
     ).toBeInTheDocument()
     fireEvent.change(amount, { target: { value: '-2000' } })
     expect(within(sheet).getByRole('alert')).toHaveTextContent(
@@ -204,6 +206,15 @@ describe('the form, opened from the position’s sheet', () => {
     expect(amount).toHaveAttribute('aria-invalid', 'true')
     fireEvent.click(button(sheet, 'Save'))
     expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('says of a delivery buy alone that it ends when the shares move to the holdings', () => {
+    const said = (product: string) =>
+      POSITION.note?.({ side: 'profit', amount: '', product }, 'day') ?? ''
+    expect(said('CNC')).toMatch(
+      /A delivery buy moves to your holdings by the next trading day, and the alert ends then\.$/
+    )
+    for (const product of ['MIS', 'NRML']) expect(said(product)).not.toMatch(/holdings/)
   })
 
   it('offers once and once a day, with no candle and no wait', async () => {

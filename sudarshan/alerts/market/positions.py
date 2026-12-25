@@ -6,7 +6,12 @@ least one such alert is Active and the order stream is up, the books are read
 
 - at the start, on a new day, and each time the order stream comes back;
 - after every fill heard, a burst of them as one (SETTLE_MS), and again until the books show it;
-- every minute of the session (RESYNC_MS): one call, the positions alone, while nothing was traded.
+- every 15 seconds of the session (RESYNC_MS): one call, the positions alone, while nothing was traded.
+
+"Up" is only this service's own link to OpenAlgo: OpenAlgo's stream from Upstox can be reconnecting behind
+it, and a fill made then is heard by nobody. So that call compares all that a fill moves in a row (TAKEN),
+not the quantity alone: a close and a reopening of the same size show in what was bought and sold today,
+in the average price and in the figure booked. Any difference reads the orders too.
 
 The positions are read first, then the order book, then the trade book, as leftover.py reads them, and
 what is held is worked out by the same rule (``leftover.judge``, ``sudarshan/books/fills.py``). A read
@@ -64,12 +69,17 @@ log = logging.getLogger("sudarshan.alerts.market")
 
 #: A read waits this long after a fill, and never longer than MOST_WAIT_MS after a burst's first.
 SETTLE_MS, MOST_WAIT_MS = 1_000, 2_500
-#: The slow re-sync, from this long before the open of the alerts' own sessions until their end.
-RESYNC_MS, BEFORE_OPEN_MS = 60_000, 10 * 60_000
-#: After a read that failed or settled nothing: the wait before the next one.
-RETRY_MS = (1_500, 2_000, 3_000, 5_000, 10_000, 20_000, 30_000)
-#: A settled row is judged on this long while the reads after it fail and no fill is heard.
-KEEP_MS = 180_000
+#: The re-sync, from this long before the open of the alerts' own sessions until their end.
+RESYNC_MS, BEFORE_OPEN_MS = 15_000, 10 * 60_000
+#: After a read that failed or settled nothing: the wait before the next one. Outside those hours
+#: nothing is judged, so once these are used up the next read is the one before the open.
+RETRY_MS = (1_500, 2_000, 3_000, 5_000, 10_000, RESYNC_MS)
+#: What only a fill moves in a row, by Upstox's and the sandbox's names; the price moves none of it.
+TAKEN = ("quantity", "average_price", "day_buy_quantity", "day_sell_quantity", "realised",
+         "today_realized_pnl")  # fmt: skip
+#: A settled row is judged on this long while the reads after it fail and no fill is heard: what
+#: keeps the books from being read may keep a fill from being heard too.
+KEEP_MS = 60_000
 #: Positions that stop listing one no order closed: taken as gone once that has lasted this long
 #: inside the session (Upstox can answer with success and no row for a moment).
 MISSING_MS = 120_000
@@ -189,6 +199,12 @@ def _key_of(row: Mapping) -> str:
     return instrument_key(row.get("exchange"), row.get("symbol"))
 
 
+def taken(books: Books, key: str) -> dict[str, tuple]:
+    """What each row of one contract has taken in, by product (TAKEN)."""
+    return {product_of(raw): tuple(raw.get(name) for name in TAKEN)
+            for raw in books.positions if isinstance(raw, dict) and _key_of(raw) == key}  # fmt: skip
+
+
 @dataclass
 class _Contract:
     """What is known of one contract in one book, for the alerts on it."""
@@ -199,6 +215,8 @@ class _Contract:
     why: str | Waiting | None = position.UNREAD
     not_yet: dict[str, str] = field(default_factory=dict)
     settled_at: int = 0
+    #: What the rows had taken in at the last full read (``taken``).
+    taken: dict[str, tuple] = field(default_factory=dict)
     #: The next look must read the orders too: something was traded, or nothing was settled yet.
     full: bool = True
     #: Moves with every fill heard: a read that a fill overtook settles nothing.
@@ -352,9 +370,10 @@ class PositionWatch:
         self._streamed(now)
         if not self._alerts or self._stream != UP:
             return
-        due = self._next is not None and now >= self._next
-        if not due and now - self._looked_at >= RESYNC_MS and self._in_hours(now):
-            due = True
+        if self._next is not None:  # asked for: a read that fails keeps to its own waits
+            due = now >= self._next
+        else:
+            due = now - self._looked_at >= RESYNC_MS and self._in_hours(now)
         if due:
             self._next = self._first = None
             await self._look()
@@ -437,22 +456,21 @@ class PositionWatch:
         self._publish()
 
     def _retry(self, now: int) -> None:
-        """Asked again soon, then less often: at least as often as the re-sync, and beyond it."""
+        """Asked again soon, then as often as the re-sync; outside its hours only a few times."""
+        if self._fails >= len(RETRY_MS) and not self._in_hours(now):
+            return
         self._ask(now + RETRY_MS[min(self._fails, len(RETRY_MS) - 1)])
         self._fails += 1
 
     def _lighter(self, contract: _Contract, books: Books, now: int) -> bool:
-        """The positions alone, with nothing heard since the last settled look: the same quantity in
-        every row takes the row's new figures; anything else asks for the orders too (True)."""
-        if contract.full:
+        """The positions alone, with nothing heard since the last settled look: rows that took nothing
+        in give their new figures; any other difference asks for the orders too (True)."""
+        if contract.full or taken(books, contract.key) != contract.taken:
+            contract.full = True
             return True
         rows = {product_of(raw): row for raw in books.positions if isinstance(raw, dict)
                 and _key_of(raw) == contract.key and (row := row_of(raw, now)) is not None}  # fmt: skip
-        held = {product: row.quantity for product, row in contract.rows.items()}
-        if {product: row.quantity for product, row in rows.items() if product in held} != held:
-            contract.full = True
-            return True
-        contract.rows = {product: rows[product] for product in held}
+        contract.rows = {product: rows[product] for product in contract.rows}
         contract.why, contract.settled_at = None, now
         return False
 
@@ -473,8 +491,11 @@ class PositionWatch:
                 contract.missing.pop(product, None)
             elif self._in_session(alert, now):
                 if now - contract.missing.setdefault(product, now) >= MISSING_MS:
-                    self._end(alert, End(GONE, None, 0))
+                    tie = ties[product]
+                    earlier = tie is not None and tie.session != self._day
+                    self._end(alert, End(GONE, None, 0, tie.at if earlier else None))
         contract.not_yet, contract.rows = found.not_yet, found.rows
+        contract.taken = taken(books, contract.key)
         contract.why = None
         contract.settled_at = now
         contract.full = bool(found.not_yet)

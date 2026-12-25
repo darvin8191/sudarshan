@@ -829,12 +829,18 @@ tests run the same cases through the page's code). What was booked on the row to
 the page. **On which value, of which time.** The last trade of the contract, at its own time, through the
 same gate as a price alert (a stock's closing auction price too); the row is that of the last read of
 the books that settled, which the alert's sheet names: "Read at 10:42: long 65, a profit of ₹3,120.00 at
-₹98.40". A level already reached when the alert is set goes at the next trade; the form says so first.
+₹98.40". When a read of the books settles, the last trade of today's session is judged once more on what
+it says: after an own fill in a quiet contract no other trade may come for minutes. So a level already
+reached when the alert is set is told at once, and the form says so first.
 
 **When the books are read.** Through OpenAlgo's own API on 127.0.0.1, only while such an alert is
 Active and the order stream is up: at the start, on a new day, when the stream comes back, a second
-after a fill (a burst as one) and again until the books show it, and once a minute from ten minutes
-before the open to the close, the positions alone. A price is never read.
+after a fill (a burst as one) and again until the books show it, and every 15 seconds from ten minutes
+before the open to the close, the positions alone. A price is never read. The 15 seconds are for a fill
+that nobody hears: OpenAlgo's own stream from Upstox can be reconnecting while the service's link to
+OpenAlgo is up. So two reads are compared by all that a fill moves (the quantity, the average price, what
+was bought and sold today, the figure booked), and any difference reads the orders and the trades too.
+Until then, at most 15 seconds, the alert is judged on what was held before that fill.
 
 **When it is not judged, and what the card says then:**
 
@@ -844,7 +850,7 @@ before the open to the close, the positions alone. A price is never read.
 | "Reading your position again after an order" | from a fill of the contract until the books are read again |
 | "Waiting for your positions to show your last order" | the books were read and one of them lags the fill |
 | "Not checking: what you hold could not be worked out from the order book ..." | a fill quantity Upstox left out, or rows that do not add up |
-| "Not checking since 10:32: your positions could not be read ..." | two reads failed; a row with nothing traded since is used for 3 minutes first |
+| "Not checking since 10:32: your positions could not be read ..." | two reads failed; a row with nothing traded since is used for 1 minute first |
 | "Not checking: your positions do not list this one now ..." | the row is missing and no order closed it; for 2 minutes of the session, then the alert ends |
 | "Not checking: the app is in Analyze mode, so your Live positions cannot be read" | the alert is on a Live position |
 | "Not checking: this alert is on a sandbox position and the app is in Live mode" | the other way round; it is seen within a minute of the switch |
@@ -857,10 +863,12 @@ why, when the position is closed (by any way: Exit, the Upstox app, a square-off
 the other side, when it was closed and opened again (also between two reads, or while the service was
 down), when it is no longer listed and no order closed it (converted to another product, or moved to
 holdings), and at the contract's expiry. When enough was traded to have closed it and nobody heard in
-which order, it stops too: an alert never carries over to what may be a new position. Telegram says so
-only when something is still held ("Alert ended: ... It watches nothing now; set it again if you still
-want it."): a close of the owner's own is told by the order alerts. Resume and Restart set it on what
-is held then, or refuse in words.
+which order, it stops too: an alert never carries over to what may be a new position. One last seen on
+an earlier day says only what can be known: "after 15:05 on 28 Dec it was squared off, or converted to
+another product". Telegram says so when something is still held ("Alert ended: ... It watches nothing now;
+set it again if you still want it."), and once for a close no order update told of ("... Position closed;
+no order update came for it."); a close that was heard is told by the order alerts. Resume and Restart
+set it on what is held then, or refuse in words.
 
 What it last knew of its position (the quantity, and what was bought and sold in it that day) is in
 market.db (`alert_position`, step 4). A list alert cannot be one of these, and the evening replay

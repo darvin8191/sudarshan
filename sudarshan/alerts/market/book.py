@@ -484,6 +484,30 @@ class Book:
         check = BAD_VALUE if bad else next((c for c in (trade, quote) if c), NOTHING_NEW)
         return TickResult(check, tuple(outcomes))
 
+    def again(self, alert_id: int, frame: Mapping, now: int, market: Market) -> list[Outcome]:
+        """The last trade of its key judged once more, for one alert whose own figures changed since (a
+        position whose books were read again): no trade may follow for minutes. Only a trade the gate
+        let through, of today's session, and only inside the session on a healthy feed."""
+        alert, made, outcomes = self._active.get(alert_id), _ms(frame.get("ltt")), []
+        if alert is None or alert.cond.source != "ltp" or not says_why(alert):
+            return outcomes
+        ltp, session = frame.get("ltp"), market.sessions.get(alert.segment)
+        if self._trades.get(alert.key) != (made, ltp, frame.get("ltq")) or session is None:
+            return outcomes
+        cls = alert.segment + AUCTION if alert.key in market.auction else alert.segment
+        if made < session.start or gate(market, cls, now, now, now, trade=False) != OK:
+            return outcomes
+        state, value = self._states[alert.id], paise(ltp)
+        got = conditions.edges(alert, state, frame, value, made, market, self.past)
+        if got.__class__ is not conditions.Edges:
+            return outcomes
+        k, start, end = candle(session, alert.candle_min or 0, made)
+        obs = Obs(got.value, made, market.today, got.up, got.down, k, start, end, None, got.before,
+                  got.figure)  # fmt: skip
+        out = step(alert, state, obs, now, market.previous, _session_pauses(market, cls))
+        self._apply(alert, _context(alert, state, out, got), outcomes)
+        return outcomes
+
     def on_clock(self, now: int, market: Market) -> list[Outcome]:
         """Candles due at their close, ends and expiries (a Paused alert's too); call it about
         once a second."""

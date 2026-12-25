@@ -21,6 +21,7 @@ from sudarshan.alerts.market.positions import (
     MISSING_MS,
     OFF,
     RESYNC_MS,
+    RETRY_MS,
     SETTLE_MS,
     UP,
     Books,
@@ -62,18 +63,27 @@ class Account:
         out = []
         for product in {*self.carried, *(o["product"] for o in shown)}:
             quantity, cost = self.carried.get(product, (0, 0.0))
+            average, booked = (cost / quantity if quantity else 0.0), 0.0
             bought = sold = 0
             for order in (o for o in shown if o["product"] == product):
-                sign = 1 if order["action"] == "BUY" else -1
-                quantity += sign * order["quantity"]
-                cost += sign * order["quantity"] * order["average_price"]
-                bought, sold = (bought + order["quantity"], sold) if sign > 0 else (
-                    bought, sold + order["quantity"])  # fmt: skip
+                sign, units, price = 1 if order["action"] == "BUY" else -1, order["quantity"], order[
+                    "average_price"]  # fmt: skip
+                closes = min(units, abs(quantity)) if quantity * sign < 0 else 0
+                booked += closes * (average - price) * sign
+                after = quantity + sign * units
+                if closes < units:  # opened, or added to
+                    held_on = 0 if closes else abs(quantity)
+                    average = (average * held_on + price * (units - closes)) / abs(after)
+                quantity, cost = after, cost + sign * units * price
+                bought, sold = (bought + units, sold) if sign > 0 else (bought, sold + units)
             row = {"symbol": SYMBOL, "exchange": "NFO", "product": product, "quantity": quantity,
-                   "average_price": 100.0, "ltp": self.price,
+                   "average_price": average if quantity else 0.0, "ltp": self.price,
                    "pnl": round(quantity * self.price - cost, 2)}  # fmt: skip
             if self.book == LIVE:
-                row |= {"day_buy_quantity": bought, "day_sell_quantity": sold}
+                row |= {"day_buy_quantity": bought, "day_sell_quantity": sold,
+                        "realised": round(booked, 2)}  # fmt: skip
+            else:
+                row |= {"today_realized_pnl": round(booked, 2)}
             out.append(row)
         return [] if self.dropped else out
 
@@ -169,12 +179,13 @@ def test_the_first_read_gives_the_row_and_the_alert_its_position():
     world.watch.put(alert)
     assert world.held(alert) == position.ORDERS_DOWN  # the stream has not been asked yet
     world.after()
-    assert world.held(alert) == Row(65, *map(held._number, (100, 0, 98.4)), at=world.now)
+    assert world.held(alert) == Row(65, *map(held._number, (98.4, 0, 98.4)), at=world.now)
     assert world.saved == [(1, Look(20261228, 65, 65, 0, world.now))]
     assert world.changed[-1] == [1]
 
 
-def test_the_resync_is_one_read_of_the_positions_a_minute_in_the_session_alone():
+def test_the_resync_is_one_read_of_the_positions_every_15_seconds_in_the_session_alone():
+    assert RESYNC_MS == 15_000
     world, alert = opened()
     world.live.price = 104.0  # the book prices itself anew; the quantity stands
     world.after(3 * RESYNC_MS)
@@ -185,6 +196,65 @@ def test_the_resync_is_one_read_of_the_positions_a_minute_in_the_session_alone()
     world.calls.clear()
     world.after(3 * RESYNC_MS)
     assert world.calls == []
+
+
+@pytest.mark.parametrize(
+    "book,out,back",
+    [(LIVE, 120, 121), (LIVE, 100, 100), (SANDBOX, 120, 121), (SANDBOX, 120, 100)],
+)
+def test_closed_and_opened_again_with_no_event_is_another_position(book, out, back):
+    """OpenAlgo's own stream from Upstox was reconnecting: this service's link to it was up all along.
+    Opened at 100, so the second case leaves only the day's quantities to tell it by."""
+    world, alert = opened(book=book)
+    account = world.live if book == LIVE else world.sandbox
+    account.fill("SELL", 65, out, heard=False)
+    account.fill("BUY", 65, back, heard=False)
+    world.after(RESYNC_MS)
+    end = held.End(held.REOPENED, None, 65)
+    assert world.ended == [(alert, end, 65)] and world.calls == ["light", "full"]
+    assert position.ended_line("NIFTY 29 DEC 26000 CE", alert, end, 65).startswith("Alert ended: ")
+
+
+def test_a_close_with_no_event_ends_it_and_is_told():
+    world, alert = opened()
+    world.live.fill("SELL", 65, 99, heard=False)
+    world.after(RESYNC_MS - 100)
+    assert world.held(alert).quantity == 65  # the longest that what is no longer held is judged
+    world.after(100)
+    end = held.End(held.CLOSED, None, 0)
+    assert world.ended == [(alert, end, 65)]
+    assert position.ended_line("NIFTY 29 DEC 26000 CE", alert, end, 65) == (
+        "Alert ended: NIFTY 29 DEC 26000 CE: position at a loss of ₹2,000.00 or more (NRML). Position "
+        "closed; no order update came for it."
+    )
+
+
+@pytest.mark.parametrize("side,units,left", [("SELL", 65, 65), ("BUY", 65, 195)])
+def test_a_part_close_or_an_add_with_no_event_is_in_the_figure_within_15_seconds(side, units, left):
+    world, alert = opened(130)
+    world.live.fill(side, units, 110, heard=False)
+    world.after(RESYNC_MS)
+    assert world.held(alert).quantity == left and world.ended == []
+
+
+def test_a_read_that_fails_keeps_to_its_own_waits():
+    world, alert = opened()
+    world.down = True
+    world.after(10 * 60_000)
+    assert 40 <= len(world.calls) <= 45  # it was asked again on every pass once the row was old
+
+
+def test_in_the_evening_what_cannot_be_settled_is_left_until_the_morning():
+    world, alert = carried()  # nothing traded today, and nothing listed
+    world.now = ms("20:00")
+    world.watch._ask(world.now)
+    world.calls.clear()
+    world.after(60 * 60_000)
+    assert 1 <= len(world.calls) <= len(RETRY_MS) + 1
+    world.calls.clear()
+    world.now = ms("9:05", 29)
+    world.after(100)
+    assert world.calls == ["full"]
 
 
 def test_a_part_close_is_not_judged_until_the_books_show_it():
@@ -317,8 +387,9 @@ def test_a_row_missing_for_a_moment_ends_nothing():
 
 def test_a_row_that_stays_missing_ends_it():
     world, alert = carried()  # nothing traded today, and nothing listed
-    world.after(MISSING_MS + 31_000)
-    assert world.ended == [(alert, held.End(held.GONE, None, 0), 65)]
+    seen = world.watch.ties[1].at
+    world.after(MISSING_MS + RESYNC_MS)
+    assert world.ended == [(alert, held.End(held.GONE, None, 0, seen), 65)]
 
 
 # ---- the app's mode ------------------------------------------------------------------------------
@@ -328,7 +399,7 @@ def test_a_row_that_stays_missing_ends_it():
     "book,other,why",
     [(LIVE, SANDBOX, position.APP_ANALYZE), (SANDBOX, LIVE, position.APP_LIVE)],
 )
-def test_the_app_in_the_other_mode_is_said_and_costs_one_read_a_minute(book, other, why):
+def test_the_app_in_the_other_mode_is_said_and_costs_one_read_every_15_seconds(book, other, why):
     world, alert = opened(book=book)
     world.app = other
     # the other book holds the same contract: it is never taken for this one
@@ -411,8 +482,12 @@ def test_a_position_squared_off_last_evening_ends_the_next_morning():
     world.now, world.stream = ms("9:14", 29), UP
     world.after(60_000)
     assert world.held(alert) == position.MISSING and world.ended == []
-    world.after(MISSING_MS + 31_000)
-    assert [end.code for _, end, _ in world.ended] == [held.GONE]
+    world.after(MISSING_MS + RESYNC_MS)
+    (_, end, was), = world.ended  # fmt: skip
+    assert position.ended(end, "MIS", was) == (
+        "Your positions no longer list it under MIS: after 10:00 on 28 Dec it was squared off, or "
+        "converted to another product"
+    )
 
 
 def test_while_the_order_stream_is_down_nothing_is_judged():
@@ -442,10 +517,10 @@ def test_books_that_cannot_be_read_are_said_once_the_row_is_old():
     assert world.held(alert).quantity == 65  # nothing traded: the row stands for a while
     world.after(KEEP_MS)
     since = world.held(alert)
-    assert since == Waiting(position.FAILED, ms("10:01"))
-    assert position.NOTES[position.FAILED](since.detail).startswith("Not checking since 10:01: ")
+    assert since == Waiting(position.FAILED, ms("10:00:15"))
+    assert position.NOTES[position.FAILED](since.detail).startswith("Not checking since 10:00: ")
     world.down = False
-    world.after(31_000)
+    world.after(RESYNC_MS)
     assert world.held(alert).quantity == 65 and world.watch._fails == 0
 
 

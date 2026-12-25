@@ -44,7 +44,7 @@ def test_whether_it_is_still_the_same_position(case):
     elif want == "older":
         assert got is None
     else:
-        assert got == End(want["code"], want["at"], want["quantity"])
+        assert got == End(want["code"], want["at"], want["quantity"], want.get("seen"))
 
 
 @pytest.mark.parametrize("quantity", [None, "", "x", 65.5, float("nan"), True])
@@ -329,33 +329,51 @@ def test_the_cards_words():
 AT = int(datetime(2026, 12, 28, 10, 42, tzinfo=IST).timestamp() * 1000)
 
 
+NOTHING = " It watches nothing now; set it again if you still want it."
+
+
 @pytest.mark.parametrize(
-    "end,was,card,told",
+    "end,product,card,then",
     [
-        (End(held.CLOSED, AT, 0), 65, "Position closed at 10:42 on 28 Dec", False),
-        (End(held.CLOSED, None, 0), 65, "Position closed", False),
-        (End(held.TURNED, AT, -65), 65,
+        # a close that was heard is told by the order alerts; one that nobody heard, by nobody else
+        (End(held.CLOSED, AT, 0), "NRML", "Position closed at 10:42 on 28 Dec", None),
+        (End(held.CLOSED, None, 0), "NRML", "Position closed; no order update came for it", ""),
+        (End(held.TURNED, AT, -65), "NRML",
          "Position closed and turned at 10:42 on 28 Dec: you now hold it short 65. This alert was "
-         "for the long one", True),
-        (End(held.REOPENED, AT, 65), 65,
+         "for the long one", NOTHING),
+        (End(held.REOPENED, AT, 65), "NRML",
          "Position closed at 10:42 on 28 Dec, then opened again. This alert was for the first one",
-         True),
-        (End(held.REOPENED, None, 65), 65,
+         NOTHING),
+        (End(held.REOPENED, None, 65), "NRML",
          "This position may have been closed and opened again: enough was traded to close it. Set "
-         "the alert again for what you hold now", True),
-        (End(held.GONE, None, 0), 65,
+         "the alert again for what you hold now", NOTHING),
+        (End(held.GONE, None, 0), "NRML",
          "Your positions no longer list it under NRML, and no order closed it: it was converted, "
-         "or moved to your holdings", True),
+         "or moved to your holdings", NOTHING),
+        # last seen on an earlier day: that day's orders cannot be asked any more, so "no order
+        # closed it" would be a guess (an MIS position squared off while the app was in Analyze)
+        (End(held.GONE, None, 0, AT), "MIS",
+         "Your positions no longer list it under MIS: after 10:42 on 28 Dec it was squared off, or "
+         "converted to another product", NOTHING),
+        (End(held.GONE, None, 0, AT), "CNC",
+         "Your positions no longer list it under CNC: after 10:42 on 28 Dec it was sold, or moved to "
+         "your holdings", NOTHING),
+        (End(held.GONE, None, 0, AT), "NRML",
+         "Your positions no longer list it under NRML: after 10:42 on 28 Dec it was closed, or "
+         "converted", NOTHING),
     ],
 )  # fmt: skip
-def test_why_it_ended(end, was, card, told):
+def test_why_it_ended(end, product, card, then):
     alert = Desk().alert
-    reason = words.engine.Reason(end.code, (end, "NRML", was))
+    book, _, *edges = alert.cond.extra
+    cond = dataclasses.replace(alert.cond, extra=(book, product, *edges))
+    alert = dataclasses.replace(alert, cond=cond, params=alert.params | {"product": product})
+    reason = words.engine.Reason(end.code, (end, product, 65))
     assert words.status_reason(reason) == card
-    line = position.ended_line("NIFTY 29 DEC 26000 CE", alert, end, was)
-    assert line == ("Alert ended: NIFTY 29 DEC 26000 CE: position at a profit of ₹5,000.00 or more "
-                    f"(NRML). {card}. It watches nothing now; set it again if you still want it."
-                    if told else "")  # fmt: skip
+    line = position.ended_line("NIFTY 29 DEC 26000 CE", alert, end, 65)
+    said = ("Alert ended: NIFTY 29 DEC 26000 CE: position at a profit of ₹5,000.00 or more "
+            f"({product}). {card}.")  # fmt: skip
+    assert line == ("" if then is None else said + then)
 
 
 def test_a_row_is_told_apart_from_a_reason():

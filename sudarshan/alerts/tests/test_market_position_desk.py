@@ -12,6 +12,7 @@ from alerts_fakes import API_KEY, OWNER, FakeOpenAlgo, book_row, ist, trade_row,
 from market_fakes import FakeFeed
 from test_market_desk import closed, heard, opened, refused, run
 from test_market_runtime import Clock, record
+from test_market_runtime import heard as goes_by
 
 from sudarshan.alerts.market import positions
 from sudarshan.alerts.market.config import MarketSettings
@@ -104,6 +105,60 @@ def test_from_the_books_to_telegram_and_its_history(alerts, quick, soon):
             state = await office.call("state", {})
             assert card(state)["status_reason"] == "Fired once at 10:00 on 28 Dec"
             assert rt.positions.table == {}  # nothing is read for a stopped alert
+            await closed(rt, task)
+
+    run(scenario)
+
+
+def test_the_owners_own_fill_is_judged_though_no_trade_follows(alerts, quick, soon):
+    """He adds in a quiet contract: his is the last trade, and it comes before the books show it."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 12, 28, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            holds(notify, 65, 0, 100, ("BUY", 65))
+            office, rt, task, stream = await on(alerts(notify), feed, clock)
+            loss = DRAFT | {"params": DRAFT["params"] | {"side": "loss", "amount": "2000"}}
+            await office.call("create", {"alert": loss})
+            await heard(rt, feed, KEY)
+            await feed.tick(KEY, 100.0)
+            await wait_until(lambda: rt.book.unread(rt.alert(1), rt.market) is None)
+            await wait_until(lambda: rt.stats["judged"])
+            holds(notify, 130, -2275, 65, ("BUY", 65), ("BUY", 65))
+            stream.on_order(filled(2, "BUY", 65))
+            await feed.tick(KEY, 65.0)
+            await wait_until(lambda: notify.messages)
+            assert notify.messages[0].splitlines()[1] == (
+                "Alert: NIFTY 29 DEC 26000 CE position reached your loss level: a loss of ₹2,275.00, "
+                "your level is ₹2,000.00 · long 130 (NRML), last price ₹65.00 (NFO)"
+            )
+            assert rt.stats["judged"] == 2 and rt.alert(1).status == "stopped"
+            await closed(rt, task)
+
+    run(scenario)
+
+
+def test_a_position_closed_with_no_order_update_is_told_once(alerts, quick, soon):
+    """OpenAlgo's own stream from Upstox was reconnecting: two alerts on it end in one message."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 12, 28, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            holds(notify, 65, 0, 100, ("BUY", 65))
+            office, rt, task, stream = await on(alerts(notify), feed, clock)
+            for side in ("loss", "profit"):
+                params = DRAFT["params"] | {"side": side, "amount": "2000"}
+                await office.call("create", {"alert": DRAFT | {"params": params}})
+            await heard(rt, feed, KEY)
+            await wait_until(lambda: rt.book.unread(rt.alert(2), rt.market) is None)
+            holds(notify, 0, -65, 99, ("BUY", 65), ("SELL", 65))
+            await goes_by(rt, feed, clock, 15, 5)
+            await wait_until(lambda: rt.alert(2).status == "stopped")
+            await feed.tick(KEY, 69.0)  # past the loss level, had it still been held
+            await goes_by(rt, feed, clock, 60, 5)
+            assert len(notify.messages) == 1
+            assert notify.messages[0].count("Position closed; no order update came for it.") == 2
+            assert rt.alert(1).status == "stopped" and rt.stats["fires"] == 0
             await closed(rt, task)
 
     run(scenario)
