@@ -38,6 +38,7 @@ def test_every_number_in_the_table_is_the_codes_own():
     from sudarshan.ops import events
     from sudarshan.ops.backup import Settings as BackupSettings
     from sudarshan.ops.watch import checks, diary
+    from sudarshan.push.owner import store as push
     from sudarshan.screener import store as screener
     from sudarshan.signals import store as signals
     from sudarshan.vault import store as vault
@@ -77,6 +78,8 @@ def test_every_number_in_the_table_is_the_codes_own():
     assert signals.DOC_KEEP_MS == 30 * day_ms and signals.COUNTER_KEEP_DAYS == 40
     kept = _row(table, "signals.db")
     assert "as received 30 days" in kept and "counters 40 days" in kept
+    assert push.KEEP_MESSAGES_MS == 7 * day_ms
+    assert "the marks of messages 7 days" in _row(table, "push.db")
     assert events.KEEP_LINES == 200 and "newest 200 lines" in _row(table, "notice files")
     assert diary.KEEP_YEARS == 8 and "| 8 years |" in _row(table, "server diary")
     assert checks.HISTORIFY_WARN_GB == 3.0 and "from 3 GB" in _row(table, "historify")

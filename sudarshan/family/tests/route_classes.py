@@ -143,6 +143,7 @@ public_shell  /optionchain                           react.react_optionchain
 public_shell  /options                              react.react_options
 public_shell  /options/<exchange>/<underlying>      react.react_options_chain
 public_shell  /orderbook                             react.react_orderbook
+public_shell  /phone-notifications                   react.react_phone_notifications
 public_shell  /platforms                             react.react_platforms
 public_shell  /playground                            react.react_playground
 public_shell  /playground/                           playground.index  # the old address: redirects to the shell's /playground
@@ -234,6 +235,7 @@ public_static /mcp/.well-known/oauth-protected-resource                   mcp_ht
 public_static /mcp/healthz                                                mcp_http_bp.healthz                                     # remote MCP: liveness for a monitor; no data
 public_static /oauth/jwks.json                                            mcp_oauth_bp.jwks_endpoint                              # remote MCP: the public key its tokens are checked with
 public_static /offline.html                                               react.serve_offline_page                                # the family view's offline page, a fixed document from the build; 404 until a build has it (P6 B2)
+public_static /owner-sw.js                                                react.serve_owner_notifications_worker                  # the worker behind the owner's phone notifications, a fixed script from the build, scope held to an address no page has; 404 until a build has it (M10.6, D13)
 public_static /sounds/<path:filename>                                     react.serve_sounds                                      # alert sounds shipped with the app
 public_static /static/<path:filename>                                     static                                                  # Flask's own static folder; the repository has none, so every file is 404
 public_static /sw.js                                                      react.serve_service_worker                              # the family view's service worker script from the build, scope held to /family/; 404 until a build has it (P6 B2)
@@ -1052,6 +1054,11 @@ protected     /sudarshan/portfolio/api/upstox/history                           
 protected     /sudarshan/portfolio/api/upstox/performance                               sudarshan_portfolio.upstox_performance
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_delete
 protected     /sudarshan/portfolio/api/views/<int:id>                                   sudarshan_portfolio.view_update
+protected     /sudarshan/push/api/devices                                               sudarshan_push.device_put
+protected     /sudarshan/push/api/devices/remove                                        sudarshan_push.device_remove
+protected     /sudarshan/push/api/settings                                              sudarshan_push.settings_set
+protected     /sudarshan/push/api/state                                                 sudarshan_push.state
+protected     /sudarshan/push/api/test                                                  sudarshan_push.test
 protected     /sudarshan/risk/audit                                                     sudarshan_risk_bp.audit
 protected     /sudarshan/risk/killswitch                                                sudarshan_risk_bp.turn_on
 protected     /sudarshan/risk/preview                                                   sudarshan_risk_bp.preview
