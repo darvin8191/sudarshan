@@ -5,6 +5,7 @@ import { useSessionStore } from '@/stores/sessionStore'
 import { useThemeStore } from '@/stores/themeStore'
 import { noteOrderFeatures } from '@/sudarshan/books/orderFeatures' // SUDARSHAN M11.7, M6.9
 import { noteProtectStage } from '@/sudarshan/books/protect/stage'
+import { keepPageForLogin } from '@/sudarshan/openAfterLogin' // SUDARSHAN D25
 import { inFamilyScope } from '@/sudarshan/pwa/register' // SUDARSHAN P6 D2
 
 /**
@@ -131,7 +132,10 @@ export function AuthSync({ children }: AuthSyncProps) {
   // react-doctor-disable-next-line react-doctor/no-fetch-in-effect -- runs once when the app mounts (no dependencies, so no stale reply can land) and syncs the session into the stores rather than caching server data
   useEffect(() => {
     if (onFamily) return // SUDARSHAN P6 D2
-    void syncSession().finally(() => setIsChecking(false))
+    void syncSession().finally(() => {
+      keepPageForLogin() // SUDARSHAN D25: a link opened signed out opens after the login
+      setIsChecking(false)
+    })
   }, [onFamily])
 
   // Show nothing while checking - prevents flash of wrong content
