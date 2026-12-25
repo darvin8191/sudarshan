@@ -78,6 +78,8 @@ class Broker:
         # seconds after an order is placed through ``post`` before the order book lists it (and
         # its fill): Upstox's book can answer before a just-placed order is in it
         self.order_book_lag = 0.0
+        #: How long ago the exchange filled a fill that has no order of its own (v0.27.0).
+        self.filled_ago = 0.0
 
     # -- state ---------------------------------------------------------------
     def true_qty(self, symbol: str) -> int:
@@ -276,6 +278,12 @@ class Broker:
                     if wall
                     else "2026-10-27 09:20:00"
                 ),
+                # When the exchange filled it: the moment it was placed, or ``filled_ago``
+                # seconds ago for a fill with no order of its own (v0.27.0: a contract with no
+                # positions row is sized from its fills only while they are fresh).
+                "exchange_timestamp": datetime.fromtimestamp(
+                    wall or time.time() - self.filled_ago, IST
+                ).strftime("%Y-%m-%d %H:%M:%S"),
             }
 
         rows = []

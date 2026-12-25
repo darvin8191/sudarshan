@@ -1,4 +1,5 @@
-"""The server's health, for the assistant (M17.3, A4): the server watch's last report.
+"""The server's health, for the assistant (M17.3, A4): the server check's last report. ("The server
+watch" is what keeps the owner's stops, ``sudarshan/bracket``: no answer here calls the check so.)
 
 ``sudarshan-watch`` looks every two minutes and writes one report; this reads that file, as the
 System page and Telegram's ``/server`` do, and starts nothing. A report that is missing or old is
@@ -29,8 +30,8 @@ LEVELS = {
 
 @tool("Server: is everything running")
 def server_health() -> dict[str, Any]:
-    """Whether the owner's trading server is well: every check of the server watch (the services,
-    the Upstox login, the price feed, the disk, the memory, the backups), what needs him first.
+    """Whether the owner's trading server is well: every server check (the services, the Upstox
+    login, the price feed, the disk, the memory, the backups), what needs the owner first.
     """
     now = now_ms()
     report = watch.watch_report()
@@ -48,8 +49,8 @@ def server_health() -> dict[str, Any]:
     state = beat.get("state") if isinstance(beat, Mapping) else None
     needs = [c for c in known if c["level"] in ("failing", "warning")]
     return reading(
-        "The server watch's last look at the owner's server"
-        + (", what needs him first." if needs else ": nothing needs him."),
+        "The server check's last look at the owner's server"
+        + (", what needs the owner first." if needs else ": nothing needs the owner."),
         now_ms=at,
         figures={
             "release": release if isinstance(release, str) and TAG.fullmatch(release) else None,
@@ -65,7 +66,7 @@ def server_health() -> dict[str, Any]:
         ],
         hint="The System page in SUDARSHAN has each.",
         notes=[
-            "The watch has not looked since then: if this stays, it has stopped."
+            "The server check has not looked since then: if this stays, the check has stopped."
             if age_s > watch.STALE_S else None,
             heartbeat.WORDS[state] if state in heartbeat.WORDS and state != heartbeat.SENT else None,
             "The System page says what each needs." if needs else None,

@@ -1054,7 +1054,7 @@ class Gate:
             return None
         if kept is None or kept[0] != order.owner or now - kept[1] > LISTS_SHARED_S:
             return None
-        seen = witness.first_look(kept[2], kept[3], instrument, product, order.side)
+        seen = witness.first_look(kept[2], kept[3], instrument, product, order.side, time.time())
         if seen.doubt:
             return None
         held = rules.held_in(order.pipe, order.exchange, order.product, seen.position)
@@ -1084,7 +1084,7 @@ class Gate:
             if keep and orders is not None:
                 with self._lock:
                     self._lists = (owner, began, rows, orders)
-        seen = witness.first_look(rows, orders, instrument, product, side)
+        seen = witness.first_look(rows, orders, instrument, product, side, time.time())
         if seen.doubt in ("", witness.CONVERTED):
             return seen
         trades = self._list_or_none("live_trade_rows", owner)
@@ -1163,7 +1163,9 @@ class Gate:
             for row in rows
             if isinstance(row, dict) and str(row.get("instrument_token") or "").strip()
         }
-        for exchange, tradingsymbol, token, product, net in fills.unlisted_nets(rows, orders):
+        for exchange, tradingsymbol, token, product, net in fills.unlisted_nets(
+            rows, orders, time.time()
+        ):
             if token in listed:
                 continue  # in another product's row: it may be a conversion (LOW-C)
             out.append(

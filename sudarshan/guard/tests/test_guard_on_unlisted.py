@@ -12,12 +12,16 @@ sizing does; and a refusal by the gate is given in its own sentence.
 
 from __future__ import annotations
 
+import time
+from datetime import datetime, timedelta, timezone
+
 import test_guard_gate as gate_tests
 from test_guard_gate import CE, ON, PE, TOKENS, broker, order, refused_message, row
 
 from broker.upstox.api import order_api
 from sudarshan.guard import gate
 
+IST = timezone(timedelta(hours=5, minutes=30))
 PE_TOKEN = TOKENS[(PE, "NFO")]
 
 # the fake books and the gate over them, from test_guard_gate.py
@@ -40,6 +44,10 @@ def _fill(oid: str, token: str, side: str, quantity: int, product: str = "I") ->
         "status": "complete",
         "average_price": 100.0,
         "order_timestamp": "2026-11-09 10:00:00",
+        # v0.27.0: filled a moment ago, so with no row yet its fills alone say what is held
+        "exchange_timestamp": datetime.fromtimestamp(time.time(), IST).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        ),
     }
 
 
@@ -165,3 +173,35 @@ def test_c_control_an_unlisted_instrument_with_no_row_in_any_product_still_exits
     book.order_rows = [_fill("1", PE_TOKEN, "SELL", 30, product="I")]
     upstox = broker()
     assert upstox.place(order("BUY", 30, symbol=PE, product="MIS"), "token")[2] == "OID0"
+
+
+# -- v0.27.0: a row that is missing, not late ---------------------------------------------------
+
+
+def _an_hour_ago(fill: dict) -> dict:
+    at = datetime.fromtimestamp(time.time() - 3600, IST).strftime("%Y-%m-%d %H:%M:%S")
+    return {**fill, "exchange_timestamp": at}
+
+
+def test_a_buy_over_a_contract_sold_an_hour_ago_with_no_row_is_no_exit_under_the_switch(
+    the_gate, book
+):
+    """65 PE carried from yesterday, sold an hour ago, and Upstox's positions list no row of it.
+    Today's orders alone say "short 65", so under the kill switch BUY 65 was let through as its
+    exit and opened a long while new risk was refused. What the day began with is in no list:
+    not known, refused, and the sentence says to use the Upstox app."""
+    the_gate.set_state(ON)
+    book.rows = [row(CE, 65)]
+    book.order_rows = [_an_hour_ago(_fill("1", PE_TOKEN, "SELL", 65, product="D"))]
+    upstox = broker()
+    said = refused_message(upstox.place(order("BUY", 65, symbol=PE, product="NRML"), "token"))
+    assert upstox.reached == []
+    assert "SUDARSHAN could not tell whether it is an exit" in said
+    assert said.endswith("For an urgent exit, use the Upstox app.")
+
+
+def test_the_rows_the_gate_judges_on_carry_no_made_up_size_for_it(the_gate, book):
+    book.order_rows = [_an_hour_ago(_fill("1", PE_TOKEN, "SELL", 65, product="D"))]
+    rows = the_gate._corrected("token", [row(CE, 65)])
+    made_up = [r for r in rows if r.get("unlisted")]
+    assert [(r["instrument_token"], r["quantity"]) for r in made_up] == [(PE_TOKEN, None)]
