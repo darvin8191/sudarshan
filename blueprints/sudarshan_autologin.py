@@ -720,6 +720,7 @@ def _notify_owner(username: str, text: str) -> bool:
     try:
         from database.telegram_db import get_telegram_user_by_username
         from services.telegram_alert_service import TelegramAlertService, alert_executor
+        from sudarshan.alerts import app_link
 
         service = TelegramAlertService()
         if not service.is_bot_active():
@@ -730,7 +731,9 @@ def _notify_owner(username: str, text: str) -> bool:
         if not telegram_id:
             logger.info("Auto-login: no Telegram account linked to %s; message not sent", username)
             return False
-        alert_executor.submit(service.send_alert_sync, telegram_id, text)
+        markup = app_link.markup("autologin")  # D25: a button that opens the Auto login page
+        button = (markup,) if markup else ()
+        alert_executor.submit(service.send_alert_sync, telegram_id, text, *button)
         return True
     except Exception:
         logger.exception("Auto-login: could not queue the Telegram message")

@@ -335,7 +335,7 @@ class MarketRuntime:
                 self.settings.openalgo_url, client, self._owner, self._reload_owner
             )
             self.lane = MarketLane(telegram.send_with_reason, self.clock, self.pacer,
-                                   self._delivered)  # fmt: skip
+                                   self._delivered, opening=telegram.opening)  # fmt: skip
             sender = asyncio.create_task(self._guard("telegram", self.lane.run()),
                                          name="market alerts: Telegram")  # fmt: skip
             pushing = None
@@ -479,7 +479,7 @@ class MarketRuntime:
     def tell_digest(self, event_id: int, text: str, at: int) -> None:
         """A screener digest's line through the market lane (12 a minute, fills first on the
         Pacer, the 5-minute age limit); its delivery is written as the lane answers."""
-        self.lane.add([Line(event_id, text, _at(at))])
+        self.lane.add([Line(event_id, text, _at(at), page="screener")])
 
     def push_digest(self, event_id: int, digest: dict, said: dict, at: int) -> None:
         """A screener digest to the open apps (M10.7): kind ``screener`` with a View link to the

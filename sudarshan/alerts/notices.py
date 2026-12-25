@@ -60,7 +60,7 @@ from sudarshan.autologin.schedule import IST
 from sudarshan.ops.events import Event, read_events
 from sudarshan.ops.release import TAG
 
-from . import outbox
+from . import app_link, outbox
 from .outbox import DROP, RETRY, SENT, UNCONFIRMED
 from .store import Store
 
@@ -900,6 +900,20 @@ _FAMILY_WORDS = {
 }
 
 
+def page_of(events: Sequence[Event]) -> str:
+    """D25: the page a message's button opens (app_link.PAGES): theirs, or System for several."""
+    sources = {"family": "family", "switches": "features", "signals": "trinetra"}
+    return app_link.one_page(
+        (
+            "autologin"
+            if event.kind.startswith("watch_") and event.fact("check") == "login"
+            else sources.get(event.src, "system")
+            for event in events
+        ),
+        "system",
+    )
+
+
 def run_lines(events: list[Event], now: datetime) -> list[str]:
     """The lines for the facts of one run, in KIND_ORDER."""
     lines: list[str] = []
@@ -1039,6 +1053,8 @@ class NoticeDesk:
             market hours only the failures go out. None: no quiet hours.
         pace: When the next message may start (NoticePace; LanePace once the Pacer is merged).
         phone: D13: the channel "On this phone" (phone.PhoneOutlet), or None.
+        opening: D25: gives the sender whose messages open the app on a page
+            (OpenAlgoTelegram.opening), or None: no button.
     """
 
     def __init__(
@@ -1052,8 +1068,10 @@ class NoticeDesk:
         market_open: Callable[[datetime], bool] | None = None,
         pace: Pace | None = None,
         phone=None,
+        opening=None,
     ):
         self.phone = phone
+        self.opening = opening
         self.spools = tuple(spools)
         self.store = store
         self.send = send
@@ -1123,7 +1141,8 @@ class NoticeDesk:
             text = compose(batch, self.clock())
             self.pace.took(now)
             self._sending = True
-            outcome = await self.send(text)
+            send = self.opening(page_of(batch)).send if self.opening else self.send  # D25
+            outcome = await send(text)
         except asyncio.CancelledError:
             self.store.release_notices(ids)  # it may or may not have gone out: told again
             raise
