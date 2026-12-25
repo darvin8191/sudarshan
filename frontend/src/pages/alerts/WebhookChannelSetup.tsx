@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CircleAlert, Save, Send, ShieldCheck, Trash2 } from 'lucide-react'
+import { ArrowLeft, Save, Send, ShieldCheck, Trash2 } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -13,7 +13,6 @@ import {
 } from '@/api/alerts'
 import { PAGE } from '@/components/alerts/parts'
 import { RULE, TOUCH } from '@/components/platforms/parts'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +30,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/page-loader'
 import { cn } from '@/lib/utils'
+import { NotRead } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 /** What differs between the providers: what a URL looks like and where to get one. */
@@ -140,12 +140,10 @@ export default function WebhookChannelSetup({ channel: name }: { channel: Webhoo
   if (list.isError || !channel) {
     return (
       <div>
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertDescription>
-            {alertsErrorMessage(list.error, 'The alert settings could not be loaded.')}
-          </AlertDescription>
-        </Alert>
+        {/* SUDARSHAN M1.11: with Try again */}
+        <NotRead onRetry={() => list.refetch()} className="py-10">
+          {alertsErrorMessage(list.error, 'The alert settings could not be loaded.')}
+        </NotRead>
       </div>
     )
   }

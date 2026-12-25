@@ -32,6 +32,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/breakpoints'
 import { readJsonReply } from '@/lib/jsonReply'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 interface ConfigItem {
@@ -105,6 +106,7 @@ export default function Sandbox() {
   const [configs, setConfigs] = useState<Configs>({})
   const [modifiedConfigs, setModifiedConfigs] = useState<Set<string>>(new Set())
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [isResetting, setIsResetting] = useState(false)
   const [showResetDialog, setShowResetDialog] = useState(false)
   // Below 768 the reset moves to the end of the page, away from the thumb.
@@ -125,9 +127,11 @@ export default function Sandbox() {
         const data = await response.json()
         if (data.status === 'success') {
           setConfigs(data.configs)
-        }
-      }
+          setFirstRead('read') // SUDARSHAN M1.11
+        } else setFirstRead(unread) // SUDARSHAN M1.11
+      } else setFirstRead(unread) // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load configuration', 'analyzer')
     } finally {
       setIsLoading(false)
@@ -471,6 +475,18 @@ export default function Sandbox() {
       )}
     </div>
   )
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed')
+    return (
+      <div data-page-flush className="flex min-w-0 flex-col">
+        <h1 className="sr-only">Sandbox Configuration</h1>
+        <SandboxSectionNav />
+        <NotRead onRetry={fetchConfigs} className="py-10">
+          The sandbox's settings could not be read just now. Try again in a moment.
+        </NotRead>
+      </div>
+    )
 
   return (
     <div data-page-flush className="flex min-w-0 flex-col">

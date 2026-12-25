@@ -39,6 +39,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import type { FreezeQty } from '@/types/admin'
 import { showToast } from '@/utils/toast'
 import {
@@ -175,6 +176,7 @@ export default function FreezeQtyPage() {
   const [freezeData, setFreezeData] = useState<FreezeQty[]>([])
   const [filteredData, setFilteredData] = useState<FreezeQty[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [searchQuery, setSearchQuery] = useState('')
 
   // Add dialog state
@@ -221,7 +223,9 @@ export default function FreezeQtyPage() {
       const data = await adminApi.getFreezeList()
       setFreezeData(data)
       setFilteredData(data)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load freeze quantities', 'admin')
     } finally {
       setIsLoading(false)
@@ -337,6 +341,17 @@ export default function FreezeQtyPage() {
       setIsUploading(false)
     }
   }
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed' && !isLoading)
+    return (
+      <AdminPage title="Freeze Quantities">
+        <AdminBand back={<BackArrow />} />
+        <NotRead onRetry={fetchFreezeData} className="py-10">
+          The freeze quantities could not be read just now. Try again in a moment.
+        </NotRead>
+      </AdminPage>
+    )
 
   return (
     <AdminPage

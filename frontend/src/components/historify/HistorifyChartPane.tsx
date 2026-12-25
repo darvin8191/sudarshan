@@ -81,6 +81,10 @@ import { showToast } from '@/utils/toast'
  */
 const NO_SOURCES: CatalogSymbol['sources'] = new Set()
 
+/** SUDARSHAN M1.11: said where "Nothing has been downloaded yet" would not be true. */
+const LIST_NOT_READ =
+  'What you have downloaded could not be read just now. Reload the page to try again.'
+
 export interface PaneState {
   symbol: string
   exchange: string
@@ -100,6 +104,8 @@ export interface HistorifyChartPaneProps {
   onFocus: () => void
   /** True while the catalog is still being read. */
   loading: boolean
+  /** SUDARSHAN M1.11: the list of downloaded symbols could not be read, so it is not "nothing yet". */
+  notRead?: boolean
   /** localStorage namespace, so each pane keeps its own drawings and studies. */
   persistKey: string
   /**
@@ -130,6 +136,7 @@ export function HistorifyChartPane({
   focused,
   onFocus,
   loading,
+  notRead = false,
   persistKey,
   pageControls,
   phoneLeading,
@@ -392,9 +399,11 @@ export function HistorifyChartPane({
               />
               <CommandList>
                 <CommandEmpty>
-                  {symbols.length === 0
-                    ? 'Nothing has been downloaded yet. Download a symbol from Historify to chart it.'
-                    : 'No downloaded symbol matches that. Only symbols already in your local data appear here.'}
+                  {notRead
+                    ? LIST_NOT_READ
+                    : symbols.length === 0
+                      ? 'Nothing has been downloaded yet. Download a symbol from Historify to chart it.'
+                      : 'No downloaded symbol matches that. Only symbols already in your local data appear here.'}
                 </CommandEmpty>
                 <CommandGroup>
                   {matches.map((row) => (
@@ -626,9 +635,11 @@ export function HistorifyChartPane({
           <Layers className="size-6 text-text-3" />
           <p className="font-medium text-sm">Pick a symbol to chart</p>
           <p className="max-w-xs text-text-2 text-xs">
-            {symbols.length === 0
-              ? 'Nothing has been downloaded yet. Download a symbol from Historify and it will appear here.'
-              : 'Only symbols in your local data are listed, so every chart here is data you already hold.'}
+            {notRead
+              ? LIST_NOT_READ
+              : symbols.length === 0
+                ? 'Nothing has been downloaded yet. Download a symbol from Historify and it will appear here.'
+                : 'Only symbols in your local data are listed, so every chart here is data you already hold.'}
           </p>
         </div>
       )}

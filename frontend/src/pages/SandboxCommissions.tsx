@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Calculator, CircleAlert, Loader2 } from 'lucide-react'
+import { Calculator, Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
@@ -13,7 +13,6 @@ import { ReportTab } from '@/components/sandbox/ChargesReport'
 import { type Draft, sameAmount } from '@/components/sandbox/planDraft'
 import { SandboxBand, SandboxSectionNav } from '@/components/sandbox/SandboxParts'
 import { INSET, SEGMENTED_LIST, SEGMENTED_TRIGGER } from '@/components/sandbox/sandboxLook'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
@@ -21,6 +20,7 @@ import { PHONE_QUERY } from '@/lib/breakpoints'
 import { CHARGE_WORDS, moneyOf } from '@/lib/sandboxCharges'
 import { cn, makeFormatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
+import { NotRead } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 const TABS = ['plan', 'report'] as const
@@ -109,12 +109,10 @@ export default function SandboxCommissions() {
       <div data-page-flush className="flex min-w-0 flex-col">
         <SandboxSectionNav />
         <div className={cn('py-3', INSET)}>
-          <Alert variant="destructive">
-            <CircleAlert />
-            <AlertDescription>
-              {chargesErrorMessage(settings.error, 'The sandbox charges could not be loaded.')}
-            </AlertDescription>
-          </Alert>
+          {/* SUDARSHAN M1.11: with Try again */}
+          <NotRead onRetry={() => settings.refetch()}>
+            {chargesErrorMessage(settings.error, 'The sandbox charges could not be loaded.')}
+          </NotRead>
         </div>
       </div>
     )

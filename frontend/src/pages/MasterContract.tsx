@@ -12,6 +12,7 @@ import { BELOW_XL_QUERY, PHONE_QUERY, TABLET_UP_QUERY } from '@/lib/breakpoints'
 import { MICRO, RULE } from '@/lib/classes'
 import { readJsonReply } from '@/lib/jsonReply'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 interface SmartDownload {
@@ -155,6 +156,7 @@ export default function MasterContract() {
   const [status, setStatus] = useState<MasterContractStatus | null>(null)
   const [cacheHealth, setCacheHealth] = useState<CacheHealth | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [isDownloading, setIsDownloading] = useState(false)
   const [isReloadingCache, setIsReloadingCache] = useState(false)
   const pollingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -190,6 +192,7 @@ export default function MasterContract() {
         const data = await response.json()
         if (!mountedRef.current || statusControllerRef.current !== controller) return
         setStatus(data)
+        setFirstRead('read') // SUDARSHAN M1.11
         if (data.status === 'downloading') {
           forceProbePendingRef.current = false
           pollingRequestedRef.current = true
@@ -200,8 +203,9 @@ export default function MasterContract() {
         } else {
           pollingRequestedRef.current = false
         }
-      }
+      } else setFirstRead(unread) // SUDARSHAN M1.11
     } catch (_error) {
+      if (!controller.signal.aborted) setFirstRead(unread) // SUDARSHAN M1.11
     } finally {
       if (statusControllerRef.current === controller && mountedRef.current) {
         statusControllerRef.current = null
@@ -403,6 +407,17 @@ export default function MasterContract() {
       )}
     </Panel>
   )
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed')
+    return (
+      <div data-page-flush className="flex min-w-0 flex-col">
+        <h1 className="sr-only">Master Contract</h1>
+        <NotRead onRetry={fetchStatus} className="py-10">
+          The state of the contract list could not be read just now. Try again in a moment.
+        </NotRead>
+      </div>
+    )
 
   return (
     <div data-page-flush className="flex min-w-0 flex-col">

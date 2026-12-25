@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { NotRead } from '@/sudarshan/NotRead'
 import type { CommandStats, TelegramBotStatus, TelegramUser } from '@/types/telegram'
 import { showToast } from '@/utils/toast'
 
@@ -264,9 +265,10 @@ export default function TelegramIndex() {
 
   if (!data) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <p className="text-sm leading-5 text-text-2">Failed to load Telegram data</p>
-      </div>
+      // SUDARSHAN M1.11: with Try again, which upstream's line had not
+      <NotRead onRetry={fetchData} className="py-16">
+        The Telegram bot's state could not be read just now. Try again in a moment.
+      </NotRead>
     )
   }
 

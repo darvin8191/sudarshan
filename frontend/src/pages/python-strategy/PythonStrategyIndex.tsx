@@ -40,6 +40,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { XL_UP_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import type { MasterContractStatus, PythonStrategy } from '@/types/python-strategy'
 import { CRYPTO_EXCHANGE_VALUE, SCHEDULE_DAYS, STATUS_LABELS } from '@/types/python-strategy'
 import { showToast } from '@/utils/toast'
@@ -89,6 +90,7 @@ export default function PythonStrategyIndex() {
   const [strategies, setStrategies] = useState<PythonStrategy[]>([])
   const [masterStatus, setMasterStatus] = useState<MasterContractStatus | null>(null)
   const [loading, setLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [strategyToDelete, setStrategyToDelete] = useState<PythonStrategy | null>(null)
@@ -104,7 +106,9 @@ export default function PythonStrategyIndex() {
       ])
       setStrategies(strategiesData)
       setMasterStatus(statusData)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       if (!silent) showToast.error('Failed to load strategies', 'pythonStrategy')
     } finally {
       // react-doctor-disable-next-line react-doctor/no-loading-flag-reset-outside-finally -- the reset is in finally, under the same !silent condition that set the flag; an unconditional reset would let a silent refresh clear the spinner of a visible load still in flight
@@ -319,6 +323,17 @@ export default function PythonStrategyIndex() {
       }
     />
   )
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed' && !loading)
+    return (
+      <div data-page-flush className="flex min-w-0 flex-col">
+        {band}
+        <NotRead onRetry={() => fetchData()} className="py-10">
+          Your Python strategies could not be read just now. Try again in a moment.
+        </NotRead>
+      </div>
+    )
 
   return (
     <div data-page-flush className="flex min-w-0 flex-col">

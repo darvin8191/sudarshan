@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/page-loader'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import type {
   WhatsAppConfigBundle,
   WhatsAppPairCodeEvent,
@@ -53,6 +54,7 @@ const CODE = 'font-mono text-xs text-foreground'
 export default function WhatsAppIndex() {
   const [bundle, setBundle] = useState<WhatsAppConfigBundle | null>(null)
   const [pairState, setPairState] = useState<WhatsAppPairState | null>(null)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [busy, setBusy] = useState<string | null>(null)
   const [sendPhone, setSendPhone] = useState('')
   const [sendMessage, setSendMessage] = useState('')
@@ -63,7 +65,9 @@ export default function WhatsAppIndex() {
       const b = await whatsappApi.getConfig()
       setBundle(b)
       setPairState(b.pair_state)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load WhatsApp data', 'whatsapp')
     }
   }, [])
@@ -261,6 +265,17 @@ export default function WhatsAppIndex() {
 
   const showQr = pairState?.status === 'awaiting_scan' && !!pairState.qr_data_url
   const showCode = pairState?.status === 'awaiting_scan' && !!pairState.pair_code
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed')
+    return (
+      <div data-page-flush className={PAGE}>
+        <h1 className="sr-only">WhatsApp Bot</h1>
+        <NotRead onRetry={refresh} className="py-10">
+          Whether a phone is paired could not be read just now. Try again in a moment.
+        </NotRead>
+      </div>
+    )
 
   return (
     <div data-page-flush className={PAGE}>

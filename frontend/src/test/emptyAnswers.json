@@ -1,0 +1,468 @@
+{
+ "/api/strategy-portfolio": {
+  "status": "success",
+  "items": []
+ },
+ "/python/api/strategies": {
+  "strategies": []
+ },
+ "/python/status": {
+  "status": "success",
+  "ready": true,
+  "message": "Ready"
+ },
+ "/python/api/exchanges": {
+  "exchanges": [
+   "NSE"
+  ],
+  "default": "NSE"
+ },
+ "/logs/": {
+  "logs": [],
+  "total_pages": 1,
+  "current_page": 1
+ },
+ "/analyzer/api/data": {
+  "status": "success",
+  "data": {
+   "requests": [],
+   "stats": {
+    "total_requests": 0,
+    "issues": {
+     "total": 0,
+     "by_type": {}
+    },
+    "symbols": [],
+    "sources": []
+   },
+   "start_date": null,
+   "end_date": null
+  }
+ },
+ "/security/api/data": {
+  "banned_ips": [],
+  "suspicious_ips": [],
+  "api_abuse_ips": [],
+  "security_settings": {
+   "auto_ban_enabled": false,
+   "404_threshold": 20,
+   "404_ban_duration": 24,
+   "api_threshold": 10,
+   "api_ban_duration": 48,
+   "repeat_offender_limit": 3
+  }
+ },
+ "/security/stats": {
+  "total_bans": 0,
+  "permanent_bans": 0,
+  "suspicious_ips": 0,
+  "near_threshold": 0
+ },
+ "/security/api/login-activity": {
+  "status": "success",
+  "attempts": []
+ },
+ "/security/api/active-sessions": {
+  "status": "success",
+  "current_session_id": null,
+  "sessions": []
+ },
+ "/traffic/api/logs": [],
+ "/traffic/api/stats": {
+  "overall": {
+   "total_requests": 0,
+   "error_requests": 0,
+   "avg_duration": 0
+  },
+  "api": {
+   "total_requests": 0,
+   "error_requests": 0,
+   "avg_duration": 0
+  },
+  "endpoints": {}
+ },
+ "/health/api/current": {
+  "timestamp": "2026-12-28T10:00:00+05:30",
+  "fd": {
+   "count": 0,
+   "limit": 0,
+   "usage_percent": 0,
+   "status": "pass"
+  },
+  "memory": {
+   "rss_mb": 0,
+   "vms_mb": 0,
+   "percent": 0,
+   "available_mb": 0,
+   "swap_mb": 0,
+   "status": "pass"
+  },
+  "database": {
+   "total": 0,
+   "connections": {},
+   "status": "pass"
+  },
+  "websocket": {
+   "total": 0,
+   "connections": {},
+   "total_symbols": 0,
+   "status": "pass"
+  },
+  "threads": {
+   "count": 0,
+   "stuck": 0,
+   "details": [],
+   "status": "pass"
+  },
+  "processes": [],
+  "overall_status": "pass"
+ },
+ "/health/api/history": [],
+ "/health/api/stats": {
+  "total_samples": 0,
+  "time_period_hours": 24,
+  "fd": {
+   "current": 0,
+   "avg": 0,
+   "min": 0,
+   "max": 0,
+   "fail_count": 0,
+   "warn_count": 0
+  },
+  "memory": {
+   "current_mb": 0,
+   "avg_mb": 0,
+   "min_mb": 0,
+   "max_mb": 0,
+   "fail_count": 0,
+   "warn_count": 0
+  },
+  "database": {
+   "current": 0,
+   "avg": 0,
+   "min": 0,
+   "max": 0
+  },
+  "websocket": {
+   "current": 0,
+   "avg": 0,
+   "min": 0,
+   "max": 0
+  },
+  "threads": {
+   "current": 0,
+   "avg": 0,
+   "min": 0,
+   "max": 0
+  }
+ },
+ "/health/api/alerts": [],
+ "/admin/api/stats": {
+  "status": "success",
+  "freeze_count": 0,
+  "holiday_count": 0
+ },
+ "/admin/api/freeze": {
+  "status": "success",
+  "data": []
+ },
+ "/admin/api/holidays": {
+  "status": "success",
+  "data": [],
+  "current_year": 2026,
+  "years": [
+   2026
+  ],
+  "exchanges": [
+   "NSE",
+   "BSE",
+   "NFO",
+   "BFO"
+  ]
+ },
+ "/admin/api/timings": {
+  "status": "success",
+  "data": [],
+  "today_timings": [],
+  "today": "2026-12-28",
+  "exchanges": [
+   "NSE",
+   "BSE",
+   "NFO",
+   "BFO"
+  ],
+  "market_status": []
+ },
+ "/admin/api/errors/stats": {
+  "status": "success",
+  "total": 0,
+  "by_level": {},
+  "last_24h": 0,
+  "last_1h": 0
+ },
+ "/admin/api/errors/groups": {
+  "status": "success",
+  "groups": [],
+  "total_entries": 0,
+  "total_groups": 0
+ },
+ "/admin/api/errors": {
+  "status": "success",
+  "data": [],
+  "count": 0,
+  "scanned": 0,
+  "total_in_window": 0
+ },
+ "/admin/api/system": {
+  "status": "success",
+  "data": {
+   "mode": {
+    "analyze_mode": false,
+    "label": "Live"
+   },
+   "host": {},
+   "runtime": {},
+   "hardware": {},
+   "build": {},
+   "config": {
+    "valid_brokers": [
+     "upstox"
+    ],
+    "log_level": "INFO",
+    "log_to_file": false,
+    "log_dir": "log",
+    "websocket_host": "127.0.0.1",
+    "websocket_port": "8765",
+    "max_symbols_per_websocket": "1000",
+    "max_websocket_connections": "3",
+    "api_rate_limit": "50 per second",
+    "flask_debug": false,
+    "secrets_present": {}
+   },
+   "brokers": {
+    "configured_brokers": [],
+    "active_broker": null,
+    "user_logged_in": true
+   },
+   "databases": [],
+   "time": {
+    "server_time": "2026-12-28T10:00:00+05:30",
+    "server_tz": "IST",
+    "ist_time": "2026-12-28T10:00:00+05:30"
+   }
+  }
+ },
+ "/admin/api/oauth/clients": {
+  "status": "success",
+  "mcp_enabled": false,
+  "clients": [],
+  "summary": {
+   "pending": 0,
+   "approved": 0,
+   "revoked": 0
+  }
+ },
+ "/admin/api/mcp/audit": {
+  "status": "success",
+  "mcp_enabled": false,
+  "data": [],
+  "count": 0,
+  "total_in_window": 0
+ },
+ "/admin/api/mcp/settings": {
+  "status": "success",
+  "settings": {
+   "http_enabled": false,
+   "public_url": "",
+   "mcp_url": "",
+   "require_approval": true,
+   "write_scope_enabled": false
+  }
+ },
+ "/telegram/api/users": {
+  "status": "success",
+  "data": {
+   "users": [],
+   "stats": []
+  }
+ },
+ "/telegram/api/index": {
+  "status": "success",
+  "data": {
+   "bot_status": {
+    "is_running": false,
+    "is_configured": false,
+    "is_active": false,
+    "bot_username": null
+   },
+   "config": {
+    "bot_username": null,
+    "broadcast_enabled": false,
+    "rate_limit_per_minute": 30,
+    "is_active": false
+   },
+   "users": [],
+   "stats": [],
+   "telegram_user": null
+  }
+ },
+ "/telegram/api/analytics": {
+  "status": "success",
+  "data": {
+   "stats_7d": [],
+   "stats_30d": [],
+   "total_users": 0,
+   "active_users": 0,
+   "users": []
+  }
+ },
+ "/telegram/api/config": {
+  "status": "success",
+  "data": {
+   "bot_username": null,
+   "broadcast_enabled": false,
+   "rate_limit_per_minute": 30,
+   "is_active": false,
+   "token": ""
+  }
+ },
+ "/whatsapp/config": {
+  "status": "success",
+  "data": {
+   "config": {
+    "is_paired": false,
+    "is_active": false,
+    "own_jid": null,
+    "own_phone": null,
+    "bot_username": null,
+    "owner_user_id": null,
+    "owner_username": null,
+    "paired_at": null,
+    "max_message_length": 4096,
+    "rate_limit_per_minute": 30,
+    "broadcast_enabled": false
+   },
+   "pair_state": {
+    "status": "idle",
+    "qr_data_url": null,
+    "pair_code": null,
+    "error": null,
+    "started_at": null,
+    "paired_at": null
+   }
+  }
+ },
+ "/api/master-contract/smart-status": {
+  "status": "pending",
+  "is_ready": false,
+  "broker": "upstox",
+  "message": "",
+  "total_symbols": 0,
+  "exchange_stats": null,
+  "last_updated": null,
+  "last_download_time": null,
+  "download_date": null,
+  "download_duration_seconds": null
+ },
+ "/api/cache/health": {
+  "status": "healthy",
+  "health_score": 100,
+  "cache_loaded": true,
+  "total_symbols": 0,
+  "recommendations": []
+ },
+ "/apikey": {
+  "api_key": null,
+  "order_mode": "auto"
+ },
+ "/sandbox/mypnl/api/data": {
+  "status": "success",
+  "data": {
+   "summary": {
+    "today_realized_pnl": 0,
+    "positions_unrealized_pnl": 0,
+    "holdings_unrealized_pnl": 0,
+    "today_total_mtm": 0,
+    "all_time_realized_pnl": 0,
+    "today_charges": 0,
+    "total_charges": 0,
+    "today_net_mtm": 0,
+    "all_time_net_realized_pnl": 0
+   },
+   "daily_pnl": [],
+   "positions": [],
+   "holdings": [],
+   "trades": []
+  }
+ },
+ "/sandbox/api/configs": {
+  "status": "success",
+  "configs": {
+   "capital": {
+    "title": "Capital",
+    "configs": {}
+   }
+  }
+ },
+ "/historify/api/watchlist": {
+  "status": "success",
+  "data": []
+ },
+ "/historify/api/catalog/metadata": {
+  "status": "success",
+  "data": []
+ },
+ "/historify/api/catalog": {
+  "status": "success",
+  "data": []
+ },
+ "/historify/api/intervals": {
+  "status": "success",
+  "data": {
+   "seconds": [],
+   "minutes": [
+    "1m"
+   ],
+   "hours": [],
+   "days": [
+    "D"
+   ]
+  }
+ },
+ "/historify/api/historify-intervals": {
+  "status": "success",
+  "storage_intervals": [
+   "1m",
+   "D"
+  ],
+  "computed_intervals": [
+   "5m"
+  ],
+  "all_intervals": [
+   "1m",
+   "5m",
+   "D"
+  ]
+ },
+ "/historify/api/exchanges": {
+  "status": "success",
+  "data": []
+ },
+ "/historify/api/stats": {
+  "status": "success",
+  "data": {
+   "database_size_mb": 0,
+   "total_records": 0,
+   "total_symbols": 0,
+   "watchlist_count": 0
+  }
+ },
+ "/historify/api/jobs": {
+  "status": "success",
+  "data": []
+ },
+ "/historify/api/schedules": {
+  "status": "success",
+  "data": []
+ }
+}

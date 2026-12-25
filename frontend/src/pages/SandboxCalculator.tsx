@@ -29,6 +29,7 @@ import { PHONE_QUERY } from '@/lib/breakpoints'
 import { CHARGE_WORDS, describePlan, type Money, moneyOf, pnlColor } from '@/lib/sandboxCharges'
 import { cn, makeFormatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
+import { NotRead } from '@/sudarshan/NotRead'
 
 /** Inside a card, rows and headings run to the card's edges at the card's own inset. */
 const CARD_INSET = 'px-3 md:px-4'
@@ -119,12 +120,10 @@ export default function SandboxCalculator() {
       <div data-page-flush className="flex min-w-0 flex-col">
         <SandboxSectionNav />
         <div className={cn('py-3', INSET)}>
-          <Alert variant="destructive">
-            <CircleAlert />
-            <AlertDescription>
-              {chargesErrorMessage(settings.error, 'The calculator could not be loaded.')}
-            </AlertDescription>
-          </Alert>
+          {/* SUDARSHAN M1.11: with Try again */}
+          <NotRead onRetry={() => settings.refetch()}>
+            {chargesErrorMessage(settings.error, 'The calculator could not be loaded.')}
+          </NotRead>
         </div>
       </div>
     )

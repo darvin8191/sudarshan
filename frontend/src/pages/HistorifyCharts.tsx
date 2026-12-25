@@ -310,6 +310,7 @@ export default function HistorifyCharts() {
               state={paneAt(index)}
               onChange={(next) => updatePane(index, next)}
               loading={catalog.isLoading}
+              notRead={catalog.isError} // SUDARSHAN M1.11
               focused={focused === index && preset.cells.length > 1}
               onFocus={() => setFocused(index)}
               persistKey={`historify-charts-pane-${index}`}

@@ -22,6 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { quotedName } from '@/lib/deviceText'
 import { readJsonReply } from '@/lib/jsonReply'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 // One panel of the tiling: a hairline under it and none around it.
@@ -44,6 +45,7 @@ export default function ApiKey() {
   const [hasApiKey, setHasApiKey] = useState(false)
   const [showApiKey, setShowApiKey] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [isRegenerating, setIsRegenerating] = useState(false)
   const [showRegenerateDialog, setShowRegenerateDialog] = useState(false)
   // Devices signed in with a code keep working after a regenerate (they use
@@ -78,12 +80,15 @@ export default function ApiKey() {
           setApiKey(data.api_key || null)
           setHasApiKey(!!data.api_key)
           setOrderMode(data.order_mode || 'auto')
+          setFirstRead('read') // SUDARSHAN M1.11
         } else {
+          setFirstRead(unread) // SUDARSHAN M1.11
           // Backend returned HTML - this shouldn't happen now
           showToast.error('Failed to load API key - please refresh', 'system')
         }
-      }
+      } else setFirstRead(unread) // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load API key', 'system')
     } finally {
       setIsLoading(false)
@@ -242,6 +247,18 @@ export default function ApiKey() {
       </div>
     )
   }
+
+  // SUDARSHAN M1.11: an answer that did not come read "could not be found. Please generate a new one",
+  // and a new key ends every link that holds the old one.
+  if (firstRead === 'failed')
+    return (
+      <div data-page-flush className={BODY}>
+        <NotRead onRetry={fetchApiKeyData} className="py-10">
+          Your API key could not be read just now. Nothing about it has changed, so do not make a
+          new one: try again in a moment.
+        </NotRead>
+      </div>
+    )
 
   return (
     <div data-page-flush className={BODY}>

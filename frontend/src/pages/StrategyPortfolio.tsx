@@ -35,6 +35,7 @@ import { useMarketData } from '@/hooks/useMarketData'
 import { isLegClosed } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
+import { NotRead } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 // Map a portfolio entry's `exchange` (which may be NSE_INDEX / BSE_INDEX etc.
@@ -371,6 +372,8 @@ export default function StrategyPortfolio() {
   const [myTrades, setMyTrades] = useState<PortfolioEntry[]>([])
   const [simulation, setSimulation] = useState<PortfolioEntry[]>([])
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M1.11: which of the two lists could not be read; what was read before stays.
+  const [notRead, setNotRead] = useState({ mytrades: false, simulation: false })
   // Entries are collapsed by default — only ids in this set are expanded.
   // Keyed by entry id for both watchlists; ids are unique across the table.
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set())
@@ -386,11 +389,15 @@ export default function StrategyPortfolio() {
     setIsLoading(true)
     try {
       const [mt, sim] = await Promise.all([
-        strategyPortfolioApi.list('mytrades').catch(() => []),
-        strategyPortfolioApi.list('simulation').catch(() => []),
+        // SUDARSHAN M1.11: null for one that could not be read, never an empty list
+        strategyPortfolioApi
+          .list('mytrades')
+          .catch(() => null),
+        strategyPortfolioApi.list('simulation').catch(() => null),
       ])
-      setMyTrades(mt)
-      setSimulation(sim)
+      setNotRead({ mytrades: mt === null, simulation: sim === null }) // SUDARSHAN M1.11
+      if (mt) setMyTrades(mt)
+      if (sim) setSimulation(sim)
     } finally {
       setIsLoading(false)
     }
@@ -647,7 +654,10 @@ export default function StrategyPortfolio() {
             return (
               <TabsTrigger key={key} value={key} className="flex-none gap-2 max-md:h-11">
                 {cfg.label}
-                <Badge variant="count">{cfg.items.length}</Badge>
+                {/* SUDARSHAN M1.11: a list that was never read has no count */}
+                <Badge variant="count">
+                  {notRead[key] && cfg.items.length === 0 ? '--' : cfg.items.length}
+                </Badge>
               </TabsTrigger>
             )
           })}
@@ -662,6 +672,10 @@ export default function StrategyPortfolio() {
                   <Spinner />
                   Loading…
                 </div>
+              ) : notRead[key] && cfg.items.length === 0 ? (
+                <NotRead onRetry={load} className="py-10">
+                  Your strategies in {cfg.label} could not be read just now. Try again in a moment.
+                </NotRead>
               ) : cfg.items.length === 0 ? (
                 <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
                   <cfg.icon className="size-6 text-text-3" />

@@ -6,10 +6,9 @@
  * the exchange had none. Each page now keeps the sentence and draws this in the chart's place, with
  * Try again.
  */
-import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
 import { serverSentence } from '@/lib/serverSentence'
+import { NotRead } from '@/sudarshan/NotRead'
 import { plainWords } from '@/sudarshan/plainWords'
 
 /** A failed read in the words its toast has; `fallback` is the page's own text for it. */
@@ -24,20 +23,17 @@ export function noExpiry(underlying: string, read: { error?: unknown; status?: s
   return toolNotRead(read.error, 'Failed to fetch expiry dates')
 }
 
-export function ToolNotRead({ onRetry, children }: { onRetry: () => void; children: ReactNode }) {
+/** `NotRead` in a chart's place: in the middle of its box, at the top of it on a phone. */
+export function ToolNotRead({
+  onRetry,
+  children,
+}: {
+  onRetry: () => unknown
+  children: ReactNode
+}) {
   return (
-    <div
-      role="alert"
-      data-tool-not-read="true"
-      className="flex h-full flex-col items-center justify-center gap-3 px-4 py-4 text-sm leading-5 font-medium max-md:justify-start"
-    >
-      <p className="flex max-w-prose items-start gap-2">
-        <TriangleAlert aria-hidden="true" className="size-5 shrink-0 text-[color:var(--down)]" />
-        <span>{children}</span>
-      </p>
-      <Button variant="outline" className="h-12" onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
+    <NotRead onRetry={onRetry} className="h-full justify-center max-md:justify-start">
+      {children}
+    </NotRead>
   )
 }

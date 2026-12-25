@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import type {
   DiagnosticCheck,
   ErrorEntry,
@@ -207,6 +208,7 @@ export default function Diagnostics() {
   const [diagChecks, setDiagChecks] = useState<DiagnosticCheck[] | null>(null)
   const [diagRanAt, setDiagRanAt] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [isRunningDiag, setIsRunningDiag] = useState(false)
   const [errorLevelFilter, setErrorLevelFilter] = useState('')
   const [errorQuery, setErrorQuery] = useState('')
@@ -228,7 +230,9 @@ export default function Diagnostics() {
       setErrors(list.data)
       setErrorStats(stats)
       setGroups(grouped.groups)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load diagnostics', 'admin')
     } finally {
       setIsLoading(false)
@@ -283,6 +287,17 @@ export default function Diagnostics() {
 
   // The first load draws the panels with placeholder rows; later loads keep what is shown.
   const firstLoad = isLoading && !info
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed' && !isLoading)
+    return (
+      <AdminPage title="Diagnostics">
+        <AdminBand back={<BackToAdmin />} />
+        <NotRead onRetry={loadAll} className="py-10">
+          The diagnostics could not be read just now. Try again in a moment.
+        </NotRead>
+      </AdminPage>
+    )
 
   return (
     <AdminPage

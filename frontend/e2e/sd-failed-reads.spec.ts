@@ -126,6 +126,11 @@ for (const screen of [
         says: 'Expiry dates could not be read just now. Try again in a moment.',
         press: 'Try again',
       })),
+      // Pages that drew a failed read as nothing (every one of them: firstReads.test.tsx).
+      { path: '/strategybuilder/portfolio', says: /^Your strategies in MyTrades could not be read/, press: 'Try again' },
+      { path: '/python', says: /^Your Python strategies could not be read/, press: 'Try again' },
+      { path: '/admin/remote-mcp', says: /^Whether Remote MCP is on could not be read/, press: 'Try again' },
+      { path: '/logs/security', says: /^Who is banned and what was tried could not be read/, press: 'Try again' },
     ] as { path: string; says: string | RegExp; press?: string }[]) {
       test(`OpenAlgo's ${path} says so in a trader's words`, async ({ page }, info) => {
         await serve(page)

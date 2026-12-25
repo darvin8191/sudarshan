@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, CircleAlert, Send } from 'lucide-react'
+import { ArrowRight, Send } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -13,7 +13,6 @@ import {
 } from '@/api/alerts'
 import { MICRO, PAGE } from '@/components/alerts/parts'
 import { RULE, TOUCH } from '@/components/platforms/parts'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -21,6 +20,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Spinner } from '@/components/ui/page-loader'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
+import { NotRead } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 /** The band under the top bar that holds the page's description. */
@@ -131,12 +131,10 @@ export default function AlertsIndex() {
       <div data-page-flush className={PAGE}>
         <Band />
         <div className="p-3 xl:p-4">
-          <Alert variant="destructive">
-            <CircleAlert />
-            <AlertDescription>
-              {alertsErrorMessage(list.error, 'The alert channels could not be loaded.')}
-            </AlertDescription>
-          </Alert>
+          {/* SUDARSHAN M1.11: with Try again */}
+          <NotRead onRetry={() => list.refetch()}>
+            {alertsErrorMessage(list.error, 'The alert channels could not be loaded.')}
+          </NotRead>
         </div>
       </div>
     )
