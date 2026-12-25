@@ -184,6 +184,27 @@ def test_what_is_in_the_way_today_is_said_only_then(store, desk, made, monkeypat
     )
 
 
+def test_an_order_mode_that_could_not_be_read_is_said(store, desk, made):
+    """v0.26.0 review, finding 3: every alert is refused while the order mode is unread (the desk
+    answers None), and the step before Live said nothing of it."""
+    strategy, _ = made()
+    desk.semi = None
+    answer = read(store, desk, strategy)
+    assert said(answer, "semi_auto") is None
+    assert said(answer, "mode_unread") == {
+        "key": "mode_unread",
+        "ok": False,
+        "sentence": (
+            "The app could not read its order mode (Auto or Semi-Auto) just now, and every alert "
+            "is refused until it can. Open the Action Center page and choose Auto there, then "
+            "read this again."
+        ),
+    }
+    desk.semi, desk.key = False, None  # no API key: nothing to ask the order mode with
+    answer = read(store, desk, strategy)
+    assert said(answer, "semi_auto") is None and said(answer, "mode_unread") is None
+
+
 def test_an_order_not_confirmed_is_missing_until_it_is_read(store, desk, made):
     strategy, token = made()
     desk.script = [NOT_CONFIRMED]

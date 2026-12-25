@@ -120,6 +120,11 @@ def read(text: str | None) -> Chart | None:
         return None
     exchange, ticker = found
     monthly = _MONTHLY.fullmatch(ticker)
+    if monthly and monthly.group(1)[-1] in RULES:
+        # ``RELIANCE12!``: read as it stands, it is next month's future of "RELIANCE1". No share
+        # or index here ends in 1 or 2, so it is a slip of the hand, and no month is guessed for
+        # it: it is no future's name, and the form refuses it with the two endings that are.
+        monthly = None
     if monthly:
         root, which = monthly.groups()
         return Chart(exchange, ticker, MONTHLY, root, _names(exchange, root), rule=RULES[which])

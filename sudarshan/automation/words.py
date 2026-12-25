@@ -734,6 +734,11 @@ READY_SEMI_AUTO = (
     "Order mode is Semi-Auto, which automation does not use: every alert of it would be refused. "
     "Set order mode to Auto."
 )
+READY_MODE_UNREAD = (
+    "The app could not read its order mode (Auto or Semi-Auto) just now, and every alert is "
+    "refused until it can. Open the Action Center page and choose Auto there, then read this "
+    "again."
+)
 
 
 def live_orders(strategy: m.Strategy, symbol: str | None, lot: int | None) -> list[str]:
@@ -848,6 +853,56 @@ def delete_unsure(name: str, symbol: str) -> str:
         f"{name} was not deleted: whether its order for {contract_name(symbol)} today can still "
         "fill could not be read. Check Orders and Positions, then try again. From tomorrow it can "
         "be deleted: an order ends with its day."
+    )
+
+
+def name_deleted_today(name: str) -> str:
+    return (
+        f"A strategy named {name} was deleted today, and its trades of today are in the journal "
+        "under that name. Choose another name now; from tomorrow this one can be used again."
+    )
+
+
+def _where(mode: str) -> str:
+    return "at Upstox" if mode == m.LIVE else "in the Sandbox"
+
+
+def delete_shares_unread(name: str, mode: str) -> str:
+    return (
+        f"{name} was not deleted: your Holdings {_where(mode)} could not be read just now, so it "
+        "is not known whether shares it bought are still there. Look at Holdings, and try again "
+        "in a minute."
+    )
+
+
+def delete_leaves_shares(name: str, shares: list[tuple]) -> list[str]:
+    """What a deleted Delivery strategy leaves: (quantity, symbol, mode) in Holdings. Said with the
+    delete, on the page and on Telegram, so the shares are never left without a word."""
+    if not shares:
+        return []
+    listed = ", ".join(f"{quantity} {symbol} {_where(mode)}" for quantity, symbol, mode in shares)
+    return [
+        f"Your Holdings show {listed}. They stay: deleting {name} sold nothing, and no alert will "
+        "sell them. Sell them yourself from Holdings when you want them sold."
+    ]
+
+
+def exit_in_holdings(name: str, quantity: int, symbol: str, mode: str) -> str:
+    """An exit alert of a Delivery strategy that found no position while the share is a holding."""
+    return (
+        f"{name}'s exit was not sent, and nothing was sold: {quantity} {symbol} are in your "
+        f"Holdings {_where(mode)}, and an alert does not sell a holding. A share bought for "
+        "delivery can be sold by its alert only on the day it was bought. Sell it yourself from "
+        f"Holdings if you want it sold. {name} now reads as holding nothing."
+    )
+
+
+def exit_holdings_unread(name: str, symbol: str, mode: str) -> str:
+    return (
+        f"{name}'s exit was not sent: there is no open position in {symbol} today, and your "
+        f"Holdings {_where(mode)} could not be read. If {symbol} is in Holdings it was not sold: "
+        "an alert does not sell a holding. Look at Holdings, and sell it yourself if you want it "
+        f"sold. {name} now reads as holding nothing."
     )
 
 

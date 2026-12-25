@@ -300,22 +300,73 @@ class AutomationStore:
             },
         )
 
-    def entries_since(self, strategy_id: int, since_ms: int) -> list[dict[str, Any]]:
-        """The strategy's alerts from ``since_ms`` on whose order opened, added or turned, or may
-        have, oldest first: when each came, its contract, the mode it was sent in, and its order's
-        id (``None`` when the answer was not confirmed)."""
+    #: An alert whose order went, or may have gone.
+    _ORDERED = ("sent", "not_confirmed")
+    _ORDER_COLUMNS = (
+        AlertRow.received_ms, AlertRow.exchange, AlertRow.symbol, AlertRow.target, AlertRow.mode,
+        AlertRow.order_id,
+    )  # fmt: skip
+
+    def orders_since(self, strategy_id: int, since_ms: int) -> list[dict[str, Any]]:
+        """The strategy's alerts from ``since_ms`` on whose order went, or may have, entries and
+        exits alike, oldest first: when each came, its contract, its target, the mode it was sent in
+        and its order's id (``None`` when the answer was not confirmed)."""
         with self._session() as session:
             rows = session.execute(
-                select(AlertRow.received_ms, AlertRow.symbol, AlertRow.mode, AlertRow.order_id)
+                select(*self._ORDER_COLUMNS)
                 .where(
                     AlertRow.strategy_id == strategy_id,
                     AlertRow.received_ms >= since_ms,
-                    AlertRow.target != 0,
-                    AlertRow.verdict.in_(("sent", "not_confirmed")),
+                    AlertRow.verdict.in_(self._ORDERED),
                 )
                 .order_by(AlertRow.id)
             ).mappings()
             return [dict(row) for row in rows]
+
+    def last_order_before(self, strategy_id: int, before_ms: int) -> dict[str, Any] | None:
+        """The newest such alert that came before ``before_ms``, or ``None``."""
+        with self._session() as session:
+            row = session.execute(
+                select(*self._ORDER_COLUMNS)
+                .where(
+                    AlertRow.strategy_id == strategy_id,
+                    AlertRow.received_ms < before_ms,
+                    AlertRow.verdict.in_(self._ORDERED),
+                )
+                .order_by(AlertRow.id.desc())
+                .limit(1)
+            ).mappings().first()  # fmt: skip
+            return dict(row) if row else None
+
+    def bought(self, strategy_id: int) -> list[dict[str, Any]]:
+        """Every contract an entry of the strategy's went to, or may have, in the log that is kept:
+        its mode, exchange and symbol, each once."""
+        with self._session() as session:
+            rows = session.execute(
+                select(AlertRow.mode, AlertRow.exchange, AlertRow.symbol)
+                .where(
+                    AlertRow.strategy_id == strategy_id,
+                    AlertRow.target != 0,
+                    AlertRow.symbol.is_not(None),
+                    AlertRow.verdict.in_(self._ORDERED),
+                )
+                .distinct()
+                .order_by(AlertRow.symbol, AlertRow.mode)
+            ).mappings()
+            return [dict(row) for row in rows]
+
+    def deleted_since(self, name: str, since_ms: int) -> bool:
+        """Whether a strategy deleted from ``since_ms`` on had this name, in any case of letters."""
+        with self._session() as session:
+            found = session.scalar(
+                select(StrategyRow.id)
+                .where(
+                    StrategyRow.deleted_ms >= since_ms,
+                    func.lower(StrategyRow.deleted_name) == name.lower(),
+                )
+                .limit(1)
+            )
+            return found is not None
 
     def deleted(self, limit: int = DELETED_SHOWN) -> list[dict[str, Any]]:
         """Deleted strategies that still have lines in the log, newest first."""

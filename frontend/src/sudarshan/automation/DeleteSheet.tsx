@@ -82,7 +82,7 @@ export function DeleteSheet({
             <p className="text-[0.9375rem] font-medium">{strategy.trades}</p>
             <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[0.9375rem] leading-snug">
               <li>Its alert link stops working at once. Remove its alert in TradingView too.</li>
-              <li>It leaves this page for good, and its name can be used again.</li>
+              <li>It leaves this page for good, and its name can be used again from tomorrow.</li>
               <li>
                 Its log is kept, under Deleted strategies, and its trades stay in the journal.
               </li>

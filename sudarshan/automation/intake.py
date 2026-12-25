@@ -792,6 +792,10 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
                 sentence = words.cut_to_exit(name, step.symbol, said)
         elif verdict == rules.NO_ACTION:
             sentence = words.no_action(name, step.target, step.quantity, step.symbol, flat_found)
+            lost = _delivered_not_sold(strategy, step, flat_found, chosen.analyze, api_key, desk)
+            if lost:
+                sentence = lost
+                tells.append(("exit_in_holdings", lost))
         elif verdict == rules.ORDER_REFUSED:
             sentence = words.order_refused(name, said)
         else:
@@ -836,6 +840,32 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
             continue  # nothing was bought, so there is nothing that expires today
         _tell(desk, strategy, reason, said)
     return _out(HANDLED, verdict=verdict, sentence=sentence, alert_id=alert_id)
+
+
+def _delivered_not_sold(
+    strategy: m.Strategy, step: Step, flat_found: bool, analyze: bool | None, api_key: str,
+    desk: Desk,
+) -> str | None:  # fmt: skip
+    """What to say when a Delivery (CNC) strategy's exit found no position, or ``None`` when the
+    share is truly gone. A share bought for delivery is a position only on the day it is bought;
+    from the next day it is a holding, the smart order finds nothing to close, and the exit would
+    be lost without a word. Nothing is sold here: the owner is told, on the alert's line and on
+    Telegram, that the shares are in Holdings and were not sold. Holdings that cannot be read are
+    said so. Only reads, and only for such an exit."""
+    if strategy.product != "CNC" or step.target != 0 or not flat_found:
+        return None
+    mode = m.SANDBOX if analyze else m.LIVE
+    try:
+        held = desk.holdings(api_key, bool(analyze))
+    except Exception:
+        logger.exception("Automation: the holdings could not be read after an exit")
+        held = None
+    if held is None:
+        return words.exit_holdings_unread(strategy.name, step.symbol, mode)
+    quantity = held.get((step.exchange, step.symbol), 0)
+    if quantity > 0:
+        return words.exit_in_holdings(strategy.name, quantity, step.symbol, mode)
+    return None
 
 
 #: Answers that could not be written, by strategy, until a later write takes them: exactly what
