@@ -203,7 +203,7 @@ def test_the_page_is_told_in_words_and_never_shows_the_note_as_a_field(world):
     assert all(kept.KEY not in order["raw_order_data"] for order in data)
 
 
-@pytest.mark.parametrize("note", ["live", {}, {"decided_in": "paper"}, None])
+@pytest.mark.parametrize("note", ["live", {}, {"decided_in": "elsewhere"}, None])
 def test_a_note_that_says_nothing_known_is_no_note(note):
     order, read = kept.taken({"symbol": X, kept.KEY: note})
     assert read.decided_in is None and kept.shown({kept.KEY: note}) == {}

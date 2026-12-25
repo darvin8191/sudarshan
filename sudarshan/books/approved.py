@@ -11,12 +11,12 @@ and the page sends the owner to Exit in Positions, which sizes itself. Never mor
 approval is one attempt: whatever came of it, the row in the Action Center ends (``left``), and
 the claim is let go with it.
 
-**What an approval did is said.** OpenAlgo answers an approval that placed nothing with "Order approved but execution failed", and the
-reason in a field no screen shows; and one that placed two of a basket's three orders with "Order
-approved and executed successfully". Both leave the owner believing something went that did not. The
-page names the mode it is in (``expected_mode``), and for such a request the words are these; any
-other caller of the two routes is answered as before, byte for byte (``said`` and ``all_said`` give
-None).
+**What an approval did is said.** OpenAlgo answers an approval that placed nothing with "Order
+approved but execution failed", and the reason in a field no screen shows; and one that placed two of
+a basket's three orders with "Order approved and executed successfully". Both leave the owner
+believing something went that did not. The page names the mode it is in (``expected_mode``), and for
+such a request the words are these; any other caller of the two routes is answered as before, byte
+for byte (``said`` and ``all_said`` give None).
 """
 
 from __future__ import annotations
@@ -59,9 +59,8 @@ _NOTHING_SENT = {
     ELSEWHERE: "{0} is no longer held as {1}, but it is held in another product. Use Exit in Positions "
     "to close that.",
 }
-_ON_ITS_WAY = (
-    "An exit for {0} is already on its way. Check Orders."  # the sandbox's, no Upstox order
-)
+#: The same for a market order open in the sandbox, which is no order at Upstox.
+_ON_ITS_WAY = "An exit for {0} is already on its way. Check Orders."
 
 #: Approve all names this many of the orders that did not go as asked; the page lists every one.
 NAMED_AT_MOST = 3

@@ -121,16 +121,16 @@ describe('the lists', () => {
     lists({ ...waiting, placed_in: 'Analyze mode' }, { ...waiting, id: 8, symbol: 'INFY' })
     render(<ActionCenterPage />)
     await screen.findByText('SBIN')
-    expect(rowOf('SBIN')).toHaveTextContent('placed in Analyze mode')
-    expect(rowOf('INFY')).not.toHaveTextContent('placed in')
+    expect(rowOf('SBIN')).toHaveTextContent('Placed in Analyze mode.')
+    expect(rowOf('INFY')).not.toHaveTextContent('Placed in')
   })
 
   it('says of a close that it goes at what is still held, and of an order nothing', async () => {
     lists({ ...waiting, closes: true }, { ...waiting, id: 8, symbol: 'INFY' })
     render(<ActionCenterPage />)
     await screen.findByText('SBIN')
-    expect(rowOf('SBIN')).toHaveTextContent('a close: sells or buys back only what is still held')
-    expect(rowOf('INFY')).not.toHaveTextContent('a close')
+    expect(rowOf('SBIN')).toHaveTextContent('A close: it goes at what you still hold when you')
+    expect(rowOf('INFY')).not.toHaveTextContent('A close')
   })
 
   it('an approved order that was not placed says so; one that was says nothing more', async () => {

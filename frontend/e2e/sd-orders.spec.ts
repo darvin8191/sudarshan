@@ -449,6 +449,7 @@ for (const screen of [
           quantity: 65,
           price: 87.1,
           trigger_price: 88.1,
+          expected_mode: 'live',
         },
       ])
     })

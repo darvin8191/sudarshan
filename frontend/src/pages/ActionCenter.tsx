@@ -54,7 +54,7 @@ import { PHONE_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
 import { useAlertStore } from '@/stores/alertStore'
 // SUDARSHAN D22: an approval names the mode on this page, and approved is not the same as placed.
-import { APPROVAL_READ_MS, CLOSES_WHAT_IS_HELD, notPlaced } from '@/sudarshan/books/approvalWords'
+import { APPROVAL_READ_MS, notPlaced, waitsNote } from '@/sudarshan/books/approvalWords'
 import { inThisMode, named } from '@/sudarshan/books/namedMode'
 import { showToast } from '@/utils/toast'
 
@@ -705,14 +705,17 @@ export default function ActionCenterPage() {
               orders.map((order) => (
                 <>
                   <TableRow key={order.id} className={ROW}>
-                    <TableCell className="max-xl:order-[9] max-xl:flex max-xl:items-center max-xl:gap-2 max-md:basis-full">
+                    {/* SUDARSHAN D22: wraps, for the app's own note under the strategy. */}
+                    <TableCell className="max-xl:order-[9] max-xl:flex max-xl:flex-wrap max-xl:items-center max-xl:gap-2 max-md:basis-full">
                       <Badge variant="outline">{order.strategy}</Badge>
                       <div className="text-text-2 mt-0.5 text-xs leading-4 max-xl:mt-0">
                         {order.api_type}
-                        {/* SUDARSHAN D22: approved in the other mode it would go nowhere. */}
-                        {order.placed_in && <span> · placed in {order.placed_in}</span>}
-                        {order.closes && <span>{CLOSES_WHAT_IS_HELD}</span>}
                       </div>
+                      {waitsNote(order) && (
+                        <div className="text-text-2 text-xs leading-4 whitespace-normal max-xl:basis-full xl:mt-0.5 xl:max-w-52">
+                          {waitsNote(order)}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="font-mono font-medium max-xl:order-[1]">
                       {order.symbol}

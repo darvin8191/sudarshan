@@ -79,7 +79,10 @@ const ORDER = /(placeorder|placesmartorder|closeposition|close_position|close_al
 
 let caught = { outside: [] as string[], orders: [] as string[], asked: [] as string[], sent: [] as unknown[] }
 let watches: unknown[] = []
+/** The GTT book: the panel names one that would close the position (v0.28.0). */
+let gtts: unknown[] = []
 test.beforeEach(() => {
+  gtts = []
   caught = { outside: [], orders: [], asked: [], sent: [] }
   watches = []
 })
@@ -138,6 +141,7 @@ async function serve(page: Page, stage: string | undefined) {
     const books: Record<string, unknown> = {
       positionbook: [POSITION],
       orderbook: { orders: [], statistics: {} },
+      gttorderbook: gtts,
       symbol: { name: 'NIFTY', lotsize: 65, tick_size: 0.05 },
       quotes: quote,
       funds: [],
@@ -277,6 +281,33 @@ for (const screen of [
       await expect(page.getByText('The server is watching.')).toHaveCount(0)
       await fits(page, panel(page), screen.width)
       await page.screenshot({ path: `test-results/sd-bracket-fault-${screen.width}.png` })
+    })
+
+    test('a GTT of his that waits at Upstox is named, and what the server does with it', async ({
+      page,
+    }) => {
+      watches = [WATCH]
+      const leg = { action: 'SELL', quantity: 65, price: 88, pricetype: 'LIMIT', product: 'MIS' }
+      const gtt = { trigger_type: 'single', status: 'active', symbol: CALL, exchange: 'NFO' }
+      gtts = [
+        { ...gtt, trigger_id: 'GTT-1', trigger_prices: [88], last_price: 0, legs: [leg] },
+        {
+          ...gtt,
+          trigger_id: 'GTT-2',
+          trigger_prices: [84.5],
+          last_price: 0,
+          legs: [{ ...leg, quantity: 130 }],
+        },
+      ]
+      await open(page, screen.larger)
+      const his = panel(page).getByText(/Your GTT to sell 65 at ₹88.00 also waits at Upstox/)
+      await expect(his).toContainText('the server cancels your GTT and then closes the position')
+      await expect(panel(page)).toContainText(
+        'Your GTT to sell 130 at ₹84.50 is for more than you hold, so the server does not cancel it.'
+      )
+      await fits(page, panel(page), screen.width)
+      await his.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: `test-results/sd-bracket-gtt-${screen.width}.png` })
     })
   })
 }

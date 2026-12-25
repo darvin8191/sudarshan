@@ -30,8 +30,18 @@ export class OrderWaits extends Error {
   }
 }
 
-/** Beside a close that waits: its quantity is what was held as it was pressed (`approved.py`). */
-export const CLOSES_WHAT_IS_HELD = ' · a close: sells or buys back only what is still held'
+/**
+ * Under one of the app's own orders in the Action Center: the mode it was placed in, since approved
+ * in the other one it goes nowhere, and that a close is not sent at the quantity beside it, which is
+ * what was held as it was pressed (`kept.py`, `approved.py`). Null for an alert's or a script's.
+ */
+export function waitsNote(order: { placed_in?: string; closes?: true }): string | null {
+  const said = [
+    order.placed_in && `Placed in ${order.placed_in}.`,
+    order.closes && 'A close: it goes at what you still hold when you approve it.',
+  ].filter(Boolean)
+  return said.length > 0 ? said.join(' ') : null
+}
 
 /** How long the Action Center's page shows why an approval placed nothing, or not all of it. */
 export const APPROVAL_READ_MS = { duration: 12_000 }

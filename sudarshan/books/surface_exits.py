@@ -91,8 +91,8 @@ def refused(answer: Answer | None) -> bool:
 
 def queued(answer: Answer | None) -> bool:
     """Whether an answer says the order waits for the owner's approval in the Action Center
-    (``approval.waits``): nothing reached the broker, so nothing is held for it. An order approved
-    later is a new order, sent from the Action Center."""
+    (``approval.waits``): nothing reached the broker, so nothing is held for it. Approved later, a
+    close comes back here, sized on what is held then (``sudarshan.books.approved.close``)."""
     return approval.waits(answer)
 
 

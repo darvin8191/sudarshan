@@ -25,6 +25,11 @@ Holdings, which stay when the position bought today is closed: that must not be 
 so a GTT whose price comes meanwhile has its order in them. One that has just gone and whose order
 the book does not show yet is an exit on its way (``fired_just_now``): nothing goes beside it for a
 moment. When the book cannot be read the exit goes, and the message about it says to look for a GTT.
+
+Upstox's fields are those of its page "Get GTT Order Details API", with the words for a rule's status
+that ``broker/upstox/mapping/gtt_data.py`` lists. How they read once an entry has filled is taken
+from there, not seen: to be compared with the first live GTT that has a stop and a target. A word that
+is not on the list counts as a book that could not be read.
 """
 
 from __future__ import annotations
@@ -102,6 +107,9 @@ def live(auth: str, contract: str, product: str, letter: str, side: str) -> Seen
         return of_rows(leftover_books.gtt_rows(auth, READ_S), contract, letter, side)
     except leftover_books.Unreadable as exc:
         logger.warning(f"The GTTs beside a server watch exit were not read: {exc}")
+        return UNREAD
+    except Exception:  # a row nobody foresaw: it must not keep a stop's exit back
+        logger.exception("The GTTs beside a server watch exit could not be understood")
         return UNREAD
 
 

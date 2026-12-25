@@ -133,9 +133,14 @@ def test_l16_a_gtt_book_that_cannot_be_read_again_leaves_it_to_the_cancels_answe
     assert sells(broker) == ([65] if outcome == c.SENT else [])
 
 
-def test_l19_a_gtt_book_that_does_not_answer_does_not_hold_a_stop_back(account):
+@pytest.mark.parametrize("book", ["silent", "a trigger that is no price"])
+def test_l19_a_gtt_book_that_does_not_answer_does_not_hold_a_stop_back(account, book):
     broker = account(65)
-    broker.gtts = None
+    if book == "silent":
+        broker.gtts = None
+    else:
+        broker.waits()
+        broker.gtts[0]["rules"][0]["trigger_price"] = "at market"
     answer = ask_exit()
     assert (answer["outcome"], answer["gtts_unread"]) == (c.SENT, True) and sells(broker) == [65]
 
@@ -410,11 +415,16 @@ def test_l19_the_real_sandbox_leaves_the_protect_of_his_holding_alone(owner):
     assert (answer["outcome"], answer["cancelled"], gtt_status()) == (c.SENT, "", "active")
 
 
-def test_l17_a_sandbox_gtt_being_placed_this_moment_is_the_exit(owner):
+def test_l17_a_sandbox_gtt_being_placed_this_moment_is_the_exit_and_not_for_ever(
+    owner, monkeypatch
+):
+    monkeypatch.setattr(own_gtts, "FIRED", own_gtts._Fired())
     hold(10, product="MIS")
     waits(status="triggering")
     assert sender.exit_position(SHARES, 10, 1, 800.0)["outcome"] == c.BUSY
     assert held() == 10 and orders() == []
+    monkeypatch.setattr(own_gtts, "FIRED_FOR_S", 0.0)  # it was left so: the stop still goes
+    assert sender.exit_position(SHARES, 10, 1, 800.0)["outcome"] == c.SENT and held() == 0
 
 
 def test_l19_a_sandbox_gtt_table_that_cannot_be_read_does_not_hold_a_stop_back(owner, monkeypatch):

@@ -657,9 +657,8 @@ def _book_and_own(owner: Any, ask: dict, price: float | None, seen: dict) -> Any
         seen["stays"] = left_words(others + _gtt_words(list(gtts.waiting)))
         seen["gtts_unread"] = gtts.unread
         working, held = list(now.market), now.held
-        if (
-            going and left
-        ):  # a GTT's order is on its way and no book shows it yet: nothing beside it
+        # A GTT's order is on its way and no book shows it yet: nothing goes beside it.
+        if going and left:
             working.append(exit_guard.WorkingOrder(str(side), going, GTT))
         if seen.get("rests"):
             working += [order for order in now.resting if order.order_id in his]
@@ -920,10 +919,13 @@ def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
             return own_gtts.sandbox(user_id, exchange, symbol, product, side)
 
         gtts = gtt_rows()
-        if gtts.gone:  # a GTT's order is being placed this moment: it is the exit
+        # A GTT's order is being placed this moment: it is the exit. Not for long (own_gtts.py).
+        if own_gtts.fired_just_now(gtts, ()):
             return _answer(c.BUSY, message=words.GTT_GOING, cancelled="")
         dropped = _cancel_gtts_in_sandbox(owner, gtts, abs(held), gtt_rows)
-        if dropped is not None and (dropped.still or dropped.seen.gone):
+        if dropped is not None and (
+            dropped.still or own_gtts.fired_just_now(dropped.seen, ())
+        ):  # fmt: skip
             # L19, L21: the exit does not go now, so his resting stop stays.
             cancelled = {"cancelled": named(_gtt_words(dropped.taken))}
             if not dropped.still:
