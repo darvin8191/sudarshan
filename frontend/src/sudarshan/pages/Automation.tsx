@@ -6,7 +6,6 @@ import {
   ChevronRight,
   FlaskConical,
   Link2,
-  Loader2,
   Pause,
   Pencil,
   Play,
@@ -46,6 +45,13 @@ import {
 import { useAutoSheet } from '@/sudarshan/automation/useAutoSheet'
 import { applied, dayText } from '@/sudarshan/automation/words'
 import { useMarketCalendar } from '@/sudarshan/books/market'
+import { type Heading, PAGE, PageHead, PageNotRead, PageReading } from '@/sudarshan/layout/PageHead'
+
+const HEADING: Heading = {
+  icon: Workflow,
+  title: 'Automation',
+  lead: 'Your TradingView strategies, and the orders SUDARSHAN sends for their alerts.',
+}
 
 const NOTE =
   'flex items-start gap-2 rounded-xl border border-[color:var(--warning-text)] bg-[color:var(--gold-tint)] p-3 text-[0.875rem] font-semibold text-[color:var(--warning-text)]'
@@ -175,25 +181,12 @@ export default function Automation() {
     }
   }, [socket, queryClient])
 
-  if (list.isPending) {
-    return (
-      <output className="flex items-center justify-center py-16">
-        <Loader2 className="size-8 animate-spin text-muted-foreground" aria-hidden="true" />
-        <span className="sr-only">Loading your strategies</span>
-      </output>
-    )
-  }
+  if (list.isPending) return <PageReading page={HEADING} words="Loading your strategies" />
   if (list.isError || !list.data) {
     return (
-      <div className="flex flex-col gap-4 py-6">
-        <p role="alert" className="sd-risk-note">
-          <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          {list.error?.message ?? 'Your strategies could not be read. Try again in a few seconds.'}
-        </p>
-        <Button className="h-12" onClick={() => list.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <PageNotRead page={HEADING} onRetry={() => list.refetch()}>
+        {list.error?.message ?? 'Your strategies could not be read. Try again in a few seconds.'}
+      </PageNotRead>
     )
   }
 
@@ -209,16 +202,8 @@ export default function Automation() {
     openSheet('setup', answer.strategy.id)
   }
   return (
-    <div className="flex flex-col gap-4 md:mx-auto md:max-w-2xl">
-      <div className="flex flex-col gap-1">
-        <h1 className="flex items-center gap-2 text-[1.75rem] leading-none font-bold md:text-[2rem]">
-          <Workflow aria-hidden="true" className="size-7" />
-          Automation
-        </h1>
-        <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
-          Your TradingView strategies, and the orders SUDARSHAN sends for their alerts.
-        </p>
-      </div>
+    <div className={PAGE}>
+      <PageHead page={HEADING} />
       <StageLine list={data} />
       <Button
         className="h-12 text-base"

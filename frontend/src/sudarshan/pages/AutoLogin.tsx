@@ -21,6 +21,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useState } from 'react'
+import { Link } from 'react-router'
 import {
   type AutoLoginAttempt,
   type AutoLoginStatus,
@@ -47,6 +48,14 @@ const PIN_SHAPE = /^[0-9]{6}$/
 const UP = 'text-[color:var(--up)]'
 const DOWN = 'text-[color:var(--down)]'
 const WARNING = 'text-[color:var(--warning-text)]'
+
+/** The page's name, also while its settings are read and when they could not be. */
+const TITLE = (
+  <h1 className="flex items-center gap-2 text-2xl font-bold">
+    <KeyRound className="h-6 w-6" aria-hidden="true" />
+    Auto login
+  </h1>
+)
 
 /**
  * The key as the server stores it: no spaces, upper case, no trailing padding.
@@ -292,15 +301,19 @@ export default function AutoLogin() {
 
   if (status.isPending) {
     return (
-      <output className="flex items-center justify-center py-16">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
-        <span className="sr-only">Loading auto-login settings</span>
-      </output>
+      <div className="py-6">
+        {TITLE}
+        <output className="flex items-center justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
+          <span className="sr-only">Loading auto-login settings</span>
+        </output>
+      </div>
     )
   }
   if (status.isError || !status.data) {
     return (
       <div className="space-y-4 py-6">
+        {TITLE}
         <Alert variant="destructive">
           <TriangleAlert className="h-4 w-4" aria-hidden="true" />
           <AlertTitle>Could not load the auto-login settings</AlertTitle>
@@ -308,9 +321,17 @@ export default function AutoLogin() {
             {errorMessage(status.error, 'Try again in a moment.')}
           </AlertDescription>
         </Alert>
-        <Button className="h-12" onClick={() => status.refetch()}>
-          Try again
-        </Button>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Button className="h-12" onClick={() => status.refetch()}>
+            Try again
+          </Button>
+          <Link
+            to="/dashboard"
+            className="inline-flex h-12 items-center font-semibold text-[color:var(--brand)] underline"
+          >
+            Back to Dashboard
+          </Link>
+        </div>
       </div>
     )
   }
@@ -324,10 +345,7 @@ export default function AutoLogin() {
     <div className="space-y-6 py-6">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <KeyRound className="h-6 w-6" aria-hidden="true" />
-            Auto login
-          </h1>
+          {TITLE}
           <Badge variant={data.enabled ? 'default' : 'outline'}>
             {data.enabled ? <CircleCheck aria-hidden="true" /> : <CircleMinus aria-hidden="true" />}
             {data.enabled ? 'On' : 'Off'}
