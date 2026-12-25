@@ -1,7 +1,8 @@
 /**
  * The money views of phase P7 on the Portfolio page (F0): beside the tabs only while the service
- * says their switch is on; `?view=tax` opens the Tax view and leaves no tab selected; a view
- * whose switch is off falls back to the tabs; a tab chip leaves the money view.
+ * says their switch is on, but for Net worth (v0.28.0, M7.41), which has no switch of its own;
+ * `?view=tax` opens the Tax view and leaves no tab selected; a view whose switch is off falls back
+ * to the tabs; a tab chip leaves the money view.
  */
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -88,12 +89,15 @@ beforeEach(() => {
 })
 
 describe('the money views beside the tabs', () => {
-  it('none is offered while the service names no switch, or names them off', async () => {
+  const chipsOf = (list: HTMLElement) =>
+    [...list.querySelectorAll('[role="tab"]')].map((chip) => chip.textContent)
+
+  it('Net worth alone is offered while the service names no switch, or names them off', async () => {
     for (const answer of [state(), state({ tax: false, insights: false, goals: false })]) {
       serve(answer)
       const { unmount } = show()
       await screen.findByRole('tab', { name: /Upstox/ })
-      expect(screen.queryByRole('tablist', { name: 'Money views' })).toBeNull()
+      expect(chipsOf(screen.getByRole('tablist', { name: 'Money views' }))).toEqual(['Net worth'])
       unmount()
     }
   })
@@ -102,11 +106,7 @@ describe('the money views beside the tabs', () => {
     serve(state({ tax: true, insights: true, goals: false }))
     show()
     const chips = await screen.findByRole('tablist', { name: 'Money views' })
-    expect([...chips.querySelectorAll('[role="tab"]')].map((c) => c.textContent)).toEqual([
-      'Tax',
-      'Risk',
-      'Calendar',
-    ])
+    expect(chipsOf(chips)).toEqual(['Net worth', 'Tax', 'Risk', 'Calendar'])
   })
 
   it('a chip opens its view in the address, its screen in place of the tab, and no tab selected', async () => {
