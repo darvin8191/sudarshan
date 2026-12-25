@@ -11,7 +11,7 @@ export const TITLE = 'Server watch'
 export const KIND =
   'Kept by this server, not at Upstox. It works only while the server, its internet, the price feed and the Upstox login work.'
 export const SAFER =
-  'A stop order resting at Upstox is safer. Use Stop above for the loss you must not exceed, and the server for a target or a trail.'
+  "A stop order resting at Upstox is safer. Use the position's own Stop button for the loss you must not exceed, and the server for a target or a trail."
 
 const rupee = (value: number, exchange: string): string => `₹${price(value, exchange)}`
 

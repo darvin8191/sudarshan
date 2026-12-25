@@ -13,7 +13,9 @@ const WATCH = { id: 7, version: 3, book: 'live', ...POSITION } as Watch
 const refusal = (status: number, data: unknown) =>
   new AxiosError('x', undefined, undefined, undefined, { status, data } as AxiosResponse)
 
-beforeEach(() => request.mockReset())
+beforeEach(() => {
+  request.mockReset() // in braces: vitest would call what a hook returns
+})
 
 describe('the server watch from the page', () => {
   it('sends the position, the book and the levels, and never what is held', async () => {
