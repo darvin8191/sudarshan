@@ -50,8 +50,9 @@ import { buildChartTheme } from '@/lib/trading/chartTheme'
 import { formatIndian, formatPercent, formatStrike } from '@/lib/trading/format'
 import { cn } from '@/lib/utils'
 import { type AppMode, type ThemeMode, useThemeStore } from '@/stores/themeStore'
-import { showToast } from '@/utils/toast'
 import { CHART_BRANDING } from '@/sudarshan/brand'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
+import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
 
@@ -136,6 +137,9 @@ export default function IVChart() {
 
   // Control state
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const [activeTab, setActiveTab] = useState<MetricKey>('iv')
   const [selectedExchange, setSelectedExchange] = useState(defaultToolsFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(
@@ -333,8 +337,10 @@ export default function IVChart() {
   }, [selectedExchange, defaultUnderlyings])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setChartData(null)
@@ -351,9 +357,11 @@ export default function IVChart() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
       } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         showToast.error(serverSentence(error, 'Failed to fetch expiry dates'), 'positions')
       }
     }
@@ -361,13 +369,14 @@ export default function IVChart() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // ── Load IV + Greeks data ───────────────────────────────────────
 
   const loadData = useCallback(async () => {
     if (!selectedExpiry) return
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const res = await ivChartApi.getIVData({
         underlying: selectedUnderlying,
@@ -382,9 +391,11 @@ export default function IVChart() {
         updateAllCharts(res.data)
       } else {
         showToast.error(res.message || 'Failed to load data', 'positions')
+        setNotRead(toolNotRead(undefined, res.message || 'Failed to load IV and Greeks')) // SUDARSHAN M11.5
       }
     } catch (error) {
       showToast.error(serverSentence(error, 'Failed to fetch data'), 'positions')
+      setNotRead(toolNotRead(error, 'Failed to load IV and Greeks')) // SUDARSHAN M11.5
     } finally {
       setIsLoading(false)
     }
@@ -428,6 +439,9 @@ export default function IVChart() {
   }
 
   // ── Render ──────────────────────────────────────────────────────
+
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? loadData : () => setTurn((n) => n + 1)
 
   return (
     <div data-page-flush className="flex flex-col">
@@ -503,7 +517,7 @@ export default function IVChart() {
           </>
         }
         actions={
-          <Button onClick={loadData} disabled={isLoading} className={TOOL_PRIMARY}>
+          <Button onClick={readAgain} disabled={isLoading} className={TOOL_PRIMARY}>
             {isLoading ? 'Loading...' : 'Refresh'}
           </Button>
         }
@@ -582,8 +596,11 @@ export default function IVChart() {
         )}
       </div>
 
+      {/* SUDARSHAN M11.5: the engine's charts stay on the page, folded, while it is said */}
+      {notRead && !isLoading && <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>}
+
       {/* Chart panels — all 10 rendered, only active tab visible */}
-      <div>
+      <div className={notRead ? 'h-0 overflow-hidden pointer-events-none' : ''}>
         {METRICS.map((metric) => (
           <div
             key={metric}

@@ -42,6 +42,7 @@ import {
 } from '@/lib/plotLook'
 import { serverSentence } from '@/lib/serverSentence'
 import { useThemeStore } from '@/stores/themeStore'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
@@ -87,6 +88,9 @@ export default function VolSurface() {
   const [strikeCount, setStrikeCount] = useState('40')
   const [surfaceData, setSurfaceData] = useState<VolSurfaceData | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const requestIdRef = useRef(0)
 
   // Re-sync exchange when broker capabilities load asynchronously
@@ -142,8 +146,10 @@ export default function VolSurface() {
   }, [selectedExchange, exchangeDefaults])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiries([])
     setSurfaceData(null)
@@ -157,9 +163,12 @@ export default function VolSurface() {
           setExpiries(response.expiries)
           // Auto-select first 4 expiries
           setSelectedExpiries(response.expiries.slice(0, 4))
+        } else {
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
       } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         showToast.error(serverSentence(error, 'Failed to fetch expiry dates'))
       }
     }
@@ -167,7 +176,7 @@ export default function VolSurface() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // Toggle an expiry selection
   const toggleExpiry = useCallback((expiry: string) => {
@@ -185,6 +194,7 @@ export default function VolSurface() {
     if (selectedExpiries.length === 0) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const res = await volSurfaceApi.getSurfaceData({
         underlying: selectedUnderlying,
@@ -198,10 +208,12 @@ export default function VolSurface() {
         if (res.message) showToast.warning(res.message)
       } else {
         showToast.error(res.message || 'Failed to load vol surface')
+        setNotRead(toolNotRead(undefined, res.message || 'Failed to load vol surface')) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, 'Failed to fetch vol surface data'))
+      setNotRead(toolNotRead(error, 'Failed to fetch vol surface data')) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -312,6 +324,9 @@ export default function VolSurface() {
     []
   )
 
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiries.length > 0 ? loadData : () => setTurn((n) => n + 1)
+
   return (
     <div data-page-flush className="flex min-h-[calc(100dvh-var(--frame-h))] flex-col">
       <h1 className="sr-only">Vol Surface</h1>
@@ -410,7 +425,11 @@ export default function VolSurface() {
 
       {/* Chart: fills the page down to the status strip */}
       <div className="relative min-h-[420px] flex-1">
-        {isLoading && !surfaceData ? (
+        {notRead && !surfaceData ? (
+          <div className="absolute inset-0">
+            <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+          </div>
+        ) : (isLoading || (selectedUnderlying && expiries.length === 0)) && !surfaceData ? (
           <ChartMessage loading className="absolute inset-0">
             Computing volatility surface...
           </ChartMessage>

@@ -42,6 +42,7 @@ import { serverSentence } from '@/lib/serverSentence'
 import { formatIndian, formatRatio, formatStrike, PLOTLY_INDIAN_LOCALE } from '@/lib/trading/format'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
@@ -71,6 +72,9 @@ export default function MaxPain() {
   const [selectedExpiry, setSelectedExpiry] = useState('')
   const [maxPainData, setMaxPainData] = useState<MaxPainResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const requestIdRef = useRef(0)
 
   // Re-sync exchange when broker capabilities load asynchronously
@@ -111,8 +115,10 @@ export default function MaxPain() {
   }, [selectedExchange, defaultUnderlyings])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setMaxPainData(null)
@@ -128,9 +134,11 @@ export default function MaxPain() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         setExpiries([])
         setSelectedExpiry('')
       }
@@ -139,13 +147,14 @@ export default function MaxPain() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // Fetch max pain data - uses requestIdRef to discard stale responses
   const fetchMaxPain = useCallback(async () => {
     if (!selectedExpiry) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const expiryForAPI = convertExpiryForAPI(selectedExpiry)
       const response = await oiTrackerApi.getMaxPain({
@@ -158,10 +167,12 @@ export default function MaxPain() {
         setMaxPainData(response)
       } else {
         showToast.error(response.message || 'Failed to calculate Max Pain')
+        setNotRead(toolNotRead(undefined, response.message || 'Failed to calculate Max Pain')) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, 'Failed to calculate Max Pain'))
+      setNotRead(toolNotRead(error, 'Failed to calculate Max Pain')) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -172,6 +183,7 @@ export default function MaxPain() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: must fire only on selectedExpiry change; including fetchMaxPain would re-run with mixed exchange/underlying params during an exchange switch and fire a stale Max Pain request
   useEffect(() => {
     if (selectedExpiry) {
+      setMaxPainData(null) // SUDARSHAN M11.5: never one expiry's figures under another's name
       fetchMaxPain()
     }
     // react-doctor-disable-next-line react-doctor/exhaustive-deps -- fires only on an expiry change: fetchMaxPain also changes on an exchange switch, and running it then would send a request with the new exchange and the old underlying
@@ -313,6 +325,9 @@ export default function MaxPain() {
     []
   )
 
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? fetchMaxPain : () => setTurn((n) => n + 1)
+
   return (
     <div data-page-flush className="flex flex-col">
       <h1 className="sr-only">Max Pain</h1>
@@ -393,7 +408,7 @@ export default function MaxPain() {
           </>
         }
         actions={
-          <Button onClick={fetchMaxPain} disabled={isLoading} className={TOOL_PRIMARY}>
+          <Button onClick={readAgain} disabled={isLoading} className={TOOL_PRIMARY}>
             {isLoading ? 'Loading...' : 'Refresh'}
           </Button>
         }
@@ -428,7 +443,9 @@ export default function MaxPain() {
         )}
         style={PLOT_MODEBAR_GLYPHS}
       >
-        {isLoading && !maxPainData ? (
+        {notRead && !maxPainData ? (
+          <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+        ) : (isLoading || (selectedUnderlying && !selectedExpiry)) && !maxPainData ? (
           <ToolChartState loading>Calculating Max Pain...</ToolChartState>
         ) : maxPainData?.pain_data && maxPainData.pain_data.length > 0 ? (
           <>

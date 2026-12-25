@@ -41,6 +41,7 @@ import { serverSentence } from '@/lib/serverSentence'
 import { formatDateTimeIst, formatIndian, PLOTLY_INDIAN_LOCALE } from '@/lib/trading/format'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 const AUTO_REFRESH_MS = 60_000
@@ -79,6 +80,9 @@ export default function GammaDensity() {
   const [selectedExpiry, setSelectedExpiry] = useState('')
   const [data, setData] = useState<GammaDensityResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const [autoRefresh, setAutoRefresh] = useState(false)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const requestIdRef = useRef(0)
@@ -124,8 +128,10 @@ export default function GammaDensity() {
   }, [selectedExchange, exchangeDefaults])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setData(null)
@@ -141,9 +147,11 @@ export default function GammaDensity() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         setExpiries([])
         setSelectedExpiry('')
       }
@@ -152,12 +160,13 @@ export default function GammaDensity() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   const fetchData = useCallback(async () => {
     if (!selectedExpiry) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const response = await gammaDensityApi.getGammaDensity({
         underlying: selectedUnderlying,
@@ -170,10 +179,12 @@ export default function GammaDensity() {
         setLastUpdated(new Date())
       } else {
         showToast.error(response.message || 'Failed to fetch gamma density')
+        setNotRead(toolNotRead(undefined, response.message || 'Failed to fetch gamma density')) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, 'Failed to fetch gamma density'))
+      setNotRead(toolNotRead(error, 'Failed to fetch gamma density')) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -181,7 +192,10 @@ export default function GammaDensity() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: fire only on expiry change to avoid stale mixed-param requests during exchange/underlying switches
   useEffect(() => {
-    if (selectedExpiry) fetchData()
+    if (selectedExpiry) {
+      setData(null) // SUDARSHAN M11.5: never one expiry's figures under another's name
+      fetchData()
+    }
     // react-doctor-disable-next-line react-doctor/exhaustive-deps -- fires only on an expiry change: fetchData also changes on an exchange or underlying switch, and running it then would send a request mixing the new and the old selection
   }, [selectedExpiry])
 
@@ -346,6 +360,11 @@ export default function GammaDensity() {
   )
 
   const hasData = data?.status === 'success' && (data.chain?.length ?? 0) > 0
+  // SUDARSHAN M11.5: the expiries' read counts, which comes first.
+  const reading = (isLoading || (selectedUnderlying !== '' && selectedExpiry === '')) && !data
+
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? fetchData : () => setTurn((n) => n + 1)
 
   return (
     <div data-page-flush className="flex flex-col">
@@ -439,7 +458,7 @@ export default function GammaDensity() {
           </>
         }
         actions={
-          <Button onClick={fetchData} disabled={isLoading} className={TOOL_PRIMARY}>
+          <Button onClick={readAgain} disabled={isLoading} className={TOOL_PRIMARY}>
             {isLoading ? 'Loading...' : 'Refresh'}
           </Button>
         }
@@ -473,13 +492,19 @@ export default function GammaDensity() {
         </ToolFigureStrip>
       )}
 
+      {/* SUDARSHAN M11.5 */}
+      {notRead && !data && <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>}
+
       {/* Charts: two panels side by side on a hairline from 1024 up. The rule's
           style is set on the panels, which draw the divide's border. */}
-      <div className="divide-line grid grid-cols-1 divide-y *:[--tw-border-style:var(--rule-style)] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+      <div
+        hidden={notRead !== null && !data}
+        className="divide-line grid grid-cols-1 divide-y *:[--tw-border-style:var(--rule-style)] lg:grid-cols-2 lg:divide-x lg:divide-y-0"
+      >
         <ChartPanel
           title="Intraday"
           subtitle="1-day hedging pressure"
-          isLoading={isLoading && !data}
+          isLoading={reading}
           hasData={hasData && intradayPanel.data.length > 0}
           panel={intradayPanel}
           plotConfig={plotConfig}
@@ -488,7 +513,7 @@ export default function GammaDensity() {
         <ChartPanel
           title="To Expiry"
           subtitle="Terminal pin / gravity"
-          isLoading={isLoading && !data}
+          isLoading={reading}
           hasData={hasData && expiryPanel.data.length > 0}
           panel={expiryPanel}
           plotConfig={plotConfig}

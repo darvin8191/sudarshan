@@ -120,8 +120,12 @@ for (const screen of [
       { path: '/agent', says: /SUDARSHAN does not need it/, press: 'Configure the agent' },
       { path: '/arbitrage', says: RESTARTING },
       { path: '/sector-rotation', says: RESTARTING },
-      // A toast.
-      { path: '/ivchart', says: 'Expiry dates could not be read just now. Try again in a moment.' },
+      // Where the chart would be (M11.5): the option tools, which said nothing.
+      ...['/ivchart', '/gex', '/maxpain', '/ivsmile', '/oitracker', '/strikeprofile'].map((path) => ({
+        path,
+        says: 'Expiry dates could not be read just now. Try again in a moment.',
+        press: 'Try again',
+      })),
     ] as { path: string; says: string | RegExp; press?: string }[]) {
       test(`OpenAlgo's ${path} says so in a trader's words`, async ({ page }, info) => {
         await serve(page)
@@ -134,8 +138,16 @@ for (const screen of [
             .join('\n')
         )
         expect(shown).not.toMatch(DEVELOPER)
-        if (press)
-          await forAThumb(page.getByRole('main').locator('a, button').filter({ hasText: press }).first())
+        if (press) {
+          const way = page.getByRole('main').locator('a, button').filter({ hasText: press }).first()
+          await forAThumb(way)
+          // The answer is on the first screen, and the bottom bar does not cover it.
+          const seen = await way.evaluate((button) => {
+            const { left, width, bottom } = button.getBoundingClientRect()
+            return button.contains(document.elementFromPoint(left + width / 2, bottom - 4))
+          })
+          if (press === 'Try again') expect(seen, 'Try again is in sight').toBe(true)
+        }
         expect(await sideways(page), 'sideways scroll').toBeLessThanOrEqual(0)
         await page.screenshot({ path: info.outputPath('page.png') })
       })

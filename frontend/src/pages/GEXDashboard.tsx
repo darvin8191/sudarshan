@@ -59,6 +59,7 @@ import {
 } from '@/lib/trading/format'
 import { useThemeStore } from '@/stores/themeStore'
 import { TimedRefresh } from '@/sudarshan/options/TimedRefresh'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
@@ -90,6 +91,9 @@ export default function GEXDashboard() {
   const [selectedExpiry, setSelectedExpiry] = useState('')
   const [gexData, setGexData] = useState<GEXDataResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const [autoRefresh, setAutoRefresh] = useState(false)
   // SUDARSHAN (M11.5, T6): when the figures on the page were read.
   const [updatedAt, setUpdatedAt] = useState<number | null>(null)
@@ -136,8 +140,10 @@ export default function GEXDashboard() {
   }, [selectedExchange, defaultUnderlyings])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setGexData(null)
@@ -153,9 +159,11 @@ export default function GEXDashboard() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         setExpiries([])
         setSelectedExpiry('')
       }
@@ -164,13 +172,14 @@ export default function GEXDashboard() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // Fetch GEX data
   const fetchGEXData = useCallback(async () => {
     if (!selectedExpiry) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const expiryForAPI = convertExpiryForAPI(selectedExpiry)
       const response = await gexApi.getGEXData({
@@ -184,10 +193,12 @@ export default function GEXDashboard() {
         setUpdatedAt(Date.now())
       } else {
         showToast.error(response.message || 'Failed to fetch GEX data')
+        setNotRead(toolNotRead(undefined, response.message || 'Failed to fetch GEX data')) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, 'Failed to fetch GEX data'))
+      setNotRead(toolNotRead(error, 'Failed to fetch GEX data')) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -196,6 +207,7 @@ export default function GEXDashboard() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: must fire only on selectedExpiry change; including fetchGEXData would re-run with mixed exchange/underlying params during an exchange switch and fire a stale GEX request
   useEffect(() => {
     if (selectedExpiry) {
+      setGexData(null) // SUDARSHAN M11.5: never one expiry's figures under another's name
       fetchGEXData()
     }
     // react-doctor-disable-next-line react-doctor/exhaustive-deps -- fires on a new expiry only: fetchGEXData changes with the exchange and underlying first, and firing then would request a stale expiry for the new pair
@@ -490,6 +502,9 @@ export default function GEXDashboard() {
 
   const hasChain = Boolean(gexData?.chain && gexData.chain.length > 0)
 
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? fetchGEXData : () => setTurn((n) => n + 1)
+
   return (
     <div data-page-flush className="flex flex-col">
       <h1 className="sr-only">GEX Dashboard</h1>
@@ -582,7 +597,7 @@ export default function GEXDashboard() {
         </div>
 
         {/* Refresh */}
-        <Button onClick={fetchGEXData} disabled={isLoading} className={CONTROL}>
+        <Button onClick={readAgain} disabled={isLoading} className={CONTROL}>
           {isLoading ? 'Loading...' : 'Refresh'}
         </Button>
       </ToolBand>
@@ -629,7 +644,9 @@ export default function GEXDashboard() {
           className={`h-[380px] border-b border-line md:h-[420px] xl:h-[450px] ${RULE} ${hasChain ? `max-md:[grid-area:1/1] ${phoneChart !== 'oi' ? 'max-md:invisible' : ''}` : ''} ${PLOT_MODEBAR}`}
           style={PLOT_MODEBAR_GLYPHS}
         >
-          {isLoading && !gexData ? (
+          {notRead && !gexData ? (
+            <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+          ) : (isLoading || (selectedUnderlying && !selectedExpiry)) && !gexData ? (
             <ChartMessage loading className="h-full">
               Loading GEX data...
             </ChartMessage>
@@ -652,10 +669,11 @@ export default function GEXDashboard() {
 
         {/* Net GEX Chart */}
         <section
-          className={`h-[380px] border-b border-line md:h-[420px] lg:border-l xl:h-[450px] ${RULE} ${hasChain ? `max-md:[grid-area:1/1] ${phoneChart !== 'net' ? 'max-md:invisible' : ''}` : ''} ${PLOT_MODEBAR}`}
+          className={`${notRead && !gexData ? 'hidden' : ''} h-[380px] border-b border-line md:h-[420px] lg:border-l xl:h-[450px] ${RULE} ${hasChain ? `max-md:[grid-area:1/1] ${phoneChart !== 'net' ? 'max-md:invisible' : ''}` : ''} ${PLOT_MODEBAR}`}
           style={PLOT_MODEBAR_GLYPHS}
         >
-          {isLoading && !gexData ? (
+          {notRead && !gexData ? null : (isLoading || (selectedUnderlying && !selectedExpiry)) &&
+            !gexData ? (
             <ChartMessage loading className="h-full">
               Loading GEX data...
             </ChartMessage>
