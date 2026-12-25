@@ -67,9 +67,9 @@ def evaluated(parts, member):
     kinds, members = {}, {}
     for p in mine:
         have = members.setdefault(p["member_id"], [0, 0])
-        have[1] += sum(loan["outstanding_paise"] for loan in p["loans"])
         if p not in known:
             continue
+        have[1] += sum(loan["outstanding_paise"] for loan in p["loans"])
         for r in filter(held, p["rows"]):
             value = figures_of(r)["value_paise"]
             key = r["asset"]["asset_class"] if r["known_class"] else ""
@@ -160,7 +160,36 @@ FIGURES = [
           part("tab", "Mixed", None, loans=[5_000], tab=2)],
          (None, 8_750, 25_000, None), (ME, 8_750, 20_000, None)),
     case("H10", "Nobody holds anything yet.", [shares(), cash(0)], (None, 0, 0, None)),
+    case("H11", "The tab House, a flat with a loan of 50,00,000 on it, could not be worked out: it is "
+         "left out whole and named. Net worth is the cash of 1,02,500, never 48,97,500 below nothing.",
+         [cash(102_500), part("tab", "House", ME, loans=[5_000_000], state="unavailable", tab=6)],
+         (None, 102_500, 0, None), (ME, 102_500, 0, None)),
 ]  # fmt: skip
+
+
+# ---- the Upstox shares, against the Upstox tab's own value ---------------------------------------
+def upstox(n, quantity, arriving, price, close, average):
+    """A row of the holdings part as the reader parses it: ``arriving`` is Upstox's t1_quantity."""
+    return {"instrument_key": f"NSE_EQ|INE000{n}01010", "exchange": "NSE", "symbol": f"SYNTH{n}",
+            "name": f"Synthetic {n}", "isin": f"INE000{n}01010", "qty_u": quantity * U,
+            "t1_qty_u": arriving * U, "avg_price_u": average * 10_000, "last_price_u": price * 10_000,
+            "close_price_u": close * 10_000, "pnl_paise": quantity * (price - average) * 100,
+            "product": "D", "collateral_qty_u": 0, "collateral_type": None, "haircut_pct": None,
+            "cnc_used_qty_u": 0, "cas": False, "auction_from": None, "auction_until": None,
+            "auction_close": None}  # fmt: skip
+
+
+HELD = {
+    "why": "10 held and 5 arriving at 3,500: 35,000. Nothing held and 20 arriving at 100: 0. 40 held at "
+    "250: 10,000. The Upstox tab counts Upstox's quantity, so net worth does: 45,000 in all, and "
+    "Today 10 x 50 less 40 x 2 is 420.",
+    "holdings": [upstox("A", 10, 5, 3_500, 3_450, 3_000), upstox("B", 0, 20, 100, 98, 90),
+                 upstox("C", 40, 0, 250, 252, 200)],
+    "part": shares(*(row(-n, "listed", "other", price, close, line(1, held_, cost), known=False)
+                     for n, held_, price, close, cost in
+                     [(1, 10, 3_500, 3_450, 30_000), (2, 0, 100, 98, 0), (3, 40, 250, 252, 8_000)])),
+    "value_paise": 4_500_000, "today_paise": 42_000,
+}  # fmt: skip
 
 
 def group(key, total, **lines):
@@ -212,20 +241,39 @@ LINES = [
 S = U  # one share
 VALUES = [
     {"id": "V1", "why": "10 shares bought on the 3rd at a close of 100, 4 sold on the 5th, the rest "
-     "on the 9th. The 4th has no close of its own: not known. After the last sale: nothing, known.",
-     "days": D, "changes": [[20261103, 1, 7, 10 * S], [20261105, 1, 7, -4 * S], [20261109, 1, 7, -6 * S]],
+     "on the 9th. The 4th has no close of its own: not known, whatever they cost. After the last "
+     "sale: nothing, known.", "days": D,
+     "changes": [[20261103, 1, 7, 10 * S, 99_000], [20261105, 1, 7, -4 * S, -39_600],
+                 [20261109, 1, 7, -6 * S, -59_400]],
      "quotes": {"7": {"kind": "listed", "prices": [[20261103, 1_000_000], [20261105, 1_100_000],
                                                    [20261106, 1_200_000]]}},
      "expect": [[20261102, 0], [20261103, 100_000], [20261104, None], [20261105, 66_000],
                 [20261106, 72_000], [20261109, 0]]},
     {"id": "V2", "why": "Gold typed at 6,000 on 28 Oct and 6,100 on the 5th; the newest value holds. "
      "Moved from one account of the member to another on the 4th, it is still 2 units.", "days": D,
-     "changes": [[20261028, 1, 8, 2 * S], [20261104, 1, 8, -2 * S], [20261104, 2, 8, 2 * S]],
+     "changes": [[20261028, 1, 8, 2 * S, 1_000_000], [20261104, 1, 8, -2 * S, -1_000_000],
+                 [20261104, 2, 8, 2 * S, 1_000_000]],
      "quotes": {"8": {"kind": "manual", "prices": [[20261028, 60_000_000], [20261105, 61_000_000]]}},
      "expect": [[20261102, 1_200_000], [20261103, 1_200_000], [20261104, 1_200_000],
                 [20261105, 1_220_000], [20261106, 1_220_000], [20261109, 1_220_000]]},
+    {"id": "V3", "why": "Gold bought long ago for 10,000 a unit, 3 units, one sold on the 4th; its first "
+     "value, 14,000 a unit, was typed on the 6th. Until then it is at its cost, 30,000 and then "
+     "20,000, as a holding without a price is now; from the 6th at 28,000. The share beside it, at "
+     "100, 101 and so on, has a close on each day but the 5th: that day alone is a gap.", "days": D,
+     "changes": [[20200101, 1, 8, 3 * S, 3_000_000], [20260901, 1, 7, 10 * S, 90_000],
+                 [20261104, 1, 8, -1 * S, -1_000_000]],
+     "quotes": {"8": {"kind": "manual", "prices": [[20261106, 140_000_000]]},
+                "7": {"kind": "listed", "prices": [[20261102, 1_000_000], [20261103, 1_010_000],
+                                                   [20261104, 1_020_000], [20261106, 1_040_000],
+                                                   [20261109, 1_050_000]]}},
+     "expect": [[20261102, 3_100_000], [20261103, 3_101_000], [20261104, 2_102_000], [20261105, None],
+                [20261106, 2_904_000], [20261109, 2_905_000]]},
+    {"id": "V4", "why": "A plot whose value was never typed is at its cost of 5,00,000 on every day.",
+     "days": D, "changes": [[20240101, 1, 9, S, 50_000_000]],
+     "quotes": {"9": {"kind": "manual", "prices": []}}, "expect": [[d, 50_000_000] for d in D]},
 ]  # fmt: skip
 
 if __name__ == "__main__":
-    write_all({"networth.json": {"figures": FIGURES, "cash": CASH, "lines": LINES, "values": VALUES}},
+    write_all({"networth.json": {"figures": FIGURES, "cash": CASH, "lines": LINES, "values": VALUES,
+                                 "held": HELD}},
               Path(__file__).parent)  # fmt: skip

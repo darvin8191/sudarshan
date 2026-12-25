@@ -16,6 +16,7 @@ from family_shapes import assert_shape
 from family_testkit import close
 
 from sudarshan.family import contract, preview, words
+from sudarshan.family.listener import Response
 from sudarshan.family.partread import READS_A_MINUTE
 
 AT = 1_763_265_600_000
@@ -424,6 +425,27 @@ def test_what_the_owner_changes_is_so_in_the_next_look(tmp_path):
             )
             book = (await look(world, mid, "book", {"part": "positions"}))[1]["data"]["data"]
             assert "pnl_paise" not in str(book) and "pnl" in book["hidden"]
+
+    run(go())
+
+
+@pytest.mark.parametrize(
+    "payload", [{"status": "success"}, {"status": "success", "data": None}, []]
+)
+def test_an_answer_without_data_is_said_in_words_and_never_raised(tmp_path, payload):
+    async def go():
+        async with PartsWorld(tmp_path) as world:
+            mid, _ = await seat(world, VIEWER)
+            await look(world, mid, "me")
+
+            async def empty(*args):
+                return Response(200, payload)
+
+            viewing = world.service.doors.ops["preview"].__self__._open[mid]
+            viewing.screens["goals"] = empty
+            status, answer = await look(world, mid, "goals")
+            assert (status, answer["code"]) == (500, "failed")
+            assert answer["message"] == words.say("failed")
 
     run(go())
 

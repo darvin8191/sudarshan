@@ -1523,6 +1523,115 @@
      }
     }
    ]
+  },
+  {
+   "id": "H11",
+   "why": "The tab House, a flat with a loan of 50,00,000 on it, could not be worked out: it is left out whole and named. Net worth is the cash of 1,02,500, never 48,97,500 below nothing.",
+   "parts": [
+    {
+     "key": "cash",
+     "tab_id": null,
+     "name": "Cash at Upstox",
+     "member_id": 1,
+     "state": "ok",
+     "rows": [],
+     "cash_paise": 10250000,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": []
+    },
+    {
+     "key": "tab",
+     "tab_id": 6,
+     "name": "House",
+     "member_id": 1,
+     "state": "unavailable",
+     "rows": [],
+     "cash_paise": null,
+     "closed_today_paise": 0,
+     "closed_today_base_paise": 0,
+     "loans": [
+      {
+       "asset_id": 900,
+       "outstanding_paise": 500000000
+      }
+     ]
+    }
+   ],
+   "asked": [
+    {
+     "member_id": null,
+     "expect": {
+      "assets_paise": 10250000,
+      "loans_paise": 0,
+      "net_paise": 10250000,
+      "unpriced": 0,
+      "today": {
+       "state": "none",
+       "paise": null,
+       "base_paise": 0,
+       "pct": null,
+       "counted": 0,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [
+       "House"
+      ],
+      "kinds": [
+       {
+        "key": "cash",
+        "paise": 10250000
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 10250000,
+        "loans_paise": 0,
+        "net_paise": 10250000
+       }
+      ]
+     }
+    },
+    {
+     "member_id": 1,
+     "expect": {
+      "assets_paise": 10250000,
+      "loans_paise": 0,
+      "net_paise": 10250000,
+      "unpriced": 0,
+      "today": {
+       "state": "none",
+       "paise": null,
+       "base_paise": 0,
+       "pct": null,
+       "counted": 0,
+       "unknown": 0,
+       "pending": 0
+      },
+      "sold_unknown": 0,
+      "missing": [
+       "House"
+      ],
+      "kinds": [
+       {
+        "key": "cash",
+        "paise": 10250000
+       }
+      ],
+      "members": [
+       {
+        "member_id": 1,
+        "assets_paise": 10250000,
+        "loans_paise": 0,
+        "net_paise": 10250000
+       }
+      ]
+     }
+    }
+   ]
   }
  ],
  "cash": [
@@ -1881,7 +1990,7 @@
  "values": [
   {
    "id": "V1",
-   "why": "10 shares bought on the 3rd at a close of 100, 4 sold on the 5th, the rest on the 9th. The 4th has no close of its own: not known. After the last sale: nothing, known.",
+   "why": "10 shares bought on the 3rd at a close of 100, 4 sold on the 5th, the rest on the 9th. The 4th has no close of its own: not known, whatever they cost. After the last sale: nothing, known.",
    "days": [
     20261102,
     20261103,
@@ -1895,19 +2004,22 @@
      20261103,
      1,
      7,
-     10000000
+     10000000,
+     99000
     ],
     [
      20261105,
      1,
      7,
-     -4000000
+     -4000000,
+     -39600
     ],
     [
      20261109,
      1,
      7,
-     -6000000
+     -6000000,
+     -59400
     ]
    ],
    "quotes": {
@@ -1972,19 +2084,22 @@
      20261028,
      1,
      8,
-     2000000
+     2000000,
+     1000000
     ],
     [
      20261104,
      1,
      8,
-     -2000000
+     -2000000,
+     -1000000
     ],
     [
      20261104,
      2,
      8,
-     2000000
+     2000000,
+     1000000
     ]
    ],
    "quotes": {
@@ -2028,6 +2143,314 @@
      1220000
     ]
    ]
+  },
+  {
+   "id": "V3",
+   "why": "Gold bought long ago for 10,000 a unit, 3 units, one sold on the 4th; its first value, 14,000 a unit, was typed on the 6th. Until then it is at its cost, 30,000 and then 20,000, as a holding without a price is now; from the 6th at 28,000. The share beside it, at 100, 101 and so on, has a close on each day but the 5th: that day alone is a gap.",
+   "days": [
+    20261102,
+    20261103,
+    20261104,
+    20261105,
+    20261106,
+    20261109
+   ],
+   "changes": [
+    [
+     20200101,
+     1,
+     8,
+     3000000,
+     3000000
+    ],
+    [
+     20260901,
+     1,
+     7,
+     10000000,
+     90000
+    ],
+    [
+     20261104,
+     1,
+     8,
+     -1000000,
+     -1000000
+    ]
+   ],
+   "quotes": {
+    "8": {
+     "kind": "manual",
+     "prices": [
+      [
+       20261106,
+       140000000
+      ]
+     ]
+    },
+    "7": {
+     "kind": "listed",
+     "prices": [
+      [
+       20261102,
+       1000000
+      ],
+      [
+       20261103,
+       1010000
+      ],
+      [
+       20261104,
+       1020000
+      ],
+      [
+       20261106,
+       1040000
+      ],
+      [
+       20261109,
+       1050000
+      ]
+     ]
+    }
+   },
+   "expect": [
+    [
+     20261102,
+     3100000
+    ],
+    [
+     20261103,
+     3101000
+    ],
+    [
+     20261104,
+     2102000
+    ],
+    [
+     20261105,
+     null
+    ],
+    [
+     20261106,
+     2904000
+    ],
+    [
+     20261109,
+     2905000
+    ]
+   ]
+  },
+  {
+   "id": "V4",
+   "why": "A plot whose value was never typed is at its cost of 5,00,000 on every day.",
+   "days": [
+    20261102,
+    20261103,
+    20261104,
+    20261105,
+    20261106,
+    20261109
+   ],
+   "changes": [
+    [
+     20240101,
+     1,
+     9,
+     1000000,
+     50000000
+    ]
+   ],
+   "quotes": {
+    "9": {
+     "kind": "manual",
+     "prices": []
+    }
+   },
+   "expect": [
+    [
+     20261102,
+     50000000
+    ],
+    [
+     20261103,
+     50000000
+    ],
+    [
+     20261104,
+     50000000
+    ],
+    [
+     20261105,
+     50000000
+    ],
+    [
+     20261106,
+     50000000
+    ],
+    [
+     20261109,
+     50000000
+    ]
+   ]
   }
- ]
+ ],
+ "held": {
+  "why": "10 held and 5 arriving at 3,500: 35,000. Nothing held and 20 arriving at 100: 0. 40 held at 250: 10,000. The Upstox tab counts Upstox's quantity, so net worth does: 45,000 in all, and Today 10 x 50 less 40 x 2 is 420.",
+  "holdings": [
+   {
+    "instrument_key": "NSE_EQ|INE000A01010",
+    "exchange": "NSE",
+    "symbol": "SYNTHA",
+    "name": "Synthetic A",
+    "isin": "INE000A01010",
+    "qty_u": 10000000,
+    "t1_qty_u": 5000000,
+    "avg_price_u": 30000000,
+    "last_price_u": 35000000,
+    "close_price_u": 34500000,
+    "pnl_paise": 500000,
+    "product": "D",
+    "collateral_qty_u": 0,
+    "collateral_type": null,
+    "haircut_pct": null,
+    "cnc_used_qty_u": 0,
+    "cas": false,
+    "auction_from": null,
+    "auction_until": null,
+    "auction_close": null
+   },
+   {
+    "instrument_key": "NSE_EQ|INE000B01010",
+    "exchange": "NSE",
+    "symbol": "SYNTHB",
+    "name": "Synthetic B",
+    "isin": "INE000B01010",
+    "qty_u": 0,
+    "t1_qty_u": 20000000,
+    "avg_price_u": 900000,
+    "last_price_u": 1000000,
+    "close_price_u": 980000,
+    "pnl_paise": 0,
+    "product": "D",
+    "collateral_qty_u": 0,
+    "collateral_type": null,
+    "haircut_pct": null,
+    "cnc_used_qty_u": 0,
+    "cas": false,
+    "auction_from": null,
+    "auction_until": null,
+    "auction_close": null
+   },
+   {
+    "instrument_key": "NSE_EQ|INE000C01010",
+    "exchange": "NSE",
+    "symbol": "SYNTHC",
+    "name": "Synthetic C",
+    "isin": "INE000C01010",
+    "qty_u": 40000000,
+    "t1_qty_u": 0,
+    "avg_price_u": 2000000,
+    "last_price_u": 2500000,
+    "close_price_u": 2520000,
+    "pnl_paise": 200000,
+    "product": "D",
+    "collateral_qty_u": 0,
+    "collateral_type": null,
+    "haircut_pct": null,
+    "cnc_used_qty_u": 0,
+    "cas": false,
+    "auction_from": null,
+    "auction_until": null,
+    "auction_close": null
+   }
+  ],
+  "part": {
+   "key": "shares",
+   "tab_id": null,
+   "name": "Upstox shares",
+   "member_id": 1,
+   "state": "ok",
+   "rows": [
+    {
+     "asset": {
+      "id": -1,
+      "kind": "listed",
+      "asset_class": "other"
+     },
+     "known_class": false,
+     "today_mode": "ok",
+     "price": {
+      "price_u": 35000000,
+      "prev_close_u": 34500000
+     },
+     "lines": [
+      {
+       "account_id": 1,
+       "qty_u": 10000000,
+       "open_qty_u": 10000000,
+       "cost_paise": 3000000,
+       "in_today_paise": 0,
+       "out_today_paise": 0,
+       "over_year_qty_u": 0
+      }
+     ]
+    },
+    {
+     "asset": {
+      "id": -2,
+      "kind": "listed",
+      "asset_class": "other"
+     },
+     "known_class": false,
+     "today_mode": "ok",
+     "price": {
+      "price_u": 1000000,
+      "prev_close_u": 980000
+     },
+     "lines": [
+      {
+       "account_id": 1,
+       "qty_u": 0,
+       "open_qty_u": 0,
+       "cost_paise": 0,
+       "in_today_paise": 0,
+       "out_today_paise": 0,
+       "over_year_qty_u": 0
+      }
+     ]
+    },
+    {
+     "asset": {
+      "id": -3,
+      "kind": "listed",
+      "asset_class": "other"
+     },
+     "known_class": false,
+     "today_mode": "ok",
+     "price": {
+      "price_u": 2500000,
+      "prev_close_u": 2520000
+     },
+     "lines": [
+      {
+       "account_id": 1,
+       "qty_u": 40000000,
+       "open_qty_u": 40000000,
+       "cost_paise": 800000,
+       "in_today_paise": 0,
+       "out_today_paise": 0,
+       "over_year_qty_u": 0
+      }
+     ]
+    }
+   ],
+   "cash_paise": null,
+   "closed_today_paise": 0,
+   "closed_today_base_paise": 0,
+   "loans": []
+  },
+  "value_paise": 4500000,
+  "today_paise": 42000
+ }
 }

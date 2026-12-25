@@ -6,6 +6,9 @@ reader is a stand-in that holds the parts a test gives it."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from test_portfolio_import_ops import NOW, OWNER, scenario_of
 from test_portfolio_risk_upstox import listed, on, own, records, same
 
@@ -229,6 +232,131 @@ async def test_a_tab_that_does_not_replay_is_named_and_the_others_still_count(
     assert data["lines"][0]["points"] == [] and close["day"] is None
 
 
+def closes_of(rig, days, funds=FUNDS):
+    """A closing record of 10 TCS and the funds for each day: ``{day: price in rupees}``."""
+
+    def heads(tx):
+        for day, price in days.items():
+            lines = [{"instrument_key": f"NSE_EQ|{TCS}", "asset_id": None, "qty": 10 * U, "t1_qty": 0,
+                      "avg_price_u": RS, "price_u": price * RS, "basis": "last"}]  # fmt: skip
+            tx.upstox_eod_put(day, {"read_at": NOW, "holdings_value_paise": price * 10 * 100,
+                                    "holdings_cost_paise": 1, "positions_pnl_paise": 0,
+                                    "funds": json.dumps(funds)}, lines, NOW)  # fmt: skip
+
+    rig.svc.store.write(OWNER, heads)
+
+
+def family_line(data):
+    return next(ln for ln in data["lines"] if ln["member_id"] is None)["points"]
+
+
+@scenario_of
+async def test_a_tab_that_cannot_be_worked_out_takes_its_loan_with_it(rig):
+    """Review of v0.28.0, 1: a flat of 80 lakh with 50 lakh owed on it could not be worked out, and
+    the loan was still subtracted: 48,97,500 below nothing instead of "without House"."""
+    from sudarshan.portfolio.store import StoreError
+    from sudarshan.portfolio.views import Views
+
+    seat(rig, holding(TCS, 10, 3_300, 3_300))
+    closes_of(rig, {20261022: 3_200, 20261023: 3_300})
+    house = rig.book.tab_create(OWNER, "t-2", "House", "mixed", now=NOW)
+    flat = typed(rig, "Flat", 8_000_000, 20261001, "flat")
+    own(rig, house, flat, 1, 4_000_000, 20200101, "f-1")
+    loan(rig, house, "Home loan", 5_000_000, 20261015, "l-1")
+    kept, broken = Views._live, {house["id"]}
+
+    def live(self, tx, tab, *args):
+        if tab["id"] in broken:
+            raise StoreError("a figure too large")
+        return kept(self, tx, tab, *args)
+
+    Views._live = live
+    try:
+        data, close = await read(rig), await read(rig, "networth_close")
+        found = data["figures"]
+        assert (found["net_paise"], found["loans_paise"]) == ((33_000 + CASH) * 100, 0)
+        assert found["missing"] == ["House"] and part(data)[0]["loans"] == []
+        assert [m["net_paise"] for m in found["members"]] == [found["net_paise"]]
+        assert family_line(data) == [] and close["day"] is None  # nor a loan alone on the line
+        broken.clear()  # and it is worked out again with nothing else changed
+        data, close = await read(rig), await read(rig, "networth_close")
+    finally:
+        Views._live = kept
+    assert data["figures"]["net_paise"] == (33_000 + CASH + 3_000_000) * 100
+    assert (close["day"], close["net_paise"]) == (20261023, (33_000 + CASH + 3_000_000) * 100)
+    assert [day for day, paise in family_line(data) if paise] == [20261022, 20261023]
+
+
+@scenario_of
+async def test_a_tab_with_nothing_but_a_loan_is_named_too_when_it_cannot_be_worked_out(rig):
+    from sudarshan.portfolio.store import StoreError
+    from sudarshan.portfolio.views import Views
+
+    seat(rig)
+    loan(rig, rig.tab, "Car loan", 400_000, 20261015, "l-1")
+    kept = Views._live
+
+    def live(self, tx, tab, *args):
+        raise StoreError("a figure too large")
+
+    Views._live = live
+    try:
+        data = await read(rig)
+    finally:
+        Views._live = kept
+    assert data["figures"]["net_paise"] == CASH * 100
+    assert data["figures"]["missing"] == [rig.tab["name"]]
+
+
+@scenario_of
+async def test_something_typed_today_and_bought_years_ago_does_not_take_the_line_with_it(rig):
+    """Review of v0.28.0, 2: gold bought in 2020 whose first value is typed today left every
+    earlier day without a figure: the line and the member's total were gone."""
+    seat(rig, holding(TCS, 10, 3_500, 3_450))
+    days = {20261020: 3_000, 20261021: 3_100, 20261022: 3_200, 20261023: 3_300}
+    closes_of(rig, days)
+    before = family_line(await read(rig))
+    assert before == [[day, (price * 10 + CASH) * 100] for day, price in days.items()]
+    gold = typed(rig, "Gold", 6_000, TODAY, "gold", "gold")
+    own(rig, rig.tab, gold, 1, 5_000, 20200101, "g-1")
+    data, close = await read(rig), await read(rig, "networth_close")
+    # until the day of its first value it is at what it cost, 5,000; now it is at 6,000
+    assert family_line(data) == [[day, paise + 5_000 * 100] for day, paise in before]
+    assert (close["day"], close["net_paise"]) == (20261023, (33_000 + CASH + 5_000) * 100)
+    assert data["figures"]["net_paise"] == (35_000 + CASH + 6_000) * 100
+
+
+# ---- the Upstox tab's own rule ------------------------------------------------------------------------
+@scenario_of
+async def test_net_worth_and_the_upstox_tab_count_the_same_shares_to_the_rupee(rig):
+    """With shares still arriving (T1) in the account: the Allocation of the Upstox tab, the closing
+    record its History shows and net worth are one figure, the vector's; the phone runs the same
+    holdings through its Holdings view (networth.test.ts)."""
+    from sudarshan.portfolio.eod import record_upstox
+
+    vectors = Path(__file__).parent / "vectors" / "networth.json"
+    case = json.loads(vectors.read_text("utf-8"))["held"]
+    assert any(row["t1_qty_u"] for row in case["holdings"])
+    reader = seat(rig, *case["holdings"])
+    reader.parts["positions"] = reader.ok([])
+    data = await read(rig)
+    (shares,) = part(data, "shares")
+    numbers = lambda rows: [  # noqa: E731
+        (row["price"]["price_u"], row["price"]["prev_close_u"],
+         [(ln["qty_u"], ln["open_qty_u"], ln["cost_paise"]) for ln in row["lines"]]) for row in rows
+    ]  # fmt: skip
+    assert numbers(shares["rows"]) == numbers(case["part"]["rows"])
+    assert data["figures"]["assets_paise"] == case["value_paise"] + CASH * 100
+    assert data["figures"]["today"]["paise"] == case["today_paise"]
+    bars = (await read(rig, "upstox_allocation"))["allocation"]["class"]
+    assert sum(bar["value_paise"] for bar in bars) == case["value_paise"]
+    assert await record_upstox(rig.svc, 20261023, NOW) == "ok"
+    (head,) = rig.svc.store.read(OWNER, lambda tx: tx.rows("upstox_eod", "day"))
+    assert head["holdings_value_paise"] == case["value_paise"]
+    close = await read(rig, "networth_close")
+    assert {p["key"]: p["net_paise"] for p in close["parts"]}["shares"] == case["value_paise"]
+
+
 # ---- the members ----------------------------------------------------------------------------------
 @scenario_of
 async def test_each_line_is_one_members_and_a_loan_follows_the_accounts_of_its_tab(rig):
@@ -260,10 +388,18 @@ async def test_what_is_left_out_is_said(rig):
     own(rig, old, gold, 2, 10_000, 20261001, "g-1")
     version = next(t for t in rig.book.tabs(OWNER) if t["id"] == old["id"])["version"]
     rig.book.tab_update(OWNER, old["id"], version, {"archived": True}, now=NOW)
+    # one whose loan is as large as what it holds is worth nothing, and is named all the same
+    even = rig.book.tab_create(OWNER, "t-3", "Old flat", "mixed", now=NOW)
+    own(rig, even, typed(rig, "Flat", 900_000, 20261001, "flat"), 1, 500_000, 20200101, "f-1")
+    loan(rig, even, "Flat loan", 900_000, 20261015, "l-1")
+    version = next(t for t in rig.book.tabs(OWNER) if t["id"] == even["id"])["version"]
+    rig.book.tab_update(OWNER, even["id"], version, {"archived": True}, now=NOW)
     data = await read(rig)
     assert data["figures"]["net_paise"] == CASH * 100
     assert data["not_counted"] == [
-        "Old demat is archived, so ₹12,000.00 in it is not counted.", WORDS["positions"]]  # fmt: skip
+        "Old demat is archived, so ₹12,000.00 in it is not counted.",
+        "Old flat is archived, so neither ₹9,00,000.00 in it nor ₹9,00,000.00 owed on it is counted.",
+        WORDS["positions"]]  # fmt: skip
 
 
 # ---- the line ---------------------------------------------------------------------------------------

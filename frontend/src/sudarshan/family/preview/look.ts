@@ -3,7 +3,7 @@
 // family screens ask while he looks goes through here (`lookThrough` in api.ts), a tap on
 // something that would change a thing included: the service refuses it in words, and nothing the
 // tap carried is sent (a password never travels in an address).
-import { FamilyError, type Look } from '../api'
+import { FamilyError, type Look, NO_ANSWER } from '../api'
 import { ownerApi, ownerProblem, UNREADABLE } from '../ownerApi'
 
 export const SEE = '/family-members/see'
@@ -30,9 +30,12 @@ export const lookAt =
       )
     } catch (error) {
       const problem = ownerProblem(error)
-      throw new FamilyError(problem.code, problem.message, problem.field)
+      // The Family page's own words for no answer ask whether it was done: a look does nothing.
+      const words = problem.code === 'unanswered' ? NO_ANSWER : problem.message
+      throw new FamilyError(problem.code, words, problem.field)
     }
     // The answer names whose it is: one that is another member's is not shown.
-    if (seen.member_id !== memberId) throw new FamilyError('unreadable', UNREADABLE)
+    if (seen.member_id !== memberId || seen.data === undefined || seen.data === null)
+      throw new FamilyError('unreadable', UNREADABLE)
     return seen.data
   }

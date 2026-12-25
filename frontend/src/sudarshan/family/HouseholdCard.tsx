@@ -4,12 +4,16 @@
 // loss, and without the trading account's cash while their funds are hidden: both said here.
 import { useQuery } from '@tanstack/react-query'
 import { formatRupees } from '@/sudarshan/dashboard/format'
-import { familyApi } from './api'
+import { FamilyError, familyApi } from './api'
 import { dateOf } from './bits'
 import { useSay } from './lang'
 import { useFamilyMeOptional, useShows } from './session'
 import type { Household, Language } from './types'
 import { wordsOf } from './useSend'
+
+/** An open screen reads it again, as every part the owner can switch off: what he took back, or
+ *  hid with their profit and loss, is gone within a minute though nobody touches the phone. */
+export const HOUSEHOLD_REREAD_MS = 60_000
 
 const LINE = 'text-sm font-medium text-[color:var(--text-secondary)]'
 
@@ -51,8 +55,13 @@ function Card() {
     queryKey: ['family', 'household'],
     queryFn: ({ signal }) => familyApi.household(signal),
     retry: false,
+    staleTime: 0,
     refetchOnMount: 'always',
+    refetchInterval: HOUSEHOLD_REREAD_MS,
   })
+  // A read that failed keeps the figure, which has its day beside it. One that says it is not
+  // shared any more does not: nothing of it stays until the session is read again.
+  const taken = read.error instanceof FamilyError && read.error.code === 'not_shared'
   return (
     <section
       aria-labelledby="sd-family-household"
@@ -65,7 +74,7 @@ function Card() {
       >
         {say('householdTitle')}
       </h2>
-      {read.data ? (
+      {read.data && !taken ? (
         <Figure view={read.data} />
       ) : (
         <p className={LINE}>

@@ -14,9 +14,12 @@ loans of those tabs.
   page and for this one) is it counted once, on the side that holds more units now, for every day
   of the line as well (``upstox_risk.once``).
 * The margin that pledged shares give is not money: the shares are counted, the pledge is not.
+* What the Upstox tab counts as held is what is counted here (``upstox.held_qty_u``): shares still
+  arriving (T1) stand beside the quantity on the card and are in neither value.
 * A line of a tab belongs to the member of its account, so to one member. A loan is subtracted once,
   in the first tab that has it: for the member whose accounts that tab holds, for the owner when
   it holds none, and for no one member when it holds several members' (the family's figure has it).
+  With a tab that cannot be worked out its loans are left out too, never subtracted alone.
 
 **What is not counted is said** (``not_counted``): an archived tab, a loan on no tab, futures and
 options, open positions. None of them is dropped in silence.
@@ -39,6 +42,7 @@ from .core.filters import Filters
 from .core.kinds import HOLDING_KINDS, UPSTOX_HISTORY_DAYS
 from .core.money import round_div, value_paise
 from .store import StoreError, Tx
+from .upstox import held_qty_u
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +54,9 @@ WORDS = {
     "counted.",
     "no_cash": "Upstox did not say how much cash is free.",
     "archived": "{name} is archived, so {value} in it is not counted.",
+    "archived_loans": "{name} is archived, so neither {value} in it nor {loans} owed on it is "
+    "counted.",
+    "archived_unread": "{name} is archived, so nothing in it is counted.",
     "loose": "{name} ({value}) is on no tab, so it is not subtracted. Open one of your tabs to "
     "move it there.",
     "fo": "Futures and options kept in your own tabs are not counted, as in the tabs themselves.",
@@ -81,7 +88,7 @@ def held_now(part: Mapping[str, Any] | None) -> dict[str, int]:
     found: dict[str, int] = {}
     for row in (part or {}).get("data") or ():
         isin = row.get("isin") or upstox_risk.isin_or_key(row["instrument_key"])
-        found[isin] = found.get(isin, 0) + row["qty_u"]
+        found[isin] = found.get(isin, 0) + held_qty_u(row)
     return found
 
 
@@ -91,7 +98,7 @@ def held_at_close(tx: Tx) -> dict[str, int]:
     found: dict[str, int] = {}
     for line in tx.rows("upstox_eod_holding", "instrument_key", day=days[-1]) if days else ():
         isin = upstox_risk.isin_or_key(line["instrument_key"])
-        found[isin] = found.get(isin, 0) + line["qty"]
+        found[isin] = found.get(isin, 0) + held_qty_u(line)
     return found
 
 
@@ -106,7 +113,7 @@ def _holding_row(row: Mapping[str, Any], asset: Mapping[str, Any] | None, ident:
                  account_id: int, today: int, read_at: int | None) -> dict[str, Any]:  # fmt: skip
     """One Upstox holding as ``NetWorthRow`` (types.ts): the value and the Today of the Holdings
     view, whose previous close is Upstox's own."""
-    qty = row["qty_u"]
+    qty = held_qty_u(row)
     ref = {"id": ident, "kind": "listed", "name": row["name"], "exchange": row["exchange"],
            "symbol": row["symbol"], "isin": row.get("isin"), "tags": [],
            "asset_class": (asset or {}).get("asset_class") or "other",
@@ -204,11 +211,13 @@ class Household:
         return {self.accounts[i]["member_id"] for i in named if i in self.accounts}
 
     def _loans(self) -> dict[int, tuple[int | None, list[dict[str, Any]]]]:
-        """Each tab's loans, every loan once, with the member they are for."""
+        """Each tab's loans, every loan once, with the member they are for. A tab that cannot be
+        worked out has none here: one that stands on another tab too is counted there."""
         found, seen = {}, set()
         for tab in self.tabs:
+            known = self.lives[tab["id"]] is not None
             mine = [loan for loan in self.views._liabilities(self.tx, tab, self.today, None, self.now)
-                    if loan["asset_id"] not in seen]  # fmt: skip
+                    if known and loan["asset_id"] not in seen]  # fmt: skip
             seen |= {loan["asset_id"] for loan in mine}
             who = self.carriers(tab)
             member = self.owner_id if not who else next(iter(who)) if len(who) == 1 else None
@@ -219,17 +228,19 @@ class Household:
         return self.once.tabs.get(tab_id, frozenset())
 
     def tab_parts(self, tab) -> list[dict[str, Any]]:
-        """A part for each member the tab carries, with the loans that are theirs."""
+        """A part for each member the tab carries, with the loans that are theirs. A tab that cannot
+        be worked out, or one member's side of it, is left out whole: no loan of it is counted."""
         who, live = self.carriers(tab), self.lives[tab["id"]]
         loans_of, loans = self.loans[tab["id"]]
-        found = {}
+        lives = {}
         for member in sorted(who):
             mine = {i for i, a in self.accounts.items() if a["member_id"] == member}
-            seen = live if live is None or len(who) == 1 else self._live(tab, mine)
-            if seen is None:
-                found[member] = _part("tab", tab["name"], member, tab_id=tab["id"],
-                                      state=networth.MISSING, note=WORDS["tab"])  # fmt: skip
-                continue
+            lives[member] = live if live is None or len(who) == 1 else self._live(tab, mine)
+        if live is None or None in lives.values():
+            return [_part("tab", tab["name"], member, tab_id=tab["id"], state=networth.MISSING,
+                          note=WORDS["tab"]) for member in lives or [loans_of]]  # fmt: skip
+        found = {}
+        for member, seen in lives.items():
             rows = upstox_risk.without(seen.rows, self.left_of(tab["id"]))
             found[member] = _part(
                 "tab", tab["name"], member, tab_id=tab["id"], read_at=self.now,
@@ -252,7 +263,7 @@ class Household:
         if left:
             for line in self.tx.rows("upstox_eod_holding", "instrument_key"):
                 if upstox_risk.isin_or_key(line["instrument_key"]) not in left:
-                    prices.setdefault(line["day"], []).append((line["qty"], line["price_u"]))
+                    prices.setdefault(line["day"], []).append((held_qty_u(line), line["price_u"]))
         for row in self.tx.rows("upstox_eod", "day"):
             value = row["holdings_value_paise"]
             if value is not None and left:
@@ -296,20 +307,22 @@ class Household:
                 if move.asset_id is None or not move.qty_u or pair in left:
                     continue
                 moves[self.accounts[move.account_id]["member_id"]].append(
-                    (move.day, *pair, move.qty_u)
+                    (move.day, *pair, move.qty_u, move.cost_paise)
                 )
             used = [live.assets[i] for i in sorted({c[2] for one in moves.values() for c in one})]
             used = [asset for asset in used if asset["kind"] in HOLDING_KINDS]
             closes = self.views.prices.closes(self.tx, used)
             quotes = {i: history.Quotes.of(quote) for i, quote in closes.items()}
-        shut, found = self.views.prices.holidays(), {}
-        for member in who:
-            values = {} if live is None else networth.value_days(moves[member], quotes, days, shut)
-            found[member] = Close("tab", tab["id"], tab["name"], member, values, [])
-        if owed:
-            have = found.get(loans_of) or Close("tab", tab["id"], tab["name"], loans_of,
-                                                dict.fromkeys(days, 0), [])  # fmt: skip
-            found[loans_of] = have._replace(loans=owed)
+        shut = self.views.prices.holidays()
+
+        def close(member: int | None) -> Close:
+            """Of a tab that cannot be worked out nothing is known: every day of it is a gap."""
+            values = networth.value_days(moves.get(member, ()), quotes, days, shut) if live else {}
+            return Close("tab", tab["id"], tab["name"], member, values, [])
+
+        found: dict[int | None, Close] = {member: close(member) for member in who}
+        if owed or (live is None and not who):
+            found[loans_of] = (found.get(loans_of) or close(loans_of))._replace(loans=owed)
         return list(found.values())
 
     def line(self, closes: Iterable[Close], days: list[int]) -> list[tuple[int, int | None]]:
@@ -323,12 +336,14 @@ class Household:
         said = []
         for tab in self.archived:
             live = self._live(tab)
-            loans = self.views._liabilities(self.tx, tab, self.today, None, self.now)
-            worth = (live.totals["value_paise"] if live else 0) - sum(
-                loan["outstanding_paise"] for loan in loans
-            )
-            if worth:
-                said.append(WORDS["archived"].format(name=tab["name"], value=words.rupees(worth)))
+            owed = sum(loan["outstanding_paise"] for loan in
+                       self.views._liabilities(self.tx, tab, self.today, None, self.now))  # fmt: skip
+            worth = live.totals["value_paise"] if live else 0
+            key = ("archived_unread" if live is None else "archived_loans" if owed else
+                   "archived" if worth else None)  # fmt: skip
+            if key:
+                said.append(WORDS[key].format(name=tab["name"], value=words.rupees(worth),
+                                              loans=words.rupees(owed)))  # fmt: skip
         for asset in self.tx.rows("asset", kind="liability"):
             if not self.tx.tabs_of_liability(asset["id"]):
                 loan = self.views._loan_line(
@@ -344,9 +359,10 @@ class Household:
 
 def _lines(home: Household) -> tuple[list[Close], list[int], dict[int | None, list]]:
     """The closes, the days asked, and the line of the family (None) and of each member; kept
-    while no entry, price, record or choice changes."""
+    while no entry, price, record or choice changes, and no tab begins or stops to work out."""
     tx = home.tx
     key = ("networth", home.today, home.views.prices.stamp(tx), tx.upstox_stamp(), home.once.isins,
+           tuple(sorted(t for t, live in home.lives.items() if live is None)),
            tuple(sorted(home.once.tabs.items())), tuple(sorted(home.accounts[a]["member_id"] * 10**6 + a
                                                                for a in home.accounts)),
            tuple((t["id"], t["version"], t["name"]) for t in home.tabs))  # fmt: skip

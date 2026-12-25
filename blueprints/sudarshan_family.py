@@ -8,10 +8,11 @@ OpenAlgo never reads, so every route below answers it as it answers a stranger.
 1. **The owner bridge**, ``/sudarshan/family/api/<op>``, for the owner's Family page. One route per
    admin op of the family contract (``ADMIN_OPS`` in ``sudarshan/family/contract.py``), named as
    the op: a read (``READS``) is a GET with its fields in the query string, every other op a POST
-   with its fields as a JSON object. Checked in this order: an OpenAlgo session (401
-   ``signed_out``), the owner himself (403 ``forbidden`` for any other session, reading included),
-   CSRF on a POST (403 ``csrf``), then the limiter of the op's class (reads 120 a minute, writes
-   30), which counts only what passed the checks, so nobody else can spend the owner's budget. The
+   with its fields as a JSON object, a look at what a member sees (``LOOK``) included. Checked in
+   this order: an OpenAlgo session (401 ``signed_out``), the owner himself (403 ``forbidden`` for
+   any other session, reading included), CSRF on a POST (403 ``csrf``), then the limiter of the
+   op's class (reads and looks 120 a minute each, writes 30), which counts only what passed the
+   checks, so nobody else can spend the owner's budget. The
    fields are read against the contract (``invalid`` and the field otherwise) and only the op's
    own fields go on. Then the op is forwarded once, never retried:
 
@@ -144,14 +145,19 @@ API_PREFIX = "/sudarshan/family/api"
 INTERNAL_PATH = "/sudarshan/family/internal/watchlists"
 
 SERVICE_URL = f"http://127.0.0.1:{contract.PORT}"
-READS = frozenset({"state", "member_list", "device_list", "audit_list", "share_list", "preview"})
+READS = frozenset({"state", "member_list", "device_list", "audit_list", "share_list"})
+#: SUDARSHAN D33: a look at what a member sees changes nothing of theirs, but its first one writes a
+#: line of the audit, so it is asked as a write is (a POST with the app's own CSRF token: no other
+#: site can write such a line). It is paced as the reads are, its page asks several at once, and one
+#: that is not answered was simply not seen.
+LOOK = "preview"
 ADMIN_MAX_BYTES = contract.LIMITS["admin_bytes"]
 ANSWER_MAX_BYTES = 2 * 1024 * 1024
 CONNECT_TIMEOUT_S = 1.0
-#: SUDARSHAN D33: a look at what a member sees (``preview``) waits as their own phone does, for a
-#: read of the portfolio that may take 12 s; every other op is the service's own.
-TIMEOUTS_S = {"read": 3.0, "write": 6.0, "preview": 13.0}
-LIMITS = {"read": "120 per minute", "write": "30 per minute"}
+#: A look waits as the member's own phone does, for a read of the portfolio that may take 12 s;
+#: every other op is the service's own.
+TIMEOUTS_S = {"read": 3.0, "write": 6.0, "look": 13.0}
+LIMITS = {"read": "120 per minute", "write": "30 per minute", "look": "120 per minute"}
 #: One scope for a class, so the class is what is limited, not each route of it.
 SCOPES = {cls: f"sudarshan-family-{cls}" for cls in LIMITS}
 MAX_INT = 2**53 - 1
@@ -377,6 +383,10 @@ def _from_query(raw: str, typ: str, name: str):
     return raw  # a string or an enum, checked by _clean
 
 
+def _class_of(name: str) -> str:
+    return "read" if name in READS else "look" if name == LOOK else "write"
+
+
 def _fields(op: contract.SealedOp) -> dict:
     """The op's own fields from the query string (a read) or the JSON body (a write)."""
     fields = contract.parse_fields(op.req)
@@ -446,14 +456,13 @@ def _send(op: contract.SealedOp, fields: dict):
     refused = _listener(url)
     if refused is not None:
         return refused
-    cls = "read" if op.name in READS else "write"
+    cls = _class_of(op.name)
     blob = seal(_admin_lazy.get(), op.name, principal=contract.ADMIN_PRINCIPAL, **fields)
     if len(blob) > ADMIN_MAX_BYTES:
         return _error("too_large")
     status, body = 0, None
     try:
-        wait = "preview" if op.name == "preview" else cls
-        status, raw = _post(f"{url}{contract.ADMIN_PREFIX}{op.name}", blob, wait)
+        status, raw = _post(f"{url}{contract.ADMIN_PREFIX}{op.name}", blob, cls)
         body = json.loads(raw)
     except _Unsent:
         _warn_once("unsent", "Family: sudarshan-family did not take a %s request", op.name)
@@ -512,7 +521,7 @@ def _register(op: contract.SealedOp) -> None:
         return noted(op, fields) if noted is not None else _send(op, fields)
 
     served.__name__ = f"family_{op.name}"  # one name per op for the limiter
-    cls = "read" if op.name in READS else "write"
+    cls = _class_of(op.name)
     limited = limiter.shared_limit(LIMITS[cls], scope=SCOPES[cls])(served)
     view = _checked(op, limited)
     view.__name__ = op.name

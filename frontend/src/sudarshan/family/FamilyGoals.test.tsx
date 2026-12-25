@@ -1,16 +1,16 @@
 // SUDARSHAN v0.27.0 (M7.34, M13.7, M3.1): the goals, TRINETRA's reading and the funds, through the real
 // page and the real cards with a fake service: what each says, what a hidden figure says, what is
 // not there at all until the owner switches it on, and that nothing here can change a thing.
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FundsCard } from './FundsCard'
 import { resetFamilyManagerForTests } from './familyManager'
-import { HouseholdCard } from './HouseholdCard'
+import { HOUSEHOLD_REREAD_MS, HouseholdCard } from './HouseholdCard'
 import { LINES } from './lang'
 import FamilyGoals from './pages/FamilyGoals'
 import { RegimeLine } from './RegimeLine'
 import { FamilyMeContext } from './session'
-import { bookOf, FakeSocket, meOf, ok, routeFetch } from './testing/fixtures'
+import { bookOf, FakeSocket, fail, meOf, ok, routeFetch } from './testing/fixtures'
 import { mountFamily } from './testing/harness'
 import type { Goal, GoalList, Household, Me, Regime, RegimeRow } from './types'
 
@@ -328,6 +328,25 @@ describe("the household's net worth (M7.41)", () => {
     routeFetch(view({ with_cash: false, hidden: ['funds'] }))
     mount(inGujarati(ON), <HouseholdCard />)
     expect(await screen.findByText(GU('householdNoCash'))).toBeTruthy()
+  })
+
+  it('goes from a screen left open when the owner switches it off or hides their P&L', async () => {
+    let answer: unknown = view()['/family/api/household']
+    routeFetch({ '/family/api/household': () => answer })
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true })
+    mount(ON, <HouseholdCard />)
+    expect(await screen.findByTestId('household-total')).toBeTruthy()
+    answer = fail('unavailable', 'Not just now.') // one read that fails: the close is still true
+    await act(() => vi.advanceTimersByTimeAsync(HOUSEHOLD_REREAD_MS))
+    expect(screen.getByTestId('household-total')).toBeTruthy()
+    answer = fail('not_shared', 'Not shared with you.')
+    await act(() => vi.advanceTimersByTimeAsync(HOUSEHOLD_REREAD_MS))
+    expect(screen.queryByTestId('household-total')).toBeNull()
+    expect(screen.getByText('Not shared with you.')).toBeTruthy()
+    answer = view({ hidden: ['pnl'], day: null, total_paise: null })['/family/api/household']
+    await act(() => vi.advanceTimersByTimeAsync(HOUSEHOLD_REREAD_MS))
+    expect(screen.queryByTestId('household-total')).toBeNull()
+    expect(screen.getByText(EN('householdNoPnl'))).toBeTruthy()
   })
 
   it.each([

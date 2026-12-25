@@ -123,6 +123,35 @@ describe('what it rests on', () => {
     expect(screen.getByText(REPORT.shared[0].words)).toBeTruthy()
   })
 
+  it('says in one sentence what stands in two of the tabs, and only then', async () => {
+    const { unmount } = show()
+    await card('Parts')
+    expect(screen.queryByTestId('networth-twice')).toBeNull()
+    unmount()
+    const home = REPORT.parts[2]
+    answer({
+      ...REPORT,
+      parts: [...REPORT.parts, { ...home, tab_id: 8, name: 'Other', loans: [] }],
+    })
+    show()
+    await card('Parts')
+    expect(screen.getByTestId('networth-twice').textContent).toBe(
+      'Flat is in more than one of your tabs and counted in each, because each tab counts as another account.'
+    )
+  })
+
+  it('leaves a tab that could not be worked out whole, its loan with it', async () => {
+    const [shares, cash, home, funds] = REPORT.parts
+    // an older service still sent the loan with such a tab
+    const lost = { ...home, state: 'unavailable' as const, rows: [], note: 'Open it.' }
+    answer({ ...REPORT, parts: [shares, cash, lost, funds] })
+    show()
+    const top = await card('Net worth')
+    expect(within(top).getByRole('alert').textContent).toContain('Without Home')
+    expect(top.textContent).toContain('₹1,49,500.00') // never 28,50,500 below nothing
+    expect(top.textContent).not.toContain('owes')
+  })
+
   it('counts a holding without a price at cost and says so', async () => {
     const bare = { ...REPORT.parts[0].rows[0] }
     bare.price = { ...bare.price, price_u: null }
@@ -157,5 +186,7 @@ describe('the line over time', () => {
     expect(line.textContent).toContain('the last point is now')
     expect(line.textContent).toContain('1 day without a full record is left open in the line.')
     expect(line.textContent).toContain('Lowest ₹21,00,000.00 on 1 Dec 2026')
+    // the flat is worth what the owner typed; Member B holds a fund alone
+    expect(line.textContent).toContain('at its cost until the day of your first value')
   })
 })

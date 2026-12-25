@@ -35,12 +35,15 @@ export function NetWorthLine({
   points,
   today,
   nowPaise,
+  typed = false,
   className,
 }: {
   points: Line['points']
   today: Day
   /** The figure now; null when a part of it is missing, and today then has no point. */
   nowPaise: Paise | null
+  /** Something here is worth what the owner typed: before his first value it is at its cost. */
+  typed?: boolean
   className?: string
 }) {
   const kept = points.filter(([day]) => day !== today || nowPaise === null)
@@ -106,6 +109,9 @@ export function NetWorthLine({
             {gaps} day{gaps === 1 ? '' : 's'} without a full record {gaps === 1 ? 'is' : 'are'} left
             open in the line.
           </span>
+        )}
+        {typed && (
+          <span>What you value yourself is at its cost until the day of your first value.</span>
         )}
         <span>Money you add or take out moves the line too.</span>
       </figcaption>

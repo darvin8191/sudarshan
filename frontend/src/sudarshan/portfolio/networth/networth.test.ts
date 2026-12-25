@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import vectors from '../../../../../sudarshan/portfolio/tests/vectors/networth.json'
-import type { NetWorthPart, NetWorthRow } from '../types'
-import { agesOf, figures, listed, partsNow, rowsOf } from './networth'
+import type { NetWorthPart, NetWorthRow, UpstoxHolding } from '../types'
+import { holdingNow, holdingsTotals } from '../upstox/live'
+import { agesOf, figures, inTwoTabs, listed, partsNow, rowsOf } from './networth'
 
 const parts = (raw: unknown) => raw as NetWorthPart[]
 
@@ -13,6 +14,18 @@ describe('the household on the vectors the service runs too', () => {
       }
     })
   }
+})
+
+describe('the Upstox shares against the Holdings view (T1 in the account)', () => {
+  it('are the same rupee as the Upstox tab, whatever is still arriving', () => {
+    const { holdings, part, value_paise, today_paise, why } = vectors.held
+    const rows = holdings as unknown as UpstoxHolding[]
+    expect(rows.some((row) => row.t1_qty_u > 0)).toBe(true)
+    const view = holdingsTotals(rows.map((row) => holdingNow(row, undefined, null)))
+    const mine = figures(parts([part]))
+    expect([view.valuePaise, mine.assets_paise], why).toEqual([value_paise, value_paise])
+    expect([view.todayPaise, mine.today.paise], why).toEqual([today_paise, today_paise])
+  })
 })
 
 const row = (priceU: number | null, more: Partial<NetWorthRow['price']> = {}, id = 1): NetWorthRow =>
@@ -89,5 +102,23 @@ describe('ticks and ages', () => {
       'A and B',
       'A, B and C',
     ])
+  })
+})
+
+describe('what is in two own tabs', () => {
+  it('is named once, and a share only sold out of one of them, or of two members in one tab, is not', () => {
+    const held = (id: number, name: string, qty = 1_000_000) =>
+      ({ asset: { id, kind: 'listed', name }, lines: [{ qty_u: qty }] }) as unknown as NetWorthRow
+    const tab = (tab_id: number, rows: NetWorthRow[], member_id = 1) =>
+      part('tab', rows, { tab_id, member_id })
+    expect(
+      inTwoTabs([
+        part('shares', [held(1, 'Synth A')]),
+        tab(2, [held(1, 'Synth A'), held(5, 'Gold'), held(6, 'Sold', 0)]),
+        tab(3, [held(5, 'Gold'), held(6, 'Sold')]),
+        tab(4, [held(7, 'Shared')]),
+        tab(4, [held(7, 'Shared')], 2),
+      ])
+    ).toEqual(['Gold'])
   })
 })

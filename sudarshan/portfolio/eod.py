@@ -36,6 +36,7 @@ from .core.money import value_paise
 from .feedlink import INDEX_KEYS
 from .store import Scope, Tx
 from .timers import Schedule, run_forever
+from .upstox import held_qty_u
 
 log = logging.getLogger("sudarshan.portfolio.eod")
 
@@ -123,9 +124,9 @@ async def record_upstox(service: Any, today: int, now: int) -> str:
         rows = holdings["data"] if "holdings" in fresh else []
         head = {
             "read_at": now,
-            "holdings_value_paise": sum(value_paise(r["qty_u"], r["last_price_u"]) for r in rows)
+            "holdings_value_paise": sum(value_paise(held_qty_u(r), r["last_price_u"]) for r in rows)
             if "holdings" in fresh else None,
-            "holdings_cost_paise": sum(value_paise(r["qty_u"], r["avg_price_u"]) for r in rows)
+            "holdings_cost_paise": sum(value_paise(held_qty_u(r), r["avg_price_u"]) for r in rows)
             if "holdings" in fresh else None,
             "positions_pnl_paise": sum(r["pnl_paise"] for r in positions["data"])
             if "positions" in fresh else None,

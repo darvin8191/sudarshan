@@ -533,8 +533,8 @@ them up for the family, one member or the owner alone, and again with every tick
 
 | part | what it is worth | its time |
 |---|---|---|
-| Upstox shares | each holding as the Holdings view values it, `quantity` x price | the read, then ticks |
-| Cash at Upstox | "Cash available to trade", what is held as margin less the losses in it, and profit not settled yet: three lines of the Funds view | the read |
+| Upstox shares | each holding as the Upstox tab values it, `quantity` x price (`upstox.held_qty_u`) | the read, then ticks |
+| Cash at Upstox | what is free, what is held as margin, and profit not settled yet (the table below) | the read |
 | each own tab in use, a part for each member whose accounts it holds | the value the tab's page shows (a holding with no price at cost, and said) | ticks, the NAV's day, "as entered on" |
 | less the loans of those tabs | the newest balance typed | "Balance from" |
 
@@ -543,26 +543,52 @@ them up for the family, one member or the owner alone, and again with every tick
   counted once, on the side that holds more, for the line's past days as well. What a pledge gives to
   trade with is not money: the shares are counted. A loan is subtracted once: for the member whose
   accounts its tab holds, for the owner when it holds none, and for the family only when it holds
-  several members' ("Not one member's").
+  several members' ("Not one member's"). The same share or metal in two own tabs is counted in each,
+  as two accounts, and the page says so in one sentence.
+- **Shares still arriving (T1)** stand beside the quantity on the Holdings card and are in no value
+  there, so they are in none here: one function, `upstox.held_qty_u`, for the tab's Allocation, the
+  closing record its History shows and net worth, held to the phone's Holdings view by the vector `held`.
+  The tab's Performance view and the Risk page add T1 to the quantity instead. Whether Upstox's
+  `quantity` has those shares in it already is the owner's check on a day after buying (M7.1); one
+  of the two rules is then changed.
 - **A part that could not be read** is left out and named over the figure ("Without Upstox shares,
   which could not be read"), its amount reads "Not known", and today has no point on the line.
-  Figures the reader kept count, with their sentence. A tab that does not replay is one such part.
-- **Not counted, and said on the page:** an archived tab with its value, a loan on no tab, F&O kept in
-  own tabs, open positions and MTF shares at Upstox. An option held overnight is the case to know:
-  its premium has left the cash and its value is in neither.
+  Figures the reader kept count, with their sentence. A tab that cannot be worked out is one such
+  part, whole: its loans are left out with it, never subtracted alone.
+- **Not counted, and said on the page:** an archived tab with what it holds and owes, a loan on no tab,
+  F&O kept in own tabs, open positions and MTF shares at Upstox. An option held overnight is the
+  case to know: its premium has left the cash and its value is in neither.
 - **The line** has a point for each trading day (400 at most) on which every part had its closing
   figure: the Upstox record's holdings and funds, and each asset's own close (`history`'s rules). Any
-  other trading day is a gap. A holding added today with an old purchase date and no closes begins
-  the line again from today, since what it was worth before is not known.
+  other trading day is a gap. What only the owner prices (gold, a flat) is at its cost until the day of
+  the first value he typed, as the figure of the moment has a holding without a price, and the line
+  says so. A share or a fund added today with an old purchase date and no closes begins the line again
+  from today: a market had a price for it on those days, and it is not known here.
 - `networth_close` is the family's figure at the newest full close with its parts. It asks Upstox
   nothing; OpenAlgo passes it on to a member the owner switched the total on for
   (`sudarshan/family/README.md`). Asked with `member`, each part says whether that family member sees
   its worth already (`seen`, by `sharing.access_for`, the rule of their own requests): the Family page
   tells the owner what the total would give away beyond that.
-- **To confirm on the first live read:** that "held as margin" (`margin_used.total` less
-  `margin_used.loss.total`) and "profit not settled yet" are what the Upstox app calls them, on a day
-  with a position open; and whether `quantity` includes shares still arriving (T1), as for the
-  Holdings view.
+
+**What "Cash at Upstox" is made of** (`core/networth.cash_of`), from `GET /v3/user/get-funds-and-margin`:
+
+| on the Net worth page | the Upstox field | on the Funds view |
+|---|---|---|
+| Free | `available_to_trade.cash_available_to_trade.total` | "Cash available to trade" |
+| held as margin | `margin_used.total` less `margin_used.loss.total` of the same group, never below 0 | "Margin used" less "Losses counted as margin" |
+| profit not settled yet | `unavailable_to_trade.cash_unavailable_to_trade.unsettled_profit`, `todays_profit` and `previous_days` | "Unsettled profit, today" and "earlier days" |
+
+Never in it: what a pledge gives (`pledge_available_to_trade`), and so not `available_to_trade.total`, which
+has both. **Not confirmed on a live account yet.** The owner compares, once, on a day with a position
+open, the three amounts under "Cash at Upstox" with the Funds screen of the Upstox app:
+
+1. **Free** is the cash the app says can be traded with.
+2. **Held as margin** is the margin the app shows as used, less the loss in it.
+3. **Profit not settled yet** is the app's unsettled profit.
+4. **Free is what is left after the margin**, or the margin would be counted twice. The Funds view here
+   shows every line: opening balance + added today - withdrawn today + from stock sales - unpaid
+   charges - margin used must come to "Cash available to trade". If it does only without taking the
+   margin used off, `cash_of` must stop adding `held_paise`.
 
 **The tax working paper** (`ops/tax_ops.py`, `tax_adapter.py`). `tax_get` is one taxpayer's
 year (a member; none is the owner, the first member) among the three Upstox keeps; anything older

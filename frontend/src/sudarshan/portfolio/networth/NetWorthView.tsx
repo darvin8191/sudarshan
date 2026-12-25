@@ -38,7 +38,7 @@ import { ANALYZE_WORDS } from '../upstox/UpstoxTab'
 import { HOLDINGS_RESYNC_MS } from '../upstox/useUpstoxBook'
 import { useTabLive } from '../useTabLive'
 import { NetWorthLine } from './NetWorthLine'
-import { agesOf, counted, figures, listed, partsNow, rowsOf } from './networth'
+import { agesOf, counted, figures, inTwoTabs, listed, partsNow, rowsOf } from './networth'
 
 export const NETWORTH_KEY = [...PORTFOLIO_KEY, 'networth'] as const
 const WHOSE = ['family', 'member', 'personal'] as const
@@ -254,6 +254,8 @@ function Figures({
       0
     )
   const line = report.lines.find((one) => one.member_id === memberId)?.points ?? []
+  const twice = inTwoTabs(mine.map(({ part }) => part))
+  const typed = mine.some(({ part }) => part.rows.some((row) => row.asset.kind === 'manual'))
   return (
     <>
       <section aria-label="Net worth" className={cn(CARD, 'flex flex-col gap-3')}>
@@ -324,6 +326,7 @@ function Figures({
           points={line}
           today={report.today}
           nowPaise={without === null ? found.net_paise : null}
+          typed={typed}
         />
       </section>
       <section aria-label="Parts" className={cn(CARD, 'flex flex-col gap-1')}>
@@ -344,6 +347,12 @@ function Figures({
               />
             ))}
           </ul>
+        )}
+        {twice.length > 0 && (
+          <p data-testid="networth-twice" className={NOTE}>
+            {listed(twice)} {twice.length === 1 ? 'is' : 'are'} in more than one of your tabs and
+            counted in each, because each tab counts as another account.
+          </p>
         )}
         <p className={NOTE}>
           Your tabs were read at {clockOfInstant(report.read_at)}. Tap a part to open it.

@@ -140,12 +140,15 @@ async function serve(page: Page) {
       }
       if (path === '/sudarshan/risk/state') return route.fulfill(json({ status: 'error', message: 'Not read in this test.' }, 503))
       if (path === '/sudarshan/family/api/preview') {
-        const look = url.searchParams.get('look') ?? ''
-        expect(url.searchParams.get('member_id')).toBe('7')
+        expect(request.method(), 'a look is a POST with the app\'s own token').toBe('POST')
+        expect(request.headers()['x-csrftoken']).toBe('token')
+        const asked = request.postDataJSON() as { member_id: number; look: string; args?: string }
+        const { look } = asked
+        expect(asked.member_id).toBe(7)
         caught.looks.push(look)
         const answer = LOOKS[look]
         if (!answer) return route.fulfill(json({ status: 'error', code: 'forbidden', message: REFUSED }, 403))
-        return route.fulfill(ok({ member_id: 7, data: answer(JSON.parse(url.searchParams.get('args') ?? '{}')) }))
+        return route.fulfill(ok({ member_id: 7, data: answer(JSON.parse(asked.args ?? '{}')) }))
       }
       const op = path.match(/^\/sudarshan\/family\/api\/(\w+)$/)?.[1]
       if (op && op in OWNER_OPS) return route.fulfill(ok(OWNER_OPS[op]))
@@ -223,12 +226,15 @@ for (const [size, viewport, larger] of [
       await noSideways(page, 'the Dashboard')
       await shot('see-dashboard')
 
-      // the owner's own feed moves the price, as the member's moves it on their phone
+      // prices are as they were read, whatever the owner's own feed does: the member's phone has
+      // another feed, and the look never says Real-time
       await page.getByRole('link', { name: 'Positions' }).first().click()
       await expect(page.getByText('SYNTH1').first()).toBeVisible()
-      await expect.poll(() => feed.send !== null).toBe(true)
       feed.send?.({ type: 'market_data', symbol: 'SYNTH1', exchange: 'NSE', mode: 1, data: { ltp: 111.25, close: 100.5, timestamp: NOW } })
-      await expect(page.getByText(/111\.25/).first()).toBeVisible()
+      await expect(page.getByText('Not connected to prices').first()).toBeVisible()
+      await expect(page.getByText(/101\.00/).first()).toBeVisible()
+      await expect(page.getByText(/111\.25/)).toHaveCount(0)
+      await expect(page.getByText('Real-time')).toHaveCount(0)
       await page.mouse.wheel(0, 400)
       await expect(band, 'the band stays while the screen scrolls').toBeInViewport()
       await noSideways(page, 'Positions')

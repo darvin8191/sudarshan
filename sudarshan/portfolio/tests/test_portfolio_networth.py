@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 
 from sudarshan.portfolio.core import history, networth
+from sudarshan.portfolio.core.money import value_paise
+from sudarshan.portfolio.upstox import held_qty_u
 
 FILE = json.loads((Path(__file__).parent / "vectors" / "networth.json").read_text("utf-8"))
 
@@ -49,6 +51,14 @@ def test_the_closing_value_of_the_lines(case):
     quotes = {int(key): history.Quotes.of(row) for key, row in case["quotes"].items()}
     got = networth.value_days([tuple(c) for c in case["changes"]], quotes, case["days"])
     assert [list(pair) for pair in got.items()] == case["expect"], case["why"]
+
+
+def test_the_upstox_shares_are_worth_what_the_upstox_tab_says_whatever_is_still_arriving():
+    case = FILE["held"]
+    counted = sum(value_paise(held_qty_u(r), r["last_price_u"]) for r in case["holdings"])
+    found = networth.figures([case["part"]])
+    assert found["assets_paise"] == counted == case["value_paise"], case["why"]
+    assert found["today"]["paise"] == case["today_paise"]
 
 
 def test_the_members_and_the_bars_add_up_to_the_family_whatever_the_numbers_are():

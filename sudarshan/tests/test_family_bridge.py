@@ -167,8 +167,7 @@ def test_every_admin_op_has_one_route_named_as_it_and_the_internal_route_is_one_
     expected |= {(f"sudarshan_family.internal_{op.name}", contract.INTERNAL_PREFIX + op.name,
                   ("POST",)) for op in contract.INTERNAL_PARTS}  # fmt: skip
     assert rules == expected
-    assert bp_module.READS == {"state", "member_list", "device_list", "audit_list", "share_list",
-                               "preview"}  # fmt: skip
+    assert bp_module.READS == {"state", "member_list", "device_list", "audit_list", "share_list"}
     assert bp_module.READS <= set(contract.ADMIN_OP_NAMES)
 
 
@@ -271,14 +270,17 @@ def test_the_write_limit_counts_only_the_owner_and_answers_in_words(monkeypatch,
         for _ in range(35):  # another sign-in's writes are refused before they count
             assert send(client, WRITES[0], headers=stranger).status_code == 403
         headers = as_owner(client)
+        writes = [op for op in WRITES if op.name != bp_module.LOOK]
         answers = [send(client, op, headers=headers).status_code
-                   for op in (WRITES * 4)[:31]]  # fmt: skip
+                   for op in (writes * 4)[:31]]  # fmt: skip
         assert answers[:30] == [200] * 30
         assert answers[30] == 429
-        last = send(client, WRITES[0], headers=headers)
+        last = send(client, writes[0], headers=headers)
         assert error_of(last) == {"code": "busy", "message": WORDS["busy"]}
         assert client.get(f"{PREFIX}/state", headers=JSON).status_code == 200  # reads: own limit
-        assert len(family.calls) == 31
+        look = next(op for op in OPS if op.name == bp_module.LOOK)  # and so have the looks
+        assert send(client, look, headers=headers).status_code == 200
+        assert len(family.calls) == 32
     finally:
         http.close()
 
@@ -473,10 +475,26 @@ def test_a_look_at_what_a_member_sees_is_the_owners_alone_and_waits_for_the_port
     assert send(bridge, spec, headers={"Cookie": f"{contract.COOKIE}=abc"}).status_code == 401
     assert send(bridge, spec).status_code == 401
     assert family.calls == [] and waits == []
-    login_session(bridge)
-    assert send(bridge, spec).status_code == 200
+    assert send(bridge, spec, headers=as_owner(bridge)).status_code == 200
     assert family.calls == [("preview", SAMPLE["preview"])] and waits == [13.0]
-    assert bridge.post(f"{PREFIX}/preview", json=SAMPLE["preview"]).status_code == 405
+
+
+def test_only_the_apps_own_page_can_ask_a_look_and_write_its_line(bridge, family):
+    """Review of v0.28.0, 6: the first look writes a line of the audit, and it was a GET with no
+    CSRF: an address on another site, opened in the owner's browser, wrote one."""
+    login_session(bridge)
+    address = f"{PREFIX}/preview?member_id=2&look=me"
+    assert bridge.get(address, headers=JSON).status_code == 405
+    refused = bridge.post(f"{PREFIX}/preview", json=SAMPLE["preview"], headers=JSON)
+    assert error_of(refused) == {"code": "csrf", "message": WORDS["csrf"]}
+    assert family.calls == []
+
+
+def test_a_look_that_was_not_answered_is_not_said_to_have_been_done(bridge, family):
+    family.answers["preview"] = b"not json"
+    spec = next(op for op in OPS if op.name == "preview")
+    answer = send(bridge, spec, headers=as_owner(bridge))
+    assert error_of(answer)["code"] == "unavailable"  # never "not confirmed": nothing was asked for
 
 
 def test_switched_off_is_the_services_off_record_passed_on(bridge, family):

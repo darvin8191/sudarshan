@@ -214,6 +214,14 @@ def parse_holding(item: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def held_qty_u(row: Mapping[str, Any]) -> int:
+    """The units of a holding that are counted as held, for a row as read or a line of a closing
+    record: Upstox's ``quantity``. Shares still arriving (``t1_quantity``) stand beside it on the
+    card and are in no value. The one rule of the Upstox tab's Holdings and Allocation (the phone's
+    ``holdingNow``), of the closing record's value and of net worth."""
+    return row["qty_u"] if "qty_u" in row else row["qty"]
+
+
 def side_of(qty: int) -> str:
     """Which way a position faces, from its quantity's sign: long, short or closed. A family
     member is shown it whatever the mask hides (M2.8): the floor removes the quantity, never this

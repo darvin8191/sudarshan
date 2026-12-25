@@ -10,8 +10,9 @@ decided before (``sudarshan/portfolio/networth.py``).
   or its cost while the holding has no price (``unpriced`` says how many), and cash is ``Cash``.
 * **Net worth** is the assets of the parts less their loans. The bars by kind add up to the
   assets and the members to the net worth, to the paisa: each is made of the same lines.
-* **A part that could not be read is left out and named** (``missing``). It is never 0: the total is
-  then said to be without it, and the day has no point on the line.
+* **A part that could not be read is left out and named** (``missing``), its loans with it: a loan
+  subtracted without the flat it is on would be a figure of nothing. It is never 0: the total is then
+  said to be without it, and the day has no point on the line.
 * **Today** is the parts' own Today added up; a value typed by hand, cash and a loan have none.
 * **The line over time** has a point only on a day on which every part had its closing figure
   (``line``). Any other trading day is a gap (None), never a lower figure.
@@ -74,9 +75,9 @@ def figures(parts: Iterable[Mapping[str, Any]], member_id: int | None = None) ->
     unpriced = sold = base = sold_unknown = 0
     missing = list(dict.fromkeys(p["name"] for p in mine if p["state"] == MISSING))
     for part in mine:
-        loans = sum(loan["outstanding_paise"] for loan in part["loans"])
-        assets = 0
+        assets = loans = 0
         if part["state"] != MISSING:
+            loans = sum(loan["outstanding_paise"] for loan in part["loans"])
             if part["cash_paise"] is not None:
                 assets += part["cash_paise"]
                 kinds[CASH_CLASS] = kinds.get(CASH_CLASS, 0) + part["cash_paise"]
@@ -127,7 +128,14 @@ def figures(parts: Iterable[Mapping[str, Any]], member_id: int | None = None) ->
 
 
 # ---- the line over time --------------------------------------------------------------------------
-Change = tuple[int, int, int, int]  # day, account, asset, change of qty_u
+Change = tuple[int, int, int, int, int]  # day, account, asset, change of qty_u, of the cost
+
+
+def _not_yet_typed(quotes: history.Quotes | None, day: int) -> bool:
+    """Whether ``day`` is before the first value the owner typed for something only he prices."""
+    return quotes is not None and quotes.kind == "manual" and not (
+        quotes.days and quotes.days[0] <= day
+    )  # fmt: skip
 
 
 def value_days(
@@ -139,20 +147,32 @@ def value_days(
     """What the lines were worth at the close of each of ``days`` (rising): 0 before the first
     unit and after the last, None on a day on which something held has no price of its own
     (``history``'s rule: a listed share that very day's close, a fund's NAV while it is not old,
-    the newest value typed)."""
+    the newest value typed).
+
+    What only the owner prices is at its cost until the first value he typed, as the figure of the
+    moment has a holding without a price: no record will ever say what it was worth then, and
+    gold bought years ago and typed today would otherwise take every earlier day with it."""
     left = sorted(changes, key=lambda change: change[0])
-    shut, lines, at = sorted(holidays), {}, 0
+    shut, held, at = sorted(holidays), {}, 0
     found: dict[int, int | None] = {}
     for day in days:
         while at < len(left) and left[at][0] <= day:
-            _, account, asset, change = left[at]
-            held = lines.get((account, asset), 0) + change
-            if held:
-                lines[account, asset] = held
+            _, account, asset, units, cost = left[at]
+            have = held.get((account, asset), (0, 0))
+            have = (have[0] + units, have[1] + cost)
+            if have[0]:
+                held[account, asset] = have
             else:
-                lines.pop((account, asset), None)
+                held.pop((account, asset), None)
             at += 1
-        found[day] = history._value(lines, quotes, day, shut)
+        lines, at_cost = {}, 0
+        for (account, asset), (units, cost) in held.items():
+            if _not_yet_typed(quotes.get(asset), day):
+                at_cost += cost
+            else:
+                lines[account, asset] = units
+        value = history._value(lines, quotes, day, shut)
+        found[day] = None if value is None else value + at_cost
     return found
 
 

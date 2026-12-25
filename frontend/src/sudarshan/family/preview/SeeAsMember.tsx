@@ -2,16 +2,22 @@
 // has it: the member's own screens in the member's own shell, each read answered for that member by
 // the server (`look.ts`), under a band that says whose view it is and the way back.
 //
-// It is the owner's page: his session, his bridge, his price feed. It has no session of the member's
-// and never makes one, opens no member's socket (`useFamilyScreen`), registers no worker and no
-// notification. Everything it reads is kept in a memory of its own, made for this one member and
-// thrown away on leaving, so nothing of one member is on the screen of another, nor on the screen
-// of whoever is signed in to the family view on this browser.
+// It is the owner's page: his session, his bridge. It has no session of the member's and never makes
+// one, opens no member's socket (`useFamilyScreen`), registers no worker and no notification.
+// Everything it reads is kept in a memory of its own, made for this one member and thrown away on
+// leaving, so nothing of one member is on the screen of another, nor on the screen of whoever is
+// signed in to the family view on this browser.
+//
+// It follows no price either (`stillManager`). The owner's own feed is another one than the
+// family's, with its own state: on it the look would say "Real-time" while the member's phone has
+// closing prices. So prices are as they were read, and the line says it is not connected to them.
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Eye } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useParams } from 'react-router'
 import { PageLoader } from '@/components/ui/page-loader'
+import { MarketDataProvider } from '@/contexts/MarketDataContext'
+import { MarketDataManager } from '@/lib/MarketDataManager'
 import { FamilyError, familyApi, lookThrough, NO_ANSWER, onNotShared } from '../api'
 import { FamilyBaseContext } from '../base'
 import { FamilyShell } from '../FamilyShell'
@@ -40,7 +46,18 @@ export const THEIRS_ALONE =
   'Their settings are theirs alone: the phones they are signed in on, their password, language and notifications. They are not shown here.'
 export const CHAIN_LEFT_OUT =
   'Their option chain is not shown here. Its prices come only while their own phone has it open.'
-export const LOOKING = 'You are only looking. Nothing here can be changed.'
+export const LOOKING = 'You are only looking. Nothing can be changed, and prices are as last read.'
+
+/** The market manager of the look: it keeps what a screen wants to follow and connects nowhere. */
+function stillManager(): MarketDataManager {
+  const manager = MarketDataManager.create({
+    url: () => '',
+    authenticate: () => undefined,
+    mode: () => 1,
+  })
+  manager.connect = async () => undefined
+  return manager
+}
 
 function Back() {
   return (
@@ -155,6 +172,7 @@ function SeeOne({ memberId }: { memberId: number }) {
   const [client] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
   )
+  const [still] = useState(stillManager)
   const [ready, setReady] = useState(false)
   // Before any screen is there to ask: from here every read of theirs is this member's look.
   useLayoutEffect(() => {
@@ -168,9 +186,11 @@ function SeeOne({ memberId }: { memberId: number }) {
   if (!ready) return <PageLoader />
   return (
     <QueryClientProvider client={client}>
-      <FamilyBaseContext.Provider value={`${SEE}/${memberId}`}>
-        <Opened />
-      </FamilyBaseContext.Provider>
+      <MarketDataProvider manager={still}>
+        <FamilyBaseContext.Provider value={`${SEE}/${memberId}`}>
+          <Opened />
+        </FamilyBaseContext.Provider>
+      </MarketDataProvider>
     </QueryClientProvider>
   )
 }

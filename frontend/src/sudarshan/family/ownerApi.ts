@@ -1,8 +1,8 @@
 // SUDARSHAN P6 D7a: the one client for the owner's Family page. One call per admin op of the
 // family contract (`AdminOps` in types.ts), sent to OpenAlgo's owner bridge
 // (blueprints/sudarshan_family.py): `/sudarshan/family/api/<op>`, a GET with its fields in the
-// query string for a read (`READS`), a POST with a JSON
-// body for every other op. The app's own client carries the session and the CSRF token.
+// query string for a read (`READS`), a POST with a JSON body for every other op. The app's own
+// client carries the session and the CSRF token.
 //
 // What an answer is: the contract's envelope. An error carries the service's own sentence for the
 // owner, shown as it is; a status, a code or an address is never put on the page. Two codes are
@@ -61,7 +61,6 @@ const READS = new Set<AdminOpName>([
   'device_list',
   'audit_list',
   'share_list',
-  'preview',
 ])
 
 function text(value: unknown): string | null {
@@ -115,12 +114,11 @@ export async function ownerCall<N extends AdminOpName>(
   let body: unknown
   try {
     const response = read
-      ? await webClient.get(url, {
-          params: queryOf(given),
-          timeout: name === 'preview' ? LOOK_WAIT_MS : WAIT_MS.read,
+      ? await webClient.get(url, { params: queryOf(given), timeout: WAIT_MS.read, signal })
+      : await webClient.post(url, given, {
+          timeout: name === 'preview' ? LOOK_WAIT_MS : WAIT_MS.write,
           signal,
         })
-      : await webClient.post(url, given, { timeout: WAIT_MS.write, signal })
     body = response.data
   } catch (error) {
     throw ownerProblem(error)
@@ -180,6 +178,6 @@ export const ownerApi = {
   shareList: (signal?: AbortSignal) => ownerData('share_list', undefined, signal),
   shareSet: (body: Args<'share_set'>) => ownerData('share_set', body),
   shareRemove: (body: Args<'share_remove'>) => ownerData('share_remove', body),
-  /** One read as a member's own phone would be answered (D33). */
+  /** One read as a member's own phone would be answered (D33): a POST, for its line in the audit. */
   preview: (body: Args<'preview'>, signal?: AbortSignal) => ownerData('preview', body, signal),
 } as const

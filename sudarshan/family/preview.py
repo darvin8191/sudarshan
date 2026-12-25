@@ -187,7 +187,10 @@ class Previews:
         except FamilyError as exc:
             raise exc.spoken(member.get("language")) from None
         # the answer's data alone: a header a route might set (a cookie) stays here
-        return {"member_id": member_id, "data": answer.payload["data"]}
+        data = answer.payload.get("data") if isinstance(answer.payload, dict) else None
+        if data is None:
+            raise FamilyError("failed")
+        return {"member_id": member_id, "data": data}
 
     async def _viewing(self, member_id: int, now: int) -> Viewing:
         await self._forget_old(now)

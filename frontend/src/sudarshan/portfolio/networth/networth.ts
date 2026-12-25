@@ -4,7 +4,8 @@
  *
  * The service says which parts there are and that no share or loan stands in two of them; this adds
  * them up for the family or for one member each time a price moves. A part that could not be read is
- * left out and named, never 0. The words for how old each part is are here too: a listed share moves
+ * left out and named, its loans with it, never 0. The words for how old each part is are here too: a
+ * listed share moves
  * with ticks, a fund has its NAV's day, and what the owner typed says "as entered on".
  */
 import { clockOfInstant, dayOfInstant } from '../days'
@@ -40,7 +41,9 @@ export function figures(
     kinds.set(kind, (kinds.get(kind) ?? 0) + paise)
   for (const part of mine) {
     let assets = 0
+    let owed = 0
     if (counted(part)) {
+      owed = part.loans.reduce((sum, loan) => sum + loan.outstanding_paise, 0)
       if (part.cash_paise !== null) {
         assets += part.cash_paise
         add('cash', part.cash_paise)
@@ -61,7 +64,7 @@ export function figures(
     }
     const sums = members.get(part.member_id) ?? [0, 0]
     sums[0] += assets
-    sums[1] += part.loans.reduce((sum, loan) => sum + loan.outstanding_paise, 0)
+    sums[1] += owed
     members.set(part.member_id, sums)
   }
   let today = tabToday(todays, {
@@ -98,6 +101,22 @@ export function figures(
         net_paise: a - b,
       })),
   }
+}
+
+/** The names of what is held in more than one of the owner's own tabs: each tab counts as another
+ *  account, so it is counted in each, and the page says so. */
+export function inTwoTabs(parts: readonly NetWorthPart[]): string[] {
+  const tabs = new Map<number, { name: string; ids: Set<number | null> }>()
+  for (const part of parts) {
+    if (part.key !== 'tab') continue
+    for (const { asset, lines } of part.rows) {
+      if (!lines.some((line) => line.qty_u !== 0)) continue
+      const seen = tabs.get(asset.id) ?? { name: asset.name, ids: new Set() }
+      seen.ids.add(part.tab_id)
+      tabs.set(asset.id, seen)
+    }
+  }
+  return [...tabs.values()].filter((one) => one.ids.size > 1).map((one) => one.name)
 }
 
 /** Every row of every part in one list, as the feed follows them. */

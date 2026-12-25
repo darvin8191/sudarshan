@@ -27,6 +27,7 @@ from .core.words import date as day_words
 from .core.words import rupees
 from .reports import fy_label, fy_span
 from .store import Tx
+from .upstox import held_qty_u
 
 WORDS = {
     "unclassified": "{count} of your holdings {have} no class or sector yet. SUDARSHAN does not "
@@ -93,7 +94,7 @@ def allocation(tx: Tx, part: Mapping[str, Any], tax: bool = False) -> dict[str, 
         lines.append(
             BookLine(
                 row["instrument_key"],
-                value_paise(row["qty_u"], row["last_price_u"]),
+                value_paise(held_qty_u(row), row["last_price_u"]),
                 asset_class,
                 sector,
             )
