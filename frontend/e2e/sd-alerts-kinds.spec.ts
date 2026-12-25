@@ -102,7 +102,25 @@ ROWS.push(
     },
     check: {
       code: 'waiting',
-      line: 'Not checking: 2 of the 42 options nearest the money have sent nothing for 2 minutes',
+      line: 'Not checking: 2 of the 42 options nearest the money have sent nothing for 10 minutes',
+      real_time: true,
+    },
+  }),
+  row(25, {
+    ...index,
+    symbol: 'BANKNIFTY',
+    exchange: 'NSE_INDEX',
+    instrument_key: 'NSE_INDEX|Nifty Bank',
+    kind: 'pcr',
+    params: { direction: 'above', level: '1.20' },
+    words: {
+      condition: 'Put-call ratio of the 21 strikes nearest the money crosses above 1.20',
+      meta: 'Once · ends 26 Feb 2027',
+      checks_at: 'Put-call ratio 1.34 at 10:00, strikes 58,000 to 60,000, expiry 29 Dec',
+    },
+    check: {
+      code: 'note',
+      line: 'Above 1.20 since these strikes were first read at 09:15: that is not told. It alerts when it comes back and crosses again',
       real_time: true,
     },
   }),
@@ -386,6 +404,7 @@ for (const size of [
       await expect(card).toContainText('Position at a loss of ₹20,000.00 or more (NRML)')
       await expect(card).toContainText('Not checking: the app is in Analyze mode')
       await expect(page.locator('[data-alert="22"]')).toContainText('2 of the 42 options')
+      await expect(page.locator('[data-alert="25"]')).toContainText('that is not told')
       await expect(page.locator('[data-alert="23"]')).toContainText('stays there for 3 minutes')
       await expect(page.locator('[data-alert="24"]')).toContainText('its last year crosses below 20')
       await measured(page, 'the cards', 'main')

@@ -47,6 +47,7 @@ import { partOf } from './kinds'
 
 const LINE_ICON: Record<LineCode, LucideIcon> = {
   ok: Eye,
+  partly: AlertTriangle,
   closing_auction: Gavel,
   feed_down: WifiOff,
   not_open_yet: Clock,
@@ -75,6 +76,7 @@ export function BusyIcon() {
 
 const LINE_TONE: Partial<Record<LineCode, string>> = {
   ok: 'text-[color:var(--live-ink)]',
+  partly: 'text-[color:var(--warning-text)]',
   feed_down: 'text-[color:var(--warning-text)]',
   off: 'text-[color:var(--warning-text)]',
   closing_auction: 'text-[color:var(--warning-text)]',

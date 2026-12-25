@@ -110,6 +110,16 @@ describe('a new alert on an index’s chain', () => {
     })
   })
 
+  it('says that a level passed already at the open, or as the strikes move, is not told', () => {
+    const { sheet } = renderForm({ prefill: INDEX })
+    press(sheet, 'Alert when', 'Put-call ratio')
+    expect(
+      within(sheet).getByText(
+        /A level it is past already when the alert is set, at the open, or when the strikes are placed again around the index, is not told: it alerts when the ratio comes back and crosses it\.$/
+      )
+    ).toBeInTheDocument()
+  })
+
   it('marks a ratio it cannot take, and saves nothing', () => {
     const { sheet } = renderForm({ prefill: INDEX })
     press(sheet, 'Alert when', 'Put-call ratio')

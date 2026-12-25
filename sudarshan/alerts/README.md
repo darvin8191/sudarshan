@@ -898,7 +898,10 @@ over REST, but for the feed's own snapshot of an option it followed already.
 **When it is told.**
 
 - *Put-call ratio:* when it reaches the level or goes past it from the other side. The day's first
-  reading only says on which side it stands, so nothing is told for where it opens.
+  reading only says on which side it stands, so nothing is told for where it opens. While the ratio stands
+  past a level it had passed at such a first reading (the open, the strikes placed again, the alert just
+  set), the card says so: "Above 1.20 since these strikes were first read at 09:15: that is not told. It
+  alerts when it comes back and crosses again". The form says it before.
 - *Max pain:* when it has stood at another strike for 3 minutes without a break, against the strike it
   stood at before for as long: "NIFTY max pain moved from 26,000 to 26,100: it has stood there since
   10:42". A flicker to the next strike and back is not told, nor one that walks on.
@@ -915,15 +918,17 @@ over REST, but for the feed's own snapshot of an option it followed already.
   (`alert_state.base`, no new column), so a restart goes on from them while the index is still inside
   that window.
 
-**When it is not judged**, and what the card says:
+**When it is not judged**, and what the card says. Upstox sends an option only when something in it changes,
+so one that has sent a frame since it is followed may be silent for 10 minutes while the feed is unbroken
+(`chain.QUIET_MS`); IV and delta alerts keep their own bounds.
 
 | card | when |
 |---|---|
 | "Looking up the options nearest the money" | the contract list is being read |
 | "Not checking: the options of this index could not be read from the contract list. ..." | it could not be read, is being downloaded or lists none; read again every 5 minutes |
 | "Waiting for a fresh price of the index, which picks the strikes" | no trade of the index today, or none for 2 minutes |
-| "Waiting for 12 of the 42 options nearest the money to send their figures" | after the window is placed, and after a pause of the feed: each option must have sent since |
-| "Not checking: 1 of the 42 options nearest the money has sent nothing for 2 minutes" | a sum without it would be another figure, not a move |
+| "Waiting for 12 of the 42 options nearest the money to send their figures" | after the window is placed (an option that stays in it has been followed all along; the feed's snapshot of one it followed before counts for 2 minutes), and after a pause of the feed: each option must have sent since |
+| "Not checking: 1 of the 42 options nearest the money has sent nothing for 10 minutes" | a sum without it would be another figure, not a move |
 | "Not checking: 6 of the 21 strikes nearest the money have no open interest yet" | more than 4 of them |
 | "Not checking: the price feed cannot take 42 more options now. ..." | the feed refused them; every other alert's instruments are claimed without them, and it is asked again every 10 minutes |
 
@@ -931,6 +936,29 @@ over REST, but for the feed's own snapshot of an option it followed already.
 `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS`, from the moment it is saved; the form says so before that. A
 second alert on the same index adds none. The evening replay check does not judge them: a recording has no
 contract list.
+
+### Alerts that cannot be judged (M10.2, D9)
+
+The market is open, the price feed is up, and still an alert has nothing to be judged on: the app is in the
+other mode, its position's books cannot be read, one of an index's options is silent, its earlier candles
+are not there (`market/unjudged.py`). Three places say so:
+
+- **The card**, at once and with the reason.
+- **The page's head line**, at once: "Watching 5 · not checking 1", never "Watching · Real-time" alone while
+  a card says that its alert waits. The dashboard's Alerts card shows the same line.
+- **Telegram**, after 5 minutes of it in the session: "Not checked: 2 alerts on NIFTY 29 DEC 26000 CE since
+  10:00 IST: the app is in Analyze mode, so your Live positions cannot be read. You are told once when they
+  are checked again.", and once more when they have been judged again for a minute. One message for one
+  cause, naming how many alerts it holds up, and at most one such pair per cause a day; a later stretch
+  stands on the cards and in the head line only. An index's option chain is a cause of its own, and reasons
+  that turn into each other (a position being read again, then lagging a fill) are one. What was told, and
+  the second messages still owed, are in market.db (`meta`, no new table), so a restart repeats none.
+
+The 5 minutes count only inside the alert's own session with the feed up: a pause of the feed has its own two
+messages. Nothing is told, on Telegram, of a reason with nothing missing: no trade or no bid yet today, a
+volume spike's warming up, a level the price cannot reach today. `/health` gives the whole minutes of today's
+session each index's chain could not be judged (`chain_unjudged_minutes`), for the first weeks of the
+put-call ratio and max pain alerts.
 
 ### IV rank: India VIX in its last year (M10.2, D9)
 

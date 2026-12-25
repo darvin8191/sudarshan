@@ -188,12 +188,16 @@ def test_the_window_follows_the_index_and_its_jump_is_never_told(alerts, quick, 
             moved = options(25_850, 26_850)
             await followed(feed, moved)
             await figures(feed, moved, 1000, 1300)  # past the level, but of other strikes
-            await wait_until(lambda: line(office, rt) == "")
+            await wait_until(lambda: "Waiting" not in line(office, rt))
+            assert office.check(rt.alert(1), rt.now_ms()) == {
+                "code": "note", "real_time": True, "line": "Above 1.20 since these strikes were first "
+                "read at 10:01: that is not told. It alerts when it comes back and crosses again"}  # fmt: skip
             assert office._checks_at(rt.alert(1), rt.now_ms()) == (
                 "Put-call ratio 1.30 at 10:01, strikes 25,850 to 26,850 (followed from 10:01), expiry "
                 "29 Dec")  # fmt: skip
             await figures(feed, moved, 1000, 1100)
             await wait_until(lambda: rt.chains.table["NIFTY"].pcr == 1_100_000)
+            await wait_until(lambda: line(office, rt) == "")
             assert notify.messages == []
             await figures(feed, moved, 1000, 1250)
             await wait_until(lambda: notify.messages)
@@ -213,13 +217,17 @@ def test_an_option_that_goes_quiet_is_said_and_never_left_out_of_the_sum(alerts,
             await followed(feed, legs)
             await figures(feed, legs, 1000, 1150)
             await wait_until(lambda: line(office, rt) == "")
-            await goes_by(rt, feed, clock, 130)
-            await feed.tick(NIFTY, 26_000)
-            await figures(feed, legs, 1000, 1150, without=[quiet])  # without its calls: 1.21
+            for _ in range(5):  # Upstox sends an option only when something in it changes
+                await goes_by(rt, feed, clock, 110)
+                await feed.tick(NIFTY, 26_000)
+                await figures(feed, legs, 1000, 1150, without=[quiet])
+                await asyncio.sleep(0.05)
+                assert line(office, rt) == "" and rt.chains.table["NIFTY"].pcr == 1_150_000
+            await goes_by(rt, feed, clock, 60)
             await wait_until(lambda: "1 of the 42" in line(office, rt))
             assert office.check(rt.alert(1), rt.now_ms()) == {
                 "code": "waiting", "real_time": True, "line": "Not checking: 1 of the 42 options "
-                "nearest the money has sent nothing for 2 minutes"}  # fmt: skip
+                "nearest the money has sent nothing for 10 minutes"}  # fmt: skip
             await asyncio.sleep(0.1)
             assert notify.messages == []
             await feed.tick(quiet, 10.0, oi=1000)

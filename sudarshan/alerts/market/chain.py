@@ -7,11 +7,13 @@ comes within three strikes of its outermost strike; then it is placed again arou
 an expiry day the chain is that day's; the next trading day it is the next expiry's.
 
 **Which figures.** Each option's open interest from its latest frame, all 42 together once a second,
-inside the index's session (09:15 to 15:30). A figure counts only while it is fresh: the option has sent
-a frame in the last 2 minutes and since the price feed last paused. One option without one, and
-nothing is judged: a sum with a leg missing is another figure, not a move. A strike with no open
-interest on one side (Upstox sends 0 for "none") is left out on both, as the screener leaves it out,
-and the words then count the strikes that are in; with more than four left out nothing is judged.
+inside the index's session (09:15 to 15:30). Upstox sends an option only when something in it changes, so
+one that has sent a frame since it is followed, and since the price feed last paused, may be silent for 10
+minutes (QUIET_MS): its open interest is what it was. One whose only frame is from before it was followed
+(the feed's snapshot of it) counts for 2 minutes. One option without a figure, and nothing is judged: a sum
+with a leg missing is another figure, not a move. A strike with no open interest on one side (Upstox
+sends 0 for "none") is left out on both, as the screener leaves it out, and the words then count the
+strikes that are in; with more than four left out nothing is judged.
 
 **One set of strikes at a time.** A put-call ratio over other strikes is another number, so a crossing
 is counted only between two readings of the same strikes: after the window moves, a strike comes in or
@@ -55,6 +57,8 @@ LEGS = 2 * STRIKES
 KINDS = frozenset({"pcr", "max_pain"})
 #: Past this many strikes without open interest on one side nothing is judged.
 MOST_EMPTY = 4
+#: An option heard since it is followed counts this long without another frame.
+QUIET_MS = 10 * 60_000
 #: A put-call ratio is held in millionths.
 SCALE = 1_000_000
 
@@ -108,6 +112,9 @@ class Seen(NamedTuple):
     since: int | None = None
     #: The last reading's time; None after a restart.
     at: int | None = None
+    #: Put-call ratio: the first reading of these strikes, when it was past the alert's level already
+    #: (that is not told), for as long as the ratio stands past it (kinds/pcr.py).
+    past: int | None = None
 
     def same(self, session: int, reading: Reading) -> bool:
         """Whether ``reading`` is of the same strikes, in the same session."""
@@ -125,16 +132,17 @@ _TAG = "chain"
 def pack(seen: Seen) -> list:
     """What market.db keeps of it (``alert_state.base``): the strikes and where max pain stood. A
     stay that was not over is not kept: nobody saw the time between."""
-    return [_TAG, *seen[:4], list(seen.used), seen.pain]
+    return [_TAG, *seen[:4], list(seen.used), seen.pain, seen.past]
 
 
 def unpack(kept: Any) -> Seen | None:
     """``pack``'s list back; None for anything else."""
-    if not isinstance(kept, list) or len(kept) != 7 or kept[0] != _TAG:
+    if not isinstance(kept, list) or len(kept) != 8 or kept[0] != _TAG:
         return None
-    _, session, expiry, low, high, used, pain = kept
+    _, session, expiry, low, high, used, pain, past = kept
     return Seen(int(session), int(expiry), int(low), int(high), tuple(int(s) for s in used),
-                None if pain is None else int(pain))  # fmt: skip
+                None if pain is None else int(pain),
+                past=None if past is None else int(past))  # fmt: skip
 
 
 def followed(alerts: Iterable[tuple[str, str]]) -> frozenset[str]:
@@ -225,8 +233,8 @@ NOTES = {
         "Not checking: "
         + _some(
             d,
-            "options nearest the money has sent nothing for 2 minutes",
-            "options nearest the money have sent nothing for 2 minutes",
+            "options nearest the money has sent nothing for 10 minutes",
+            "options nearest the money have sent nothing for 10 minutes",
         )
     ),
     EMPTY: lambda d: (

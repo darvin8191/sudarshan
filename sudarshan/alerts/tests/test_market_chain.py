@@ -136,7 +136,9 @@ def test_the_figures_of_one_moment(case):
     if "absent" in case:
         del frames[window.legs[case["absent"]].key]
     since = now - 1000 * case["paused_ago"] if "paused_ago" in case else 0
-    got = strikes.read(window, frames, 2_600_000, now, since)
+    ago = case.get("followed_ago")
+    followed = {} if ago is None else {leg.key: now - 1000 * ago for leg in window.legs}
+    got = strikes.read(window, frames, 2_600_000, now, since, followed)
     if "code" in case:
         assert got == Waiting(case["code"], tuple(case["detail"]))
         return
@@ -161,6 +163,50 @@ def test_ticks_that_come_while_the_second_is_worked_on_are_no_old_ones():
     frames |= {key: {"ts_recv": ahead, "oi": 1000, "ltp": 5.0} for key in watch.legs}
     watch.step(now, found, frames, 0)
     assert watch.table["NIFTY"].pcr == chain.SCALE
+
+
+def watched(at: int):
+    """A chain watch on NIFTY at 26,000, its window placed at ``at``: (watch, its frames, one step)."""
+    watch = ChainWatch(lambda symbol: rows(25_000, 27_500, 50), asyncio.run)
+    watch.put(alert_of("pcr"))
+    found, frames = sessions.sessions_of(DAY, trading_day=True), {}
+
+    def step(now: int, index: float = 26_000.0, sends=()):
+        frames[KEY] = {"ltp": index, "ltt": now, "ts_recv": now}
+        frames.update({key: {"ts_recv": now, "oi": 1000, "ltp": 5.0} for key in sends})
+        watch.step(now, found, frames, 0)
+        return watch.table["NIFTY"]
+
+    step(at), step(at)  # reads the contract list, then places the window
+    return watch, step
+
+
+def test_an_option_that_stays_in_the_window_as_it_moves_has_been_followed_all_along():
+    at = moment("10:00:00")
+    watch, step = watched(at)
+    first = watch.legs
+    assert step(at + 1000, sends=first).__class__ is Reading
+    later = at + 5 * 60_000
+    step(later, 26_330.0)
+    assert len(watch.legs - first) == 14  # seven strikes came in, and seven went out
+    waiting = step(later + 1000, 26_330.0)
+    assert waiting == Waiting(chain.FIRST, (14, 42))  # not the 28 that sent nothing for 5 minutes
+    assert step(later + 2000, 26_330.0, sends=watch.legs - first).__class__ is Reading
+
+
+def test_the_minutes_a_chain_could_not_be_judged_are_counted_for_its_day():
+    at = moment("10:00:00")
+    watch, step = watched(at)
+    for second in range(1, 151):
+        step(at + second * 1000)
+    assert watch.unjudged_minutes() == {"NIFTY": 2}
+    for second in range(151, 400):
+        step(at + second * 1000, sends=watch.legs)
+    assert watch.unjudged_minutes() == {"NIFTY": 2}
+    step(at + 3 * 3_600_000)  # a clock that stood still counts for seconds, never for hours
+    assert watch.unjudged_minutes() == {"NIFTY": 2}
+    watch.step(moment("1 09:00:00"), {}, {}, 0)
+    assert watch.unjudged_minutes() == {"NIFTY": 0}
 
 
 # ---- an alert through a day ------------------------------------------------------------------------
@@ -203,8 +249,9 @@ def alert_of(kind: str, **changes) -> spec.Alert:
     return spec.Alert.of(row | {"id": 1, "version": 1, "status": "active"})
 
 
-def through(alert: spec.Alert, case: dict, tmp_path) -> tuple[list, list, Book]:
-    """The alert judged once a second as the runtime does: (fires, notes, the book)."""
+def through(alert: spec.Alert, case: dict, tmp_path, cards=None) -> tuple[list, list, Book]:
+    """The alert judged once a second as the runtime does: (fires, notes, the book). ``cards`` takes
+    each change of what its card says of a level passed untold: [when, since when or None]."""
     steps = [(moment(at), figure) for at, figure in case["steps"]]
     pauses = tuple(Pause(moment(a), moment(b)) for a, b in case.get("pauses", ()))
     down, back = (moment(at) for at in case.get("restart", ("00:00:00", "00:00:00")))
@@ -230,6 +277,12 @@ def through(alert: spec.Alert, case: dict, tmp_path) -> tuple[list, list, Book]:
             frame = {"key": KEY, "ts_recv": now, chain.SOURCE: True}
             out += book.on_tick(frame, now, market).outcomes
             out += book.on_clock(now, market)
+        if cards is not None:
+            seen = getattr(book.state(1), "derived", None)
+            past = said(seen.past) if seen.__class__ is chain.Seen else None
+            assert (book.standing(alert) is not None) == (past is not None)
+            if past != (cards[-1][1] if cards else None):
+                cards.append([said(now), past])
         fires += [o.fire for o in out if o.fire is not None]
         notes += [o.note for o in out if o.note is not None]
         following = [at for at, _ in steps if at > now]
@@ -258,7 +311,8 @@ def test_a_put_call_ratio_through_a_day(case, tmp_path):
     changes = {k: case[k] for k in ("candle_min",) if k in case}
     alert = alert_of("pcr", frequency=case.get("frequency", "every_time"),
                      params={"direction": case["direction"], "level": case["level"]}, **changes)  # fmt: skip
-    fires, notes, _ = through(alert, case, tmp_path)
+    fires, notes, _ = through(alert, case, tmp_path, cards := [])
+    assert cards == case.get("card", cards)
     got = [[said(f.trade_time if f.span is None else f.span[1]), chain.ratio(f.value, f.level),
             "above" if f.direction > 0 else "below",
             None if f.found_later is None else [said(t) for t in f.found_later]]

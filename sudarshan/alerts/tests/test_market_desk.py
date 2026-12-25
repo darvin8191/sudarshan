@@ -110,7 +110,8 @@ def test_the_state_carries_the_alerts_in_words_and_the_engine_line(alerts, quick
             assert state["alerts"][0]["fired_today"] == 1 and state["last_event_id"] == 1
             assert office.health() == {"service": "sudarshan-alerts", "market_alerts": "on",
                                        "market_state": "running", "alerts_active": 1,
-                                       "instruments": 1, "feed_iv_unit": "not set"}  # fmt: skip
+                                       "instruments": 1, "feed_iv_unit": "not set",
+                                       "chain_unjudged_minutes": {}}  # fmt: skip
             assert state["iv"] == {"ready": False, "unit": None, "reason": spec.IV_UNIT_NEEDED}
             await closed(rt, task)
 

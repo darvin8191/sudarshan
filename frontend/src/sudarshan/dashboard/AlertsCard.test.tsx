@@ -155,6 +155,14 @@ describe('the alerts card', () => {
     await waitFor(() => expect(screen.getByText('Nothing has fired today')).toBeVisible())
   })
 
+  it('counts the alerts that cannot be judged, never "Hearing alerts" alone (M10.2)', async () => {
+    const line = 'Watching 5 · not checking 1'
+    serve(alertsState({ engine: { code: 'partly', line, real_time: true } }), [])
+    render(<AlertsCard />)
+    expect(await screen.findByText(line)).toBeVisible()
+    expect(screen.queryByText(/Hearing alerts/)).toBeNull()
+  })
+
   it('draws nothing while market alerts are off', async () => {
     serve(alertsState({ enabled: false, alerts: [] }), [])
     const { container } = render(<AlertsCard />)

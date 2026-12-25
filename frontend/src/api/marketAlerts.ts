@@ -19,6 +19,8 @@ export type LineCode =
   | 'closed_today'
   | 'waiting'
   | 'note'
+  /** The market is open and some alerts cannot be judged now: the engine's line counts them. */
+  | 'partly'
   /** An Active alert that is never sent as it stands; its words say what to change (review L3). */
   | 'cannot_send'
   | 'starting'
@@ -27,7 +29,7 @@ export type LineCode =
 export interface StatusLine {
   code: LineCode
   line: string
-  /** True while ticks arrive: 'ok', 'waiting', 'note'. */
+  /** True while ticks arrive: 'ok', 'partly', 'waiting', 'note'. */
   real_time: boolean
 }
 

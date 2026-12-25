@@ -198,6 +198,10 @@ pause_table = Table(
 meta_table = Table("meta", meta, Column("name", String, primary_key=True), Column("value", Integer))
 
 
+#: How the names of ``meta`` begin that hold what was told of alerts not judged (``unjudged``).
+_UNJUDGED = "unjudged:"
+
+
 class StoreError(RuntimeError):
     """The record refused; ``str()`` is a sentence for the owner, ``cause`` the system's own
     words for the log (never shown: "database is locked" reads as the owner's fault)."""
@@ -945,6 +949,39 @@ class MarketStore:
         stmt = sqlite_insert(meta_table).values(name="market_seen", value=at)
         with self._tx() as conn:
             conn.execute(stmt.on_conflict_do_update(index_elements=["name"], set_={"value": at}))
+
+    def unjudged(self, principal: str) -> tuple[dict[str, int], dict[str, dict[int, int]]]:
+        """What the owner was told of alerts that could not be judged (unjudged.py): each cause's last
+        session, and the alerts of a message whose second is still owed, with since when."""
+        self._who(principal)
+        query = select(meta_table).where(meta_table.c.name.startswith(_UNJUDGED, autoescape=True))
+        days, owed = {}, {}
+        with self._read() as conn:
+            for name, value in conn.execute(query):
+                cause, _, alert_id = name.removeprefix(_UNJUDGED).partition("|")
+                if alert_id:
+                    owed.setdefault(cause, {})[int(alert_id)] = value
+                else:
+                    days[cause] = value
+        return days, owed
+
+    def set_unjudged(
+        self, principal: str, cause: str, session: int, owed: Mapping[int, int]
+    ) -> None:
+        """A cause was told in ``session``, or its second message is owed to nobody any more."""
+        self._who(principal)
+        name = f"{_UNJUDGED}{cause}"
+        stmt = sqlite_insert(meta_table).values(name=name, value=session)
+        with self._tx() as conn:
+            conn.execute(delete(meta_table).where(
+                meta_table.c.name.startswith(f"{name}|", autoescape=True)))  # fmt: skip
+            conn.execute(
+                stmt.on_conflict_do_update(index_elements=["name"], set_={"value": session})
+            )
+            for alert_id, since in owed.items():
+                conn.execute(
+                    sqlite_insert(meta_table).values(name=f"{name}|{alert_id}", value=since)
+                )
 
     # ---- upkeep ----------------------------------------------------------------------------
     def cutoff(self, now: int) -> int:

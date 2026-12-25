@@ -251,6 +251,12 @@ class Book:
         module = MODULES.get(alert.kind)
         return None if module is None else module.today_words(alert, self.past, market, today)
 
+    def standing(self, alert: Alert) -> str | None:
+        """The words of a kind whose value stands where the alert is not told of it."""
+        said = getattr(MODULES.get(alert.kind), "standing", None)
+        state = self._states.get(alert.id)
+        return None if said is None or state is None else said(alert, state)
+
     def waiting_reason(self, alert_id: int, now: int) -> Reason | None:
         """The same as a note for the words: a volume spike's carries when it has warmed up, or
         the days its average covers, in place of ``now``."""

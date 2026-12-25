@@ -50,7 +50,7 @@ export const PCR: KindPart<PcrForm> = {
   rare: true,
   off,
   note: () =>
-    'Of the 21 strikes nearest the money, nearest expiry: puts’ open interest over calls’, every second from 09:15 to 15:30. The option chain page counts every strike, so its PCR can differ. If it is past the level already, it alerts when it comes back and crosses again.',
+    'Of the 21 strikes nearest the money, nearest expiry: puts’ open interest over calls’, every second from 09:15 to 15:30. The option chain page counts every strike, so its PCR can differ. A level it is past already when the alert is set, at the open, or when the strikes are placed again around the index, is not told: it alerts when the ratio comes back and crosses it.',
   looks: (params) => LOOKS[(params as PcrParams).direction],
 }
 

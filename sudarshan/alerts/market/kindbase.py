@@ -134,6 +134,8 @@ class KindModule(Protocol):
 
     #: Optional, ``unread(alert, market)``: why the alert cannot be judged now, whatever the next
     #: trade says (a waiting code, or None), for a kind that knows it without one (a position's).
+    #: Optional, ``standing(alert, state)``: what the card says while the alert is judged, but will not
+    #: tell what the owner may be waiting for (a ratio past its level since the open), or None.
     #: Optional, ``ended(end, params)``: the words of a stop its own part of the runtime made.
 
     @staticmethod

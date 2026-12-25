@@ -27,6 +27,7 @@ and ``line`` joins them for Telegram with the exchange, the pause mark and the n
 
 from __future__ import annotations
 
+import re
 import types
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -40,6 +41,7 @@ from sudarshan.alerts.market import (
     spec,
     splits,
     timed,
+    unjudged,
     volume,
 )
 from sudarshan.alerts.market.grain import edge_up, rupees, to_decimal
@@ -408,6 +410,43 @@ def pause_ended(start: int, end: int, cause: str = "feed") -> str:
     )
 
 
+def watching(watched: int, waiting: int) -> str:
+    """The page's head line while the market is open: 'Watching 5 · not checking 1'."""
+    if not waiting:
+        return WATCHING
+    if watched:
+        return f"Watching {quantity(watched)} · not checking {quantity(waiting)}"
+    if waiting == 1:
+        return "Not checking 1 alert · its card says why"
+    return f"Not checking {quantity(waiting)} alerts · their cards say why"
+
+
+_LEAD = re.compile(r"^Not check(?:ing|ed)(?: since [\d:]+)?: ")
+
+
+def _count_on(count: int, names: list[str]) -> str:
+    """'1 alert on NIFTY', '3 alerts on NIFTY and BANKNIFTY', '12 alerts on INFY, TCS and 8 more'."""
+    shown = names if len(names) <= 2 else [", ".join(names[:2]), f"{quantity(len(names) - 2)} more"]
+    return f"{quantity(count)} alert{'' if count == 1 else 's'} on {' and '.join(shown)}"
+
+
+def not_judged(count: int, names: list[str], since: int, why: engine.Reason) -> str:
+    """The Telegram line of alerts that cannot be judged (unjudged.py), with the card's own reason."""
+    said = note_words(why)
+    said = _LEAD.sub("", said) if _LEAD.match(said) else _lower(said)
+    it = "it is" if count == 1 else "they are"
+    return (
+        f"Not checked: {_count_on(count, names)} since {_hm(since)} IST: {said}. You are told once when "
+        f"{it} checked again."
+    )
+
+
+def judged_again(count: int, names: list[str], since: int, back: int) -> str:
+    was = _hm(since) if _day(since) == _day(back) else f"{_hm(since)} on {_day(since)}"
+    it = "It was" if count == 1 else "They were"
+    return f"Checked again: {_count_on(count, names)}, since {_hm(back)} IST. {it} not checked from {was}."
+
+
 def status_reason(reason: engine.Reason) -> str:
     """Why an alert stopped or paused itself, as its card says it."""
     if reason.code == "fired_once":
@@ -446,6 +485,8 @@ _NOTES = {
     volume.SHORT_HISTORY: "Fewer than 5 earlier sessions with volume, so there is no average to "
     "compare with yet",
     book.BASE_CHANGED: "The previous close changed, so the level was worked out again",
+    unjudged.NO_PRICES: "No prices from Upstox for this instrument yet",
+    unjudged.NO_QUOTE: lambda source: f"Waiting for the first {source} from the price feed",
     **{code: said for module in MODULES.values() for code, said in module.NOTES.items()},
 }
 
@@ -685,14 +726,6 @@ def _on(day: date, today: date) -> str:
 
 
 #: An alert whose key has sent nothing for a minute with the feed connected (design 2.3).
-NO_PRICES = "No prices from Upstox for this instrument yet"
-
-
-def quote_waiting(source: str) -> str:
-    """A bid or ask alert whose quote has not come yet (review A7.i)."""
-    return f"Waiting for the first {source} from the price feed"
-
-
 # ---- the screener's digests (M9.18, screener design 4.4, SV10) ----------------------------------------
 
 SCREENER_NAME_MAX = 40

@@ -8,8 +8,11 @@ A crossing is a move from one side of the level to it or past it, between two re
 strikes: the day's first reading, and the first after the strikes followed changed, only say on which side
 it stands. One first seen after a stretch in which it was not checked says so.
 
+So a ratio that is past the level already at such a first reading (the open, the strikes placed again, the
+alert just set) is not told, and the card says so for as long as it stands past it (``standing``).
+
 **Not judged**, and the card says which: before the options are looked up and each has sent its figures;
-while one of the 42 has sent nothing for 2 minutes, or not since the price feed paused; with more than four
+while one of the 42 has sent nothing for 10 minutes, or not since the price feed paused; with more than four
 strikes without open interest; while the index has no fresh price.
 """
 
@@ -26,6 +29,7 @@ from sudarshan.alerts.market.kindbase import (
     AT_CLOSE,
     CROSS,
     DIRECTIONS,
+    EITHER,
     ONCE,
     UP,
     Compiled,
@@ -78,12 +82,45 @@ def edges(alert, state, frame, value: int, at: int, market, past):
     same = seen.__class__ is chain.Seen and seen.same(market.today, now)
     if not same:
         seen = chain.seen_of(market.today, now)
+    past = _past(alert, state, seen, now, same)
+    if past != seen.past:
+        seen = seen._replace(past=past)
     return Edges(now.pcr, edge, edge, seen, price=now.spot, anew=not same,
                  figure=(len(now.used), now.of, now.expiry))  # fmt: skip
 
 
 def settle(alert, fire):
     return fire
+
+
+def _past(alert, state, seen: chain.Seen, now: chain.Reading, same: bool) -> int | None:
+    """The time of the first reading of these strikes, if the ratio stood past the level then and has not
+    come back since. One judged at candle close is seeded by its first candle's close, and comes back at
+    a close too."""
+    way, edge = alert.cond.direction, alert.cond.extra[0]
+    if way == EITHER:  # a crossing is told whichever side it stands on
+        return None
+    beyond = now.pcr >= edge if way == UP else now.pcr <= edge
+    seeding = not same or alert.frequency == AT_CLOSE and _first_candle(state)
+    if seeding:
+        return (seen.past or now.at) if beyond else None
+    if alert.frequency == AT_CLOSE:
+        beyond = state.side is None or state.side * way >= 0
+    return seen.past if beyond else None
+
+
+def _first_candle(state) -> bool:
+    return state.forming is not None and state.forming.anew and not state.forming.judged
+
+
+def standing(alert, state) -> str | None:
+    """The card's words while the ratio stands past a level it had passed at its first reading."""
+    seen = state.derived
+    if seen.__class__ is not chain.Seen or seen.past is None:
+        return None
+    way = "Above" if alert.cond.direction == UP else "Below"
+    return (f"{way} {alert.params['level']} since these strikes were first read at {hm(seen.past)}: that "
+            "is not told. It alerts when it comes back and crosses again")  # fmt: skip
 
 
 # ---- the words ---------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 The window, its placing again and the figures are ``screener.universe``'s, ``screener.chains``' and
 ``screener.options``', never a second copy: a screen and an alert that read the same strikes at the same
-moment say the same. What is the alert's own is in chain.py: every option must have a fresh figure.
+moment say the same. What is the alert's own is in chain.py: every option must have a figure that counts.
 
 Loaded only once an alert needs it (chains.py): the screener's modules take memory this service would
 otherwise not use.
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from sudarshan.alerts.market.chain import (
@@ -20,6 +21,7 @@ from sudarshan.alerts.market.chain import (
     FIRST,
     LATE,
     MOST_EMPTY,
+    QUIET_MS,
     SCALE,
     Reading,
     Seen,
@@ -83,18 +85,35 @@ def outgrown(window: Window, spot: int) -> bool:
 
 
 def read(
-    window: Window, frames: Mapping[str, Mapping], spot: int, now: int, since: int = 0
+    window: Window,
+    frames: Mapping[str, Mapping],
+    spot: int,
+    now: int,
+    since: int = 0,
+    followed: Mapping[str, int] = MappingProxyType({}),
 ) -> Reading | Waiting:
     """The chain's figures at ``now``, or what they wait for. ``since``: when the price feed last
-    paused; an option counts only once it has sent a frame after it."""
+    paused; an option counts only once it has sent a frame after it. ``followed``: since when each
+    option is followed: one heard after that may be quiet for longer (chain.QUIET_MS)."""
     legs, of = window.legs, len(window.legs)
-    heard = [_heard(frames.get(leg.key)) for leg in legs]
-    if first := sum(at is None or at <= since for at in heard):
+    heard = {leg.key: _heard(frames.get(leg.key)) for leg in legs}
+    # a frame can come after this second's work began: it is no old one
+    moment = max([now, *(at for at in heard.values() if at is not None)])
+    first = late = 0
+    for key, at in heard.items():
+        if at is None or at <= since:
+            first += 1
+        elif at >= followed.get(key, moment + 1):
+            late += moment - at > QUIET_MS
+        else:
+            first += not chains.fresh(frames[key], moment)
+    if first:
         return Waiting(FIRST, (first, of))
-    moment = max(now, *heard)  # a frame can come after this second's work began: it is no old one
-    if late := sum(not chains.fresh(frames[leg.key], moment) for leg in legs):
+    if late:
         return Waiting(LATE, (late, of))
-    made = chains.chain_of(window.symbol, legs, frames, spot, moment)
+    # each figure stands as of now: the screener's own limit has no say here
+    standing = {key: {**frames[key], "ts_recv": moment} for key in heard}
+    made = chains.chain_of(window.symbol, legs, standing, spot, moment)
     strikes = made.strikes if made.__class__ is options.Chain else ()
     used = tuple(s.strike for s in strikes if s.ce_oi is not None and s.pe_oi is not None)
     empty = Waiting(EMPTY, (window.strikes - len(used), window.strikes))

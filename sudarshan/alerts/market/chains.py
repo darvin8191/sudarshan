@@ -40,8 +40,10 @@ log = logging.getLogger("sudarshan.alerts.market")
 
 #: How long after a failed or empty read of an index's options they are read again.
 RETRY_S = 300.0
-#: The index's own price counts for this long, as an option's figures do (screener.chains.STALE_MS).
+#: The index's own price counts for this long (screener.chains.STALE_MS): it moves every second.
 FRESH_MS = 120_000
+#: The most one step counts as time not judged: the clock job steps every second.
+MOST_PASSED_MS = 5_000
 
 
 class ChainWatch:
@@ -65,6 +67,13 @@ class ChainWatch:
         self._reading: set[str] = set()
         self._retry: dict[str, float] = {}
         self._windows: dict[str, Any] = {}
+        #: Each option followed now -> since when, without a break: one that stays in the window as it
+        #: moves with the index keeps its own.
+        self._followed: dict[str, int] = {}
+        #: Index -> how long today its chain could not be judged, in ms of its session with the price
+        #: feed up (for /health).
+        self.unjudged: dict[str, int] = {}
+        self._stepped = 0
         self._day: date | None = None
 
     # ---- the alerts ------------------------------------------------------------------------
@@ -99,10 +108,11 @@ class ChainWatch:
         ``frames``: each followed key's latest; ``since``: when the price feed last paused."""
         moment = datetime.fromtimestamp(now / 1000, IST)
         today = moment.date()
+        passed, self._stepped = min(max(0, now - self._stepped), MOST_PASSED_MS), now
         if today != self._day:  # yesterday's options are let go, and nothing of them is compared
             self._day = today
-            self._windows.clear()
-            self._retry.clear()
+            for kept in (self._windows, self._retry, self._followed, self.unjudged):
+                kept.clear()
             for symbol in self.table:
                 self.table[symbol] = UNREAD
         stamp = (today, moment.hour * 60 + moment.minute >= MASTER_AT)
@@ -110,7 +120,9 @@ class ChainWatch:
             self._refresh(symbol, stamp)
             session = sessions.get(key.partition("|")[0])
             if session is not None and session.start <= now < session.end:
-                self.table[symbol] = self._one(symbol, frames, now, since, session.start)
+                found = self.table[symbol] = self._one(symbol, frames, now, since, session.start)
+                if found.__class__ is not Reading:
+                    self.unjudged[symbol] = self.unjudged.get(symbol, 0) + passed
         self._gather()
 
     def _one(self, symbol: str, frames, now: int, since: int, opens: int):
@@ -139,11 +151,18 @@ class ChainWatch:
             window = self._windows[symbol] = placed
         if self.refused:
             return REFUSED
-        return strikes.read(window, frames, spot, now, since)
+        for leg in window.legs:
+            self._followed.setdefault(leg.key, now)
+        return strikes.read(window, frames, spot, now, since, self._followed)
 
     def _gather(self) -> None:
         self.legs = frozenset() if self.refused else frozenset(
             leg.key for window in self._windows.values() for leg in window.legs)  # fmt: skip
+        self._followed = {key: at for key, at in self._followed.items() if key in self.legs}
+
+    def unjudged_minutes(self) -> dict[str, int]:
+        """Of each index followed now: the whole minutes of today's session it could not be judged."""
+        return {symbol: self.unjudged.get(symbol, 0) // 60_000 for symbol in self.table}
 
     def fail(self) -> None:
         """The figures could not be worked out at all: the cards say so."""

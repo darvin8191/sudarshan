@@ -51,8 +51,8 @@ import httpx
 from cryptography.fernet import Fernet
 
 from sudarshan.alerts.config import Settings
-from sudarshan.alerts.market import chain, engine, past, sessions, spec, timed, words
-from sudarshan.alerts.market.book import READY, Book
+from sudarshan.alerts.market import chain, clock, engine, past, sessions, spec, timed, words
+from sudarshan.alerts.market.book import READY, Book, says_why
 from sudarshan.alerts.market.chains import ChainWatch
 from sudarshan.alerts.market.clock import (
     ARRIVAL_GRACE_MS,
@@ -84,6 +84,7 @@ from sudarshan.alerts.market.feedlink import (
 from sudarshan.alerts.market.history import Daily, Unreadable
 from sudarshan.alerts.market.history import read as read_history
 from sudarshan.alerts.market.history import rows as history_rows
+from sudarshan.alerts.market.kindbase import Waiting
 from sudarshan.alerts.market.kinds import MODULES, position
 from sudarshan.alerts.market.lane import Group, Line, MarketLane
 from sudarshan.alerts.market.members import MembersSource, OpenAlgoMembers
@@ -109,6 +110,7 @@ from sudarshan.alerts.market.store import (
     NotFound,
     StoreError,
 )
+from sudarshan.alerts.market.unjudged import NO_PRICES, NO_QUOTE, Unjudged, cause_of
 from sudarshan.alerts.market.warmup import INTERVALS, Warmup
 from sudarshan.alerts.market.wording import lower
 from sudarshan.alerts.messages import instrument
@@ -270,6 +272,10 @@ class MarketRuntime:
             self._read_positions, self._now, self._orders_state, self._hours_of,
             changed=self._positions_changed, ended=self._position_ended, save=self._save_look,
         )  # fmt: skip
+        #: The alerts whose card says that they stand past their level untold (Book.standing).
+        self._standing: set[int] = set()
+        #: The alerts that cannot be judged though the market is open, and what was told of them.
+        self.unjudged = Unjudged()
         #: The option chains behind the put-call ratio and max pain alerts.
         self.chains = ChainWatch(self._option_rows, self._spawn)
         #: Held while the claims are put at the feed, and by an owner's change from its claim to
@@ -341,6 +347,7 @@ class MarketRuntime:
             await self._db(self.store.looks, OWNER),
         )
         self._prefs = await self._db(self.store.prefs, OWNER)
+        self.unjudged.days, self.unjudged.owed = await self._db(self.store.unjudged, OWNER)
         for row in rows:
             self._load(row, states.get(row["id"]), looks.get(row["id"]))
         self._roll(now, force=True)
@@ -582,6 +589,30 @@ class MarketRuntime:
             return False
         since = max(self._up_since, self._claimed_at.get(key, self._started))
         return now - since >= NO_PRICES_MS
+
+    def session_open(self, alert: spec.Alert, now: int) -> bool:
+        """Whether an Active alert should be judged now: its session is open and the feed is up."""
+        cas = alert.key in self.market.auction
+        cls = alert.segment + sessions.AUCTION if cas else alert.segment
+        printed = cas and self.book.printed(alert.key, self.market.today)
+        return (self._down_since is None
+                and clock.status(self.market, cls, now, printed=printed) == clock.OK)  # fmt: skip
+
+    def why_not(self, alert: spec.Alert, now: int) -> engine.Reason | None:
+        """Why an alert whose session is open cannot be judged now, as its card says it; None while it
+        can. What it waits for from the feed, its earlier candles or its position's books, a first
+        price at all (design 2.3, review M7), or a bid or an ask (A7.i)."""
+        if not says_why(alert) and self.book.waiting(alert.id) is not None:
+            return self.book.waiting_reason(alert.id, now)
+        if (unread := self.book.unread(alert, self.market)) is not None:
+            code, detail = unread if unread.__class__ is Waiting else (unread, None)
+            return engine.Reason(code, detail)
+        if self.no_prices(alert.key, now):
+            return engine.Reason(NO_PRICES, now)
+        source = alert.cond.source
+        if source in ("bid", "ask") and (self._last.get(alert.key) or {}).get(source) is None:
+            return engine.Reason(NO_QUOTE, source)
+        return None
 
     def note_of(self, alert_id: int) -> tuple[engine.Reason, int] | None:
         """The alert's latest note (a candle not checked, its base changed) and when it came."""
@@ -959,6 +990,7 @@ class MarketRuntime:
             outcomes = self.book.on_clock(now, self.market)
             if outcomes:
                 self._handle(outcomes, now)
+            self._tell_unjudged(now)
             if self.on_second is not None:
                 self.on_second(now)
             if now - self._flushed >= FLUSH_MS:
@@ -969,6 +1001,33 @@ class MarketRuntime:
             self._read_master(now)
             self._prune(now)
             await asyncio.sleep(until_next_tick(self._now()))
+
+    def _tell_unjudged(self, now: int) -> None:
+        """The alerts that have not been judged for long, and those judged again (unjudged.py)."""
+        try:
+            reasons, found = {}, {}
+            for alert in self.book.alerts():
+                if alert.cond.mode != spec.TIME and self.session_open(alert, now):
+                    reason = reasons[alert.id] = self.why_not(alert, now)
+                    found[alert.id] = reason and cause_of(alert.symbol, reason.code)
+            active = {alert.id for alert in self.book.alerts()}
+            for news in self.unjudged.step(now, self.market.today, found, active):
+                owed = {} if news.again else self.unjudged.owed[news.cause]
+                self._submit(self.store.set_unjudged, OWNER, news.cause,
+                             self.unjudged.days[news.cause], owed)  # fmt: skip
+                if not news.alerts:
+                    continue
+                held_up = [self._alerts[alert_id] for alert_id in news.alerts]
+                names = list(dict.fromkeys(instrument(a.symbol, self._today) for a in held_up))
+                if news.again:
+                    line = words.judged_again(len(held_up), names, news.since, news.back)
+                else:
+                    why = reasons[news.alerts[0]]
+                    line = words.not_judged(len(held_up), names, news.since, why)
+                log.warning("%s", line)
+                self._tell_line(line, now)
+        except Exception:  # it costs these messages, never the judging
+            self._throttle.exception("unjudged", "alerts not judged could not be counted")
 
     async def _settle(self) -> None:
         """Let the frames already waiting on the socket be judged before the clock judges a
@@ -1316,6 +1375,10 @@ class MarketRuntime:
                 result = self.book.on_tick(frame, now, self.market)
                 if result.outcomes:
                     self._handle(result.outcomes, now)
+            standing = {alert.id for alert in self.book.alerts()
+                        if self.book.standing(alert) is not None}  # fmt: skip
+            changed, self._standing = standing ^ self._standing, standing
+            self._time_moved(sorted(changed))  # their cards say it, or no longer
         except Exception:  # it costs the alerts on a chain, never the others
             self.chains.fail()
             self._throttle.exception("chain", "the option chains could not be judged")

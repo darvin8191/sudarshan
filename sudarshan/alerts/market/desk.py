@@ -112,6 +112,8 @@ ORDER = (
     clock.OK, clock.CLOSING_AUCTION, clock.FEED_DOWN, clock.NOT_OPEN_YET,
     clock.CLOSED_BY_EXCHANGE, clock.OUTSIDE_HOURS, clock.CLOSED_TODAY,
 )  # fmt: skip
+#: The engine's line while the market is open and some alerts there cannot be judged.
+PARTLY = "partly"
 #: The sessions the engine's line follows while no alert is Active.
 MAIN = ("NSE_EQ", "NSE_FO", "NSE_INDEX")
 #: What a pushed card carries: enough to apply a change, or to know the page must be read again.
@@ -193,7 +195,8 @@ class OwnerDesk:
         rt = self.rt
         return {"service": SERVICE, "market_alerts": "on", "market_state": rt.state,
                 "alerts_active": len(rt.book.alerts()), "instruments": len(self._followed()),
-                "feed_iv_unit": rt.config.iv_unit or "not set"}  # fmt: skip
+                "feed_iv_unit": rt.config.iv_unit or "not set",
+                "chain_unjudged_minutes": rt.chains.unjudged_minutes()}  # fmt: skip
 
     async def call(self, op: str, message: Mapping[str, Any]) -> Any:
         return await getattr(self, f"_{op}")(message)
@@ -980,7 +983,8 @@ class OwnerDesk:
 
     # ---- the page's lines ----------------------------------------------------------------
     def engine_line(self, now: int) -> dict[str, Any]:
-        """The line under "Alerts": the best of the lines of the sessions with Active alerts."""
+        """The line under "Alerts": the best of the lines of the sessions with Active alerts. While one
+        of them is open it counts the alerts there that cannot be judged now."""
         rt = self.rt
         if rt.state == "starting":
             return _line("starting", words.STARTING)
@@ -994,7 +998,15 @@ class OwnerDesk:
             self.line(cls, now, printed=all(rt.book.printed(a.key, market.today) for a in held))
             for cls, held in classes.items()
         ] or [self.line(segment, now) for segment in MAIN]
-        return min(lines, key=lambda line: ORDER.index(line["code"]))
+        best = min(lines, key=lambda line: ORDER.index(line["code"]))
+        if best["code"] != clock.OK:
+            return best
+        held = [alert for alert in rt.book.alerts() if rt.session_open(alert, now)]
+        waiting = sum(alert.cond.mode != spec.TIME and rt.why_not(alert, now) is not None
+                      for alert in held)  # fmt: skip
+        if not waiting:
+            return best
+        return _line(PARTLY, words.watching(len(held) - waiting, waiting), True)
 
     def line(self, cls: str, now: int, *, quotes: bool = False, printed: bool = False) -> dict:
         """One session's line: 'Watching · Real-time', 'Market closed · checks from Mon 09:15',
@@ -1021,23 +1033,16 @@ class OwnerDesk:
             return self._time_check(alert, now)
         rt = self.rt
         cas = alert.key in rt.market.auction
-        quotes = alert.cond.source in ("bid", "ask")
+        quotes = alert.cond.source in ("bid", "ask")  # a line of their own in a closing auction
         printed = cas and rt.book.printed(alert.key, rt.market.today)
         line = self.line(alert.segment + AUCTION if cas else alert.segment, now, quotes=quotes,
                          printed=printed)  # fmt: skip
         if line["code"] != clock.OK:
             return line
-        waiting = None if says_why(alert) else rt.book.waiting(alert.id)
-        if waiting is not None:
-            return _line("waiting", words.note_words(rt.book.waiting_reason(alert.id, now)), True)
-        unread = rt.book.unread(alert, rt.market)
-        if unread is not None:  # its candles are being read (warmup.py), or its position's books
-            code, detail = unread if unread.__class__ is Waiting else (unread, None)
-            return _line("waiting", words.note_words(Reason(code, detail)), True)
-        if rt.no_prices(alert.key, now):  # design 2.3, review M7
-            return _line("waiting", words.NO_PRICES, True)
-        if quotes and (rt.last_frame(alert.key) or {}).get(alert.cond.source) is None:
-            return _line("waiting", words.quote_waiting(alert.cond.source), True)  # A7.i
+        if (reason := rt.why_not(alert, now)) is not None:
+            return _line("waiting", words.note_words(reason), True)
+        if (standing := rt.book.standing(alert)) is not None:
+            return _line("note", standing, True)
         noted = rt.note_of(alert.id)
         if noted is not None and noted[0].code in NOTED and _day(noted[1]) == _day(now):
             return _line("note", words.note_words(noted[0]), True)
