@@ -360,6 +360,7 @@ def test_a_pool_thread_carries_no_mode_into_its_next_request():
 def test_two_requests_on_green_threads_each_keep_their_own_mode():
     """eventlet, in a process of its own (the patching cannot be undone): two green threads hold
     different modes across a switch of the hub, and a third that names none is not refused."""
+    pytest.importorskip("eventlet", reason="eventlet is installed by the production installer")
     script = textwrap.dedent(
         """
         import eventlet
