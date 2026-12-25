@@ -293,7 +293,7 @@ def test_a_restart_inside_the_session_keeps_the_base(path):
 
 def test_step_3_on_an_empty_file_twice_and_on_a_populated_copy_forced_back(path):
     first = MarketStore(path)
-    assert first.applied == [1, 2, 3] and migrations.LATEST == 3
+    assert first.applied == [number for number, _ in migrations.STEPS]
     info = {r[1]: r for r in raw(path, "PRAGMA table_info(alert_state)")}
     assert info["base"][2] == "TEXT" and info["base"][3] == 0  # nullable, no default
     first.close()
@@ -311,7 +311,7 @@ def test_step_3_on_an_empty_file_twice_and_on_a_populated_copy_forced_back(path)
     raw(path, "ALTER TABLE alert_state DROP COLUMN base")
     raw(path, "PRAGMA user_version = 2")
     third = MarketStore(path)
-    assert third.applied == [3]
+    assert third.applied == [number for number, _ in migrations.STEPS if number >= 3]
     states = third.states("owner")
     assert states[price["id"]] == State(20261208, -1, 9995, T0)  # every row kept
     assert states[oi["id"]] == State(20261208, 0, 1050, T0)  # no base: the next figure sets one
@@ -321,7 +321,7 @@ def test_step_3_on_an_empty_file_twice_and_on_a_populated_copy_forced_back(path)
     third.close()
     raw(path, "PRAGMA user_version = 2")  # forced back with the column already there
     fourth = MarketStore(path)
-    assert fourth.applied == [3]
+    assert fourth.applied == third.applied
     assert fourth.states("owner")[oi["id"]].derived == figures.Base(20261208, 1000, T0, "close")
     fourth.close()
     fifth = MarketStore(path)

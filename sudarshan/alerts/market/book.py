@@ -223,9 +223,12 @@ class Book:
         """What the alert waits for from the feed ("Waiting for the previous close"), if any."""
         return self._waiting.get(alert_id)
 
-    def unread(self, alert: Alert, market: Market) -> str | None:
+    def unread(self, alert: Alert, market: Market) -> str | Waiting | None:
         """The waiting code of an alert whose earlier candles are not there (never read today, or
-        read before a pause), before a trade has said so."""
+        read before a pause), or whose own module says why it cannot be judged (a position's),
+        before a trade has said so."""
+        if says_why(alert):
+            return MODULES[alert.kind].unread(alert, market)
         need = needs(alert)
         if need is None or self.past.stamp(alert.key, need[0], alert.segment, market) is not None:
             return None
@@ -707,6 +710,12 @@ def _adjusted(alert: Alert, old: State, frame: Mapping, market: Market) -> Reaso
     if not splits.adjusted(old.ref, old.seen_at, end, close):
         return None
     return Reason(splits.ADJUSTED, (old.ref, close))
+
+
+def says_why(alert: Alert) -> bool:
+    """Whether the alert's kind works out by itself why it cannot be judged now: no trade need say so,
+    and what one said before does not hold any more."""
+    return hasattr(MODULES.get(alert.kind), "unread")
 
 
 def needs(alert: Alert) -> tuple[int, int] | None:

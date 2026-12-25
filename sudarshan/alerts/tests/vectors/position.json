@@ -1,0 +1,40 @@
+{
+  "about": "One position's profit or loss (M10.2 type 4). 'pnl' is read by the service (held.pnl_at) and by the Positions page's own code (frontend/src/sudarshan/books/prices.ts, priceRow with a tick): the same row at the same trade gives the same figure, in rupees; null: it cannot be followed, and the page's figure stands still. 'follow' is the service's alone (held.follow): what an alert last knew [session, quantity, bought today, sold today, when], the next settled look at the books, the fills heard between them [when, units; sold below 0], and what it is.",
+  "pnl": [
+    { "name": "long, nothing booked", "row": { "quantity": 65, "average_price": 98.4, "pnl": 0, "ltp": 98.4 }, "price": 112.4, "want": 910 },
+    { "name": "long, the price below the book's", "row": { "quantity": 65, "average_price": 98.4, "pnl": 910, "ltp": 112.4 }, "price": 90.05, "want": -542.75 },
+    { "name": "short gains as the price falls", "row": { "quantity": -130, "average_price": 210.5, "pnl": 1300, "ltp": 200.5 }, "price": 190.45, "want": 2606.5 },
+    { "name": "short loses as it rises", "row": { "quantity": -130, "average_price": 210.5, "pnl": 1300, "ltp": 200.5 }, "price": 225.95, "want": -2008.5 },
+    { "name": "part closed today: what was booked stays in the figure", "row": { "quantity": 65, "average_price": 100, "pnl": 1650, "ltp": 110 }, "price": 112, "want": 1780 },
+    { "name": "carried from yesterday, counted by the broker in its own way", "row": { "quantity": 65, "average_price": 100, "pnl": 130, "ltp": 120 }, "price": 121, "want": 195 },
+    { "name": "a tick of five paise is not lost", "row": { "quantity": 65, "average_price": 98.4, "pnl": 4998.5, "ltp": 175.3 }, "price": 175.35, "want": 5001.75 },
+    { "name": "the book gave no price: booked today and the average price", "row": { "quantity": 65, "average_price": 98.4, "pnl": 0, "ltp": 0, "today_realized_pnl": 200 }, "price": 112.4, "want": 1110 },
+    { "name": "the book gave no figure of its own", "row": { "quantity": -65, "average_price": 98.4, "pnl": null, "ltp": 97 }, "price": 90.4, "want": 520 },
+    { "name": "sandbox, a part booked today", "row": { "quantity": 65, "average_price": 100, "pnl": 700, "ltp": 101, "today_realized_pnl": 635, "lot_size": 1 }, "price": 99, "want": 570 },
+    { "name": "the same trade as in the book moves nothing", "row": { "quantity": 30, "average_price": 512.35, "pnl": -1234.55, "ltp": 471.2 }, "price": 471.2, "want": -1234.55 },
+    { "name": "no average price: it cannot be followed", "row": { "quantity": 65, "average_price": 0, "pnl": 320, "ltp": 110 }, "price": 112, "want": null }
+  ],
+  "follow": [
+    { "name": "nothing traded", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 65, 65, 0, 2000], "heard": [], "want": "same" },
+    { "name": "part closed", "tie": [20261228, 130, 130, 0, 1000], "look": [20261228, 65, 130, 65, 2000], "heard": [[1500, -65]], "want": "same" },
+    { "name": "part closed, the fill not heard", "tie": [20261228, 130, 130, 0, 1000], "look": [20261228, 65, 130, 65, 2000], "heard": [], "want": "same" },
+    { "name": "added to", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 130, 130, 0, 2000], "heard": [[1500, 65]], "want": "same" },
+    { "name": "closed", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 0, 65, 65, 2000], "heard": [[1500, -65]], "want": { "code": "position_closed", "at": 1500, "quantity": 0 } },
+    { "name": "closed in two fills: the second closed it", "tie": [20261228, 130, 130, 0, 1000], "look": [20261228, 0, 130, 130, 2000], "heard": [[1400, -65], [1600, -65]], "want": { "code": "position_closed", "at": 1600, "quantity": 0 } },
+    { "name": "closed while nothing was heard", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 0, 65, 65, 2000], "heard": [], "want": { "code": "position_closed", "at": null, "quantity": 0 } },
+    { "name": "a short bought back", "tie": [20261228, -65, 0, 65, 1000], "look": [20261228, 0, 65, 65, 2000], "heard": [[1500, 65]], "want": { "code": "position_closed", "at": 1500, "quantity": 0 } },
+    { "name": "turned short by one order", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, -65, 65, 130, 2000], "heard": [[1500, -130]], "want": { "code": "position_turned", "at": 1500, "quantity": -65 } },
+    { "name": "turned long", "tie": [20261228, -130, 0, 130, 1000], "look": [20261228, 65, 195, 130, 2000], "heard": [[1500, 195]], "want": { "code": "position_turned", "at": 1500, "quantity": 65 } },
+    { "name": "closed and opened again, the same size", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 65, 130, 65, 2000], "heard": [[1400, -65], [1700, 65]], "want": { "code": "position_reopened", "at": 1400, "quantity": 65 } },
+    { "name": "added to first, then the first lot sold: never flat", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 65, 130, 65, 2000], "heard": [[1400, 65], [1700, -65]], "want": "same" },
+    { "name": "the same trades, but nobody heard in which order: not carried over", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 65, 130, 65, 2000], "heard": [], "want": { "code": "position_reopened", "at": null, "quantity": 65 } },
+    { "name": "one of the two fills unheard: not carried over", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 65, 130, 65, 2000], "heard": [[1400, 65]], "want": { "code": "position_reopened", "at": null, "quantity": 65 } },
+    { "name": "a fill from before the last look says nothing now", "tie": [20261228, 65, 130, 65, 1000], "look": [20261228, 65, 130, 65, 2000], "heard": [[900, -65]], "want": "same" },
+    { "name": "carried overnight: yesterday's trades are not today's", "tie": [20261228, 65, 65, 0, 1000], "look": [20261229, 65, 0, 0, 90000], "heard": [], "want": "same" },
+    { "name": "carried, then part closed today", "tie": [20261228, 130, 130, 0, 1000], "look": [20261229, 65, 0, 65, 90000], "heard": [[80000, -65]], "want": "same" },
+    { "name": "carried, then closed today", "tie": [20261228, 65, 65, 0, 1000], "look": [20261229, 0, 0, 65, 90000], "heard": [[80000, -65]], "want": { "code": "position_closed", "at": 80000, "quantity": 0 } },
+    { "name": "gone, and no order closed it: converted, or in holdings", "tie": [20261228, 65, 65, 0, 1000], "look": [20261228, 0, 65, 0, 2000], "heard": [], "want": { "code": "position_gone", "at": null, "quantity": 0 } },
+    { "name": "part of it converted: the rest is the same position", "tie": [20261228, 130, 130, 0, 1000], "look": [20261228, 65, 130, 0, 2000], "heard": [], "want": "same" },
+    { "name": "books older than what was known say nothing", "tie": [20261228, 65, 130, 65, 1000], "look": [20261228, 65, 65, 0, 2000], "heard": [], "want": "older" }
+  ]
+}

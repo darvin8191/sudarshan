@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from sudarshan.alerts.market.sessions import AUCTION, Session
 
@@ -79,6 +79,7 @@ GAP_S = 10
 GAP_MS = GAP_S * 1000
 NO_STATUS: Mapping[str, str] = MappingProxyType({})
 NO_EXPIRIES: Mapping[str, frozenset[int]] = MappingProxyType({})
+NOTHING_HELD: Mapping[tuple, Any] = MappingProxyType({})
 
 
 class Feed(NamedTuple):
@@ -121,6 +122,9 @@ class Market(NamedTuple):
     #: Underlying (NIFTY, SENSEX, a stock) -> the days (YYYYMMDD) its futures or options expire,
     #: from the master contract (days.expiry_days): a time alert's expiry days. Empty until read.
     expiry_days: Mapping[str, frozenset[int]] = NO_EXPIRIES
+    #: Where a position alert's position is in the books (kinds/position.place) -> its row as last
+    #: read (held.Row), or the code of why there is none (positions.PositionWatch.table).
+    held: Mapping[tuple, Any] = NOTHING_HELD
 
 
 def gate(market: Market, segment: str, at: int, recv: int, now: int, *, trade: bool) -> str:

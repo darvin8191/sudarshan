@@ -42,10 +42,11 @@ from typing import Any
 
 from sudarshan.alerts.market import clock, groups, sessions, spec, timed, words
 from sudarshan.alerts.market.api import OWNER, SERVICE, ApiError
-from sudarshan.alerts.market.book import BASE_CHANGED
+from sudarshan.alerts.market.book import BASE_CHANGED, says_why
 from sudarshan.alerts.market.engine import NOT_CHECKED, NOT_JUDGED, Reason, stop_reason
 from sudarshan.alerts.market.feedlink import FeedRefused, FeedUnreachable
-from sudarshan.alerts.market.kinds import MODULES
+from sudarshan.alerts.market.kindbase import Waiting
+from sudarshan.alerts.market.kinds import MODULES, position
 from sudarshan.alerts.market.members import Unavailable
 from sudarshan.alerts.market.sessions import AUCTION, next_session
 from sudarshan.alerts.market.store import (
@@ -60,7 +61,8 @@ from sudarshan.alerts.market.store import (
     VersionConflict,
     own_params,
 )
-from sudarshan.alerts.messages import clean, quantity
+from sudarshan.alerts.messages import clean, instrument, quantity
+from sudarshan.alerts.resync import BookUnavailable
 from sudarshan.autologin.schedule import IST
 
 log = logging.getLogger("sudarshan.alerts.market")
@@ -74,6 +76,9 @@ SINCE, SINCE_MAX = 200, 200
 #: not saved (503) before the bridge's 6 s end, and a change the page was told failed never
 #: lands (review M1).
 CHANGE_WAIT_S = 4.5
+#: The books are read for at most this long as an alert is set on a position, before its claim: the
+#: bridge waits for both.
+LOOK_WAIT_S = 4.0
 #: List alerts ask their lists again at most this often (the one-minute check inside a session).
 GROUP_CHECK_MS = 60_000
 ACTIONS = ("edit", "pause", "resume", "restart")
@@ -135,6 +140,21 @@ WORDS = {
     "group_member": "This alert is part of the list alert {name}. Change it from the list alert's "
     "card.",
     "time_list": "A time alert is set on one instrument, not on a list.",
+    "position_none": "You hold no {name} in {product} now. An alert on a profit or a loss is set on "
+    "an open position.",
+    "position_holdings": "This is a sale from your holdings, not a position, so it has no profit or "
+    "loss of its own to watch.",
+    "position_later": "Your positions do not show your last order yet, so this was not saved. Try "
+    "again in a few seconds.",
+    "position_unread": "Your positions could not be read just now, so this was not saved. Try again "
+    "in a minute.",
+    "position_orders": "Order alerts are switched off on the server, so a close of the position would "
+    "not be heard. Switch them on, then set this alert.",
+    "position_average": "No average price came with this position, so its profit or loss cannot be "
+    "followed yet. Try again in a minute.",
+    "position_sandbox": "This alert is on a sandbox position. Switch the app to Analyze mode, then "
+    "try again.",
+    "position_live": "This alert is on a Live position. Switch the app to Live mode, then try again.",
 }
 #: The kinds, besides a time alert, whose card is pushed when its waiting line moves on.
 FOLLOWED = frozenset({"volume", *MODULES})
@@ -625,6 +645,7 @@ class OwnerDesk:
         fields = _draft(message.get("alert"))
         now = rt.now_ms()
         checked = self._expiry_check(_checked(fields, now, self.rt.config.iv_unit))
+        look = await self._look(checked)
         deadline = asyncio.get_running_loop().time() + CHANGE_WAIT_S
         async with self._turn(deadline):
             probe = _probe(checked, 0, "active")
@@ -632,10 +653,10 @@ class OwnerDesk:
             async with self._claims(deadline):
                 try:
                     await self._claim(probe, deadline)
-                    row = await self._write(rt.store.create, OWNER, checked, now)
+                    row = await self._write(rt.store.create, OWNER, checked, now, look=look)
                 finally:
                     rt.wake_claims()  # a claim made for a refused change goes at once
-                rt.owner_put(row)
+                rt.owner_put(row, look=look)
         log.info("market alert %d set by the owner", row["id"])
         return self._pushed(self._view(row, now), now)
 
@@ -646,6 +667,7 @@ class OwnerDesk:
         if action not in ACTIONS:
             raise ApiError(400, "invalid", WORDS["action"], "action")
         now = rt.now_ms()
+        look = await self._look_again(alert_id, action, message.get("alert"), now)
         deadline = asyncio.get_running_loop().time() + CHANGE_WAIT_S
         async with self._turn(deadline):
             current = await self._write(rt.store.alert, OWNER, alert_id)
@@ -654,9 +676,9 @@ class OwnerDesk:
             await self._not_a_member(current)
             if action == "edit":
                 row = await self._edit(current, version, _draft(message.get("alert")), now,
-                                       deadline)  # fmt: skip
+                                       deadline, look)  # fmt: skip
             else:
-                row = await self._move(current, version, action, now, deadline)
+                row = await self._move(current, version, action, now, deadline, look)
         log.info("market alert %d: %s by the owner", alert_id, action)
         return self._pushed(self._view(row, now), now)
 
@@ -670,10 +692,73 @@ class OwnerDesk:
         name = group["name"] if group else "it belongs to"
         raise ApiError(409, "group_member", WORDS["group_member"].format(name=name))
 
+    # ---- an alert on a position (M10.2 type 4) ---------------------------------------------------
+    async def _look(self, checked: dict, current: Mapping[str, Any] | None = None,
+                    going: bool = True):  # fmt: skip
+        """An alert on a position is set on the position held now: whose book it is in goes into its
+        params, and what is held is the answer (held.Look), saved with it. It stays on the position it
+        has while it is Active, whatever else is edited, and while it is not judged; a Paused or
+        Stopped one that goes again is set on what is held then. None: no position, or the one it has.
+        Whatever cannot be told is refused in words, and nothing is saved."""
+        if checked["kind"] != position.NAME:
+            return None
+        params, kept = checked["params"], None
+        if current is not None and current["kind"] == position.NAME:
+            if (current["instrument_key"], current["params"]["product"]) == (
+                checked["instrument_key"], params["product"]):  # fmt: skip
+                kept = params["book"] = current["params"]["book"]
+                if current["status"] == "active" or not going:
+                    return None
+        name = instrument(checked["symbol"], _day(self.rt.now_ms()))
+        try:
+            async with asyncio.timeout(LOOK_WAIT_S):
+                found = await self.rt.positions.look_now(checked["exchange"], checked["symbol"],
+                                                         params["product"])  # fmt: skip
+        except (BookUnavailable, TimeoutError) as exc:
+            log.info("the positions could not be read for an alert: %s", exc)
+            raise ApiError(503, "refused", WORDS["position_unread"]) from None
+        if found.why == position.ORDERS_OFF:
+            raise ApiError(409, "refused", WORDS["position_orders"])
+        if kept is not None and found.book != kept:
+            raise ApiError(409, "refused", WORDS[f"position_{kept}"])
+        if found.why == position.MISSING:
+            words_ = WORDS["position_none"].format(name=name, product=params["product"])
+            raise ApiError(400, "invalid", words_, "product")
+        if found.why is not None:
+            raise ApiError(409, "refused", WORDS["position_later"])
+        if params["product"] == "CNC" and found.look.quantity < 0:
+            raise ApiError(400, "invalid", WORDS["position_holdings"], "product")
+        if found.row.average <= 0:
+            raise ApiError(409, "refused", WORDS["position_average"])
+        params["book"] = found.book
+        return found.look
+
+    async def _look_again(self, alert_id: int, action: str, draft, now: int):
+        """The same for a change of an alert, before its turn: (whose book, the look or None)."""
+        wanted = draft.get("kind") if action == "edit" and isinstance(draft, Mapping) else None
+        current = await self._write(self.rt.store.alert, OWNER, alert_id)
+        if current is None or action == "pause" or position.NAME not in (current["kind"], wanted):
+            return None
+        going = action in ("resume", "restart")
+        checked = dict(current, params=dict(current["params"]))
+        if action == "edit":
+            checked = _checked(_draft(draft), now, self.rt.config.iv_unit)
+            if checked["kind"] == position.NAME == current["kind"]:
+                kept = checked["params"] | {"book": current["params"]["book"]}
+                going = current["status"] == "stopped" and spec.changes_condition(
+                    current, checked | {"params": kept})  # fmt: skip
+        elif current["status"] != MOVES[action][0]:
+            return None  # the store says why it cannot
+        look = await self._look(checked, current, going)
+        return checked["params"].get("book"), look
+
     async def _edit(self, current: dict, version: int, fields: dict, now: int,
-                    deadline: float) -> dict:  # fmt: skip
+                    deadline: float, looked=None) -> dict:  # fmt: skip
         rt = self.rt
         checked = self._expiry_check(_checked(fields, now, self.rt.config.iv_unit))
+        book, look = looked or (None, None)
+        if checked["kind"] == position.NAME:
+            checked["params"]["book"] = book
         if "ends" not in fields:  # an edit that does not name the end keeps it
             checked["ends_at"] = current["ends_at"]
         changed = spec.changes_condition(current, checked)
@@ -687,16 +772,17 @@ class OwnerDesk:
                 if status == "active":
                     await self._claim(probe, deadline)
                 row = await self._write(rt.store.update, OWNER, current["id"], version, checked,
-                                        now, reset_state=changed)  # fmt: skip
+                                        now, reset_state=changed, look=look)  # fmt: skip
             finally:
                 rt.wake_claims()
-            rt.owner_put(row, reset=changed)
+            rt.owner_put(row, reset=changed, look=look)
         return row
 
     async def _move(self, current: dict, version: int, action: str, now: int,
-                    deadline: float) -> dict:  # fmt: skip
+                    deadline: float, looked=None) -> dict:  # fmt: skip
         rt = self.rt
         resumes = action in ("resume", "restart")
+        look = {"look": looked[1]} if looked is not None and looked[1] is not None else {}
         async with self._claims(deadline):
             try:
                 if resumes and current["status"] == MOVES[action][0]:
@@ -705,10 +791,10 @@ class OwnerDesk:
                         self._admit(probe, current["id"])
                         await self._claim(probe, deadline)
                 row = await self._write(getattr(rt.store, action), OWNER, current["id"], version,
-                                        now)  # fmt: skip
+                                        now, **look)  # fmt: skip
             finally:
                 rt.wake_claims()
-            rt.owner_put(row, resume=resumes)
+            rt.owner_put(row, resume=resumes, **look)
         return row
 
     async def _delete(self, message) -> dict[str, bool]:
@@ -934,12 +1020,13 @@ class OwnerDesk:
                          printed=printed)  # fmt: skip
         if line["code"] != clock.OK:
             return line
-        waiting = rt.book.waiting(alert.id)
+        waiting = None if says_why(alert) else rt.book.waiting(alert.id)
         if waiting is not None:
             return _line("waiting", words.note_words(rt.book.waiting_reason(alert.id, now)), True)
         unread = rt.book.unread(alert, rt.market)
-        if unread is not None:  # its candles are being read (warmup.py)
-            return _line("waiting", words.note_words(Reason(unread, None)), True)
+        if unread is not None:  # its candles are being read (warmup.py), or its position's books
+            code, detail = unread if unread.__class__ is Waiting else (unread, None)
+            return _line("waiting", words.note_words(Reason(code, detail)), True)
         if rt.no_prices(alert.key, now):  # design 2.3, review M7
             return _line("waiting", words.NO_PRICES, True)
         if quotes and (rt.last_frame(alert.key) or {}).get(alert.cond.source) is None:

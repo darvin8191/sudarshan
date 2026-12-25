@@ -90,9 +90,10 @@ MAX_BODY_BYTES = 64 * 1024
 PRINCIPAL = "owner"
 CONNECT_TIMEOUT_S = 1.0
 HEALTH_TIMEOUT_S = 3.0
-#: Per op: a change may wait for a claim at the feed (5 s), the test for Telegram (10 s).
+#: Per op: a change may wait for a claim at the feed (5 s), the test for Telegram (10 s); an alert
+#: on a position reads the books before its claim (4 s more).
 TIMEOUTS = {
-    "state": 3.0, "create": 6.0, "update": 6.0, "delete": 6.0, "events": 3.0,
+    "state": 3.0, "create": 10.0, "update": 10.0, "delete": 6.0, "events": 3.0,
     "events_since": 3.0, "prefs_get": 3.0, "prefs_set": 6.0, "test": 12.0,
     # A list alert reads its list first (3 s), then claims at the feed (4.5 s), and an edit or a
     # resume follows its list again after that.

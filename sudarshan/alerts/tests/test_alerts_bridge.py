@@ -450,9 +450,10 @@ def test_a_timeout_raised_inside_the_desk_is_a_500_not_a_408(bridge, service, de
 
 
 def test_each_op_waits_as_long_as_the_contract_says():
-    """Review L7, B23: 3 s to read, 6 s for a change (delete and the settings too), 12 s test."""
+    """Review L7, B23: 3 s to read, 6 s for a change (delete and the settings too), 12 s test. An
+    alert on a position reads the books before its claim, so a change of an alert may take 10 s."""
     assert bp_module.TIMEOUTS == {
-        "state": 3.0, "create": 6.0, "update": 6.0, "delete": 6.0, "events": 3.0,
+        "state": 3.0, "create": 10.0, "update": 10.0, "delete": 6.0, "events": 3.0,
         "events_since": 3.0, "prefs_get": 3.0, "prefs_set": 6.0, "test": 12.0,
         "group_add": 10.0, "group_edit": 12.0, "group_pause": 12.0, "group_resume": 12.0,
         "group_delete": 6.0, "group_sync": 12.0,

@@ -438,6 +438,31 @@ def test_updates_for_another_account_are_ignored(settings_for, fast):
     asyncio.run(scenario())
 
 
+def test_each_update_of_the_owners_is_passed_on_and_a_failure_there_costs_no_alert(
+    settings_for, fast
+):
+    """M10.2 type 4: the alerts on a position hear every fill (market/positions.py)."""
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as notify:
+            svc, task = await _start(settings_for(proxy, notify))
+            heard = []
+
+            def on_order(message):
+                heard.append(message["orderid"])
+                raise RuntimeError("a bug in market alerts")
+
+            svc.on_order = on_order
+            await wait_until(lambda: proxy.subscribed)
+            await proxy.push(update("u1", "complete", user_id="someone-else"))
+            await proxy.push(update("u2", "complete", average_price=2.0))
+            await wait_until(lambda: notify.bodies)
+            assert heard == ["u2"] and _filled_prices(notify.messages[0]) == ["₹2.00"]
+            await _stop(svc, task)
+
+    asyncio.run(scenario())
+
+
 def test_a_failed_key_read_on_the_telegram_path_keeps_the_key(settings_for, fast):
     async def scenario():
         async with FakeProxy() as proxy, FakeOpenAlgo() as notify:

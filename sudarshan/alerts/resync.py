@@ -92,6 +92,10 @@ async def _post(client: httpx.AsyncClient, base_url: str, path: str, api_key: st
     return body
 
 
+#: One book of OpenAlgo's, for the alerts on a position too (market/positions.py).
+post_book = _post
+
+
 async def _shielded(exchange):
     """Await one HTTP exchange so that cancelling the re-sync does not cut it short.
 

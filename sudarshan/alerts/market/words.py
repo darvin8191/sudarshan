@@ -43,7 +43,7 @@ from sudarshan.alerts.market import (
     volume,
 )
 from sudarshan.alerts.market.grain import edge_up, rupees, to_decimal
-from sudarshan.alerts.market.kinds import MODULES
+from sudarshan.alerts.market.kinds import MODULES, position
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
 from sudarshan.alerts.market.spec import (
     AT_CLOSE,
@@ -423,6 +423,8 @@ def status_reason(reason: engine.Reason) -> str:
         return splits.reason(reason.at)
     if reason.code == splits.ADJUSTED:
         return splits.adjusted_reason(*reason.at)
+    if reason.code in position.ENDS:  # (the End, the product, the units it was set on)
+        return position.ended(*reason.at)
     if reason.code == "fire_limit":
         return f"Fired {engine.FIRE_LIMIT} times today; paused so Telegram is not flooded"
     raise ValueError(f"not a stop reason: {reason.code!r}")

@@ -128,6 +128,10 @@ class KindModule(Protocol):
         """(candle minutes, how many closed candles) the alert reads before it can be judged (0
         minutes: day candles), or None."""
 
+    #: Optional, ``unread(alert, market)``: why the alert cannot be judged now, whatever the next
+    #: trade says (a waiting code, or None), for a kind that knows it without one (a position's).
+    #: Optional, ``ended(end, params)``: the words of a stop its own part of the runtime made.
+
     @staticmethod
     def edges(alert, state, frame, value: int, at: int, market, past) -> Edges | Waiting | str:
         """The edges of the condition at this trade, or what it waits for."""

@@ -61,7 +61,7 @@ def keys(store) -> list[str]:
 
 
 def test_step_2_adds_the_group_table_and_the_nullable_column(path, store):
-    assert store.applied == [1, 2, 3] and migrations.LATEST == 3
+    assert store.applied == [number for number, _ in migrations.STEPS]
     tables = {r[0] for r in raw(path, "SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "alert_group" in tables
     info = {r[1]: r for r in raw(path, "PRAGMA table_info(alert)")}
@@ -90,7 +90,7 @@ def test_a_populated_step_1_copy_keeps_every_row_and_gains_the_column(path, stor
     raw(path, "DROP TABLE alert_group")
     raw(path, "PRAGMA user_version = 1")
     again = MarketStore(path)
-    assert again.applied == [2, 3]
+    assert again.applied == [number for number, _ in migrations.STEPS if number >= 2]
     assert [a["id"] for a in again.alerts("owner")] == [one["id"], two["id"]]
     assert again.alert("owner", two["id"])["status"] == "stopped"
     assert again.alert("owner", one["id"])["group_id"] is None
@@ -98,7 +98,7 @@ def test_a_populated_step_1_copy_keeps_every_row_and_gains_the_column(path, stor
     again.close()
     raw(path, "PRAGMA user_version = 1")  # forced back with everything already there
     third = MarketStore(path)
-    assert third.applied == [2, 3] and len(third.alerts("owner")) == 2
+    assert third.applied == again.applied and len(third.alerts("owner")) == 2
     third.close()
     fourth = MarketStore(path)
     assert fourth.applied == []
@@ -107,10 +107,11 @@ def test_a_populated_step_1_copy_keeps_every_row_and_gains_the_column(path, stor
 
 def test_a_file_from_a_newer_release_is_refused_and_left_alone(path, store):
     store.close()
-    raw(path, "PRAGMA user_version = 4")
+    newer = migrations.LATEST + 1
+    raw(path, f"PRAGMA user_version = {newer}")
     with pytest.raises(migrations.SchemaTooNew):
         MarketStore(path)
-    assert raw(path, "PRAGMA user_version") == [(4,)]
+    assert raw(path, "PRAGMA user_version") == [(newer,)]
 
 
 # ---- the group and its members -------------------------------------------------------------
