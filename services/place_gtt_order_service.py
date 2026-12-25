@@ -237,10 +237,11 @@ def place_gtt_order(
     # SUDARSHAN M5.6: a Protect at stage sandbox is never queued: an approval would send it
     # wherever the app's mode then points.
     if api_key and not (auth_token and broker) and not protect_check.sandbox_only(order_data):
-        from services.order_router_service import queue_order, should_route_to_pending
+        from services.order_router_service import hold_for_approval
 
-        if should_route_to_pending(api_key, API_TYPE):
-            return queue_order(api_key, original_data, API_TYPE)
+        held = hold_for_approval(api_key, original_data, API_TYPE)
+        if held is not None:
+            return held
 
     # API-based auth
     if api_key and not (auth_token and broker):

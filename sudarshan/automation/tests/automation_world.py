@@ -151,7 +151,7 @@ class FakeDesk:
     def api_key(self) -> str | None:
         return self.key
 
-    def semi_auto(self, api_key: str) -> bool:
+    def semi_auto(self, api_key: str) -> bool | None:
         return self.semi
 
     def broker_session(self, api_key: str):

@@ -4,7 +4,9 @@
 Until 6 Dec 2026 every contract stops at 15:40. From 7 Dec an expiring index contract stops at
 15:30 and a stock contract trades to 15:45. The MIS square-off time is the owner's setting and is
 not read here. Real expiry days: NIFTY on Tuesdays (1 and 8 Dec), SENSEX on Thursdays (3 and
-10 Dec), the stock monthly on the last Tuesday (24 Nov, 29 Dec).
+10 Dec), the stock monthly on the last Tuesday (29 Dec; Monday 23 Nov, as 24 Nov is a holiday).
+The market calendar answers too (services/contract_session.py), so each test has it as an install
+has it after startup.
 """
 
 from __future__ import annotations
@@ -23,7 +25,11 @@ VECTORS = json.loads(Path(__file__).with_name("regimes_vectors.json").read_text(
 
 @pytest.fixture
 def pm(monkeypatch):
+    import database.market_calendar_db as calendar
     import sandbox.position_manager as module
+
+    calendar.ensure_market_calendar_tables_exists()
+    calendar.clear_market_calendar_cache()
 
     settings = {"expiry_settlement_timing": "expiry_day_close"}
     monkeypatch.setattr(module, "get_config", lambda key, default=None: settings.get(key, default))
@@ -49,29 +55,23 @@ def test_each_contract_settles_at_its_own_stop(pm, case):
     assert pm.expiry_close_time(expiry, case["exchange"], case["symbol"]) == dt_time(
         *map(int, stop.split(":"))
     )
-    assert not pm.is_contract_expired_now(
-        expiry, case["exchange"], now=at(expiry, minute_before(stop)), symbol=case["symbol"]
-    )
-    assert pm.is_contract_expired_now(
-        expiry, case["exchange"], now=at(expiry, stop), symbol=case["symbol"]
-    )
+    assert not pm.is_contract_expired_now(case["symbol"], case["exchange"], expiry, now=at(expiry, minute_before(stop)))
+    assert pm.is_contract_expired_now(case["symbol"], case["exchange"], expiry, now=at(expiry, stop))
 
 
 def test_thursday_3_december_a_sensex_contract_still_trades_to_15_40(pm):
     expiry = date(2026, 12, 3)
-    assert not pm.is_contract_expired_now(expiry, "BFO", now=at(expiry, "15:35"),
-                                          symbol="SENSEX03DEC2682000PE")  # fmt: skip
-    assert pm.is_contract_expired_now(expiry, "BFO", now=at(expiry, "15:40"),
-                                      symbol="SENSEX03DEC2682000PE")  # fmt: skip
+    assert not pm.is_contract_expired_now("SENSEX03DEC2682000PE", "BFO", expiry, now=at(expiry, "15:35"))
+    assert pm.is_contract_expired_now("SENSEX03DEC2682000PE", "BFO", expiry, now=at(expiry, "15:40"))
 
 
 def test_tuesday_8_december_a_nifty_contract_stops_at_15_30_and_a_stock_one_trades_on(pm):
     expiry = date(2026, 12, 8)
     nifty, stock = "NIFTY08DEC2625900CE", "RELIANCE08DEC261400CE"
-    assert pm.is_contract_expired_now(expiry, "NFO", now=at(expiry, "15:30"), symbol=nifty)
-    assert not pm.is_contract_expired_now(expiry, "NFO", now=at(expiry, "15:30"), symbol=stock)
-    assert not pm.is_contract_expired_now(expiry, "NFO", now=at(expiry, "15:44"), symbol=stock)
-    assert pm.is_contract_expired_now(expiry, "NFO", now=at(expiry, "15:45"), symbol=stock)
+    assert pm.is_contract_expired_now(nifty, "NFO", expiry, now=at(expiry, "15:30"))
+    assert not pm.is_contract_expired_now(stock, "NFO", expiry, now=at(expiry, "15:30"))
+    assert not pm.is_contract_expired_now(stock, "NFO", expiry, now=at(expiry, "15:44"))
+    assert pm.is_contract_expired_now(stock, "NFO", expiry, now=at(expiry, "15:45"))
 
 
 def test_without_a_symbol_the_f_and_o_close_of_the_day_applies(pm):
@@ -90,12 +90,11 @@ def test_other_exchanges_keep_their_own_close(pm):
 def test_the_days_around_expiry_and_the_next_day_mode_are_unchanged(pm):
     expiry = date(2026, 12, 8)
     nifty = "NIFTY08DEC2625900CE"
-    assert pm.is_contract_expired_now(expiry, "NFO", now=at(date(2026, 12, 9), "09:00"), symbol=nifty)
-    assert not pm.is_contract_expired_now(expiry, "NFO", now=at(date(2026, 12, 7), "15:50"),
-                                          symbol=nifty)  # fmt: skip
-    assert not pm.is_contract_expired_now(None, "NFO", now=at(expiry, "15:50"), symbol=nifty)
+    assert pm.is_contract_expired_now(nifty, "NFO", expiry, now=at(date(2026, 12, 9), "09:00"))
+    assert not pm.is_contract_expired_now(nifty, "NFO", expiry, now=at(date(2026, 12, 7), "15:50"))
+    assert not pm.is_contract_expired_now(nifty, "NFO", None, now=at(expiry, "15:50"))
     pm.settings["expiry_settlement_timing"] = "next_day"
-    assert not pm.is_contract_expired_now(expiry, "NFO", now=at(expiry, "23:59"), symbol=nifty)
+    assert not pm.is_contract_expired_now(nifty, "NFO", expiry, now=at(expiry, "23:59"))
 
 
 # ---- index contracts from the master (review L1) --------------------------------------------------
@@ -139,8 +138,7 @@ def test_an_index_contract_the_master_lists_settles_at_15_30_from_7_december(pm,
     assert pm.expiry_close_time(dec29, "NFO", "NIFTYFPI29DEC2618000CE") == dt_time(15, 30)
     assert pm.expiry_close_time(dec31, "BFO", "FOCIT31DEC2640000CE") == dt_time(15, 30)
     assert pm.expiry_close_time(dec29, "NFO", "RELIANCE29DEC261400CE") == dt_time(15, 45)
-    assert pm.is_contract_expired_now(dec31, "BFO", now=at(dec31, "15:30"),
-                                      symbol="FOCIT31DEC2640000CE")  # fmt: skip
+    assert pm.is_contract_expired_now("FOCIT31DEC2640000CE", "BFO", dec31, now=at(dec31, "15:30"))
     # Before the change every contract stops with the F&O close.
     dec1 = date(2026, 12, 1)
     assert pm.expiry_close_time(dec1, "NFO", "NIFTYFPI01DEC2618000CE") == dt_time(15, 40)

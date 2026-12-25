@@ -76,11 +76,7 @@ from sudarshan.autologin.worker import (
 )
 from sudarshan.vault import HANDOFF_INFO, Vault, fernet_for, move_legacy_vault, pepper_from
 from utils import real_threading
-from utils.auth_utils import (
-    should_download_master_contract,
-    try_start_cached_master_contract_load,
-    try_start_master_contract_download,
-)
+from utils.auth_utils import start_master_contract_for_login
 from utils.httpx_client import get_httpx_client
 from utils.lazy import LazyInit
 from utils.logging import get_logger
@@ -692,12 +688,8 @@ def _apply_token(username: str, auth_token: str) -> None:
         broker=BROKER,
     )
 
-    should_download, reason = should_download_master_contract(BROKER)
-    logger.info("Auto-login: master contract check for %s: %s", BROKER, reason)
-    if should_download:
-        try_start_master_contract_download(BROKER, reset_status=True)
-    else:
-        try_start_cached_master_contract_load(BROKER)
+    # Download, load today's saved contract, or keep the one the symbol cache already holds.
+    start_master_contract_for_login(BROKER)
 
 
 def _notify_owner(username: str, text: str) -> bool:

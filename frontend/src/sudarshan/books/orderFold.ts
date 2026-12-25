@@ -119,7 +119,8 @@ function behind(fill: FillDetail, known: unknown): boolean {
 
 /** A frame's status in the order book's words, or null for one it does not use. */
 export function bookStatus(raw: unknown): Order['order_status'] | null {
-  return STATUS_WORDS[text(raw).toLowerCase()] ?? null
+  // One spelling per status: some brokers write "trigger_pending" (OpenAlgo 2.0.3.7).
+  return STATUS_WORDS[text(raw).toLowerCase().replace(/_/g, ' ')] ?? null
 }
 
 /** An order's status as it reads: final (filled, rejected, cancelled) or still working. */

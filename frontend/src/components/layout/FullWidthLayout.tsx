@@ -1,4 +1,5 @@
 import { Navigate, Outlet } from 'react-router'
+import { AgentEvents } from '@/components/agent/AgentEvents'
 import { SocketProvider } from '@/components/socket/SocketProvider'
 import { useAuthStore } from '@/stores/authStore'
 import { AnalyzeBanner } from '@/sudarshan/AnalyzeBanner'
@@ -22,6 +23,7 @@ export function FullWidthLayout() {
 
   return (
     <SocketProvider>
+      <AgentEvents />
       {/* SUDARSHAN M4.15: the visible height (dvh), not the layout viewport's
           (vh), which on a phone runs on under the address bar and pushes the
           bottom of a page (the chart's Buy and Sell) off the screen. A browser

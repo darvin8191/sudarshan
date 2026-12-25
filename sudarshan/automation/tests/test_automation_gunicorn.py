@@ -70,9 +70,10 @@ APP = textwrap.dedent(
     if REAL:
         import services.order_router_service as router
         import services.place_smart_order_service as service
+        from database.order_mode import OrderMode
         from sudarshan.automation.desk import Desk
         service.place_smart_order_with_auth = with_auth
-        router.should_route_to_pending = lambda *a, **k: (ROUTER.append(a), True)[1]
+        router.order_mode_for_api_key = lambda *a, **k: (ROUTER.append(a), OrderMode.SEMI_AUTO)[1]
     DESK = RealSender() if REAL else FakeDesk()
     DESK.now = now
     intake.DESK = lambda: DESK

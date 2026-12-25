@@ -90,6 +90,7 @@ describe('foldOrderUpdate', () => {
     expect(fold('canceled')).toBe('cancelled')
     expect(fold('COMPLETE')).toBe('complete')
     expect(fold('trigger pending')).toBe('trigger pending')
+    expect(fold('trigger_pending')).toBe('trigger pending') // as one broker spells it
   })
 })
 

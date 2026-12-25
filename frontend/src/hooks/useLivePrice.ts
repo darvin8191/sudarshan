@@ -420,8 +420,11 @@ export function calculateLiveStats<T extends PriceableItem>(
   let totalHoldingValue = 0
 
   items.forEach((item) => {
-    totalPnl += item.pnl || 0
     const avgPrice = item.average_price || 0
+    // SUDARSHAN M6.9: shares received and not bought (an IPO allotment, a bonus, a transfer) have a
+    // value and no cost. The book's own totals leave their P&L out (OpenAlgo 2.0.4.0, #2642), so
+    // these do too: else the total jumped at the first tick.
+    if (avgPrice !== 0) totalPnl += item.pnl || 0
     const qty = item.quantity || 0
     const ltp = item.ltp || avgPrice
     totalInvestment += avgPrice * qty

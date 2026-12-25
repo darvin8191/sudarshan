@@ -51,7 +51,7 @@ export function rowSignature(
           view === 'greeks'
             ? `${each.greeks?.delta.toFixed(2)}|${each.greeks?.theta.toFixed(2)}`
             : '',
-          view !== 'oi' ? each.greeks?.iv.toFixed(1) : '',
+          view !== 'oi' ? each.greeks?.iv?.toFixed(1) : '',
         ].join(',')
   return [
     row.strike,

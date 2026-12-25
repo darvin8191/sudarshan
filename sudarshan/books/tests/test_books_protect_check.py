@@ -181,6 +181,7 @@ def service(monkeypatch):
     import services.order_router_service as router
     import services.place_gtt_order_service as place
     import services.sandbox_service as sandbox
+    from database.order_mode import OrderMode
 
     seen = {"analyze": False, "semi_auto": False, "last": 1265.0, "sandbox": [], "broker": [],
             "queued": []}  # fmt: skip
@@ -215,7 +216,11 @@ def service(monkeypatch):
     monkeypatch.setattr(place, "_fetch_last_price_for_sandbox", lambda *a: seen["last"])
     monkeypatch.setattr(sandbox, "sandbox_place_gtt_order", sandbox_place)
     monkeypatch.setattr(sandbox, "sandbox_modify_gtt_order", sandbox_modify)
-    monkeypatch.setattr(router, "should_route_to_pending", lambda key, kind: seen["semi_auto"])
+    monkeypatch.setattr(
+        router,
+        "order_mode_for_api_key",
+        lambda key: OrderMode.SEMI_AUTO if seen["semi_auto"] else OrderMode.AUTO,
+    )
     monkeypatch.setattr(router, "queue_order", queue)
     monkeypatch.setattr(protect_check, "owner_api_key", lambda: "owner-key")
     seen["place"], seen["modify"] = place.place_gtt_order, modify.modify_gtt_order

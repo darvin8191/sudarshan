@@ -84,7 +84,7 @@ def test_the_address_runbook_carries_the_shipped_order_rate():
 def test_the_bot_menu_lists_only_commands_the_bot_has():
     section = _section(SECTIONS[3])
     bot = (REPO / "services" / "telegram_bot_service.py").read_text(encoding="utf-8")
-    handled = set(re.findall(r'CommandHandler\(\s*"([a-z_]+)"', bot))
+    handled = set(re.findall(r'^\s+"([a-z_]+)": self\.cmd_[a-z_]+,$', bot, re.M))
     menu = re.findall(r"^([a-z]+) - \S", section, re.M)
     assert len(menu) >= 10 and set(menu) <= handled, set(menu) - handled
     assert "killswitch" in menu

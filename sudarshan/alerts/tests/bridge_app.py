@@ -64,30 +64,26 @@ def reset_users() -> None:
 
 
 def reset_session_cutoffs() -> None:
-    """No logout of every device on record (review HIGH-2). A test that logs out leaves one, and
-    it would end the sessions a later test signs in with an earlier clock (test_socketio_owner's
-    Clock). Written to run on the code before that change too, which has no such record.
-
-    Upstream's own record of the same endings (SessionRevocation, since 2.0.3.3) is cleared too:
-    a logout writes both, and upstream's stamps the real clock, which is later than any held
-    test clock."""
+    """No logout of every device on record (review HIGH-2; OpenAlgo's SessionRevocation, the one
+    record since v0.26.0). A test that logs out leaves one stamped with the real clock, and it
+    would end the sessions a later test signs in with an earlier clock (test_socketio_owner's
+    Clock)."""
     from database import auth_db
 
-    model = getattr(auth_db, "SessionCutoff", None)
-    if model is None:
-        return
-    model.__table__.create(auth_db.engine, checkfirst=True)
-    model.query.delete()
+    auth_db.SessionRevocation.__table__.create(auth_db.engine, checkfirst=True)
+    auth_db.SessionRevocation.query.delete()
     auth_db.db_session.commit()
     auth_db.db_session.remove()
-    auth_db.session_cutoff_cache.invalidate()
-    revocations = getattr(auth_db, "SessionRevocation", None)
-    if revocations is not None:
-        revocations.__table__.create(auth_db.engine, checkfirst=True)
-        revocations.query.delete()
-        auth_db.db_session.commit()
-        auth_db.db_session.remove()
-        auth_db._session_revocation_cache.invalidate()
+    auth_db._session_revocation_cache.invalidate()
+
+
+def drop_ended_sessions(app: Flask) -> None:
+    """As app.py's hook of that name: every request first drops a sign-in that has ended."""
+    from utils.session import end_session_if_signed_out
+
+    @app.before_request
+    def drop():
+        end_session_if_signed_out()
 
 
 def login_session(client, username: str = OWNER) -> None:

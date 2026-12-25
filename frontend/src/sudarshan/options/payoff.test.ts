@@ -1,5 +1,6 @@
 /** The payoff rule (M11.7, N11.1) against its golden vectors and against upstream's own arithmetic. */
 import { describe, expect, it } from 'vitest'
+import { black76Price } from '@/lib/optionGreeks'
 import { computePayoff, type StrategyLeg } from '@/lib/strategyMath'
 import {
   derivativeOf,
@@ -227,6 +228,31 @@ describe('the line for today', () => {
     expect(got.today).toBe(false)
     expect(got.todayWhy).toMatch(/stopped trading/)
   })
+
+  it('is the expiry line from 15:30 on a stock’s expiry day, which trades on to 15:45', () => {
+    // OpenAlgo 2.0.4.2 (#2766): what a stock's contracts settle at is fixed at 15:30.
+    const at = (clock: string) => Date.parse(`2026-12-29T${clock}+05:30`)
+    const held: HeldRow[] = [
+      { symbol: 'RELIANCE29DEC261300CE', exchange: 'NFO', quantity: 500, average_price: 10 },
+    ]
+    const { legs } = legsOfPositions(held, 'RELIANCE', () => ({
+      lot: 500,
+      iv: 40,
+      stopsAt: at('15:45:00'),
+    }))
+    const before = summary(legs, 1300, at('15:20:00')) as PayoffSummary
+    expect(before.today).toBe(true)
+    // Ten minutes at 40 percent are worth 0.91 at the money, not the 1.43 of twenty-five.
+    const worth = before.points.find((point) => point.price === 1300)?.today as number
+    expect(worth / 500 + 10).toBeCloseTo(0.905, 2)
+    const settled = summary(legs, 1300, at('15:35:00')) as PayoffSummary
+    expect(settled.today).toBe(false)
+    expect(settled.todayWhy).toBe(
+      'What these contracts settle at was fixed at 15:30, so the expiry line is the result.'
+    )
+    const stopped = summary(legs, 1300, at('15:46:00')) as PayoffSummary
+    expect(stopped.todayWhy).toMatch(/stopped trading/)
+  })
 })
 
 describe('two expiries', () => {
@@ -306,6 +332,20 @@ describe('the rest', () => {
     expect(ivOfPrice({ ...at, price: 10 })).toBeNull()
     expect(ivOfPrice({ ...at, price: null })).toBeNull()
     expect(ivOfPrice({ ...at, price: 180, forward: null })).toBeNull()
+  })
+
+  it('an IV counts the time to 15:30, not to a stock’s stop at 15:45', () => {
+    const now = Date.parse('2026-12-29T15:00:00+05:30')
+    const price = black76Price('c', 1310, 1310, 30 / (365 * 24 * 60), 0, 0.4)
+    const iv = ivOfPrice({
+      price,
+      right: 'CE',
+      strike: 1310,
+      forward: 1310,
+      stopsAt: Date.parse('2026-12-29T15:45:00+05:30'),
+      now,
+    })
+    expect(iv).toBeCloseTo(40, 4)
   })
 
   it('words: a limit, and a contract that is one', () => {

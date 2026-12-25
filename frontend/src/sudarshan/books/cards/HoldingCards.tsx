@@ -270,7 +270,8 @@ const HoldingBoard = memo(function HoldingBoard({
                 symbol={row.item.symbol}
                 exchange={row.item.exchange}
                 quantity={quantity}
-                average={figure(row.item.average_price)}
+                // 0 is no buying price: shares received, not bought (OpenAlgo #2642).
+                average={figure(row.item.average_price) || null}
                 ltp={row.ltp}
                 tick={row.tick}
                 pnl={row.pnl}
@@ -523,7 +524,7 @@ function HoldingSheet({
   const { symbol, exchange, product } = holding
   const named = describe(symbol, exchange)
   const quantity = Number(holding.quantity) || 0
-  const average = figure(holding.average_price)
+  const average = figure(holding.average_price) || null // 0 is no buying price
   const dayAmount =
     row.ltp !== null && row.prevClose !== null ? (row.ltp - row.prevClose) * quantity : null
   const dayPercent =

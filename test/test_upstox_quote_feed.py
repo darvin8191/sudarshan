@@ -9,13 +9,14 @@ SUDARSHAN: these cases came with upstream's rewrite of the Upstox adapter
 key), whose field contract sudarshan/proxy/tests/test_upstox_feed_payloads.py
 pins. Each case here runs against the fork's adapter where the two agree, with
 the fork's names where only the names differ:
-- the trade time is last_trade_time (upstream also sends it as ltt), the
-  trade quantity last_trade_quantity (upstream also sends last_quantity);
 - a day field the adapter has not seen yet reads 0, never an intraday
   candle's figure (upstream leaves it out);
-- average_price and the total buy and sell quantities go out with a tick that
-  carries them, and are not merged from earlier ticks on the server;
+- a trade's quantity goes out with the tick that reports the trade and is 0
+  on any other (upstream repeats it);
 - a key is narrowed to its lower mode with change_mode, one mode per key.
+Since v0.26.0 the book, the average price, the total quantities and open
+interest are merged from earlier ticks as upstream's are, and ltt and
+last_quantity are sent beside the fork's own names.
 One case contradicts a fork decision and is replaced by a pointer: see
 test_a_failed_mode_change_on_unsubscribe_is_reported at the end.
 """
@@ -127,8 +128,9 @@ def test_quote_close_is_previous_close_and_ltt_from_ltpc(adapter):
     assert data["high"] == 495.0
     assert data["low"] == 210.0
     assert data["volume"] == 1234575  # vtt, volume traded today
-    # SUDARSHAN: the fork's names only (no ltt or last_quantity alias).
+    assert data["ltt"] == 1740729552723
     assert data["last_trade_time"] == 1740729552723
+    assert data["last_quantity"] == 75
     assert data["last_trade_quantity"] == 75
 
 
@@ -178,11 +180,11 @@ def test_incremental_tick_keeps_merged_quote_fields(adapter):
 
     assert data["ltp"] == 219.5
     assert data["open"] == 480.0
+    assert data["average_price"] == 301.5
+    assert data["total_buy_quantity"] == 50000
+    assert data["total_sell_quantity"] == 60000
     assert data["volume"] == 1234575
-    assert data["last_trade_time"] == 1740729553000
-    # SUDARSHAN: not merged on the server; a tick that did not carry them leaves them out.
-    for key in ("average_price", "total_buy_quantity", "total_sell_quantity"):
-        assert key not in data
+    assert data["ltt"] == 1740729553000
 
 
 def test_depth_payload_carries_quote_fields(adapter):
@@ -206,6 +208,8 @@ def test_depth_payload_carries_quote_fields(adapter):
     assert data["close"] == 494.05
     assert data["open"] == 480.0
     assert data["volume"] == 1234575
+    assert data["average_price"] == 301.5
+    assert data["total_buy_quantity"] == 50000
     # SUDARSHAN: a level also says how many orders it holds (0 when Upstox does not say).
     best_bid, best_ask = data["depth"]["buy"][0], data["depth"]["sell"][0]
     assert (best_bid["price"], best_bid["quantity"]) == (219.3, 10)

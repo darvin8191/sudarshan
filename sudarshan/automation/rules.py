@@ -113,11 +113,12 @@ def decide(
 
 
 #: Why an order goes nowhere although the alert itself was in order.
-SANDBOX_ONLY, GUARD_NOT_ON, APP_IN_ANALYZE, SEMI_AUTO = (
+SANDBOX_ONLY, GUARD_NOT_ON, APP_IN_ANALYZE, SEMI_AUTO, MODE_UNREAD = (
     "sandbox_only",
     "guard_not_on",
     "app_in_analyze",
     "semi_auto",
+    "mode_unread",
 )
 
 

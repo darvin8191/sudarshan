@@ -5,9 +5,13 @@ or a password change cleared the cookie of the device it came from, removed ever
 told the open screens (force_logout), but every other device's cookie kept passing every check
 until the daily expiry at 03:00: its reads and writes, its pages and its live connection's
 reconnect. A phone asleep at the time woke up still signed in. Now the server keeps, per user, the
-moment every session was last ended at once (database.auth_db.SessionCutoff), and every check
-refuses a cookie that logged in before it. A login after it is untouched, so a second device's
-login never signs the first out, and nothing in it reads or changes the broker feed.
+moment every session was last ended at once, and every check refuses a cookie that signed in
+before it. A login after it is untouched, so a second device's login never signs the first out,
+and nothing in it reads or changes the broker feed.
+
+The moment is OpenAlgo's own record (database.auth_db.SessionRevocation, read by
+utils.session.sign_in_revoked). SUDARSHAN kept one of its own from v0.8.0 (session_cutoffs), and
+both from v0.19.0; v0.26.0 folded its into OpenAlgo's.
 
 Each test fails on the code before the change, for the reason its docstring gives. They run
 through Flask's test client (threading, as the dev server runs it) and last through a real
@@ -31,7 +35,14 @@ from pathlib import Path
 import httpx
 import pytest
 import pytz
-from bridge_app import OWNER, OWNER_PASSWORD, csrf_headers, make_app, reset_users
+from bridge_app import (
+    OWNER,
+    OWNER_PASSWORD,
+    csrf_headers,
+    drop_ended_sessions,
+    make_app,
+    reset_users,
+)
 from flask import session
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.pool import NullPool
@@ -92,6 +103,7 @@ def world(monkeypatch):
     monkeypatch.setattr(auth_utils, "try_start_cached_master_contract_load", lambda b: None)
     monkeypatch.setattr(socketio, "default_exception_handler", None)  # put back after the test
     app = make_app()
+    drop_ended_sessions(app)
     socketio.init_app(app)
     init_socketio_error_handling(socketio)
     app.register_blueprint(auth_module.auth_bp)
@@ -358,25 +370,33 @@ def test_a_cookie_also_past_the_daily_expiry_takes_the_expiry_s_path_as_before(w
 
 
 def test_a_logout_record_that_cannot_be_read_signs_nobody_out_and_is_read_again(world, monkeypatch):
-    """A database hiccup must not sign every device out: the check is skipped for that request
-    (and logged), the daily expiry still applies, and the next request reads again (a failed read
-    is never cached). Before the change there was no such read."""
+    """A database hiccup must not sign every device out: the check is skipped for that request,
+    the daily expiry still applies, and the next request reads again (a failed read is never
+    cached). It is logged in full once in 10 minutes: every signed-in request asks. Before the
+    change there was no such read."""
     app, connect, teardown = world
     phone = device(app, "192.0.2.2")
     log_in(phone)
-    real = auth_db._load_sessions_valid_after
-    calls = []
+    calls, logged = [], []
 
-    def unreadable(username):
-        calls.append(username)
-        raise RuntimeError("the session_cutoffs table could not be read")
+    class Unreadable:
+        class query:
+            @staticmethod
+            def filter_by(**asked):
+                calls.append(asked)
+                raise RuntimeError("the session_revocations table could not be read")
 
-    auth_db.session_cutoff_cache.invalidate()
-    monkeypatch.setattr(auth_db, "_load_sessions_valid_after", unreadable)
-    assert answered(phone)
-    assert answered(phone)
-    assert len(calls) >= 2  # read again each time, never cached
-    monkeypatch.setattr(auth_db, "_load_sessions_valid_after", real)
+    auth_db._session_revocation_cache.invalidate()
+    auth_db._revocation_read_warned.invalidate()
+    with monkeypatch.context() as broken:
+        broken.setattr(auth_db, "SessionRevocation", Unreadable)
+        broken.setattr(auth_db.logger, "exception", lambda text, *a: logged.append(text))
+        assert answered(phone)
+        first = len(calls)
+        assert answered(phone)
+        assert len(calls) > first > 0  # read again each time, never cached
+    assert logged == ["Could not read when sessions were last ended"]
+    auth_db._revocation_read_warned.invalidate()
     with app.test_request_context("/"):
         session_utils.end_every_session(OWNER)
     assert not answered(phone)
@@ -393,20 +413,13 @@ def test_a_logout_time_that_cannot_be_written_is_tried_again_and_then_said(
     app, connect, teardown = world
     laptop = device(app, "192.0.2.1")
     log_in(laptop)
-    calls, upstream_calls = [], []
+    calls = []
 
-    def cannot_write(username, when):
-        calls.append(when)
+    def cannot_write(username, field):
+        calls.append((username, field))
         return False
 
-    def upstream_cannot_write(username, field):
-        # Upstream's record of the same ending (since 2.0.3.3) is in the same database, so the
-        # locked database or the full disk refuses it too.
-        upstream_calls.append(field)
-        return False
-
-    monkeypatch.setattr(auth_db, "set_sessions_valid_after", cannot_write)
-    monkeypatch.setattr(auth_db, "_record_revocation", upstream_cannot_write)
+    monkeypatch.setattr(auth_db, "_record_revocation", cannot_write)
     answer = answer_to(laptop, ending)
 
     assert answer.status_code == 200, answer.get_data(as_text=True)
@@ -414,35 +427,20 @@ def test_a_logout_time_that_cannot_be_written_is_tried_again_and_then_said(
     assert body["status"] == "error"
     assert "your other devices could not be signed out" in body["message"]
     assert "log out" in body["message"].lower()  # what to do
-    assert len(calls) == 2  # tried once more, at the same moment
-    assert calls[0] == calls[1]
-    assert upstream_calls == ["revoked_at"]
+    assert calls == [(OWNER, "revoked_at")] * 2  # tried once more
 
 
 @pytest.mark.parametrize("ending", ENDINGS)
-def test_a_logout_time_only_upstream_s_record_holds_still_ends_the_other_devices(
-    world, monkeypatch, ending
-):
-    """Since upstream 2.0.3.3 an ending writes two records, ours and upstream's
-    (session_revocations), and each refuses every other device's next request on its own. When
-    ours cannot be written and upstream's is, the other devices are signed out, so the answer is
-    success, which stays true: the phone is refused, its socket is not let back in, its refusal
-    tears nothing down, and a password change or reset keeps the Upstox login (review L7)."""
+def test_an_ending_refuses_the_other_devices_and_tears_nothing_more_down(world, ending):
+    """The phone is refused, its socket is not let back in, its refusal tears nothing down, and a
+    password change or reset keeps the Upstox login (review L7)."""
     app, connect, teardown = world
     laptop, phone = device(app, "192.0.2.1"), device(app, "192.0.2.2")
     log_in(laptop)
     log_in(phone)
-    calls = []
-
-    def cannot_write(username, when):
-        calls.append(when)
-        return False
-
-    monkeypatch.setattr(auth_db, "set_sessions_valid_after", cannot_write)
     answer = answer_to(laptop, ending)
 
     assert answer.get_json()["status"] == "success", answer.get_json()
-    assert len(calls) == 2
     after_ending = list(teardown)
     assert not answered(phone)
     assert not connect(phone).is_connected()
@@ -457,13 +455,13 @@ def test_a_logout_time_written_on_the_second_try_ends_the_other_devices(world, m
     laptop, phone = device(app, "192.0.2.1"), device(app, "192.0.2.2")
     log_in(laptop)
     log_in(phone)
-    real, tries = auth_db.set_sessions_valid_after, []
+    real, tries = auth_db._record_revocation, []
 
-    def second_try_works(username, when):
-        tries.append(when)
-        return False if len(tries) == 1 else real(username, when)
+    def second_try_works(username, field):
+        tries.append(field)
+        return False if len(tries) == 1 else real(username, field)
 
-    monkeypatch.setattr(auth_db, "set_sessions_valid_after", second_try_works)
+    monkeypatch.setattr(auth_db, "_record_revocation", second_try_works)
     answer = answer_to(laptop, ending)
 
     assert answer.get_json()["status"] == "success", answer.get_json()
@@ -555,52 +553,78 @@ def _counts(engine) -> dict:
         return {t: connection.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar() for t in tables}
 
 
-def test_the_migration_adds_the_table_to_a_populated_database_and_touches_nothing_else(tmp_path):
-    """A populated openalgo.db as a server has it before this release: users, the stored Upstox
-    login, session rows and login records, with the new table dropped. --status reports it and
-    changes nothing; the migration adds it, exactly as the app's model declares it, and leaves
-    every row where it was; a second run does nothing. The app's own start creates it too
-    (auth_db.init_db), so the migration is not required."""
+def _as_v0251(engine) -> None:
+    """A populated openalgo.db as v0.25.1 left it: users, the stored Upstox login, session rows,
+    login records, and both logout records."""
+    auth_db.Base.metadata.create_all(engine)
+    user_db.Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO users (username, email, password_hash, totp_secret, is_admin, "
+            "totp_enabled, totp_required_for_login, totp_required_for_mcp, "
+            "totp_required_for_password_reset) VALUES ('owner', 'owner@example.invalid', "
+            "'x', 'x', 1, 0, 0, 0, 0)"))  # fmt: skip
+        connection.execute(text("INSERT INTO auth (name, auth, broker, is_revoked) "
+                                "VALUES ('owner', 'sealed', 'upstox', 0)"))  # fmt: skip
+        for number in (1, 2):
+            connection.execute(text(
+                "INSERT INTO active_sessions (username, session_id, device_info, ip_address, "
+                "broker, login_time, last_seen) VALUES ('owner', :sid, 'Android phone', "
+                "'198.51.100.1', 'upstox', '2026-10-21 09:15:00', '2026-10-21 09:15:00')"),
+                {"sid": str(number) * 64})  # fmt: skip
+        connection.execute(text("INSERT INTO login_attempts (username, status) "
+                                "VALUES ('owner', 'success')"))  # fmt: skip
+        connection.execute(text("CREATE TABLE session_cutoffs (username VARCHAR(255) NOT NULL, "
+                                "valid_after DATETIME NOT NULL, PRIMARY KEY (username))"))  # fmt: skip
+
+
+def _revocations(engine) -> dict:
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT username, revoked_at, pre_broker_revoked_at FROM "
+                                       "session_revocations"))  # fmt: skip
+        return {row[0]: (row[1], row[2]) for row in rows}
+
+
+def test_the_migration_folds_the_old_record_into_openalgo_s_and_touches_nothing_else(tmp_path):
+    """v0.8.0's own table kept IST wall-clock time, OpenAlgo's keeps UTC. The later of the two
+    stands for each user, so no session that had ended is let back in: one whose time only the
+    old table held, one whose old time is later, and one whose OpenAlgo time is later (as every
+    ending since v0.19.0 wrote it, a moment after ours). The old table goes, every other row
+    stays, and a second run does nothing."""
     database = tmp_path / "openalgo.db"
     engine = create_engine(f"sqlite:///{database}", poolclass=NullPool)
     try:
-        auth_db.Base.metadata.create_all(engine)
-        user_db.Base.metadata.create_all(engine)
+        _as_v0251(engine)
         with engine.begin() as connection:
-            connection.execute(text(
-                "INSERT INTO users (username, email, password_hash, totp_secret, is_admin, "
-                "totp_enabled, totp_required_for_login, totp_required_for_mcp, "
-                "totp_required_for_password_reset) VALUES ('owner', 'owner@example.invalid', "
-                "'x', 'x', 1, 0, 0, 0, 0)"))  # fmt: skip
-            connection.execute(text("INSERT INTO auth (name, auth, broker, is_revoked) "
-                                    "VALUES ('owner', 'sealed', 'upstox', 0)"))  # fmt: skip
-            for number in (1, 2):
-                connection.execute(text(
-                    "INSERT INTO active_sessions (username, session_id, device_info, ip_address, "
-                    "broker, login_time, last_seen) VALUES ('owner', :sid, 'Android phone', "
-                    "'198.51.100.1', 'upstox', '2026-10-21 09:15:00', '2026-10-21 09:15:00')"),
-                    {"sid": str(number) * 64})  # fmt: skip
-            connection.execute(text("INSERT INTO login_attempts (username, status) "
-                                    "VALUES ('owner', 'success')"))  # fmt: skip
-            connection.execute(text("DROP TABLE session_cutoffs"))  # the schema before
-        before = _counts(engine)
+            for name, ist_time in (("only-ours", "2026-12-21 09:30:00.250000"),
+                                   ("ours-later", "2026-12-22 16:00:00.000000"),
+                                   ("owner", "2026-12-22 11:00:00.000000")):  # fmt: skip
+                connection.execute(text("INSERT INTO session_cutoffs VALUES (:n, :t)"),
+                                   {"n": name, "t": ist_time})  # fmt: skip
+            for name, utc_time, pre in (("ours-later", "2026-12-20 04:00:00.000000", None),
+                                        ("owner", "2026-12-22 05:30:00.004000",
+                                         "2026-12-22 03:00:00.000000")):  # fmt: skip
+                connection.execute(
+                    text("INSERT INTO session_revocations VALUES (:n, :t, :p)"),
+                    {"n": name, "t": utc_time, "p": pre},
+                )
+        before, held = _counts(engine), _revocations(engine)
 
         status = _run_migration(database, "--status")
         assert status.returncode == 0, status.stdout + status.stderr
-        assert "MISSING" in status.stdout and "Migration needed" in status.stdout
-        assert "session_cutoffs" not in inspect(engine).get_table_names()
+        assert "Migration needed" in status.stdout
+        assert "session_cutoffs" in inspect(engine).get_table_names()
+        assert _revocations(engine) == held
 
         applied = _run_migration(database)
         assert applied.returncode == 0, applied.stdout + applied.stderr
-        assert "Created session_cutoffs" in applied.stdout
-        columns = {c["name"]: c for c in inspect(engine).get_columns("session_cutoffs")}
-        model = auth_db.SessionCutoff.__table__.columns
-        assert set(columns) == {column.name for column in model}
-        for column in model:
-            made = columns[column.name]
-            assert bool(made["primary_key"]) == column.primary_key
-            assert made["nullable"] == (column.nullable and not column.primary_key)
-            assert str(made["type"]) == column.type.compile(dialect=engine.dialect)
+        assert "(2 moved) and dropped" in applied.stdout
+        assert "session_cutoffs" not in inspect(engine).get_table_names()
+        assert _revocations(engine) == {
+            "only-ours": ("2026-12-21 04:00:00.250000", None),
+            "ours-later": ("2026-12-22 10:30:00.000000", None),
+            "owner": ("2026-12-22 05:30:00.004000", "2026-12-22 03:00:00.000000"),
+        }
         assert _counts(engine) == before
 
         again = _run_migration(database)
@@ -609,6 +633,29 @@ def test_the_migration_adds_the_table_to_a_populated_database_and_touches_nothin
         assert "Up to date" in status.stdout and _counts(engine) == before
     finally:
         engine.dispose()
+
+
+def test_the_migration_waits_for_openalgo_s_table_and_makes_no_database(tmp_path):
+    """Without session_revocations (its own migration failed) the old times stay where they are,
+    and where there is no database none is made."""
+    database = tmp_path / "openalgo.db"
+    engine = create_engine(f"sqlite:///{database}", poolclass=NullPool)
+    try:
+        _as_v0251(engine)
+        with engine.begin() as connection:
+            connection.execute(text("DROP TABLE session_revocations"))
+            connection.execute(text("INSERT INTO session_cutoffs VALUES "
+                                    "('owner', '2026-12-22 11:00:00.000000')"))  # fmt: skip
+        waits = _run_migration(database)
+        assert waits.returncode == 0 and "migrate_broker_keys.py first" in waits.stdout
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT COUNT(*) FROM session_cutoffs")).scalar() == 1
+    finally:
+        engine.dispose()
+
+    missing = tmp_path / "none.db"
+    assert _run_migration(missing).returncode == 0
+    assert not missing.exists()
 
 
 # -- under a real gunicorn worker -----------------------------------------------------------

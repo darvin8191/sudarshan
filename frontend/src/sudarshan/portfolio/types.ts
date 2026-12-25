@@ -1208,6 +1208,7 @@ export interface UpstoxHolding {
   isin: string | null
   qty_u: QtyU
   t1_qty_u: QtyU
+  /** 0: Upstox gives no buying price (shares received, not bought). */
   avg_price_u: PriceU
   /** The price at `read_at`: the anchor the screen moves with ticks. */
   last_price_u: PriceU

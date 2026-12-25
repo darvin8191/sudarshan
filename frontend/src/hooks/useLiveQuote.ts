@@ -305,15 +305,18 @@ export function useLiveQuote(
     fetchRestDataRef.current()
   }, AWAY_MS)
 
-  // Reset state when symbol changes
-  // biome-ignore lint/correctness/useExhaustiveDependencies: symbol/exchange are the intended trigger to clear stale REST data when the watched instrument changes
-  useEffect(() => {
+  // Clear the REST data when the watched instrument changes. Done while
+  // rendering, so the new instrument is never shown with the previous one's
+  // prices for a frame.
+  const [quotedFor, setQuotedFor] = useState({ symbol, exchange })
+  if (quotedFor.symbol !== symbol || quotedFor.exchange !== exchange) {
+    setQuotedFor({ symbol, exchange })
     setRestQuotes(null)
     setRestDepth(null)
     // SUDARSHAN: and the snapshot time. A read still out for the old symbol was
     // overtaken by the new symbol's first read, so its answer is dropped.
     setRestAt(null)
-  }, [symbol, exchange])
+  }
 
   // Convert REST depth format to normalized format
   const restDepthNormalized: NormalizedDepth | undefined = useMemo(() => {

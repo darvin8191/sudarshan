@@ -12,6 +12,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 vi.mock('./Navbar', () => ({ Navbar: () => null }))
 vi.mock('./Footer', () => ({ Footer: () => null }))
 vi.mock('./MobileBottomNav', () => ({ MobileBottomNav: () => null }))
+vi.mock('@/components/agent/AgentEvents', () => ({ AgentEvents: () => null }))
 // SUDARSHAN: the fork's banners are chrome too (Analyze, M20.7 kill switch, SIO1 updates).
 vi.mock('@/sudarshan/AnalyzeBanner', () => ({ AnalyzeBanner: () => null }))
 vi.mock('@/sudarshan/risk/RiskBanner', () => ({ RiskBanner: () => null }))

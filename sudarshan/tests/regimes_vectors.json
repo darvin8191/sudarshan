@@ -3,8 +3,8 @@
   "timings": [
     {"exchange": "NSE", "start_offset": 33300000, "end_offset": 55800000, "changes": []},
     {"exchange": "BSE", "start_offset": 33300000, "end_offset": 55800000, "changes": []},
-    {"exchange": "NFO", "start_offset": 33300000, "end_offset": 56400000, "changes": [{"from": "2026-12-07", "end_offset": 56700000, "end_time": "15:45"}]},
-    {"exchange": "BFO", "start_offset": 33300000, "end_offset": 56400000, "changes": [{"from": "2026-12-07", "end_offset": 56700000, "end_time": "15:45"}]}
+    {"exchange": "NFO", "start_offset": 33300000, "end_offset": 56700000, "changes": [{"from": "1970-01-01", "end_offset": 56400000, "end_time": "15:40"}, {"from": "2026-12-07", "end_offset": 56700000, "end_time": "15:45"}]},
+    {"exchange": "BFO", "start_offset": 33300000, "end_offset": 56700000, "changes": [{"from": "1970-01-01", "end_offset": 56400000, "end_time": "15:40"}, {"from": "2026-12-07", "end_offset": 56700000, "end_time": "15:45"}]}
   ],
   "days": [
     {"date": "2026-07-31", "note": "before the first regime: the first one covers it", "cash": ["09:15", "15:30"], "fo": ["09:15", "15:40"], "session": ["09:00", "15:40"], "auction": ["15:15", "15:35"], "auction_close": "15:30", "closing": null, "every_stock": false},
@@ -18,7 +18,7 @@
   "expiries": [
     {"symbol": "NIFTY01DEC2625900CE", "exchange": "NFO", "expiry": "2026-12-01", "index": true, "stop": "15:40"},
     {"symbol": "SENSEX03DEC2682000PE", "exchange": "BFO", "expiry": "2026-12-03", "index": true, "stop": "15:40"},
-    {"symbol": "RELIANCE24NOV261400CE", "exchange": "NFO", "expiry": "2026-11-24", "index": false, "stop": "15:40"},
+    {"symbol": "RELIANCE23NOV261400CE", "exchange": "NFO", "expiry": "2026-11-23", "index": false, "stop": "15:40"},
     {"symbol": "NIFTY08DEC2625900CE", "exchange": "NFO", "expiry": "2026-12-08", "index": true, "stop": "15:30"},
     {"symbol": "BANKNIFTY29DEC26FUT", "exchange": "NFO", "expiry": "2026-12-29", "index": true, "stop": "15:30"},
     {"symbol": "SENSEX10DEC2682000PE", "exchange": "BFO", "expiry": "2026-12-10", "index": true, "stop": "15:30"},

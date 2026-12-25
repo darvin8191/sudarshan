@@ -11,16 +11,20 @@ Field contract, in every mode where Upstox sent the value:
 - `prev_close` (from `ltpc.cp`) and `last_trade_time` (from `ltpc.ltt`, epoch ms);
 - Quote and Depth: `close` is the previous session's close (0.0 when unknown),
   `volume` is the volume traded today, plus `oi`, `iv` and, for options,
-  `greeks` {delta, gamma, theta, vega, rho};
+  `greeks` {delta, gamma, theta, vega, rho}; `ltt` and `last_quantity` are
+  OpenAlgo's other names for `last_trade_time` and `last_trade_quantity`;
 - Depth is a superset of Quote: the same fields beside `depth`.
 
 Upstox sends incremental frames: one that only moves the book carries no LTPC,
-no day candle and no volume. The last trade's price and time and the day's
-candle and volume are carried forward to such a frame; the last trade's
-quantity is not, since that trade was published already. A value Upstox did
-not send is left out rather than sent as 0, except where the upstream payload
-has always carried the key. No published number is NaN or Infinity: JSON has
-neither, and a browser drops the whole message that carries one.
+no day candle and no volume, and one that only reports a trade carries no book.
+What a frame leaves out is carried forward from the last one that sent it, so
+every Quote and Depth payload is whole and a program that keeps only the newest
+tick loses nothing (OpenAlgo's own adapter merges ticks the same way since
+2.0.3.3); the last trade's quantity is not, since that trade was published
+already. A value Upstox never sent is left out rather than sent as 0, except
+where the upstream payload has always carried the key. No published number is
+NaN or Infinity: JSON has neither, and a browser drops the whole message that
+carries one.
 """
 
 from __future__ import annotations
@@ -30,6 +34,8 @@ import time
 from typing import Any
 
 GREEK_NAMES = ("delta", "gamma", "theta", "vega", "rho")
+#: Levels a side of the published book has, padded with empty ones.
+BOOK_LEVELS = 5
 
 
 def tick_timestamp(value: Any) -> int:
@@ -104,22 +110,46 @@ def day_candle(ff: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def book_levels(ff: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """The frame's book: five levels a side, best first, padded with empty ones. All of them are
+    empty for a frame that carries no book, and for one whose book is empty."""
+    sides: dict[str, list[dict[str, Any]]] = {"buy": [], "sell": []}
+    for level in (ff.get("marketLevel") or {}).get("bidAskQuote") or []:
+        for side, price_name, quantity_name in (("buy", "bidP", "bidQ"), ("sell", "askP", "askQ")):
+            price = finite(level.get(price_name))
+            if price > 0:
+                sides[side].append(
+                    {"price": price, "quantity": count(level.get(quantity_name)), "orders": 0}
+                )
+    sides["buy"].sort(key=lambda level: level["price"], reverse=True)
+    sides["sell"].sort(key=lambda level: level["price"])
+    for levels in sides.values():
+        levels.extend({"price": 0.0, "quantity": 0, "orders": 0} for _ in range(BOOK_LEVELS))
+        del levels[BOOK_LEVELS:]
+    return sides
+
+
 class DayCarry:
-    """The day's candle and volume per instrument key, carried across frames.
+    """What each instrument key's frames have said, carried to a frame that does not say it.
 
     A frame without the 1d candle keeps the last one, so open, high and low do
     not fall to 0. A frame without `vtt` keeps the last vtt: falling back to the
     day candle's own volume, which Upstox counts differently, made volume go
-    backwards. The adapter forgets a key when its feed is released and clears
-    everything on disconnect.
+    backwards. A frame without a book keeps the last book, where a Depth
+    subscriber was sent five empty levels a side, and one without the average
+    price, the total quantities, open interest, IV or greeks keeps those. The
+    adapter forgets a key when its feed is released and clears everything on
+    disconnect.
     """
 
     def __init__(self) -> None:
         self._candles: dict[str, dict[str, Any]] = {}
         self._volumes: dict[str, int] = {}
+        self._books: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        self._figures: dict[str, dict[str, Any]] = {}
 
     def day(self, key: str, ff: dict[str, Any]) -> dict[str, Any]:
-        """Remember what this frame says about the day; return the day as now known."""
+        """Remember what this frame says; return the day, the book and the figures as now known."""
         candle = day_candle(ff)
         if candle:
             self._candles[key] = candle
@@ -130,23 +160,32 @@ class DayCarry:
         volume = self._volumes.get(key)
         if volume is None:
             volume = count(candle.get("vol"))
+        if "marketLevel" in ff:  # an empty one too: nobody is quoting now
+            self._books[key] = book_levels(ff)
+        sent = figures(ff)
+        if sent:
+            self._figures[key] = {**self._figures.get(key, {}), **sent}
         return {
             "open": candle.get("open"),
             "high": candle.get("high"),
             "low": candle.get("low"),
             "volume": volume,
+            "book": self._books.get(key),
+            "figures": self._figures.get(key, {}),
         }
 
     def forget(self, key: str) -> None:
-        self._candles.pop(key, None)
-        self._volumes.pop(key, None)
+        for held in (self._candles, self._volumes, self._books, self._figures):
+            held.pop(key, None)
 
     def clear(self) -> None:
-        self._candles.clear()
-        self._volumes.clear()
+        for held in (self._candles, self._volumes, self._books, self._figures):
+            held.clear()
 
     def __contains__(self, key: str) -> bool:
-        return key in self._candles or key in self._volumes
+        return any(
+            key in held for held in (self._candles, self._volumes, self._books, self._figures)
+        )
 
 
 def carried_ltpc(cached: dict[str, Any] | None) -> dict[str, Any]:
@@ -195,7 +234,7 @@ def ltpc_only_fields(ltpc: dict[str, Any]) -> dict[str, Any]:
     book stay out, so a consumer keeps its last values instead of zeros.
     """
     fields = ltp_fields(ltpc)
-    fields["last_trade_quantity"] = fields["ltq"]
+    fields["last_trade_quantity"] = fields["last_quantity"] = fields["ltq"]
     if "prev_close" in fields:
         fields["close"] = fields["prev_close"]
     return fields
@@ -220,6 +259,33 @@ def greeks(ff: dict[str, Any]) -> dict[str, float | None] | None:
     return values
 
 
+def figures(ff: dict[str, Any]) -> dict[str, Any]:
+    """What a full frame says beside the trade, the day and the book: the average price, the total
+    buy and sell quantities, open interest, IV and the greeks. Only what it sent.
+
+    Two are read together with their partner, because proto3 leaves a 0 off the wire: a frame with
+    one total and not the other says the other is 0 (nobody sells at an upper circuit), and one
+    with greeks and no IV says there is none to show (`iv` None, which `quote_fields` leaves out).
+    """
+    sent: dict[str, Any] = {}
+    average_price = finite(ff.get("atp"), math.nan)
+    if math.isfinite(average_price):
+        sent["average_price"] = average_price
+    if "tbq" in ff or "tsq" in ff:
+        for name, wire in (("total_buy_quantity", "tbq"), ("total_sell_quantity", "tsq")):
+            if math.isfinite(finite(ff.get(wire, 0), math.nan)):
+                sent[name] = count(ff.get(wire, 0))
+    oi = positive_number(ff.get("oi"), int)
+    if oi is not None:
+        sent["oi"] = oi
+    if "iv" in ff or "optionGreeks" in ff:
+        sent["iv"] = positive_number(ff.get("iv"), float)
+    option_greeks = greeks(ff)
+    if option_greeks is not None:
+        sent["greeks"] = option_greeks
+    return sent
+
+
 def quote_fields(ff: dict[str, Any], ltpc: dict[str, Any], day: dict[str, Any]) -> dict[str, Any]:
     """The Quote field set, shared by the Quote and Depth payloads.
 
@@ -232,12 +298,11 @@ def quote_fields(ff: dict[str, Any], ltpc: dict[str, Any], day: dict[str, Any]) 
     here (Zerodha, Fyers, Kotak, Motilal). 0.0 when Upstox sent no previous
     close, which the frontend treats as unknown.
 
-    `day` comes from DayCarry: the day's candle and volume (vtt) as last known.
-    `average_price`, `total_buy_quantity` and `total_sell_quantity` appear only
-    when this frame carries them, as do `oi`, `iv` and `greeks`; `prev_close`
-    and `last_trade_time` only when the LTPC does. A consumer that merges ticks
-    keeps its last value instead of being sent a 0 that means "not in this
-    frame". `last_trade_quantity` is 0 unless this frame reports a trade.
+    `day` comes from DayCarry: the day's candle and volume (vtt), and the
+    average price, the total quantities, `oi`, `iv` and `greeks`, all as last
+    known; one Upstox never sent is left out, never a 0 that means "not in this
+    frame". `prev_close` and `last_trade_time` appear only when the LTPC has
+    them. `last_trade_quantity` is 0 unless this frame reports a trade.
     """
     prev_close = positive_number(ltpc.get("cp"), float)
 
@@ -250,22 +315,10 @@ def quote_fields(ff: dict[str, Any], ltpc: dict[str, Any], day: dict[str, Any]) 
         "last_trade_quantity": count(ltpc.get("ltq")),
         "volume": day.get("volume") or 0,
     }
-    average_price = finite(ff.get("atp"), math.nan)
-    if math.isfinite(average_price):
-        fields["average_price"] = average_price
-    for name, wire in (("total_buy_quantity", "tbq"), ("total_sell_quantity", "tsq")):
-        if math.isfinite(finite(ff.get(wire), math.nan)):
-            fields[name] = count(ff[wire])
+    fields["last_quantity"] = fields["last_trade_quantity"]
     fields.update(ltpc_fields(ltpc))
-
-    oi = positive_number(ff.get("oi"), int)
-    if oi is not None:
-        fields["oi"] = oi
-    iv = positive_number(ff.get("iv"), float)
-    if iv is not None:
-        fields["iv"] = iv
-    option_greeks = greeks(ff)
-    if option_greeks is not None:
-        fields["greeks"] = option_greeks
-
+    if "last_trade_time" in fields:
+        fields["ltt"] = fields["last_trade_time"]
+    known = day["figures"] if "figures" in day else figures(ff)
+    fields.update({name: value for name, value in known.items() if value is not None})
     return fields

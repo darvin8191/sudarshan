@@ -133,11 +133,7 @@ def test_scheduled_login_lands_exactly_like_a_manual_upstox_login(
     assert ("publish_invalidation", (OWNER,), {}) in world.calls
     assert ("cleanup_pools", (OWNER,), {"broker_name": "upstox"}) in world.calls
     assert ("start_order_adapter", (OWNER, "upstox"), {}) in world.calls
-    assert (
-        "try_start_master_contract_download",
-        ("upstox",),
-        {"reset_status": True},
-    ) in world.calls
+    assert ("start_master_contract_for_login", ("upstox",), {}) in world.calls
     emits = [c for c in world.calls if c[0] == "socketio.emit"]
     assert emits and emits[0][1][0] == "active_sessions_update"
     # The login after 03:00 is on record: a stale phone cookie at 09:00 no longer revokes it,
@@ -169,6 +165,42 @@ def test_scheduled_login_lands_exactly_like_a_manual_upstox_login(
 
     out = capfd.readouterr()
     _no_secret_in(caplog.text + out.out + out.err, code)
+
+
+def test_the_owners_sign_in_keeps_the_token_the_auto_login_stored(world, monkeypatch):
+    """OpenAlgo dates a token by the broker login on record, and revokes one from before the
+    rollover at the next sign-in. The auto-login's record is such a login: read as none, the
+    owner's first sign-in of the day ended the session it had just opened (M0.2, 2.0.4.x)."""
+    from flask import g
+
+    import blueprints.auth as auth_module
+    import utils.auth_utils as auth_utils
+    from utils import broker_keys
+
+    def stored(**kwargs):
+        g.broker_login_completed = True
+
+    clock = WallClock(monkeypatch, MONDAY_0835)
+    broker_keys.forget_logged_in_broker()
+    assert not broker_keys.token_still_current(OWNER, "upstox")  # yesterday's
+    assert worker.main([], env=world.env, clock=clock) == EXIT_OK
+    assert broker_keys.token_still_current(OWNER, "upstox")
+    assert broker_keys.live_broker() == "upstox"
+
+    monkeypatch.setattr(auth_utils, "begin_broker_login", lambda *args, **kwargs: None)
+    monkeypatch.setattr(auth_module, "_token_check", lambda broker, token: ("valid", ""))
+    monkeypatch.setattr(auth_utils, "handle_auth_success", stored)
+    clock.at = MONDAY_0835 + timedelta(minutes=30)
+    with world.app.test_request_context("/auth/login", method="POST"):
+        answer, status = auth_module._try_resume_broker_session(OWNER)
+        assert (status, answer.get_json()["broker"]) == (200, "upstox")
+    row = auth_db.Auth.query.filter_by(name=OWNER).one()
+    assert not row.is_revoked and auth_db.decrypt_token(row.auth) == FAKE_TOKEN
+    auth_db.db_session.remove()
+
+    # The next morning, before that day's auto-login, it is yesterday's again.
+    clock.at = MONDAY_0835 + timedelta(days=1)
+    assert not broker_keys.token_still_current(OWNER, "upstox")
 
 
 def test_second_auto_login_replaces_its_own_session_row(world):

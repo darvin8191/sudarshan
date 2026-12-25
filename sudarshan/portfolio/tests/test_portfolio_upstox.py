@@ -97,6 +97,24 @@ def test_a_loss_rounds_half_away_from_zero_too(fake, token_file):
     assert run(once(reader, ["holdings"]))["holdings"]["data"][0]["pnl_paise"] == -100_550
 
 
+@pytest.mark.parametrize("none", [None, 0, "missing"])
+def test_shares_received_and_not_bought_do_not_lose_the_holdings_read(fake, token_file, none):
+    """Upstox gives no buying price for an IPO allotment, a bonus or a transfer (OpenAlgo #2642).
+    One such row made the whole answer unreadable, and the Upstox tab, its closing record and the
+    family's view then had no holdings at all."""
+    body = copy.deepcopy(HOLDINGS)
+    body["data"][1]["average_price"] = none
+    if none == "missing":
+        del body["data"][1]["average_price"]
+    fake.bodies["holdings"] = body
+    reader, _ = make(fake, token_file)
+    part = run(once(reader, ["holdings"]))["holdings"]
+    assert part["state"] == "ok" and len(part["data"]) == 2
+    bought, received = part["data"]
+    assert bought["avg_price_u"] == 34_000_050
+    assert received["avg_price_u"] == 0 and received["last_price_u"] == 900_000
+
+
 def test_positions_keep_their_sign_and_the_multiplier(fake, token_file):
     reader, _ = make(fake, token_file)
     row = run(once(reader, ["positions"]))["positions"]["data"][0]
