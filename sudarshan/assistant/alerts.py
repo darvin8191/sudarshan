@@ -25,6 +25,27 @@ STATUS_WORDS = {"active": "Active", "paused": "Paused", "stopped": "Stopped"}
 #: Pasted text shorter than this could be any alert's.
 MIN_PASTED = 12
 KEPT = "The history keeps about 100 days."
+#: What a card's second line is, for the kinds where it is not the level the alert checks at: the
+#: figure as the alert service last read it, with its own time.
+READS = {
+    "position": "its profit or loss when last read",
+    "pcr": "the ratio when last read",
+    "max_pain": "max pain when last read",
+}
+#: How the two figures of a firing are named, for a kind whose second one is no level of the owner's.
+FIGURES = {"max_pain": ("the strike max pain is at now", "the strike it was at before")}
+#: What the figure of a kind is, so that it is explained as the alert service worked it out.
+MEANS = {
+    "position": "The profit or loss is the one the Positions page shows for this position's own row, "
+    "with what was booked on it today. The alert ends when the position is closed.",
+    "pcr": "The put-call ratio here is the open interest of the puts over that of the calls, of the 21 "
+    "strikes nearest the money of the nearest expiry, not of the whole chain.",
+    "max_pain": "Max pain here is the strike at which the writers of the options of the 21 strikes "
+    "nearest the money of the nearest expiry would pay out least. It is told once it has stood at "
+    "another strike for 3 minutes.",
+    "vix_rank": "The rank is where India VIX sits between the lowest and the highest close of its last "
+    "252 sessions, 0 to 100; the percentile is the share of those closes that were below it.",
+}
 
 
 def _state() -> dict[str, Any]:
@@ -38,12 +59,14 @@ def _state() -> dict[str, Any]:
 def _alert_row(alert: Mapping[str, Any]) -> dict[str, Any]:
     words, check = alert.get("words") or {}, alert.get("check") or {}
     status = STATUS_WORDS.get(str(alert.get("status")), None)
+    reads = READS.get(str(alert.get("kind")))
     reason = alert.get("status_reason")
     return {
         "what": instrument(str(alert.get("symbol") or ""), today()),
         "exchange": alert.get("exchange"),
         "tells when": words.get("condition"),
-        "its level": words.get("checks_at"),
+        "its level": None if reads else words.get("checks_at"),
+        **({reads: words.get("checks_at")} if reads else {}),
         "how often": words.get("meta"),
         "is": f"{status}: {reason}" if status and reason else status,
         "now": check.get("line"),
@@ -231,13 +254,15 @@ def alert_get(alert: str) -> dict[str, Any]:
     event = _by_id(ids[0]) if ids else _by_words(text)
     if event.get("kind") == "screener":
         return _from_screener(event, now)
+    stands, was_set = FIGURES.get(str(event.get("kind")),
+                                  ("what it stands at", "the level it was set at"))  # fmt: skip
     figures = {
         "what happened": _said(event),
         "at": fmt.stamp(event.get("at")),
         "trade time": fmt.when(event.get("trade_time"), today())
         if event.get("trade_time") else None,
-        "what it stands at": event.get("value"),
-        "the level it was set at": event.get("level"),
+        stands: event.get("value"),
+        was_set: event.get("level"),
         "his note": event.get("note"),
     }  # fmt: skip
     notes = [
@@ -245,6 +270,7 @@ def alert_get(alert: str) -> dict[str, Any]:
         "It was found after a pause in the checking, so it happened earlier than this time."
         if event.get("found_later") else None,
         "It fired at the open: the price opened past the level." if event.get("opening") else None,
+        MEANS.get(str(event.get("kind"))),
     ]  # fmt: skip
     before: list[Mapping[str, Any]] = []
     if event.get("alert_id"):
@@ -273,7 +299,8 @@ def _setting(alert_id: int) -> dict[str, Any]:
     for one in _state().get("alerts") or []:
         if one.get("id") == alert_id:
             row = _alert_row(one)
-            asked = {"it is set to tell when": row["tells when"], "its level": row["its level"],
+            now = {name: row[name] for name in ("its level", *READS.values()) if name in row}
+            asked = {"it is set to tell when": row["tells when"], **now,
                      "how often": row["how often"], "the alert is": row["is"]}  # fmt: skip
             return asked | {"set by": "a list alert" if one.get("group_id") is not None else None}
     return {"the alert is": "deleted since"}

@@ -45,6 +45,7 @@ from sudarshan.alerts.market.api import OWNER, SERVICE, ApiError
 from sudarshan.alerts.market.book import BASE_CHANGED, says_why
 from sudarshan.alerts.market.engine import NOT_CHECKED, NOT_JUDGED, Reason, stop_reason
 from sudarshan.alerts.market.feedlink import FeedRefused, FeedUnreachable
+from sudarshan.alerts.market.figures import IV_UNITS
 from sudarshan.alerts.market.kindbase import Waiting
 from sudarshan.alerts.market.kinds import MODULES, position
 from sudarshan.alerts.market.members import Unavailable
@@ -86,7 +87,7 @@ ACTIONS = ("edit", "pause", "resume", "restart")
 GROUP_DRAFT = ("ref", "name", "kind", "params", "frequency", "candle", "candle_min", "cooldown_s",
                "ends", "note", "delivery", "digest_min")  # fmt: skip
 #: A group's condition is validated once on a stand-in instrument (each member is checked on its own):
-#: a share, or for open interest a contract, which is all that has any.
+#: a share, or for open interest a contract, which is all that has any, and for IV and delta an option.
 STAND_IN = {
     "instrument_key": "NSE_EQ|LIST",
     "symbol": "LIST",
@@ -98,6 +99,8 @@ STAND_IN_CONTRACT = STAND_IN | {
     "symbol": "LISTFUT",
     "exchange": "NFO",
 }
+STAND_IN_OPTION = STAND_IN_CONTRACT | {"symbol": "LISTCE"}
+STAND_INS = {"oi": STAND_IN_CONTRACT, "iv": STAND_IN_OPTION, "greek": STAND_IN_OPTION}
 GROUP_NAME_MAX = 40
 #: What the service takes from a draft; the bridge adds the key, tick size and expiry.
 DRAFT = (
@@ -391,7 +394,7 @@ class OwnerDesk:
         if refusal:
             raise ApiError(400, "invalid", refusal, "ref")
         now = rt.now_ms()
-        fields = _group_fields(draft, now)
+        fields = _group_fields(draft, now, iv_unit=config.iv_unit)
         answer = await self._list_of(ref)
         made, why = _made(fields, answer.rows, now)
         built = list(made.values())
@@ -439,7 +442,7 @@ class OwnerDesk:
         if group is None:
             raise ApiError(404, "gone", str(NotFound()))
         draft = _group_draft(message.get("group"))
-        fields = _group_fields(draft, now, group)
+        fields = _group_fields(draft, now, group, iv_unit=self.rt.config.iv_unit)
         if (
             group["status"] == "active"
             and fields["ends_at"] is not None
@@ -1268,13 +1271,14 @@ def _group_brief(group: Mapping[str, Any]) -> dict[str, Any]:
 
 def _member(group: Mapping[str, Any], row, now: int) -> dict[str, Any]:
     """One list member as the alert the group makes of it: the group's condition on the row's
-    instrument (spec.check, so a row the alerts cannot follow raises SpecError)."""
+    instrument (spec.check, so a row the alerts cannot follow raises SpecError). Whether the unit of
+    IV is set was asked of the group as it was made; it is not why a row is left out."""
     made = spec.check({
         "instrument_key": row.instrument_key, "symbol": row.symbol, "exchange": row.exchange,
         "tick_size": row.tick_size, "expiry": row.expiry, "kind": group["kind"],
         "params": group["params"], "frequency": group["frequency"],
         "candle_min": group["candle_min"], "cooldown_s": group["cooldown_s"],
-        "note": group["note"]}, now)  # fmt: skip
+        "note": group["note"]}, now, iv_unit=IV_UNITS[0])  # fmt: skip
     return made | {"ends_at": group["ends_at"]}
 
 
@@ -1290,12 +1294,12 @@ def _made(group: Mapping[str, Any], rows, now: int) -> tuple[dict[str, dict], li
         try:
             made[key] = _member(group, row, now)
         except spec.SpecError:
-            why[key] = groups.why_left(group["kind"], key)
+            why[key] = groups.why_left(group["kind"], key, row.symbol)
     return made, list(why.values())
 
 
 def _stand_in(kind: str) -> dict[str, str]:
-    return STAND_IN_CONTRACT if kind == "oi" else STAND_IN
+    return STAND_INS.get(kind, STAND_IN)
 
 
 def _shape(fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -1312,7 +1316,10 @@ def _group_draft(value) -> dict[str, Any]:
 
 
 def _group_fields(
-    draft: Mapping[str, Any], now: int, base: Mapping[str, Any] | None = None
+    draft: Mapping[str, Any],
+    now: int,
+    base: Mapping[str, Any] | None = None,
+    iv_unit: str | None = None,
 ) -> dict:
     """A list alert's shared fields as the store keeps them, the condition checked once on a
     stand-in instrument. An edit (``base`` is the group now) keeps its kind, and what the page did
@@ -1333,7 +1340,7 @@ def _group_fields(
             or not 1 <= digest <= 60:  # fmt: skip
         raise ApiError(400, "invalid", WORDS["delivery"], "delivery")
     shared = {k: v for k, v in draft.items() if k not in ("ref", "name", "delivery", "digest_min")}
-    checked = _checked({**shared, **_stand_in(kind), "kind": kind}, now)
+    checked = _checked({**shared, **_stand_in(kind), "kind": kind}, now, iv_unit)
     checked["params"] = {k: v for k, v in checked["params"].items() if k not in MEMBER_PARAMS}
     if base is not None and "ends" not in draft:
         checked["ends_at"] = base["ends_at"]

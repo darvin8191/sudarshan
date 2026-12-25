@@ -43,7 +43,7 @@ def test_which_kinds_are_set_on_a_list(v):
 
 @pytest.mark.parametrize("v", VECTORS["why_left"], ids=lambda v: f"{v['kind']} {v['key']}")
 def test_why_a_row_cannot_carry_a_kind(v):
-    assert groups.why_left(v["kind"], v["key"]) == v["why"]
+    assert groups.why_left(v["kind"], v["key"], v.get("symbol", "")) == v["why"]
 
 
 @pytest.mark.parametrize("v", VECTORS["nothing"], ids=lambda v: "-".join(v["why"]) or "empty")

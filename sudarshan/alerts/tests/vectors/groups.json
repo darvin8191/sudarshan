@@ -97,8 +97,12 @@
     {"kind": "volume", "refusal": null},
     {"kind": "oi", "refusal": null},
     {"kind": "prev_day", "refusal": null},
-    {"kind": "price", "refusal": "A price level is per symbol. For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP cross, a volume spike or an open interest change."},
-    {"kind": "iv", "refusal": "This kind of alert is set on one symbol at a time. For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP cross, a volume spike or an open interest change."}
+    {"kind": "iv", "refusal": null},
+    {"kind": "greek", "refusal": null},
+    {"kind": "price", "refusal": "A price level is per symbol. For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP cross, a volume spike, an open interest change, or an option's IV or delta."},
+    {"kind": "indicator", "refusal": "This kind of alert is set on one symbol at a time. For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP cross, a volume spike, an open interest change, or an option's IV or delta."},
+    {"kind": "position", "refusal": "This kind of alert is set on one symbol at a time. For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP cross, a volume spike, an open interest change, or an option's IV or delta."},
+    {"kind": "pcr", "refusal": "This kind of alert is set on one symbol at a time. For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP cross, a volume spike, an open interest change, or an option's IV or delta."}
   ],
   "why_left": [
     {"kind": "volume", "key": "NSE_INDEX|Nifty 50", "why": "index"},
@@ -107,10 +111,17 @@
     {"kind": "oi", "key": "NSE_EQ|INE001A01020", "why": "no_oi"},
     {"kind": "oi", "key": "NSE_INDEX|Nifty 50", "why": "no_oi"},
     {"kind": "oi", "key": "BSE_FO|830001", "why": "other"},
+    {"kind": "iv", "key": "NSE_EQ|INE001A01020", "symbol": "SBIN", "why": "not_option"},
+    {"kind": "greek", "key": "NSE_INDEX|Nifty 50", "symbol": "NIFTY", "why": "not_option"},
+    {"kind": "iv", "key": "NSE_FO|52001", "symbol": "NIFTY29DEC26FUT", "why": "not_option"},
+    {"kind": "iv", "key": "NSE_FO|52002", "symbol": "NIFTY22DEC2626000CE", "why": "other"},
+    {"kind": "greek", "key": "NSE_EQ|INE002A01018", "symbol": "RELIANCE", "why": "not_option"},
+    {"kind": "iv", "key": "MCX_FO|466583", "symbol": "CRUDEOIL15JAN275000CE", "why": "evening"},
     {"kind": "move", "key": "NSE_INDEX|Nifty 50", "why": "other"}
   ],
   "nothing": [
     {"why": ["no_oi", "no_oi"], "words": "Only futures and options have open interest, and this list holds none. Pick another alert, or a list with contracts."},
+    {"why": ["not_option", "not_option"], "words": "Only options have IV and delta, and this list holds none. Pick another alert, or a list with options."},
     {"why": ["index"], "words": "This list holds only indices, which have no traded volume. Pick another alert or another list."},
     {"why": ["no_oi", "other"], "words": "This list has no symbols that alerts can follow yet. Add some, then set the alert."},
     {"why": [], "words": "This list has no symbols that alerts can follow yet. Add some, then set the alert."}
@@ -129,12 +140,15 @@
         "other",
         "index",
         "index",
-        "no_oi"
+        "no_oi",
+        "not_option",
+        "not_option"
       ],
       "words": [
         "ATM and strike rows change contract during the day and are left out: 1.",
         "Indices have no traded volume and are left out: 2.",
         "Only futures and options have open interest; the other rows are left out: 1.",
+        "Only options have IV and delta; the other rows are left out: 2.",
         "Rows without a contract to follow are left out: 2."
       ]
     },

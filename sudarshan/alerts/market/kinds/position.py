@@ -28,7 +28,6 @@ from sudarshan.alerts.market import held
 from sudarshan.alerts.market.grain import Grain, edge_up, rupees, to_decimal
 from sudarshan.alerts.market.held import LIVE, SANDBOX, Row
 from sudarshan.alerts.market.kindbase import (
-    DAY,
     DOWN,
     LEVEL,
     NEVER,

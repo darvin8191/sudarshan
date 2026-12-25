@@ -62,6 +62,7 @@ export function Choices<T extends string | number>({
   onPick,
   error,
   oneRow = false,
+  picked = false,
 }: {
   legend: string
   value: T
@@ -70,8 +71,11 @@ export function Choices<T extends string | number>({
   error?: ReactNode
   /** In one row that scrolls sideways on a narrow form (`ONE_ROW`). */
   oneRow?: boolean
+  /** The choice is made: why the others are off is not said any more, only why this one is. */
+  picked?: boolean
 }) {
-  const reasons = [...new Set(options.map((option) => option.off).filter(Boolean))]
+  const asked = picked ? options.filter((option) => option.value === value) : options
+  const reasons = [...new Set(asked.map((option) => option.off).filter(Boolean))]
   // In one row, the pressed choice is brought into sight: an edit of a kind far along the row
   // opened with nothing pressed on the screen.
   const row = useRef<HTMLDivElement>(null)

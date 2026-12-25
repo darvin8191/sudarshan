@@ -230,6 +230,36 @@ def test_an_alert_deleted_since_and_one_from_the_screener(desk):
     assert got["notes"] == ["screener_results has what the screen matches now and why."]
 
 
+def test_max_pain_is_explained_in_its_own_words(desk):
+    """The second figure of its firing is the strike it moved from, no level of the owner's, and its
+    card's line is what the service last read, with its time."""
+    now = "Max pain 26,100 at 10:42, strikes 25,500 to 26,500, expiry 29 Dec"
+    desk.answers["alerts", "state"]["alerts"] += [
+        card(12, symbol="NIFTY", exchange="NSE_INDEX", kind="max_pain", note="", words={
+            "condition": "Max pain of the 21 strikes nearest the money moves to another strike and "
+            "stays there for 3 minutes", "meta": "Every time", "checks_at": now})]  # fmt: skip
+    desk.history[2] |= {"alert_id": 12, "symbol": "NIFTY", "exchange": "NSE_INDEX",
+                        "kind": "max_pain", "title": "NIFTY max pain moved from 26,000 to 26,100",
+                        "value": "26,100", "level": "26,000"}  # fmt: skip
+    got = said(alerts.alert_get, alert="#482")
+    figures = got["figures"]
+    assert figures["the strike max pain is at now"] == "26,100"
+    assert figures["the strike it was at before"] == "26,000"
+    assert figures["max pain when last read"] == now
+    assert not {"what it stands at", "the level it was set at", "its level"} & figures.keys()
+    assert any("21 strikes nearest the money" in note for note in got["notes"])
+    [row] = said(alerts.alert_list, find="max pain")["rows"]
+    assert row["max pain when last read"] == now and "its level" not in row
+
+
+@pytest.mark.parametrize("kind", ["position", "pcr", "vix_rank"])
+def test_the_other_new_kinds_say_what_their_figure_is(desk, kind):
+    desk.history[2] |= {"kind": kind, "value": "1.21", "level": "1.20"}
+    got = said(alerts.alert_get, alert="#482")
+    assert alerts.MEANS[kind] in got["notes"]
+    assert got["figures"]["the level it was set at"] == "1.20"
+
+
 def test_alerts_switched_off_say_so(desk):
     desk.answers["alerts", "state"] = {"enabled": True, "engine": {
         "code": "off", "line": "Stopped unexpectedly. The service starts them again."}}  # fmt: skip

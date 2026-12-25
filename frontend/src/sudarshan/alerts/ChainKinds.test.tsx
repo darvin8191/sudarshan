@@ -136,6 +136,14 @@ describe('a new alert on an index’s chain', () => {
     })
   })
 
+  it('has the room of why the other kinds are off, once it is picked', () => {
+    const { sheet } = renderForm({ prefill: INDEX })
+    expect(within(sheet).getByText(/^An index has no traded volume, so/)).toBeInTheDocument()
+    press(sheet, 'Alert when', 'Put-call ratio')
+    expect(within(sheet).queryByText(/^An index has no traded volume, so/)).toBeNull()
+    expect(within(sheet).getByRole('button', { name: 'VWAP' })).toBeDisabled()
+  })
+
   it('is not among a share’s choices', () => {
     const share = { symbol: 'SBIN', exchange: 'NSE', tick: 0.05, price: 812.4 }
     const { sheet } = renderForm({ prefill: share })

@@ -42,9 +42,10 @@ import { WAY_DEFAULTS } from './volume'
  * The form for an alert over a list or a section (M8.14), in a sheet: "Every symbol of Swing
  * (24)". A price level is per symbol, so it offers what holds each symbol to its own day: a % move,
  * a break of the day's or the previous day's high or low, a VWAP cross, a volume spike and an open
- * interest change, with the same fields one symbol's form has (KindSection.tsx). Which rows have no
- * such figure (an index's volume, a share's open interest) is the service's to say, after Save, in
- * its words. Delivery on Telegram is one of two: the first alert at once and those that follow
+ * interest change; and, for the options of a list, their IV or delta against one level; with the
+ * same fields one symbol's form has (KindSection.tsx). Which rows have no such figure (an index's
+ * volume, a share's open interest, a future's delta) is the service's to say, after Save, in its
+ * words. IV waits for its unit, as on one symbol's form. Delivery on Telegram is one of two: the first alert at once and those that follow
  * within 5 minutes as one message (the default), or each alert at once. The name and the count in
  * the heading come from whoever opened the form and are only the heading: after Save the form says
  * what the service answered, as it came (whether it fits, both numbers, what is left out). A
@@ -60,15 +61,27 @@ export interface ListTarget {
 }
 
 /** The kinds set on a list (groups.py KINDS), named as one symbol's form names them. */
-const ON_A_LIST: readonly AlertKind[] = ['move', 'day_break', 'vwap', 'volume', 'oi', 'prev_day']
+const ON_A_LIST: readonly AlertKind[] = [
+  'move',
+  'day_break',
+  'vwap',
+  'volume',
+  'oi',
+  'iv',
+  'greek',
+  'prev_day',
+]
 const KIND_OPTIONS = ON_A_LIST.map((value) => ({
   value,
   label: KINDS.find((kind) => kind.value === value)?.label ?? value,
 }))
-/** Said under a volume or open interest alert on a list: not every row has the figure. */
+const NOT_OPTIONS = 'Only options have IV and delta. The list’s other rows are left out.'
+/** Said under an alert on a list whose figure not every row has. */
 const LEFT_OUT: Partial<Record<AlertKind, string>> = {
   volume: 'Indices in the list have no traded volume, so they are left out.',
   oi: 'Only futures and options have open interest. The list’s other rows are left out.',
+  iv: NOT_OPTIONS,
+  greek: NOT_OPTIONS,
 }
 
 const DELIVERIES: Array<{ value: GroupDelivery; label: string }> = [
@@ -148,6 +161,12 @@ export function ListAlertFormSheet({
     if (kind === form.kind) return
     // a volume alert keeps the way last picked, with that way's own frequency
     set({ ...kindDefaults(kind), ...(kind === 'volume' ? WAY_DEFAULTS[form.volWay] : {}) })
+  }
+  // IV needs the unit Upstox sends it in, set on the server: until then the service refuses it.
+  const iv = client.getQueryData<MarketAlertsState>(STATE_KEY)?.iv
+  const kindOff = (kind: AlertKind) => {
+    if (group && kind !== group.kind) return KEPT_KIND
+    return kind === 'iv' && iv && !iv.ready ? iv.reason : undefined
   }
   const named = group ? group.name : (target?.name ?? '')
   const heading = group
@@ -260,10 +279,7 @@ export function ListAlertFormSheet({
           <Choices
             legend="Alert when"
             value={form.kind}
-            options={KIND_OPTIONS.map((kind) => ({
-              ...kind,
-              off: group && kind.value !== group.kind ? KEPT_KIND : undefined,
-            }))}
+            options={KIND_OPTIONS.map((kind) => ({ ...kind, off: kindOff(kind.value) }))}
             onPick={pickKind}
             error={errorOf('kind')}
             oneRow

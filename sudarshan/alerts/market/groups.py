@@ -24,9 +24,11 @@ from sudarshan.alerts.market.evening import CURRENCY, MCX
 from sudarshan.alerts.market.sessions import FO_SEGMENTS, INDEX_SEGMENTS, SEGMENTS, segment_of
 from sudarshan.alerts.messages import quantity
 
-#: The kinds that make sense across many symbols: each symbol is held to its own day. A price level
-#: is per symbol, IV and delta an option's, and an indicator reads hundreds of candles for each.
-KINDS = ("move", "day_break", "vwap", "volume", "oi", "prev_day")
+#: The kinds that make sense across many symbols: each symbol is held to its own day, or, for IV and
+#: delta, each option to one level that means the same for all. A price level is per symbol, an
+#: indicator reads hundreds of candles for each, and the rest watch one thing: a position, an index's
+#: chain, India VIX.
+KINDS = ("move", "day_break", "vwap", "volume", "oi", "prev_day", "iv", "greek")
 
 RANKED = (
     "A ranked list changes with every read. Set the alert on a list or a built-in list instead."
@@ -34,7 +36,7 @@ RANKED = (
 NOT_A_LIST = "This kind of list cannot carry an alert. Set it on a list or a built-in list."
 _PICK = (
     "For a list, pick a % move, a break of the day's or the previous day's high or low, a VWAP "
-    "cross, a volume spike or an open interest change."
+    "cross, a volume spike, an open interest change, or an option's IV or delta."
 )
 PRICE_LEVEL = f"A price level is per symbol. {_PICK}"
 ONE_SYMBOL = f"This kind of alert is set on one symbol at a time. {_PICK}"
@@ -46,6 +48,7 @@ LEFT_OUT_FIXED = "ATM and strike rows change contract during the day and are lef
 LEFT_OUT_OTHER = "Rows without a contract to follow are left out: {n}."
 LEFT_OUT_INDEX = "Indices have no traded volume and are left out: {n}."
 LEFT_OUT_NO_OI = "Only futures and options have open interest; the other rows are left out: {n}."
+LEFT_OUT_NOT_OPTION = "Only options have IV and delta; the other rows are left out: {n}."
 LEFT_OUT_EVENING = (
     "MCX and currency contracts trade after the price feed closes and are left out: {n}."
 )
@@ -57,11 +60,15 @@ NO_CONTRACTS = (
     "Only futures and options have open interest, and this list holds none. Pick another alert, or "
     "a list with contracts."
 )
+NO_OPTIONS = (
+    "Only options have IV and delta, and this list holds none. Pick another alert, or a list with "
+    "options."
+)
 SWITCHED_OFF = "The watchlist feature is switched off, so this alert keeps its last {n} symbols."
 LIST_DELETED = "The list {name} was deleted, so this alert stopped."
 OK, OFF, GONE = "ok", "off", "gone"
 #: Why a row the list holds cannot carry the group's alert (``why_left``).
-INDEX, NO_OI, EVENING, OTHER = "index", "no_oi", "evening", "other"
+INDEX, NO_OI, NOT_OPTION, EVENING, OTHER = "index", "no_oi", "not_option", "evening", "other"
 
 
 class Row(NamedTuple):
@@ -115,10 +122,11 @@ def kind_refusal(kind: Any) -> str | None:
     return PRICE_LEVEL if kind == "price" else ONE_SYMBOL
 
 
-def why_left(kind: str, instrument_key: str) -> str:
+def why_left(kind: str, instrument_key: str, symbol: str = "") -> str:
     """Why a row cannot carry an alert of ``kind``: a segment alerts do not follow yet
-    (evening.py), an index without volume, a share without open interest; anything else is a
-    contract that has ended, or a row that cannot be read."""
+    (evening.py), an index without volume, a share without open interest, a share, an index or a
+    future without IV and delta; anything else is a contract that has ended, or a row that cannot be
+    read."""
     segment = segment_of(instrument_key)
     if segment not in SEGMENTS:
         return EVENING if segment == MCX or segment in CURRENCY else OTHER
@@ -126,6 +134,9 @@ def why_left(kind: str, instrument_key: str) -> str:
         return INDEX
     if kind == "oi" and segment not in FO_SEGMENTS:
         return NO_OI
+    option = segment in FO_SEGMENTS and symbol.upper().endswith(("CE", "PE"))
+    if kind in ("iv", "greek") and not option:
+        return NOT_OPTION
     return OTHER
 
 
@@ -133,6 +144,8 @@ def nothing_words(why: Collection[str]) -> str:
     """Why a list gives no alert at all, from why each of its rows was left."""
     if why and set(why) == {NO_OI}:
         return NO_CONTRACTS
+    if why and set(why) == {NOT_OPTION}:
+        return NO_OPTIONS
     return ONLY_INDICES if why and set(why) == {INDEX} else NOTHING
 
 
@@ -154,6 +167,7 @@ def left_out_words(
         (LEFT_OUT_FIXED, sum(route)),
         (LEFT_OUT_INDEX, sum(1 for each in why if each == INDEX)),
         (LEFT_OUT_NO_OI, sum(1 for each in why if each == NO_OI)),
+        (LEFT_OUT_NOT_OPTION, sum(1 for each in why if each == NOT_OPTION)),
         (LEFT_OUT_EVENING, sum(1 for each in why if each == EVENING)),
         (LEFT_OUT_OTHER, len(route) - sum(route) + sum(1 for each in why if each == OTHER)),
     )

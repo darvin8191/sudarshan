@@ -471,6 +471,9 @@ export function AlertFormSheet({
           onPick={pickKind}
           error={errorOf('kind')}
           oneRow
+          // Price is where a form opens; once another kind is picked, its own fields take the room
+          // of why the others are off (four reasons on an index, half a small screen).
+          picked={form.kind !== 'price'}
         />
 
         {form.kind === 'price' && (

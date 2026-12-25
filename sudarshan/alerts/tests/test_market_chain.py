@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from sudarshan.alerts.market import chain, sessions, spec, strikes, words
+from sudarshan.alerts.market import chain, sessions, spec, strikes
 from sudarshan.alerts.market.book import Book
 from sudarshan.alerts.market.chain import Reading, Seen
 from sudarshan.alerts.market.clock import Feed, Market, Pause

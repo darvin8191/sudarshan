@@ -119,6 +119,7 @@ def test_a_populated_file_forced_back_to_version_0_migrates_without_loss(path, s
 EVERY = [number for number, _ in migrations.STEPS]
 NEXT = migrations.LATEST + 1
 
+
 def _step2(conn):
     added = migrations.add_column(conn, "alert", "colour", "TEXT NOT NULL DEFAULT ''")
     if added:  # backfill from the data: an alert that is stopped is grey

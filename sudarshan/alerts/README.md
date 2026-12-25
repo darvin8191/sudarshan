@@ -558,8 +558,8 @@ percent, or one of the four build-up states (the price against the previous clos
 interest's move); an option's IV against a level; an option's delta against a level, typed without
 its sign. Open interest change counts from the last figure this service saw near the close of the
 day before, else from the first figure of today, and every message says which, with its time. An
-IV alert needs `SUDARSHAN_FEED_IV_UNIT` (below). None of the three is judged at candle close, and
-IV and delta are not offered for a list alert.
+IV alert needs `SUDARSHAN_FEED_IV_UNIT` (below). None of the three is judged at candle close. Each can
+be set on a list too ("List alerts follow their list", below).
 A volume spike (`market/volume.py`, vectors in `tests/vectors/volume.json`) is judged on the
 feed's day volume on a stock or a contract, never an index, in one of two ways. The last 1, 5,
 15 or 30 minutes against the mean of the six windows before them: it needs seven windows of this
@@ -828,7 +828,7 @@ profit or loss, moved by what the price has done since the book was read (`books
 tests run the same cases through the page's code). What was booked on the row today is in it, as on
 the page. **On which value, of which time.** The last trade of the contract, at its own time, through the
 same gate as a price alert (a stock's closing auction price too); the row is that of the last read of
-the books that settled, which the card names: "Read at 10:42: long 65, a profit of ₹3,120.00 at
+the books that settled, which the alert's sheet names: "Read at 10:42: long 65, a profit of ₹3,120.00 at
 ₹98.40". A level already reached when the alert is set goes at the next trade; the form says so first.
 
 **When the books are read.** Through OpenAlgo's own API on 127.0.0.1, only while such an alert is
@@ -883,8 +883,8 @@ sentence of these alerts says "of the 21 strikes nearest the money". A strike wh
 open interest is left out on both sides, and the sentence then counts those that are in.
 
 **Of which time.** Once a second inside the index's session (09:15 to 15:30), all 42 figures as they
-stand that second; at candle close (the ratio only), the candle's last reading. The card says the last
-one: "Put-call ratio 1.12 at 10:42, strikes 25,500 to 26,500, expiry 29 Dec". No price is asked for
+stand that second; at candle close (the ratio only), the candle's last reading. The alert's sheet (tap its
+card) says the last one: "Put-call ratio 1.12 at 10:42, strikes 25,500 to 26,500, expiry 29 Dec". No price is asked for
 over REST, but for the feed's own snapshot of an option it followed already.
 
 **When it is told.**
@@ -897,7 +897,7 @@ over REST, but for the feed's own snapshot of an option it followed already.
 - *The money moves.* The window stays until the index is within three strikes of its outermost one (for
   NIFTY about 350 points from where it was placed), then it is placed again around the index. Figures of
   other strikes are another number, so nothing is ever told for the change itself: the next reading only
-  says where it stands, and max pain's 3 minutes start again. The card says from when the new strikes are
+  says where it stands, and max pain's 3 minutes start again. The sheet says from when the new strikes are
   followed. The same when a strike gets its first open interest.
 - *Expiry day:* the chain is that day's until 15:30, and the next trading day it is the next expiry's.
 - *A stretch it was not checked in* (the feed away, this service restarted, an option without a figure) of
@@ -938,7 +938,7 @@ later (`market/warmup.py`); at least 60, and every message says how many and fro
 
 **Of which time.** Every value India VIX sends between 09:15 and 15:30, at its own time, and its closing value
 after 15:30 as the day's last. The year stands for the whole day, so the level is a range of India VIX
-itself, and the card says it: "Rank 80 today: 18.42 or more · of its last 252 sessions (10.12 to 22.40)".
+itself, and the alert's sheet says it: "Rank 80 today: 18.42 or more · of its last 252 sessions (10.12 to 22.40)".
 
 **When it is told.** When it crosses the level. The day's first value is compared with yesterday's close, both
 against today's year, so an open past the level is told ("rank opened above 80") and a year that moved
@@ -1058,8 +1058,8 @@ channel: `group_add`, `group_edit`, `group_pause`, `group_resume`, `group_delete
 list; a ranked list is refused with "A ranked list changes with every read. Set the alert on a list
 or a built-in list instead."), the kind (`groups.KINDS`: a % move, a day high or low break, a VWAP
 cross, a volume spike, an open interest change or build-up, a break of the previous day's high or low
-or a crossing of its close; a price level is per symbol, and an indicator, IV or delta is set on one
-symbol), the usual condition fields, a name and the delivery. It reads the list first,
+or a crossing of its close, and an option's IV or delta against a level, one for all the list's options; a
+price level is per symbol, and the other kinds are set on one symbol), the usual condition fields, a name and the delivery. It reads the list first,
 claims the keys at the feed, then writes the group and its members in one transaction that checks
 both limits, so two groups made at once cannot both take the last room. It answers both numbers
 either way: "This alert needs 24 instruments and 24 alerts. In use now: 150 of 200 instruments and
@@ -1077,7 +1077,11 @@ changed group cards and `removed_groups`.
 A row the kind has no figure for is left out before the limits are looked at, so it takes no room of
 one that can be followed, and the card counts it with its reason: "Indices have no traded volume and
 are left out: 2." (volume, VWAP), "Only futures and options have open interest; the other rows are left
-out: 10.". A list that gives no alert at all is refused in the same words. The previous day's high or
+out: 10.", "Only options have IV and delta; the other rows are left out: 12.". A list that gives no alert at
+all is refused in the same words. An IV alert on a list is refused until `SUDARSHAN_FEED_IV_UNIT` is set, as
+one on a single option is. What each option is judged on, when, and what its card says while it is not are
+those of a single option's alert (above): the list's ATM and strike rows, which change contract during
+the day, are left out for these kinds too. The previous day's high or
 low and the day's volume read each symbol's history once in the morning, one call a second, so on a
 list of 180 they are ready within about 3 minutes of 09:05 (6 for both).
 
