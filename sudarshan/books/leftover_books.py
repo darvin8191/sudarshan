@@ -434,7 +434,7 @@ def _gtt_legs(auth: str, books: Books, order_ids: list[str]) -> set[str]:
     tokens = {_token(row) for row in books.rows.values()}
     named: set[str] = set()
     try:
-        for gtt in _gtt_rows(auth):
+        for gtt in gtt_rows(auth):
             rules = gtt.get("rules")
             if not isinstance(rules, list):
                 raise Unreadable("a GTT")
@@ -452,8 +452,9 @@ def _gtt_legs(auth: str, books: Books, order_ids: list[str]) -> set[str]:
 _FIRED = frozenset({"TRIGGERED", "OPEN", "COMPLETED"})
 
 
-def _gtt_rows(auth: str) -> list[dict]:
-    """Upstox's GTT book as it sends it (the app's own reader keeps only what can still fire)."""
+def gtt_rows(auth: str, limit: float = READ_LIMIT_S) -> list[dict]:
+    """Upstox's GTT book as it sends it (the app's own reader keeps only what can still fire), cut
+    off after ``limit`` seconds."""
     from broker.upstox.api import gtt_api
     from broker.upstox.api.rate_limiter import apply_rate_limit
     from utils.httpx_client import get_httpx_client
@@ -461,7 +462,7 @@ def _gtt_rows(auth: str) -> list[dict]:
     try:
         apply_rate_limit(gtt_api._RATE_LIMIT_CATEGORY)
         answer = get_httpx_client().get(
-            gtt_api._GTT_BASE, headers=gtt_api._headers(auth), timeout=READ_LIMIT_S
+            gtt_api._GTT_BASE, headers=gtt_api._headers(auth), timeout=limit
         )
         body = answer.json()
     except Exception as exc:

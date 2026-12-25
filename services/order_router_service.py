@@ -7,6 +7,7 @@ from database.action_center_db import create_pending_order
 from database.auth_db import get_order_mode, verify_api_key
 from database.order_mode import OrderMode
 from extensions import emit_from_any_thread
+from sudarshan.books import expected_mode, kept  # SUDARSHAN D22
 from utils.logging import get_logger
 
 # Initialize logger
@@ -77,6 +78,10 @@ def hold_for_approval(
     if mode is OrderMode.AUTO:
         return None
     if mode is OrderMode.SEMI_AUTO:
+        # SUDARSHAN D22: one the app decided in the other mode is refused, not kept waiting in it.
+        switched = expected_mode.refused_now()
+        if switched:
+            return switched
         logger.debug(f"{api_type} routed to the Action Center (semi_auto mode)")
         return queue_order(api_key, order_data, api_type)
     if mode is None:
@@ -155,6 +160,7 @@ def queue_order(
         order_data_clean = order_data.copy()
         if "apikey" in order_data_clean:
             del order_data_clean["apikey"]
+        order_data_clean = kept.noted(order_data_clean)  # SUDARSHAN D22: the app's orders only
 
         # Create pending order
         pending_order_id = create_pending_order(user_id, api_type, order_data_clean)

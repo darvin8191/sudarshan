@@ -1,0 +1,13 @@
+{
+ "about": "Whether an answer says the order waits for approval in the Action Center and nothing was sent. Read by sudarshan/books/tests/test_books_approved_close.py (surface_exits.queued) and frontend/src/sudarshan/books/waits.test.tsx (waitsForApproval).",
+ "cases": [
+  {"name": "an order kept for approval", "answer": {"status": "success", "message": "Order queued for approval in Action Center", "mode": "semi_auto", "pending_order_id": 7}, "waits": true},
+  {"name": "several closes kept for approval", "answer": {"status": "success", "mode": "semi_auto", "results": [{"symbol": "NIFTY29DEC2625900CE", "status": "waiting"}, {"symbol": "NIFTY29DEC2625900PE", "status": "waiting"}]}, "waits": true},
+  {"name": "an order sent in Live", "answer": {"status": "success", "orderid": "261227000001"}, "waits": false},
+  {"name": "an order sent in the sandbox", "answer": {"status": "success", "mode": "analyze", "orderid": "261227000001"}, "waits": false},
+  {"name": "the mode is Semi-Auto and an order went all the same", "answer": {"status": "success", "mode": "semi_auto", "orderid": "261227000001"}, "waits": false},
+  {"name": "one part of a split went, the rest waits", "answer": {"status": "success", "mode": "semi_auto", "results": [{"status": "success", "orderid": "261227000001"}, {"status": "waiting"}]}, "waits": false},
+  {"name": "refused, whatever the mode it names", "answer": {"status": "error", "mode": "semi_auto", "message": "Failed to queue order"}, "waits": false},
+  {"name": "a success that names no order and no mode", "answer": {"status": "success", "message": "All Open Positions Squared Off"}, "waits": false}
+ ]
+}

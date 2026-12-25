@@ -8,6 +8,7 @@ import { ActionWords, Confirm, Money, OUTLINED, price } from '@/sudarshan/books/
 import { rowCovered } from '@/sudarshan/books/coverBooks'
 import type { Position } from '@/types/trading'
 import { removeWatch, type WatchProblem } from './api'
+import { gttName, useClosingGtts } from './gtts'
 import { resultAt } from './levels'
 import { covers, useWatchStage } from './stage'
 import type { Watch, WatchStatus } from './types'
@@ -128,21 +129,45 @@ function Levels({ watch }: { watch: Watch }) {
   )
 }
 
-/** The owner's own orders that rest beside it: both can close the position. */
-function Beside({ position, sandbox, cover }: Pick<Props, 'position' | 'sandbox' | 'cover'>) {
+type Beside = Pick<Props, 'position' | 'sandbox' | 'cover' | 'apiKey'>
+
+/** The owner's own orders and GTTs that rest beside it: each can close the position too. */
+function Beside({ position, sandbox, cover, apiKey }: Beside) {
+  const { gtts, failed } = useClosingGtts(position, apiKey, sandbox)
   const entry = coverFor(cover, position)
-  if (!entry?.answer.checked) return null
   const resting =
-    rowCovered(entry, position.product, 'stop') + rowCovered(entry, position.product, 'target')
-  if (resting === 0) return null
+    entry?.answer.checked === true &&
+    rowCovered(entry, position.product, 'stop') + rowCovered(entry, position.product, 'target') > 0
+  const held = Math.abs(Number(position.quantity))
+  const his = gtts.filter((gtt) => gtt.quantity <= held)
+  const larger = gtts.filter((gtt) => gtt.quantity > held)
+  const where = sandbox ? 'in the sandbox' : 'at Upstox'
+  const one = resting ? 'your order' : 'your GTT'
   return (
-    <p className={NOTE}>
-      Your own closing order also rests {sandbox ? 'in the sandbox' : 'at Upstox'}. If it is reached
-      first it closes the position and the server sends nothing. If the server's level is reached
-      first, the server cancels your order and then closes the position, and Telegram says so. If
-      your order cannot be cancelled, the server sends nothing beside it and tells you to cancel it
-      in Orders.
-    </p>
+    <>
+      {(resting || his.length > 0) && (
+        <p className={NOTE}>
+          {resting && `Your own closing order also rests ${where}. `}
+          {his.map((gtt) => `${gttName(gtt, position.exchange)} also waits ${where}. `)}
+          If it is reached first it closes the position and the server sends nothing. If the
+          server's level is reached first, the server cancels {one} and then closes the position,
+          and Telegram says so. If {one} cannot be cancelled, the server sends nothing beside it and
+          tells you to cancel it in Orders.
+        </p>
+      )}
+      {larger.map((gtt) => (
+        <p key={gtt.id} className={NOTE}>
+          {gttName(gtt, position.exchange)} is for more than you hold, so the server does not cancel
+          it. Cancel or change it in Orders: left there it can open a new position.
+        </p>
+      ))}
+      {failed && (
+        <p className={NOTE}>
+          Your GTTs could not be read just now. If you have one on this contract, look at it in
+          Orders.
+        </p>
+      )}
+    </>
   )
 }
 
@@ -160,7 +185,7 @@ function Open({
   problem: string | null
   old: boolean
   onChange: () => void
-} & Pick<Props, 'position' | 'sandbox' | 'cover'>) {
+} & Beside) {
   const client = useQueryClient()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -268,6 +293,7 @@ function Panel({ position, ltp, apiKey, sandbox, cover }: Props) {
           position={position}
           sandbox={sandbox}
           cover={cover}
+          apiKey={apiKey}
         />
       ) : (
         <>
@@ -289,7 +315,7 @@ function Panel({ position, ltp, apiKey, sandbox, cover }: Props) {
             <Eye aria-hidden="true" className="size-5" />
             <ActionWords sandbox={sandbox}>Set stop, target or trail</ActionWords>
           </button>
-          <Beside position={position} sandbox={sandbox} cover={cover} />
+          <Beside position={position} sandbox={sandbox} cover={cover} apiKey={apiKey} />
           <p className={NOTE}>{sandbox ? SAFER_IN_SANDBOX : SAFER}</p>
         </>
       )}

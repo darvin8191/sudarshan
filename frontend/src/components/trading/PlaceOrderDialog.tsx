@@ -27,12 +27,15 @@ import { useLiveQuote } from '@/hooks/useLiveQuote'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
+// SUDARSHAN v0.28.0: an order kept for approval (Semi-Auto) is said as waiting, never as failed.
+import { OrderWaits, sayWaits } from '@/sudarshan/books/approvalWords'
 // SUDARSHAN M5.20 (N9): what a ticket opened from a position is told; it changes nothing sent.
+import { modeChanged } from '@/sudarshan/books/namedMode'
 import { type PositionTicket, stopLimitFor } from '@/sudarshan/books/positionOrders'
 // SUDARSHAN: where the quote stands (Real-time, Reconnecting, Updated, Market closed).
 import { QuoteStatus } from '@/sudarshan/books/QuoteStatus'
 // SUDARSHAN (v0.23.0 review H1): how an answer short of success stands; it changes nothing sent.
-import { answeredHeld, type HeldOutcome } from '@/sudarshan/books/sendOutcome'
+import { answeredHeld, type HeldOutcome, waitsForApproval } from '@/sudarshan/books/sendOutcome'
 // M20.3 (v0.16.0 phone review L3): quantities grouped the way Display settings ask.
 import { groupedNumber } from '@/sudarshan/dashboard/format'
 // SUDARSHAN M20.7: the kill switch's line on the ticket.
@@ -496,6 +499,10 @@ export function PlaceOrderDialog({
       ...(needsPrice && { price: roundToTick(formPrice, tickSize) }),
       ...(needsTrigger && { trigger_price: roundToTick(formTriggerPrice, tickSize) }),
     }
+    const waiting = () => {
+      onError?.(sayWaits('order'), 'refused')
+      onOpenChange(false)
+    }
     try {
       // A caller's own route (the chart's trade feed, which checks the mode
       // before it posts) takes the order whole and reports by throwing.
@@ -516,6 +523,10 @@ export function PlaceOrderDialog({
         // Toast is shown by useSocket when WebSocket receives order update
         onSuccess?.(orderid, order)
         onOpenChange(false)
+      } else if (waitsForApproval(response)) {
+        // SUDARSHAN v0.28.0: it waits in the Action Center. Nothing is at the broker, so a caller's
+        // hold lets go; and the ticket closes, or a second press would leave a second order there.
+        waiting()
       } else {
         // SUDARSHAN (v0.23.0 review H1): a 2xx that is not the app's own answer, or one it marks
         // not confirmed, may have reached the broker: said so, never as a failure.
@@ -525,6 +536,7 @@ export function PlaceOrderDialog({
         onError?.(errorMsg, held ?? 'refused')
       }
     } catch (err: unknown) {
+      if (err instanceof OrderWaits) return waiting() // SUDARSHAN v0.28.0: the chart's own feed
       // SUDARSHAN (v0.23.0 review H1, L8): no answer, or an answer the app could not confirm, is
       // said as "not confirmed" in a sentence, never in the failure's own words ("timeout exceeded").
       // v0.25.0: a refusal's reason without an error code, and said once in Analyze mode, where
@@ -532,6 +544,9 @@ export function PlaceOrderDialog({
       const failure = ticketFailure(err)
       const errorMsg = sayTicketFailure(order, failure, ticketRefusalReason(err), sandbox)
       onError?.(errorMsg, failure)
+      // SUDARSHAN D22 (v0.28.0): the screen is in the other mode now, and this ticket was filled in
+      // for the one before: it closes, so a second tap on Place is not a real order.
+      if (modeChanged(err)) onOpenChange(false)
     } finally {
       sending.current = false
       setIsSubmitting(false)

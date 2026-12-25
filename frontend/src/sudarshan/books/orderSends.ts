@@ -20,6 +20,7 @@
 import { tradingApi } from '@/api/trading'
 import type { Order, Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
+import { sayWaits } from './approvalWords'
 import { exitSentWords, orderToastId, REFUSED_READ_MS, refusedToast } from './liveToast'
 import {
   APP_EXIT_STRATEGY,
@@ -33,6 +34,7 @@ import {
 import {
   answerBody,
   answeredHeld,
+  fromSandbox,
   type HeldOutcome,
   heldText,
   refusalReason,
@@ -40,19 +42,13 @@ import {
   sentOrderIds,
   stillPlacing,
   thrownOutcome,
+  waitsForApproval,
   withoutCode,
 } from './sendOutcome'
 import type { SendOutcome, SentAnswer } from './sent'
 
 type Category = 'orders' | 'positions'
 type Style = 'success' | 'info' | 'warning' | 'error'
-
-/** Whether an answer is the sandbox's own (Analyze mode), which its event says too. */
-function fromSandbox(body: unknown): boolean {
-  return (
-    typeof body === 'object' && body !== null && (body as { mode?: unknown }).mode === 'analyze'
-  )
-}
 
 /** One toast, with the id another sender of the same result shares and a line under it. */
 function say(
@@ -143,6 +139,11 @@ export async function closePositionSend(
       ? tradingApi.closePosition(position.symbol, position.exchange, position.product, expectedMode)
       : tradingApi.closePosition(position.symbol, position.exchange, position.product))
     const request = exitRequest(position)
+    // v0.28.0: kept for approval (a server from before it went at once): not sent, nothing held.
+    if (waitsForApproval(response)) {
+      sayWaits('exit')
+      return 'refused'
+    }
     if (response.status === 'success') {
       // SUDARSHAN: says what was sent, from the position, in the confirmation's words; the
       // server's sentence read "BUY Order Placed ... Qty: 0" for a long being sold.

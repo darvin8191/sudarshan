@@ -1,6 +1,8 @@
 import { apiClient } from '@/api/client'
 import { SEND_TIMEOUT_MS, tradingApi } from '@/api/trading'
 import { useAuthStore } from '@/stores/authStore'
+import { sayWaits } from '@/sudarshan/books/approvalWords'
+import { inThisMode, named } from '@/sudarshan/books/namedMode'
 import {
   answerBody,
   answeredHeld,
@@ -8,6 +10,7 @@ import {
   notConfirmed,
   refusalReason,
   thrownOutcome,
+  waitsForApproval,
   withoutCode,
 } from '@/sudarshan/books/sendOutcome'
 import type { SendOutcome } from '@/sudarshan/books/sent'
@@ -78,6 +81,11 @@ async function run(
 ): Promise<SendOutcome> {
   try {
     const body = await call()
+    // v0.28.0: kept for approval (Semi-Auto): not set, and nothing at Upstox to hold for.
+    if (waitsForApproval(body)) {
+      sayWaits('protect')
+      return 'refused'
+    }
     if (body.status === 'success') {
       showToast.success(done, 'orders', id ? { id } : undefined)
       return 'sent'
@@ -139,10 +147,9 @@ export async function placeProtect(
     'set',
     done,
     async () => {
-      const response = await apiClient.post(
-        '/placegttorder',
-        protectRequest(apiKey, holding, quantity, trigger, side),
-        { timeout: SEND_TIMEOUT_MS }
+      const body = protectRequest(apiKey, holding, quantity, trigger, side)
+      const response = await inThisMode(() =>
+        apiClient.post('/placegttorder', named(body), { timeout: SEND_TIMEOUT_MS })
       )
       return response.data
     },

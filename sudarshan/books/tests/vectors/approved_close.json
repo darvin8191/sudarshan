@@ -1,0 +1,129 @@
+[
+ {
+  "what": "all of it is still held",
+  "side": "SELL",
+  "asked": 130,
+  "held": 130,
+  "sends": [
+   130
+  ]
+ },
+ {
+  "what": "less is held: only that goes",
+  "side": "SELL",
+  "asked": 130,
+  "held": 65,
+  "sends": [
+   65
+  ],
+  "says": "Approved. Only 65 of the 130 was still held, so 65 went out."
+ },
+ {
+  "what": "more is held: never more than was asked",
+  "side": "SELL",
+  "asked": 65,
+  "held": 195,
+  "sends": [
+   65
+  ]
+ },
+ {
+  "what": "nothing is held any more",
+  "side": "SELL",
+  "asked": 65,
+  "held": 0,
+  "sends": [],
+  "says": "Approved, but nothing was sent. NIFTY 25900 CE is no longer held as MIS."
+ },
+ {
+  "what": "it is held the other way now",
+  "side": "SELL",
+  "asked": 65,
+  "held": -65,
+  "sends": [],
+  "says": "Approved, but nothing was sent. NIFTY 25900 CE is held the other way as MIS now, so this close would add to it. Check Positions."
+ },
+ {
+  "what": "a short position: all of it is still held",
+  "side": "BUY",
+  "asked": 65,
+  "held": -65,
+  "sends": [
+   65
+  ]
+ },
+ {
+  "what": "a short position: less is held",
+  "side": "BUY",
+  "asked": 195,
+  "held": -65,
+  "sends": [
+   65
+  ],
+  "says": "Approved. Only 65 of the 195 was still held, so 65 went out."
+ },
+ {
+  "what": "a short position that was bought back",
+  "side": "BUY",
+  "asked": 65,
+  "held": 0,
+  "sends": [],
+  "says": "Approved, but nothing was sent. NIFTY 25900 CE is no longer held as MIS."
+ },
+ {
+  "what": "a short position that is long now",
+  "side": "BUY",
+  "asked": 65,
+  "held": 65,
+  "sends": [],
+  "says": "Approved, but nothing was sent. NIFTY 25900 CE is held the other way as MIS now, so this close would add to it. Check Positions."
+ },
+ {
+  "what": "what is held cannot be read",
+  "side": "SELL",
+  "asked": 65,
+  "held": null,
+  "sends": [],
+  "says": "Approved, but nothing was sent. How much you hold in NIFTY 25900 CE could not be read just now. Use Exit in Positions if it is still open."
+ },
+ {
+  "what": "a market exit of it is still working",
+  "side": "SELL",
+  "asked": 65,
+  "held": 65,
+  "working": 65,
+  "sends": [],
+  "says": {
+   "live": "Approved, but nothing was sent. NIFTY 25900 CE has a SELL 65 MARKET order still working at Upstox, so no exit was sent. Wait for it in Orders, or cancel it there, then exit.",
+   "analyze": "Approved, but nothing was sent. An exit for NIFTY 25900 CE is already on its way. Check Orders."
+  }
+ },
+ {
+  "what": "larger than one order may be, all held: in parts",
+  "side": "SELL",
+  "asked": 1820,
+  "held": 1820,
+  "sends": [
+   1755,
+   65
+  ]
+ },
+ {
+  "what": "larger than one order may be, a little held: one order",
+  "side": "SELL",
+  "asked": 1820,
+  "held": 65,
+  "sends": [
+   65
+  ],
+  "says": "Approved. Only 65 of the 1820 was still held, so 65 went out."
+ },
+ {
+  "what": "larger than one order may be, nothing held",
+  "side": "SELL",
+  "asked": 1820,
+  "held": 0,
+  "sends": [],
+  "says": "Approved, but nothing was sent. NIFTY 25900 CE is no longer held as MIS."
+ }
+]

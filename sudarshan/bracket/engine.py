@@ -430,7 +430,8 @@ class Engine:
                              f"{words.rupees(claim.price)}: exit sent.")  # fmt: skip
                 if self._once(w, "sent", SENT_AGAIN_S):
                     self.tell(told.exit_sent(claim, gapped=self._gapped(w, claim),
-                                             resting=str(answer.get("resting") or "")))  # fmt: skip
+                                             resting=str(answer.get("resting") or ""),
+                                             gtts_unread=answer.get("gtts_unread") is True))  # fmt: skip
             else:
                 self._say(w, "The exit is not confirmed. Check Orders.")
                 self.tell(told.unconfirmed(claim.leg, claim.level, claim.price))

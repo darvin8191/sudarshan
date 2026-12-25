@@ -83,6 +83,115 @@ with fills and no row, of a contract the positions list in another product, may 
 and is named, never sent. The leftover cancel (`leftover_rule.judge`, the legs lane) answers
 unchecked unless the positions list the contract in the closing order's product.
 
+## At once, or after an approval (v0.28.0)
+
+In Semi-Auto OpenAlgo keeps an order for the owner's approval in the Action Center. The door is one
+question (`services/order_router_service.py`): did the request come with an API key alone? An
+alert, a script and the app's own order ticket do; the owner's own Exit, Cancel and Modify come with
+his login. What each route does, read from the code and run
+(`tests/route_world.py`, `test_books_route_matrix.py`; "waits" is kept in the Action Center and sends
+nothing, "refused" is 403 in words):
+
+| Pressed or sent | Route | Live: Auto, Semi-Auto | Analyze: Auto, Semi-Auto |
+|---|---|---|---|
+| Exit (Positions, dashboard, watchlist, charts, Quick order, payoff) | `/close_position` | at once, at once | at once, at once (**waited** until v0.28.0, and the phone said "Exit sent") |
+| Exit all | `/close_all_positions` | at once, at once | at once, at once |
+| Cancel, Cancel all, Modify, a GTT's cancel and change | `/cancel_order`, `/cancel_all_orders`, `/modify_order`, `/cancel_gtt_order`, `/modify_gtt_order` | at once, at once | at once, at once |
+| The scalping terminal's Cancel all | `/scalping/api/cancel_all` | at once, at once (**refused** until v0.28.0; still so for a request that names no mode) | at once, at once |
+| The `/trading` chart's line: x and drag of an order, x of the position | the three routes above (an API key's until v0.28.0: **refused**, **refused**, **waited**) | at once, at once | at once, at once |
+| The order ticket, a basket, a new Protect, the terminal's Buy | `/api/v1/placeorder`, `basketorder`, `placegttorder`, `/scalping/api/order` | at once, waits | at once, waits |
+| The terminal's Close, Close all and its stop | `/scalping/api/close_leg`, `close_all` | at once, waits, and goes at what is held when it is approved | the same |
+| Quick order's Exit half | `/scalping/api/close_leg` | at once, refused | at once, waits |
+| An alert or a script: an order, a smart order, a basket, a split, options | `/api/v1/...` | at once, waits | at once, waits |
+| An alert or a script: a cancel, a change, a close | `/api/v1/...` | at once, refused | at once, at once |
+
+An order that waits answers "success" and names no order. Every screen that sends one reads that
+(`approval.waits`, `waitsForApproval` on the phone, one file of cases) and says it waits: never sent,
+placed or set, no hold kept for it, no stop set for a position that is not there, and the ticket
+closes so a second press leaves no second order. The `/trading` chart's x on a position was a
+plain market order of the size drawn there, outside the claim below; it is the app's Exit now.
+
+## The mode an order was decided in (D22, v0.28.0)
+
+Live and Analyze can be switched on another phone while a screen still shows the old one. An exit
+then went to the sandbox and read as sent, or a practice order went to Upstox. So every order, cancel
+and change of the app's own pages carries `expected_mode`, the mode on the screen that sent it, and
+the server refuses it in words (412, "The app was switched to Live meanwhile. Nothing was sent.") when
+the pipe it is about to take is the other one. The screen says the sentence, lets its "sent" mark go
+as for any refusal, and shows the server's mode from then on.
+
+- **Where it is asked** (`expected_mode.py`): in each service, on the read that picks the sandbox or
+  the broker, never on a read of its own. An order in several parts is asked again for each: a switch
+  in the middle refuses the rest, each part in words.
+- **Who names it**: the phone, in the one place each request is built (`books/namedMode.ts`). The
+  routes: the ten of the app's own pages, and `/api/v1/` placeorder, placesmartorder, basketorder,
+  splitorder, optionsorder, optionsmultiorder and placegttorder. A cancel, a change and a close by API
+  key are not among them: no page of the app uses them, and they answer 400 to a field they do not know.
+- **After such a refusal nothing goes for 1.5 seconds** (`turnScreen` in `namedMode.ts`, one clock
+  that every order button's request asks). The screen has just turned to the other mode, and the
+  second tap of the same finger sent the practice order it had refused to Upstox. A press in that
+  time answers with the same sentence, and the order ticket, the basket and the spread form close.
+  Quick order's own look at the mode starts the same clock. A question he has to answer again is
+  left as it is, and the kill switch never asks the clock.
+- **The `/trading` chart takes the server's word** (`chartFetch.ts`, `chartOrders`): every order, cancel
+  and change of its feed goes through that module and names its mode, so the feed's own look is off
+  (`verifyMode`). It answered first, in a program's words, and the chart stayed in the old mode.
+- **In Analyze a refusal of the app's own is said** (`saidBySandbox`): only what the sandbox itself
+  answered is left to its event. An exit already on its way, or a login that has ended, was said by
+  nobody in the dock and on the chart's x.
+- **Nobody else is touched.** A request without the field does, byte for byte, what v0.27.0 did on
+  every route in every state (`test_books_route_matrix.py`; recorded on v0.27.0 in
+  `vectors/unnamed_requests.json`).
+- **An order that waits keeps it** (`kept.py`). One decided in the other mode is refused at the door,
+  not kept. Approved after a switch, it sends nothing and waits on ("This order was placed in Analyze
+  mode, and the app is in Live now ..."); the Action Center names the mode beside it. An approval
+  pressed on a page that shows the other mode approves nothing. An alert's order has no such note
+  and goes, as always, in the mode of the moment it is approved.
+- **What an approval did is said** (`approved.py`), to the app's own page: why nothing was placed, or
+  that it is not confirmed, or that only two of a basket's three went, where OpenAlgo says "execution
+  failed" or "executed successfully". In the Approved list such an order says "Nothing sent" or "Not
+  confirmed". With no answer at all the page says that the order may have gone, and to look at Orders
+  first; it read "Failed to approve order". A second phone that approves the same order is told that
+  it was approved already (409), under every worker.
+
+## A close that is approved later (M6.9, v0.28.0)
+
+The scalping terminal's Close, Close all and stop still wait in Semi-Auto, as a plain order for what
+was held as they were pressed. Approved after an Exit, a second Close or a stop had already closed the
+position, that order opened one the other way round, outside the claim every exit takes (run on
+v0.27.0: 130 asked, nothing held, SELL 130 sent). Such an order is now kept as a close
+(`kept.a_close`), and its approval goes through that claim and reads what is held under it
+(`approved.close`; `tests/vectors/approved_close.json`, the same cases in Live and in Analyze):
+
+| Held when it is approved | What goes | What the page says |
+|---|---|---|
+| as much as was asked, or more | what was asked, never more | OpenAlgo's own words |
+| less | only that | "Approved. Only 65 of the 130 was still held, so 65 went out." |
+| nothing, or the other side | nothing | "Approved, but nothing was sent. NIFTY 25900 CE is no longer held as MIS." |
+| it cannot be read | nothing | "... could not be read just now. Use Exit in Positions if it is still open." |
+| Upstox's positions do not list it, though it was traded today | nothing | "... do not list NIFTY 25900 CE just now ... Look in the Upstox app, and close it there with a market order if it is still open." |
+| another exit is being placed, is not seen ended, or a market order works | nothing | that sentence |
+
+- **In Live** it is `surface_exits.exit_once`, with the terminal's own reader: the claim, the hold of
+  an earlier exit, Upstox's positions corrected by the order book's fills, the hold noted after. In
+  the sandbox, which `exit_once` leaves alone, it is the claim the app's Exit takes there and the
+  sandbox's own positions, with a market order still open counted as an exit on its way.
+- **An approval is one attempt.** Whatever came of it, the row in the Action Center ends (`left`):
+  "Nothing sent" in the Approved list, never waiting again. The claim is let go with it. So each
+  approval reads the books for itself (`exit_once(fresh=True)`): what a close before it was refused
+  for, up to 2 s ago, is never its answer, and its own refusal is nobody else's.
+- **Approve all sends the closes first** (`kept.closes_first`), the rest newest first as before,
+  whoever asks: an old Close whose position was exited by hand since found a newer buy of the
+  contract held, and sold it. With no close waiting its order is v0.27.0's.
+- **Open:** a close larger than one order may be, every part of it refused by Upstox, reads "not
+  confirmed", and Exit is then refused for up to 150 seconds though nothing went. Not new.
+- **Approved in the other mode it waits on**, whoever asked: the stop's close, which comes with no
+  request, is kept with its mode too.
+- **The stop is left as it was**: the server's watch of a scalping stop counts a close that waits as
+  done and drops the stop (upstream's, `scalping_risk_monitor_service._exit_worker`). In Semi-Auto the
+  position is then watched by nobody until the close is approved. Not changed here: kept, the stop
+  would leave another close waiting on every tick.
+
 ## One exit at a time: what the review of v0.27.0 changed
 
 - **An order that waits for approval is not an exit.** In Semi-Auto an order that comes by API
@@ -90,14 +199,16 @@ unchecked unless the positions list the contract in the closing order's product.
   notes no hold for such an answer (`queued`), whatever surface sent it: nothing reached Upstox,
   and a hold for it refused Exit, Exit all and the server watch's stop for 150 seconds and
   longer. Quick order's Exit half in Live is refused before that, in words ("Semi-Auto is on:
-  ...", `approval.exit_refusal`, asked in `blueprints/scalping.close_leg` only for a request that
-  names its mode, which only the app's own screens do). The scalping terminal's own closes are
-  upstream's: they are still queued, and one approved later goes at the size of the moment it was
-  pressed, outside the claim.
+  ...", `approval.exit_refusal`, asked in `blueprints/scalping.close_leg` for every request that
+  names its mode and does not say that it `may_wait`). The scalping terminal's own Close says so: it
+  is still queued, as upstream's, and sized when it is approved (above). A phone with v0.27.0's page
+  still open names its mode and nothing else, and is refused in those words as it was
+  (`tests/vectors/named_requests_v0270.json`, recorded on v0.27.0).
 - **A refusal is repeated only to a surface that reads the books the same way.** The 2 s memory
   (`surface_exits.REFUSALS`) is shared by the scalping terminal and the strategy module, which use
   one reader; the server watch's reader also judges the owner's own resting orders, so its
-  refusals are kept under its own name (`_refusal_key`) and nobody else is answered from them.
+  refusals are kept under its own name (`_refusal_key`) and nobody else is answered from them. An
+  approval in the Action Center is neither answered from it nor kept in it (above).
 - **A reader that is about to do something it cannot take back asks the hold first**
   (`Book.earlier`): the server watch, before it cancels the owner's own order
   (`sudarshan/bracket/README.md`, L21). `exit_once` answers with the reader's own verdict.

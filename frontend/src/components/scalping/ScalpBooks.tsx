@@ -19,6 +19,7 @@ import { priceDecimals } from '@/lib/scalpingPrice'
 import { cn } from '@/lib/utils'
 import { TickPrice } from '@/sudarshan/books/LiveFigures'
 import type { TickDirection } from '@/sudarshan/books/prices'
+import { NotRead } from '@/sudarshan/NotRead'
 import type { ScalpingPositionRow } from '@/types/scalping'
 import type { Order, Trade } from '@/types/trading'
 import { RULE } from './scalpLook'
@@ -42,6 +43,9 @@ interface ScalpBooksProps {
   onRisk: (row: ScalpingPositionRow) => void
   /** Closes a row (the Action column's Close). */
   onClose: (row: ScalpingPositionRow) => void
+  /** SUDARSHAN M1.11: the books that could not be read (books/bookUnread.ts), and reading them again. */
+  notRead: { positions: boolean; orders: boolean; trades: boolean }
+  onReadAgain: () => unknown
 }
 
 // Figures are mono 12 in the tables; the first column stays in view while the
@@ -470,6 +474,8 @@ export function ScalpBooks({
   totals,
   onRisk,
   onClose,
+  notRead,
+  onReadAgain,
 }: ScalpBooksProps) {
   return (
     <Tabs defaultValue="positions" className="gap-0 bg-surface">
@@ -495,17 +501,38 @@ export function ScalpBooks({
       </div>
 
       <TabsContent value="positions">
-        {phone ? (
+        {notRead.positions ? (
+          <NotRead onRetry={onReadAgain} className="py-10">
+            Your positions could not be read just now. Any you hold are still open: try again in a
+            moment.
+          </NotRead>
+        ) : phone ? (
           <PositionsList rows={positionRows} live={live} onRisk={onRisk} onClose={onClose} />
         ) : (
           <PositionsTable rows={positionRows} live={live} onRisk={onRisk} onClose={onClose} />
         )}
       </TabsContent>
       <TabsContent value="orders">
-        {phone ? <OrdersList orders={orders} /> : <OrdersTable orders={orders} />}
+        {notRead.orders ? (
+          <NotRead onRetry={onReadAgain} className="py-10">
+            Your orders could not be read just now. Try again in a moment.
+          </NotRead>
+        ) : phone ? (
+          <OrdersList orders={orders} />
+        ) : (
+          <OrdersTable orders={orders} />
+        )}
       </TabsContent>
       <TabsContent value="trades">
-        {phone ? <TradesList trades={trades} /> : <TradesTable trades={trades} />}
+        {notRead.trades ? (
+          <NotRead onRetry={onReadAgain} className="py-10">
+            Your trades could not be read just now. Try again in a moment.
+          </NotRead>
+        ) : phone ? (
+          <TradesList trades={trades} />
+        ) : (
+          <TradesTable trades={trades} />
+        )}
       </TabsContent>
     </Tabs>
   )

@@ -1,0 +1,2429 @@
+{
+ "/api/v1/basketorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"results\":[{\"batch_order\":true,\"exchange\":\"NFO\",\"is_last_order\":true,\"orderid\":\"261227000001\",\"product\":\"MIS\",\"status\":\"success\",\"symbol\":\"NIFTY29DEC2625900CE\"}],\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "basketorder",
+     {
+      "orders": [
+       {
+        "action": "BUY",
+        "disclosed_quantity": 0,
+        "exchange": "NFO",
+        "price": 0.0,
+        "pricetype": "MARKET",
+        "product": "MIS",
+        "quantity": 65,
+        "symbol": "NIFTY29DEC2625900CE",
+        "trigger_price": 0.0
+       }
+      ],
+      "strategy": "TradingView"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"results\":[{\"exchange\":\"NFO\",\"orderid\":\"261227000001\",\"product\":\"MIS\",\"status\":\"success\",\"symbol\":\"NIFTY29DEC2625900CE\"}],\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "basketorder",
+     {
+      "orders": [
+       {
+        "action": "BUY",
+        "disclosed_quantity": 0,
+        "exchange": "NFO",
+        "price": 0.0,
+        "pricetype": "MARKET",
+        "product": "MIS",
+        "quantity": 65,
+        "symbol": "NIFTY29DEC2625900CE",
+        "trigger_price": 0.0
+       }
+      ],
+      "strategy": "TradingView"
+     }
+    ]
+   ]
+  }
+ },
+ "/api/v1/cancelallorder": {
+  "analyze auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"mode\":\"analyze\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_all_orders",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"mode\":\"analyze\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_all_orders",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"message\":\"Canceled 1 orders. Failed to cancel 0 orders.\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_all_orders_api",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Cancel all orders operation is not allowed in Semi-Auto mode. Please switch to Auto mode to cancel orders.\",\"status\":\"error\"}",
+   "sent": [],
+   "status": 403,
+   "waiting": []
+  }
+ },
+ "/api/v1/cancelgttorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_gtt_order",
+     "GTT-1"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_gtt_order",
+     "GTT-1"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_gtt_order",
+     "GTT-1"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Cancel GTT order is not allowed in Semi-Auto mode. Switch to Auto mode.\",\"status\":\"error\"}",
+   "sent": [],
+   "status": 403,
+   "waiting": []
+  }
+ },
+ "/api/v1/cancelorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_order",
+     {
+      "orderid": "261227000009"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_order",
+     {
+      "orderid": "261227000009"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_order",
+     "261227000009"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Cancel order operation is not allowed in Semi-Auto mode. Please switch to Auto mode to cancel orders.\",\"status\":\"error\"}",
+   "sent": [],
+   "status": 403,
+   "waiting": []
+  }
+ },
+ "/api/v1/closeposition": {
+  "analyze auto": {
+   "answer": "{\"message\":\"Closed\",\"mode\":\"analyze\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_close_position",
+     {
+      "exchange": null,
+      "product": null,
+      "symbol": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Closed\",\"mode\":\"analyze\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_close_position",
+     {
+      "exchange": null,
+      "product": null,
+      "symbol": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"message\":\"All Open Positions Squared Off\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "close_all_positions",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Close position operation is not allowed in Semi-Auto mode. Please switch to Auto mode to close positions.\",\"status\":\"error\"}",
+   "sent": [],
+   "status": 403,
+   "waiting": []
+  }
+ },
+ "/api/v1/modifygttorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_modify_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_id": "GTT-1",
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_modify_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_id": "GTT-1",
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "upstox",
+     "modify_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_id": "GTT-1",
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Modify GTT order is not allowed in Semi-Auto mode. Switch to Auto mode.\",\"status\":\"error\"}",
+   "sent": [],
+   "status": 403,
+   "waiting": []
+  }
+ },
+ "/api/v1/modifyorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_modify_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "orderid": "261227000009",
+      "price": 101.0,
+      "pricetype": "LIMIT",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_modify_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "orderid": "261227000009",
+      "price": 101.0,
+      "pricetype": "LIMIT",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "modify_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "orderid": "261227000009",
+      "price": 101.0,
+      "pricetype": "LIMIT",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Modify order operation is not allowed in Semi-Auto mode. Please switch to Auto mode to modify orders.\",\"status\":\"error\"}",
+   "sent": [],
+   "status": 403,
+   "waiting": []
+  }
+ },
+ "/api/v1/optionsmultiorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"results\":[{\"action\":\"BUY\",\"exchange\":\"NFO\",\"leg\":1,\"mode\":\"analyze\",\"offset\":\"ATM\",\"option_type\":\"CE\",\"orderid\":\"261227000001\",\"product\":\"MIS\",\"status\":\"success\",\"strike\":null,\"symbol\":\"NIFTY29DEC2625900CE\"},{\"action\":\"SELL\",\"exchange\":\"NFO\",\"leg\":2,\"mode\":\"analyze\",\"offset\":\"ATM\",\"option_type\":\"CE\",\"orderid\":\"261227000002\",\"product\":\"MIS\",\"status\":\"success\",\"strike\":null,\"symbol\":\"NIFTY29DEC2625900CE\"}],\"status\":\"success\",\"underlying\":\"NIFTY\",\"underlying_ltp\":100.0}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ],
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "optionsmultiorder",
+     {
+      "exchange": "NSE_INDEX",
+      "expiry_date": "29DEC26",
+      "legs": [
+       {
+        "action": "BUY",
+        "disclosed_quantity": 0,
+        "offset": "ATM",
+        "option_type": "CE",
+        "price": 0.0,
+        "pricetype": "MARKET",
+        "product": "MIS",
+        "quantity": 65,
+        "splitsize": 0,
+        "trigger_price": 0.0
+       },
+       {
+        "action": "SELL",
+        "disclosed_quantity": 0,
+        "offset": "ATM",
+        "option_type": "CE",
+        "price": 0.0,
+        "pricetype": "MARKET",
+        "product": "MIS",
+        "quantity": 65,
+        "splitsize": 0,
+        "trigger_price": 0.0
+       }
+      ],
+      "strategy": "TradingView",
+      "underlying": "NIFTY"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"results\":[{\"action\":\"BUY\",\"exchange\":\"NFO\",\"leg\":1,\"mode\":\"live\",\"offset\":\"ATM\",\"option_type\":\"CE\",\"orderid\":\"261227000001\",\"product\":\"MIS\",\"status\":\"success\",\"strike\":null,\"symbol\":\"NIFTY29DEC2625900CE\"},{\"action\":\"SELL\",\"exchange\":\"NFO\",\"leg\":2,\"mode\":\"live\",\"offset\":\"ATM\",\"option_type\":\"CE\",\"orderid\":\"261227000002\",\"product\":\"MIS\",\"status\":\"success\",\"strike\":null,\"symbol\":\"NIFTY29DEC2625900CE\"}],\"status\":\"success\",\"underlying\":\"NIFTY\",\"underlying_ltp\":100.0}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ],
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "optionsmultiorder",
+     {
+      "exchange": "NSE_INDEX",
+      "expiry_date": "29DEC26",
+      "legs": [
+       {
+        "action": "BUY",
+        "disclosed_quantity": 0,
+        "offset": "ATM",
+        "option_type": "CE",
+        "price": 0.0,
+        "pricetype": "MARKET",
+        "product": "MIS",
+        "quantity": 65,
+        "splitsize": 0,
+        "trigger_price": 0.0
+       },
+       {
+        "action": "SELL",
+        "disclosed_quantity": 0,
+        "offset": "ATM",
+        "option_type": "CE",
+        "price": 0.0,
+        "pricetype": "MARKET",
+        "product": "MIS",
+        "quantity": 65,
+        "splitsize": 0,
+        "trigger_price": 0.0
+       }
+      ],
+      "strategy": "TradingView",
+      "underlying": "NIFTY"
+     }
+    ]
+   ]
+  }
+ },
+ "/api/v1/optionsorder": {
+  "analyze auto": {
+   "answer": "{\"exchange\":\"NFO\",\"mode\":\"analyze\",\"offset\":\"ATM\",\"option_type\":\"CE\",\"orderid\":\"261227000001\",\"status\":\"success\",\"symbol\":\"NIFTY29DEC2625900CE\",\"underlying\":\"NIFTY\",\"underlying_ltp\":25900.0}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "optionsorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NSE_INDEX",
+      "expiry_date": "29DEC26",
+      "offset": "ATM",
+      "option_type": "CE",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "splitsize": 0,
+      "strategy": "TradingView",
+      "trigger_price": 0.0,
+      "underlying": "NIFTY"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"exchange\":\"NFO\",\"offset\":\"ATM\",\"option_type\":\"CE\",\"orderid\":\"261227000001\",\"status\":\"success\",\"symbol\":\"NIFTY29DEC2625900CE\",\"underlying\":\"NIFTY\",\"underlying_ltp\":25900.0}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "optionsorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NSE_INDEX",
+      "expiry_date": "29DEC26",
+      "offset": "ATM",
+      "option_type": "CE",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "splitsize": 0,
+      "strategy": "TradingView",
+      "trigger_price": 0.0,
+      "underlying": "NIFTY"
+     }
+    ]
+   ]
+  }
+ },
+ "/api/v1/placegttorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "expires_at": null,
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placegttorder",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "expires_at": null,
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "expires_at": null,
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placegttorder",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "expires_at": null,
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ]
+  }
+ },
+ "/api/v1/placeorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ]
+  }
+ },
+ "/api/v1/placesmartorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_smart_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "position_size": 65.0,
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "smartorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "position_size": 65.0,
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_smartorder_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "position_size": 65.0,
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "smartorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "position_size": 65.0,
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ]
+  }
+ },
+ "/api/v1/splitorder": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"results\":[{\"order_num\":1,\"orderid\":\"261227000001\",\"quantity\":65,\"status\":\"success\"},{\"order_num\":2,\"orderid\":\"261227000002\",\"quantity\":65,\"status\":\"success\"}],\"split_size\":65,\"status\":\"success\",\"total_quantity\":130}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "65",
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ],
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "65",
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "splitorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 130,
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"results\":[{\"order_num\":1,\"orderid\":\"261227000001\",\"quantity\":65,\"status\":\"success\"},{\"order_num\":2,\"orderid\":\"261227000002\",\"quantity\":65,\"status\":\"success\"}],\"split_size\":65,\"status\":\"success\",\"total_quantity\":130}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "65",
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ],
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "65",
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "splitorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 130,
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ]
+  }
+ },
+ "/cancel_all_orders": {
+  "analyze auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"message\":\"Successfully canceled 1 orders\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_all_orders",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"message\":\"Successfully canceled 1 orders\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_all_orders",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"message\":\"Successfully canceled 1 orders\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_all_orders_api",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"message\":\"Successfully canceled 1 orders\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_all_orders_api",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "/cancel_gtt_order": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_gtt_order",
+     "GTT-1"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_gtt_order",
+     "GTT-1"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_gtt_order",
+     "GTT-1"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_gtt_order",
+     "GTT-1"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "/cancel_order": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_order",
+     {
+      "orderid": "261227000009"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_order",
+     {
+      "orderid": "261227000009"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_order",
+     "261227000009"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_order",
+     "261227000009"
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "/close_all_positions": {
+  "analyze auto": {
+   "answer": "{\"message\":\"Closed\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_close_position",
+     {
+      "exchange": null,
+      "product": null,
+      "symbol": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Closed\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_close_position",
+     {
+      "exchange": null,
+      "product": null,
+      "symbol": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"message\":\"All Open Positions Squared Off\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "close_all_positions",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"All Open Positions Squared Off\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "close_all_positions",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "/close_position": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_smart_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": "0",
+      "exchange": "NFO",
+      "position_size": "0",
+      "price": "0",
+      "pricetype": "MARKET",
+      "product_type": "MIS",
+      "quantity": "0",
+      "strategy": "UI Exit Position",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": "0"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "smartorder",
+     {
+      "action": "BUY",
+      "disclosed_quantity": "0",
+      "exchange": "NFO",
+      "position_size": "0",
+      "price": "0",
+      "pricetype": "MARKET",
+      "product_type": "MIS",
+      "quantity": "0",
+      "strategy": "UI Exit Position",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": "0"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"message\":\"Position close order placed successfully.\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_smartorder_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": "0",
+      "exchange": "NFO",
+      "position_size": "0",
+      "price": "0",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "0",
+      "strategy": "UI Exit Position",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": "0"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Position close order placed successfully.\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_smartorder_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": "0",
+      "exchange": "NFO",
+      "position_size": "0",
+      "price": "0",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "0",
+      "strategy": "UI Exit Position",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": "0"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "/modify_gtt_order": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_modify_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "price": 90,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_id": "GTT-1",
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91,
+      "triggerprice_tg": 0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"mode\":\"analyze\",\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_modify_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "price": 90,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_id": "GTT-1",
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91,
+      "triggerprice_tg": 0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "upstox",
+     "modify_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "price": 90,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_id": "GTT-1",
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91,
+      "triggerprice_tg": 0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"status\":\"success\",\"trigger_id\":\"GTT-1\"}",
+   "sent": [
+    [
+     "upstox",
+     "modify_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "price": 90,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_id": "GTT-1",
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91,
+      "triggerprice_tg": 0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "/modify_order": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_modify_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "orderid": "261227000009",
+      "price": 101,
+      "pricetype": "LIMIT",
+      "product": "MIS",
+      "quantity": 65,
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_modify_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "orderid": "261227000009",
+      "price": 101,
+      "pricetype": "LIMIT",
+      "product": "MIS",
+      "quantity": 65,
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "modify_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "orderid": "261227000009",
+      "price": 101,
+      "pricetype": "LIMIT",
+      "product": "MIS",
+      "quantity": 65,
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"orderid\":\"261227000009\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "modify_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "orderid": "261227000009",
+      "price": 101,
+      "pricetype": "LIMIT",
+      "product": "MIS",
+      "quantity": 65,
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "/scalping/api/cancel_all": {
+  "analyze auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"mode\":\"analyze\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_all_orders",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"mode\":\"analyze\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_cancel_all_orders",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live auto": {
+   "answer": "{\"canceled_orders\":[\"261227000009\"],\"failed_cancellations\":[],\"message\":\"Canceled 1 orders. Failed to cancel 0 orders.\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "cancel_all_orders_api",
+     null
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Cancel all orders operation is not allowed in Semi-Auto mode. Please switch to Auto mode to cancel orders.\",\"status\":\"error\"}",
+   "sent": [],
+   "status": 403,
+   "waiting": []
+  }
+ },
+ "/scalping/api/close_all": {
+  "analyze auto": {
+   "answer": "{\"message\":\"Closed 1 scalping position(s)\",\"results\":[{\"message\":null,\"status\":\"success\",\"symbol\":\"NIFTY29DEC2625900CE\"}],\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Closed 1 scalping position(s)\",\"results\":[{\"message\":\"Order queued for approval in Action Center\",\"status\":\"success\",\"symbol\":\"NIFTY29DEC2625900CE\"}],\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"message\":\"Closed 1 scalping position(s)\",\"results\":[{\"message\":null,\"status\":\"success\",\"symbol\":\"NIFTY29DEC2625900CE\"}],\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Closed 1 scalping position(s)\",\"results\":[{\"message\":\"Order queued for approval in Action Center\",\"status\":\"success\",\"symbol\":\"NIFTY29DEC2625900CE\"}],\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ]
+  }
+ },
+ "/scalping/api/close_leg": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ]
+  }
+ },
+ "/scalping/api/order": {
+  "analyze auto": {
+   "answer": "{\"mode\":\"analyze\",\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "analyze semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "BUY",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ]
+  },
+  "live auto": {
+   "answer": "{\"orderid\":\"261227000001\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"message\":\"Order queued for approval in Action Center\",\"mode\":\"semi_auto\",\"pending_order_id\":1,\"status\":\"success\"}",
+   "sent": [],
+   "status": 200,
+   "waiting": [
+    [
+     "placeorder",
+     {
+      "action": "BUY",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ]
+  }
+ },
+ "approve /api/v1/basketorder": {
+  "analyze semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "approve /api/v1/optionsmultiorder": {
+  "analyze semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001,261227000002\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ],
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001,261227000002\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ],
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "SELL",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "approve /api/v1/optionsorder": {
+  "analyze semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": 25900.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "approve /api/v1/placegttorder": {
+  "analyze semi_auto": {
+   "answer": "{\"broker_order_id\":\"GTT-1\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "expires_at": null,
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"broker_order_id\":\"GTT-1\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_gtt_order",
+     {
+      "action": "SELL",
+      "exchange": "NFO",
+      "expires_at": null,
+      "price": 90.0,
+      "pricetype": "LIMIT",
+      "product": "NRML",
+      "quantity": 65,
+      "stoploss": null,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "target": null,
+      "trigger_price": 91.0,
+      "trigger_type": "SINGLE",
+      "triggerprice_sl": 91.0,
+      "triggerprice_tg": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "approve /api/v1/placeorder": {
+  "analyze semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0,
+      "underlying_ltp": null
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "approve /api/v1/placesmartorder": {
+  "analyze semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_smart_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "position_size": 65.0,
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_smartorder_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "position_size": 65.0,
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "approve /api/v1/splitorder": {
+  "analyze semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001,261227000002\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "65",
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ],
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "65",
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001,261227000002\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "65",
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ],
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "disclosed_quantity": 0,
+      "exchange": "NFO",
+      "price": 0.0,
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": "65",
+      "splitsize": 65,
+      "strategy": "TradingView",
+      "symbol": "NIFTY29DEC2625900CE",
+      "trigger_price": 0.0
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ },
+ "approve /scalping/api/order": {
+  "analyze semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "sandbox",
+     "sandbox_place_order",
+     {
+      "action": "BUY",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  },
+  "live semi_auto": {
+   "answer": "{\"broker_order_id\":\"261227000001\",\"message\":\"Order approved and executed successfully\",\"status\":\"success\"}",
+   "sent": [
+    [
+     "upstox",
+     "place_order_api",
+     {
+      "action": "BUY",
+      "exchange": "NFO",
+      "pricetype": "MARKET",
+      "product": "MIS",
+      "quantity": 65,
+      "strategy": "Scalping",
+      "symbol": "NIFTY29DEC2625900CE"
+     }
+    ]
+   ],
+   "status": 200,
+   "waiting": []
+  }
+ }
+}

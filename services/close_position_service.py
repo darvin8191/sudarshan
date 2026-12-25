@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional, Tuple
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, PositionClosedEvent
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from sudarshan.books.exit_guard import close_all_once, one_exit  # SUDARSHAN M6.9
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, not_confirmed
 from utils.broker_backpressure import BrokerBusyError
@@ -91,7 +92,12 @@ def close_position_with_auth(
         position_request_data.pop("apikey", None)
 
     # If in analyze mode, route to sandbox for real position closing
-    if not force_live and get_analyze_mode():  # SUDARSHAN M5.13
+    # SUDARSHAN D22: read once, and refused when the app decided it in the other mode.
+    analyze = not force_live and get_analyze_mode()  # SUDARSHAN M5.13
+    switched = expected_mode.refusal(analyze)
+    if switched:
+        return switched
+    if analyze:
         from services.sandbox_service import sandbox_close_position
 
         api_key = original_data.get("apikey")

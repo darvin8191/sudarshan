@@ -17,11 +17,17 @@ refuses when they differ, with a sentence. Nothing is sent, nowhere.
 - A value that is neither word is refused too: an order that says it was decided somewhere, and
   not where, is not sent on a guess.
 
-Where it is asked: ``services/place_order_service.place_order_with_auth`` (the order ticket's
-call, and the scalping terminal's reducing close), ``services/split_order_service`` (the same
-close past the freeze quantity) and ``blueprints/orders.close_position`` (the app's Exit).
-An order held for approval (Semi-Auto) is queued without the field: approving it is a new
-decision, made in the Action Center.
+Where it is asked (v0.28.0: everywhere an order, a cancel or a change of the app's own pages takes
+its pipe): in each order service, on the read that picks the sandbox or the broker (place, smart,
+basket, split, modify, cancel, Cancel all, Exit all, a GTT's place, change and cancel), and in
+``blueprints/orders.close_position`` (the app's Exit). Options orders in slices and legs are refused
+whole before the first (``refused_now``), and each slice and leg is asked again on its own read.
+Which routes take the field off the body is held to one list by a test
+(``tests/test_books_named_routes.py``); on any other route it is a field like any it does not know.
+
+An order that has to wait for approval (Semi-Auto) is asked at the door, before it is kept: one
+decided in the other mode is not left waiting in this one. Approving it is a press of its own, on
+the Action Center's page, which names the mode on that page.
 """
 
 from __future__ import annotations
@@ -94,6 +100,31 @@ def named() -> bool:
     """Whether this request named the mode it was decided in: only the app's own screens do
     (``from_request``), so it also tells an order of theirs from the scalping terminal's."""
     return _expected.get() is not None
+
+
+def decided_in() -> str | None:
+    """The mode this request named, when it is one of the two words; else None."""
+    expected = _expected.get()
+    return expected if expected in (ANALYZE, LIVE) else None
+
+
+def refused_now() -> Answer | None:
+    """``refusal`` before there is a pipe to pick: for an order about to be kept for approval, or one
+    sent in several parts. Reads the toggle only for a request that named its mode; the read that
+    picks the pipe still asks for itself."""
+    if not named():
+        return None
+    from database.settings_db import get_analyze_mode
+
+    return refusal(get_analyze_mode())
+
+
+def marks(response: object) -> dict[str, Any]:
+    """What a refusal of this module's tells the app beside its sentence, for an answer that sums up
+    several orders; empty for any other response."""
+    if not isinstance(response, dict) or response.get(MARK) is not True:
+        return {}
+    return {MARK: True, "platform_mode": response.get("platform_mode")}
 
 
 def refusal(analyze: object) -> Answer | None:

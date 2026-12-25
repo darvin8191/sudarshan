@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional, Tuple
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, GTTModifiedEvent, GTTModifyFailedEvent
-from sudarshan.books import protect_check  # SUDARSHAN M5.6: Protect's side and book
+from sudarshan.books import expected_mode, protect_check  # SUDARSHAN D22, M5.6: Protect
 from utils.broker_backpressure import BrokerBusyError
 from utils.event_bus import bus
 from utils.logging import get_logger
@@ -53,7 +53,12 @@ def modify_gtt_order_with_auth(
     # SUDARSHAN M5.6: a Protect at stage sandbox is changed in the sandbox whatever the app's
     # mode, and one whose price the market has already reached is refused.
     protect_sandbox = protect_check.sandbox_only(order_data)
-    if get_analyze_mode() or protect_sandbox:
+    # SUDARSHAN D22: read once, and refused when the app decided it in the other mode.
+    analyze = get_analyze_mode() or protect_sandbox
+    switched = expected_mode.refusal(analyze)
+    if switched:
+        return switched
+    if analyze:
         from services.sandbox_service import sandbox_modify_gtt_order
 
         if protect_sandbox and not api_key:

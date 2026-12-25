@@ -25,12 +25,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { type ExecutableStrategyLeg, isLegExecutable, type StrategyLeg } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
+import { sayWaits } from '@/sudarshan/books/approvalWords'
+import { modeChanged } from '@/sudarshan/books/namedMode'
 import { contractOf } from '@/sudarshan/books/sandboxToast'
 import {
   answerBody,
   notConfirmed,
   refusalReason,
   thrownOutcome,
+  waitsForApproval,
 } from '@/sudarshan/books/sendOutcome'
 import { showToast } from '@/utils/toast'
 
@@ -267,6 +270,12 @@ export function ExecuteBasketDialog({
         setSubmitting(false)
         return
       }
+      // SUDARSHAN v0.28.0: kept for approval; it read "Basket placed: 0/0 orders".
+      if (waitsForApproval(resp)) {
+        sayWaits('orders')
+        onOpenChange(false)
+        return
+      }
       const resultList = resp.results ?? []
       setResults(resultList)
       const successCount = resultList.filter((r) => r.status === 'success').length
@@ -283,6 +292,7 @@ export function ExecuteBasketDialog({
       // 403". One that may have gone says so, never in the transport's words.
       if (thrownOutcome(err) === 'refused') {
         showToast.error(refusalReason(err) ?? BASKET_NOT_SENT)
+        if (modeChanged(err)) onOpenChange(false) // SUDARSHAN D22: filled in for the other mode
       } else {
         const said = notConfirmed(answerBody(err)) ? refusalReason(err) : null
         showToast.warning(said ?? BASKET_NOT_CONFIRMED)

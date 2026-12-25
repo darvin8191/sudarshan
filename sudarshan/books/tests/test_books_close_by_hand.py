@@ -252,7 +252,7 @@ def test_only_a_refusal_of_exit_once_s_own_is_worded_again():
     sent = (True, {"status": "success", "orderid": "1"}, 200)
     for answer in (foreign, sent, (False, None, 500)):
         assert surface_exits.worded(answer, True) == answer
-    held = surface_exits._held_answer(ORDERS_NOT_READ, 424, "unconfirmed")
+    held = surface_exits.held_answer(ORDERS_NOT_READ, 424, "unconfirmed")
     assert surface_exits.worded(held) == held
     assert surface_exits.worded(held, True)[1]["message"] == ORDERS_NOT_READ_TRIED
     assert held[1]["message"] == ORDERS_NOT_READ  # never changed in place

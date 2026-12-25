@@ -15,8 +15,8 @@ from services.positionbook_service import get_positionbook
 from services.tradebook_service import get_tradebook
 
 # SUDARSHAN M6.9: the app's Exit of one position, claimed in the book it goes to.
-from sudarshan.books import exit_guard, expected_mode
-from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, exit_order
+from sudarshan.books import approved, exit_guard, expected_mode, kept
+from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, exit_order, exit_sandbox
 from sudarshan.books.telegram_words import APP_EXIT_STRATEGY
 from utils import runtime
 from utils.latency_monitor import track_latency
@@ -667,18 +667,13 @@ def close_position():
                 "position_size": "0",  # Setting to 0 to close the position
             }
 
-            # Use placesmartorder service for analyze mode
-            from services.place_smart_order_service import place_smart_order
-
             # SUDARSHAN M6.9: one exit at a time for the position in the sandbox's book.
             with exit_guard.one_exit("sandbox", exchange, symbol, product) as busy:
                 if busy:
                     logger.warning("Exit refused while one is still being placed (sandbox)")
                     return jsonify({"status": "error", "message": busy}), 409
-                # Pass api_key as a separate parameter for analyze mode
-                success, response_data, status_code = place_smart_order(
-                    order_data=order_data, api_key=api_key, analyze=True
-                )
+                # SUDARSHAN v0.28.0: at once in Semi-Auto too, as the same tap goes in Live.
+                success, response_data, status_code = exit_sandbox(order_data, api_key)
             return jsonify(response_data), status_code
 
         # Live mode - continue with existing logic
@@ -756,6 +751,7 @@ def close_position():
 @limiter.limit(API_RATE_LIMIT)
 @track_latency("CLOSE")
 # SUDARSHAN M6.9: its 409 comes from close_position_service, where every Exit all is claimed.
+@expected_mode.from_request  # SUDARSHAN D22
 def close_all_positions():
     """Close all open positions using the broker API"""
     try:
@@ -804,6 +800,7 @@ def close_all_positions():
 @orders_bp.route("/cancel_all_orders", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def cancel_all_orders_ui():
     """Cancel all open orders using the broker API from UI"""
     try:
@@ -880,6 +877,7 @@ def cancel_all_orders_ui():
 @orders_bp.route("/cancel_order", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def cancel_order_ui():
     """Cancel a single order using the broker API from UI"""
     try:
@@ -924,6 +922,7 @@ def cancel_order_ui():
 @orders_bp.route("/modify_gtt_order", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def modify_gtt_order_ui():
     """Modify an active GTT trigger from the UI (session-auth).
 
@@ -982,6 +981,7 @@ def modify_gtt_order_ui():
 @orders_bp.route("/cancel_gtt_order", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def cancel_gtt_order_ui():
     """Cancel a GTT trigger using the broker API from UI (session-auth)."""
     try:
@@ -1019,6 +1019,7 @@ def cancel_gtt_order_ui():
 @orders_bp.route("/modify_order", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def modify_order_ui():
     """Modify an order using the broker API from UI"""
     try:
@@ -1150,9 +1151,15 @@ def _pending_order_already_handled(order_id, login_username):
 @orders_bp.route("/action-center/approve/<int:order_id>", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def approve_pending_order_route(order_id):
     """Approve a pending order and execute it"""
     login_username = session["user"]
+
+    # SUDARSHAN D22: pressed on a page in the other mode, it approves nothing; every order waits on.
+    switched = expected_mode.refused_now()
+    if switched:
+        return jsonify(switched[1]), switched[2]
 
     from database.action_center_db import approve_pending_order
     from extensions import socketio
@@ -1167,7 +1174,8 @@ def approve_pending_order_route(order_id):
 
     if (
         not success
-        and runtime.gthread_active()
+        # SUDARSHAN D22: the app's own page is told under every worker, not "Failed to approve".
+        and (runtime.gthread_active() or expected_mode.named())
         and _pending_order_already_handled(order_id, login_username)
     ):
         # Another request approved or rejected it first. Nothing was sent by
@@ -1193,7 +1201,11 @@ def approve_pending_order_route(order_id):
                 {"action": "returned", "order_id": order_id, "user_id": login_username},
             )
             return jsonify(
-                {"status": "error", "message": response_data.get("message")}
+                {
+                    "status": "error",
+                    "message": response_data.get("message"),
+                    **expected_mode.marks(response_data),  # SUDARSHAN D22
+                }
             ), status_code
 
         # Emit socket event to notify about order approval
@@ -1202,11 +1214,13 @@ def approve_pending_order_route(order_id):
             {"action": "approved", "order_id": order_id, "user_id": login_username},
         )
 
+        # SUDARSHAN D22: what the app's own page says when not all of it went, with the reason.
+        told = approved.said((exec_success, response_data, status_code))
         if exec_success:
             return jsonify(
                 {
-                    "status": "success",
-                    "message": "Order approved and executed successfully",
+                    "status": "warning" if told else "success",  # SUDARSHAN D22
+                    "message": told or "Order approved and executed successfully",
                     "broker_order_id": response_data.get("broker_order_id")
                     or response_data.get("orderid")
                     or response_data.get("trigger_id"),
@@ -1216,7 +1230,7 @@ def approve_pending_order_route(order_id):
             return jsonify(
                 {
                     "status": "warning",
-                    "message": "Order approved but execution failed",
+                    "message": told or "Order approved but execution failed",  # SUDARSHAN D22
                     "error": response_data.get("message"),
                 }
             ), status_code
@@ -1290,9 +1304,15 @@ def action_center_count():
 @orders_bp.route("/action-center/approve-all", methods=["POST"])
 @check_session_validity
 @limiter.limit(API_RATE_LIMIT)
+@expected_mode.from_request  # SUDARSHAN D22
 def approve_all_pending_orders():
     """Approve and execute all pending orders"""
     login_username = session["user"]
+
+    # SUDARSHAN D22: pressed on a page in the other mode, it approves nothing; every order waits on.
+    switched = expected_mode.refused_now()
+    if switched:
+        return jsonify(switched[1]), switched[2]
 
     from database.action_center_db import approve_pending_order, get_pending_orders
     from extensions import socketio
@@ -1303,10 +1323,12 @@ def approve_all_pending_orders():
 
     # The already-handled reporting below is gthread only. Eventlet and the
     # development server answer exactly as they always have.
-    gthread = runtime.gthread_active()
+    # SUDARSHAN D22: but the app's own page, which names its mode, is told under every worker.
+    gthread = runtime.gthread_active() or expected_mode.named()
 
     # Get all pending orders for this user
     pending_orders = get_pending_orders(login_username, status="pending")
+    pending_orders = kept.closes_first(pending_orders)  # SUDARSHAN M6.9: before a newer entry
 
     if not pending_orders:
         return jsonify({"status": "info", "message": "No pending orders to approve"}), 200
@@ -1318,6 +1340,7 @@ def approve_all_pending_orders():
     # Orders another screen approved, rejected or sent first. Not failures:
     # nothing was sent for them by this request, which is what must happen.
     already_handled = []
+    answers = []  # SUDARSHAN D22: (the order as it was kept, its answer), for the page's words
 
     # Approve and execute each order
     for order in pending_orders:
@@ -1332,7 +1355,10 @@ def approve_all_pending_orders():
         approved_count += 1
 
         # Execute the order
+        order_kept = order.order_data  # SUDARSHAN D22: read before the send ends the session
         exec_success, response_data, status_code = execute_approved_order(order.id)
+        if status_code != ALREADY_SUBMITTING_STATUS:  # SUDARSHAN D22: else another request's
+            answers.append((order_kept, (exec_success, response_data, status_code)))
 
         if exec_success:
             executed_count += 1
@@ -1375,6 +1401,10 @@ def approve_all_pending_orders():
             f". {count} {'order was' if count == 1 else 'orders were'} already handled "
             "from another screen and not sent again"
         )
+
+    told = approved.all_said(answers)  # SUDARSHAN D22: why, order by order, for the app's page
+    if told:
+        status, message = ("warning" if executed_count else "error"), told
 
     result = {
         "status": status,

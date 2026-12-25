@@ -145,6 +145,10 @@ def level_name(leg: str) -> str:
     return {c.STOP: "stop", c.TARGET: "target", c.TRAIL: "trailing stop"}[leg]
 
 
+#: Why the exit waits a moment in the sandbox: a GTT's own order is being placed.
+GTT_GOING = "A GTT on this position has just reached its price, and its order is on its way."
+
+
 def own_rests(orders: str, book: str = c.LIVE) -> str:
     """Why the exit did not go: the owner's own closing order could not be cancelled first."""
     where = "Orders" if book == c.SANDBOX else "Orders, or in the Upstox app"
@@ -250,10 +254,12 @@ class Told:
         lead = "Sandbox: " if self.r.book == c.SANDBOX else ""
         return f"{lead}{TITLE}: {what}\n{self.name} ({self.r.product})"
 
-    def exit_sent(self, claim: Any, *, gapped: bool, resting: str = "") -> str:
+    def exit_sent(
+        self, claim: Any, *, gapped: bool, resting: str = "", gtts_unread: bool = False
+    ) -> str:
         """``claim``: what was sent, and what was held then (the rest goes with the next part).
-        ``resting``: the owner's own closing orders that stay behind; one that fills with nothing
-        held opens a new position."""
+        ``resting``: the closing orders and GTTs that stay behind; one that fills with nothing
+        held opens a new position. ``gtts_unread``: whether one stays could not be read."""
         where = "in the sandbox" if self.r.book == c.SANDBOX else "at market"
         far = " The price had already jumped past it." if gapped else ""
         rest = claim.held - claim.quantity
@@ -264,6 +270,8 @@ class Told:
             f"{quantity(claim.quantity)} {where}.{more} Check Orders for its fill."
             + (f" {clean(resting, 300)} Cancel it once this exit has filled: left there it could "
                "open a new position." if resting else "")
+            + (" Upstox did not show your GTTs just now. If you have one on this contract, cancel "
+               "it in Orders: left there it could open a new position." if gtts_unread else "")
         )  # fmt: skip
 
     def _due(self, leg: str, level: float, price: float) -> str:

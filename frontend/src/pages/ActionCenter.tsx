@@ -53,6 +53,16 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
 import { useAlertStore } from '@/stores/alertStore'
+// SUDARSHAN D22: an approval names the mode on this page, and approved is not the same as placed.
+import {
+  APPROVAL_READ_MS,
+  notPlaced,
+  sayIfNotAnswered,
+  sayNotApproved,
+  waitsNote,
+} from '@/sudarshan/books/approvalWords'
+import { inThisMode, named } from '@/sudarshan/books/namedMode'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 interface PendingOrder {
@@ -69,6 +79,10 @@ interface PendingOrder {
   status: 'pending' | 'approved' | 'rejected'
   created_at_ist: string
   raw_order_data: Record<string, unknown>
+  /** SUDARSHAN D22: the mode one of the app's own orders was placed in: "Live", "Analyze mode". */
+  placed_in?: string
+  /** SUDARSHAN M6.9: it closes a position: approved, it goes at what is still held then. */
+  closes?: true
   /** What the broker said once the order was sent, e.g. open, complete, rejected. */
   broker_status?: string | null
   broker_order_id?: string | null
@@ -226,15 +240,24 @@ export default function ActionCenterPage() {
   const { socket } = useSocketContext()
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
+  // SUDARSHAN M1.11: what became of the read of the tab on screen, and the counts, once any came.
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading')
+  const [counted, setCounted] = useState(false)
+  const asked = useRef(0)
+
   const fetchData = useCallback(async () => {
+    const mine = ++asked.current // SUDARSHAN M1.11: a late answer is not for another tab
     try {
       // Always named, "all" included: the server reads a missing status as
       // pending, so All Orders used to list only the pending ones.
       const response = await webClient.get<ActionCenterResponse>(
         `/action-center/api/data?status=${activeFilter}`
       )
+      if (mine !== asked.current) return // SUDARSHAN M1.11
+      setFirstRead(response.data.status === 'success' ? 'read' : unread) // SUDARSHAN M1.11
 
       if (response.data.status === 'success') {
+        setCounted(true) // SUDARSHAN M1.11
         const read = Date.now()
         setReadAt(read)
         setNow(read)
@@ -250,6 +273,8 @@ export default function ActionCenterPage() {
         )
       }
     } catch (_error) {
+      if (mine !== asked.current) return // SUDARSHAN M1.11
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load action center data', 'actionCenter')
     } finally {
       setIsLoading(false)
@@ -258,6 +283,7 @@ export default function ActionCenterPage() {
   }, [activeFilter])
 
   useEffect(() => {
+    setFirstRead('reading') // SUDARSHAN M1.11: each tab's own first read
     fetchData()
   }, [fetchData])
 
@@ -349,23 +375,28 @@ export default function ActionCenterPage() {
   const handleApprove = async (orderId: number) => {
     setIsApproving(orderId)
     try {
-      const response = await webClient.post<{ status: string; message: string }>(
-        `/action-center/approve/${orderId}`,
-        {}
+      const response = await inThisMode(() =>
+        webClient.post<{ status: string; message: string }>(
+          `/action-center/approve/${orderId}`,
+          named({}) // SUDARSHAN D22: approved in the mode this page shows, or not at all
+        )
       )
 
       if (response.data.status === 'success') {
         showToast.success(response.data.message || 'Order approved and executed', 'actionCenter')
         fetchData()
       } else if (response.data.status === 'warning') {
-        showToast.warning(response.data.message, 'actionCenter')
+        showToast.warning(response.data.message, 'actionCenter', APPROVAL_READ_MS)
         fetchData()
+      } else if (sayIfNotAnswered('approve', response.data)) {
+        fetchData() // SUDARSHAN D22: the app's error page is no answer about the order
       } else {
         showToast.error(response.data.message || 'Failed to approve order', 'actionCenter')
       }
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } }
-      showToast.error(err.response?.data?.message || 'Failed to approve order', 'actionCenter')
+      // SUDARSHAN D22: the server's reason, long enough to read; without an answer, that it may have gone.
+      sayNotApproved('approve', error)
+      fetchData() // SUDARSHAN D22: refused or not confirmed, it waits no longer, or waits again
     } finally {
       setIsApproving(null)
     }
@@ -420,23 +451,32 @@ export default function ActionCenterPage() {
   const handleApproveAll = async () => {
     setIsApprovingAll(true)
     try {
-      const response = await webClient.post<{ status: string; message: string }>(
-        '/action-center/approve-all',
-        {}
+      const response = await inThisMode(() =>
+        webClient.post<{ status: string; message: string }>(
+          '/action-center/approve-all',
+          named({}) // SUDARSHAN D22
+        )
       )
 
       if (response.data.status === 'success') {
         showToast.success(response.data.message || 'All orders approved', 'actionCenter')
         fetchData()
       } else if (response.data.status === 'warning') {
-        showToast.warning(response.data.message, 'actionCenter')
+        showToast.warning(response.data.message, 'actionCenter', APPROVAL_READ_MS)
         fetchData()
+      } else if (sayIfNotAnswered('approveAll', response.data)) {
+        fetchData() // SUDARSHAN D22
       } else {
-        showToast.error(response.data.message || 'Failed to approve all orders', 'actionCenter')
+        showToast.error(
+          response.data.message || 'Failed to approve all orders',
+          'actionCenter',
+          APPROVAL_READ_MS // SUDARSHAN D22: the reasons, long enough to read
+        )
+        fetchData() // SUDARSHAN D22: none of them waits as it did
       }
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { message?: string } } }
-      showToast.error(err.response?.data?.message || 'Failed to approve all orders', 'actionCenter')
+      sayNotApproved('approveAll', error) // SUDARSHAN D22
+      fetchData() // SUDARSHAN D22
     } finally {
       setIsApprovingAll(false)
     }
@@ -479,7 +519,7 @@ export default function ActionCenterPage() {
   }
 
   // Until the first answer the counts are unknown, not zero.
-  const count = (value: number) => (isLoading ? MISSING : value)
+  const count = (value: number) => (isLoading || !counted ? MISSING : value) // SUDARSHAN M1.11
   const showApproveAll = activeFilter === 'pending' && stats.total_pending > 0
 
   /*
@@ -617,12 +657,15 @@ export default function ActionCenterPage() {
           <h2 id="action-center-orders" className="text-sm leading-5 font-semibold">
             Orders
           </h2>
-          {!isLoading && <span className="text-text-2 text-xs">{orders.length} orders</span>}
+          {!isLoading && firstRead !== 'failed' && (
+            <span className="text-text-2 text-xs">{orders.length} orders</span>
+          )}
         </div>
         <Table className="max-xl:block">
           {/* Below 1280 the header is hidden from sight only: each cell keeps its column name. */}
           <TableHeader className="max-xl:sr-only">
-            <TableRow className="hover:bg-transparent">
+            {/* SUDARSHAN M1.11: hidden, they reached 350 px past a phone's edge. */}
+            <TableRow className="hover:bg-transparent max-xl:[&>th]:block max-xl:[&>th]:w-px max-xl:[&>th]:overflow-hidden max-xl:[&>th]:p-0">
               <TableHead className="w-[120px]">Strategy</TableHead>
               <TableHead className="2xl:w-32">Symbol</TableHead>
               <TableHead className="w-[88px]">Exchange</TableHead>
@@ -654,6 +697,16 @@ export default function ActionCenterPage() {
                   'w-24',
                 ]}
               />
+            ) : firstRead === 'failed' ? (
+              // SUDARSHAN M1.11: a list that could not be read is said, never drawn as none
+              <TableRow className="hover:bg-transparent max-xl:block">
+                <TableCell colSpan={10} className="whitespace-normal max-xl:block">
+                  <NotRead onRetry={fetchData} className="py-10">
+                    These orders could not be read just now. Any that wait for your approval still
+                    wait: try again in a moment.
+                  </NotRead>
+                </TableCell>
+              </TableRow>
             ) : orders.length === 0 ? (
               <TableRow className="hover:bg-transparent max-xl:block">
                 <TableCell
@@ -679,11 +732,17 @@ export default function ActionCenterPage() {
               orders.map((order) => (
                 <>
                   <TableRow key={order.id} className={ROW}>
-                    <TableCell className="max-xl:order-[9] max-xl:flex max-xl:items-center max-xl:gap-2 max-md:basis-full">
+                    {/* SUDARSHAN D22: wraps, for the app's own note under the strategy. */}
+                    <TableCell className="max-xl:order-[9] max-xl:flex max-xl:flex-wrap max-xl:items-center max-xl:gap-2 max-md:basis-full">
                       <Badge variant="outline">{order.strategy}</Badge>
                       <div className="text-text-2 mt-0.5 text-xs leading-4 max-xl:mt-0">
                         {order.api_type}
                       </div>
+                      {waitsNote(order) && (
+                        <div className="text-text-2 text-xs leading-4 whitespace-normal max-xl:basis-full xl:mt-0.5 xl:max-w-52">
+                          {waitsNote(order)}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="font-mono font-medium max-xl:order-[1]">
                       {order.symbol}
@@ -748,6 +807,8 @@ export default function ActionCenterPage() {
                         {isSendNotConfirmed(order, readAt, now) && (
                           <Badge variant="warning">Status unclear</Badge>
                         )}
+
+                        {notPlaced(order) && <Badge variant="warning">{notPlaced(order)}</Badge>}
 
                         {/* The decisions sit together at the cell's right edge. */}
                         <div className="ml-auto flex items-center gap-1 pl-1 max-xl:gap-2">

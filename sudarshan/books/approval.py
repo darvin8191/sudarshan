@@ -9,10 +9,15 @@ before each order or cancel, because the owner can switch the mode in between.
 Only a mode that was read and is Auto lets an order go. A mode that could not be read is never
 taken for Auto: the owner may have asked to approve every order.
 
-An exit the app sends by API key (Quick order's Exit half, through the scalping terminal's
-reducing close) meets that door too. An exit that waits for a tap is no exit, and one approved
-later goes at the size of the moment it was pressed, outside the one-at-a-time rule
-(``exit_guard``): ``exit_refusal`` says so in words before anything is queued.
+An exit the app sends by API key meets that door too. Quick order's Exit half (through the scalping
+terminal's reducing close) goes at once or not at all, because an exit that waits for a tap is no
+exit: ``exit_refusal`` says so in words before anything is queued. The terminal's own Close says that
+it may wait (``may_wait``), and is sized on what is held when it is approved (``approved.close``).
+
+An order that was kept there all the same is never called sent: ``waits`` tells such an answer, and
+``all_wait`` is what the scalping terminal's Close all answers its own page when every close of it
+waits (``WAITS_SAID`` for each). The phone reads an answer the same way (``waitsForApproval`` in
+``frontend/src/sudarshan/books/sendOutcome.ts``; ``tests/vectors/queued_answers.json``).
 """
 
 from __future__ import annotations
@@ -36,6 +41,37 @@ EXIT_NOT_AT_ONCE_SAID = {
 }
 #: Marks ``exit_refusal``'s answer.
 WAITS = "waits_for_approval"
+
+
+#: What a close that waits says of itself, beside its contract.
+WAITS_SAID = "its close waits for your approval in the Action Center; nothing has gone out yet."
+
+
+def waits(answer: tuple[bool, Any, int] | None) -> bool:
+    """Whether an answer says the order waits in the Action Center (``queue_order``, Semi-Auto) and
+    named no order: nothing has left this machine."""
+    if answer is None:
+        return False
+    ok, response, _status = answer
+    if not ok or not isinstance(response, dict) or response.get("mode") != "semi_auto":
+        return False
+    return not response.get("orderid") and not any(
+        isinstance(part, dict) and part.get("orderid") for part in response.get("results") or []
+    )
+
+
+def all_wait(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """A Close all's answer when every close of it waits for approval."""
+    many = len(results) != 1
+    return {
+        "status": "success",
+        "mode": "semi_auto",
+        "message": (
+            f"{len(results)} {'closes wait' if many else 'close waits'} for your approval in the "
+            "Action Center. Nothing has gone out yet."
+        ),
+        "results": results,
+    }
 
 
 def why_not_at_once(api_key: str) -> str | None:

@@ -1152,7 +1152,10 @@ for (const [layout, viewport] of [
       await expect(sheet.getByRole('button', { name: /^Exit(?! part)/ })).toContainText('Exit sent')
       await expect(sheet.getByRole('button', { name: /^Exit(?! part)/ })).toBeDisabled()
       expect(sent).toEqual([
-        { path: 'close_position', body: { symbol: SYMBOL, exchange: EXCHANGE, product: 'MIS' } },
+        {
+          path: 'close_position',
+          body: { symbol: SYMBOL, exchange: EXCHANGE, product: 'MIS', expected_mode: 'live' },
+        },
       ])
 
       // Add: the app's own ticket, on the position's side and in its product.
@@ -1240,6 +1243,7 @@ for (const [layout, viewport] of [
             quantity: 10,
             price: Number(lower),
             trigger_price: STOP.trigger_price,
+            expected_mode: 'live',
           },
         },
       ])
@@ -1403,6 +1407,7 @@ for (const { viewport, larger } of [
             quantity: 10,
             price: STOP.price,
             trigger_price: Number((STOP.trigger_price + 0.05).toFixed(2)),
+            expected_mode: 'live',
           },
         },
       ])
@@ -1425,7 +1430,10 @@ for (const { viewport, larger } of [
       await tapAt(page, confirm.getByRole('button', { name: 'Exit' }))
       await expect.poll(() => sent.length).toBe(1)
       expect(sent).toEqual([
-        { path: 'close_position', body: { symbol: SYMBOL, exchange: EXCHANGE, product: 'MIS' } },
+        {
+          path: 'close_position',
+          body: { symbol: SYMBOL, exchange: EXCHANGE, product: 'MIS', expected_mode: 'live' },
+        },
       ])
     })
 
@@ -1623,6 +1631,7 @@ for (const [layout, viewport] of [
             pricetype: 'LIMIT',
             quantity: 10,
             price: next,
+            expected_mode: 'live',
           },
         },
       ])

@@ -29,9 +29,10 @@
 import { scalpingApi } from '@/api/scalping'
 import { SEND_TIMEOUT_MS, tradingApi } from '@/api/trading'
 import { halfQuantity } from '@/components/trading/dock/chartOrderRows'
-import { type AppMode, useThemeStore } from '@/stores/themeStore'
+import type { AppMode } from '@/stores/themeStore'
 import { positionId } from '@/sudarshan/books/cards/PositionCards'
 import { exitSentWords, orderToastId } from '@/sudarshan/books/liveToast'
+import { turnScreen } from '@/sudarshan/books/namedMode'
 import { closePositionSend } from '@/sudarshan/books/orderSends'
 import {
   answerBody,
@@ -115,8 +116,14 @@ async function whyNotNow(
   if (mode === null) return liveExit ? null : MODE_UNREAD
   if ((mode === 'analyzer') === sandbox) return null
   // The page follows the server at once: its banner, its accent, and the other book's positions.
-  useThemeStore.getState().setAppMode(mode)
-  return modeChanged(mode === 'analyzer')
+  return follow(mode)
+}
+
+/** Turn the page to the server's mode, and rest every order button for a moment (`turnScreen`). */
+function follow(mode: AppMode): string {
+  const said = modeChanged(mode === 'analyzer')
+  turnScreen(mode === 'analyzer' ? 'analyze' : 'live', said)
+  return said
 }
 
 /** The mode an order from a screen in this book names to the server. */
@@ -128,8 +135,7 @@ const expected = (sandbox: boolean): 'analyze' | 'live' => (sandbox ? 'analyze' 
  */
 function followServer(sandbox: boolean): void {
   void serverMode(MODE_MS).then((mode) => {
-    if (mode !== null && (mode === 'analyzer') !== sandbox)
-      useThemeStore.getState().setAppMode(mode)
+    if (mode !== null && (mode === 'analyzer') !== sandbox) follow(mode)
   })
 }
 
@@ -140,7 +146,7 @@ const ELSEWHERE_MS = 20_000
 function sayElsewhere(id: string, inSandbox: boolean): void {
   // Filed where it is, so the screen, which now shows that book, does not lose it.
   moveBuy(id, inSandbox)
-  useThemeStore.getState().setAppMode(inSandbox ? 'analyzer' : 'live')
+  follow(inSandbox ? 'analyzer' : 'live')
   showToast.warning(wentElsewhere(inSandbox), 'orders', { duration: ELSEWHERE_MS })
 }
 

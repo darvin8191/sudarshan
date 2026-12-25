@@ -5,7 +5,7 @@ from typing import Any
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, GTTFailedEvent, GTTPlacedEvent
-from sudarshan.books import protect_check  # SUDARSHAN M5.6: Protect's side and book
+from sudarshan.books import expected_mode, protect_check  # SUDARSHAN D22, M5.6: Protect
 from utils.broker_backpressure import BrokerBusyError
 from utils.event_bus import bus
 from utils.logging import get_logger
@@ -92,7 +92,12 @@ def place_gtt_order_with_auth(
     # Analyze (sandbox) mode: the sandbox GTT engine owns the whole lifecycle,
     # so nothing below this point (broker module, broker call) applies.
     # SUDARSHAN M5.6: a Protect at stage sandbox goes to the sandbox whatever the app's mode.
-    if get_analyze_mode() or protect_check.sandbox_only(order_data):
+    # SUDARSHAN D22: read once, and refused when the app decided it in the other mode.
+    analyze = get_analyze_mode() or protect_check.sandbox_only(order_data)
+    switched = expected_mode.refusal(analyze)
+    if switched:
+        return switched
+    if analyze:
         from services.sandbox_service import sandbox_place_gtt_order
 
         last_price = _fetch_last_price_for_sandbox(

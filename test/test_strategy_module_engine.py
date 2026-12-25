@@ -1494,7 +1494,7 @@ def test_a_refusal_only_repeated_from_memory_writes_no_order_row_and_no_event(
     engine.apply_fill(run_id, 1, 100.0, is_entry=True)
     strategy = store.strategy_to_dict(store.get_strategy(sid, USER))
     key = ("live", ("NFO", "NIFTY28MAY2624000CE", "NRML"), "BUY")
-    surface_exits.REFUSALS.keep(key, surface_exits._held_answer(_NOT_CONFIRMED, 424, "unconfirmed"))
+    surface_exits.REFUSALS.keep(key, surface_exits.held_answer(_NOT_CONFIRMED, 424, "unconfirmed"))
     rows, events = len(store.list_orders(run_id)), len(store.list_events(sid))
     dispatched = []
 

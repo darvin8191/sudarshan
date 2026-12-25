@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, BasketCompletedEvent, OrderFailedEvent
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: a basket held whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
@@ -214,7 +215,12 @@ def process_basket_order_with_auth(
         return held
 
     # If in analyze mode, route each order to sandbox
-    if get_analyze_mode():
+    # SUDARSHAN D22: read once, and refused when the app decided it in the other mode.
+    analyze = get_analyze_mode()
+    switched = expected_mode.refusal(analyze)
+    if switched:
+        return switched
+    if analyze:
         from services.sandbox_service import sandbox_place_order
 
         analyze_results = []

@@ -41,7 +41,9 @@ exits are: from Upstox's positions rows corrected by the order book's fills
 A refusal for one of those reasons is kept for ``SIZING_REFUSAL_KEPT_S``, so a close tried again
 on every tick costs Upstox one read of each book in that time, not one per tick. The server
 watch's refusals are kept apart (``_refusal_key``): its reader also judges the owner's own
-resting orders, so its sentence is not another surface's answer, nor theirs its own.
+resting orders, so its sentence is not another surface's answer, nor theirs its own. A close the
+owner approves in the Action Center (``fresh``) is answered from none of them and leaves none: its
+answer ends the order, so both books are read for it.
 
 The surface keeps its own claims (the strategy module's ``claim_leg_exit`` is untouched: a
 refusal here is a refused dispatch, which releases that claim as any other refusal does, and the
@@ -60,7 +62,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from sudarshan.books import exit_guard
+from sudarshan.books import approval, exit_guard
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, placed_order_ids
 from utils import real_threading
 from utils.logging import get_logger
@@ -91,17 +93,9 @@ def refused(answer: Answer | None) -> bool:
 
 def queued(answer: Answer | None) -> bool:
     """Whether an answer says the order waits for the owner's approval in the Action Center
-    (``services.order_router_service.queue_order``, Semi-Auto mode) and named no order: nothing
-    reached the broker, so nothing is held for it. An order approved later is a new order, sent
-    from the Action Center."""
-    if answer is None:
-        return False
-    ok, response, _status = answer
-    if not ok or not isinstance(response, dict) or response.get("mode") != "semi_auto":
-        return False
-    return not response.get("orderid") and not any(
-        isinstance(part, dict) and part.get("orderid") for part in response.get("results") or []
-    )
+    (``approval.waits``): nothing reached the broker, so nothing is held for it. Approved later, a
+    close comes back here, sized on what is held then (``sudarshan.books.approved.close``)."""
+    return approval.waits(answer)
 
 
 #: Marks an answer of ``exit_once`` that sent nothing because the position is busy or held.
@@ -129,7 +123,8 @@ UNCONFIRMED, NO_POSITION, OTHER_WAY, ELSEWHERE = (
 )
 
 
-def _held_answer(said: str, status: int = 409, why: str = "") -> Answer:
+def held_answer(said: str, status: int = 409, why: str = "") -> Answer:
+    """``exit_once``'s own refusal: nothing was sent, ``said`` why."""
     body = {"status": "error", "message": said, "nothing_sent": True, HELD: True}
     if why:
         body["why"] = why
@@ -169,6 +164,9 @@ class Book:
     held: int | None = None  # signed, in the close's product; None: it cannot be worked out
     elsewhere: dict[str, int] = field(default_factory=dict)  # other products (the app's words)
     working: tuple = ()  # the MARKET orders working on the side the close closes on
+    # False: what is held cannot be told, and the positions list the contract in no product
+    # (``fills.row_overdue``), so no screen of the app shows a row to exit either.
+    listed: bool = True
     # The reader asked the hold of an earlier exit itself, before something it does that cannot be
     # taken back (the server watch cancels the owner's own order), and it refused: its sentence.
     # ``exit_once`` answers with it, so the reader and the send never judge one hold two ways.
@@ -356,10 +354,11 @@ def upstox_book(
         return Book(orders_read=False)
     statuses = upstox._order_statuses(orders)
     if not rows and not upstox.get_token(symbol, exchange):
-        return Book(statuses=statuses)  # a contract the books cannot be matched to: not "flat"
+        # a contract the books cannot be matched to: not "flat"
+        return Book(statuses=statuses, listed=False)
     by_product = upstox._held_products(rows, symbol, exchange, orders)
     if by_product is None:
-        return Book(statuses=statuses)
+        return Book(statuses=statuses, listed=bool(rows))
     letter = upstox.map_product_type(product)
     position = exit_guard.position_of(exchange, symbol, product)
     working = statuses.market_working(position, str(side or "").strip().upper())
@@ -448,6 +447,7 @@ def exit_once(
     resize: Callable[[int], None] | None = None,
     tries_again: bool = False,
     surface: str | None = None,
+    fresh: bool = False,
 ) -> Answer:
     """Send one exit of a position that its surface sized itself, one at a time per position.
 
@@ -475,6 +475,9 @@ def exit_once(
         surface: The name of a surface whose ``read_book`` judges more than the plain reader
             (the server watch's counts the owner's own resting orders): its sizing refusals are
             kept under that name (``_refusal_key``), apart from every other surface's.
+        fresh: True for a close that is one act of the owner's and ends with its answer (an
+            approval, ``approved.close``): the books are read for it whatever a close was refused
+            for a moment ago, and its own refusal is kept for nobody.
 
     Returns:
         ``send``'s own answer (with ``sent_quantity`` when it was made smaller); or
@@ -487,7 +490,7 @@ def exit_once(
     with exit_guard.EXITS.one(book, position) as busy:
         if busy:
             logger.warning(f"Exit for {position[1]} not sent: an exit for it is on its way")
-            return worded(_held_answer(busy, why=BUSY), tries_again)
+            return worded(held_answer(busy, why=BUSY), tries_again)
         send_quantity = None
         if read_book is None:
             if position in exit_guard.EXITS.placed_lately(book):
@@ -495,10 +498,10 @@ def exit_once(
                 said = exit_guard.EXITS.hold_verdict(book, position, read)
                 if said:
                     logger.warning(f"Exit for {position[1]} not sent: an earlier exit is not ended")
-                    return worded(_held_answer(said, why=EARLIER), tries_again)
+                    return worded(held_answer(said, why=EARLIER), tries_again)
         else:
             key = _refusal_key(book, position, side, surface)
-            kept = REFUSALS.get(key)
+            kept = None if fresh else REFUSALS.get(key)
             if kept is not None:
                 return worded(kept, tries_again)
             try:
@@ -511,15 +514,18 @@ def exit_once(
                 said = exit_guard.EXITS.hold_verdict(book, position, read.statuses)
             if said:
                 logger.warning(f"Exit for {position[1]} not sent: an earlier exit is not ended")
-                return worded(_held_answer(said, why=EARLIER), tries_again)
+                return worded(held_answer(said, why=EARLIER), tries_again)
             if read.sized:
                 send_quantity, refusal = sized(position, side, quantity, read)
                 if refusal is None and send_quantity != int(quantity) and resize is None:
                     refusal = (exit_guard.exit_not_sized(position), 424, UNCONFIRMED)
                 if refusal is not None:
                     logger.warning(f"Exit for {position[1]} not sent: its size is not confirmed")
-                    # The memory keeps the shared words; each surface gets its own on the way out.
-                    return worded(REFUSALS.keep(key, _held_answer(*refusal)), tries_again)
+                    not_sent = held_answer(*refusal)
+                    if not fresh:
+                        # The memory keeps the shared words; each surface gets its own on the way out.
+                        REFUSALS.keep(key, not_sent)
+                    return worded(not_sent, tries_again)
                 if send_quantity != int(quantity):
                     logger.warning(
                         f"Exit for {position[1]} made smaller: {send_quantity} is held, "

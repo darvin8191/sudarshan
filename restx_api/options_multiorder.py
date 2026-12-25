@@ -111,6 +111,7 @@ from marshmallow import ValidationError
 from limiter import limiter
 from restx_api.schemas import OptionsMultiOrderSchema
 from services.options_multiorder_service import place_options_multiorder
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from utils.logging import get_logger
 
 # Initialize logger
@@ -126,6 +127,7 @@ ORDER_RATE_LIMIT = os.getenv("ORDER_RATE_LIMIT", "10 per second")
 @api.route("/", strict_slashes=False)
 class OptionsMultiOrder(Resource):
     @limiter.limit(ORDER_RATE_LIMIT)
+    @expected_mode.from_request  # SUDARSHAN D22: the app's orders may name their mode
     def post(self):
         """
         Place multiple option legs with common underlying.

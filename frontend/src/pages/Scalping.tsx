@@ -29,6 +29,7 @@ import { useMarketData } from '@/hooks/useMarketData'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { findLegSL, type SLState, useTrailingSL } from '@/hooks/useTrailingSL'
 import { PHONE_QUERY, XL_UP_QUERY } from '@/lib/breakpoints'
+import { MISSING } from '@/lib/classes' // SUDARSHAN M1.11
 import { type ExpiryStop, pickExpiry, rollNotice, rollRefetchMs } from '@/lib/scalpingExpiry'
 import { priceDecimals } from '@/lib/scalpingPrice'
 import { buildPositionRows } from '@/lib/scalpingRows'
@@ -38,9 +39,13 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN: broker order updates, re-syncs, the status line and tick direction (src/sudarshan/books).
+import { sayWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
+import { bookUnread } from '@/sudarshan/books/bookUnread' // SUDARSHAN M1.11
 import { liveCancelAll, liveCancelAllFailed } from '@/sudarshan/books/liveToast'
 import { useMarketCalendar } from '@/sudarshan/books/market'
+import { saidBySandbox } from '@/sudarshan/books/namedMode' // SUDARSHAN D22
 import { TickDirections } from '@/sudarshan/books/prices'
+import { waitsForApproval } from '@/sudarshan/books/sendOutcome' // SUDARSHAN v0.28.0
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 import { AWAY_MS } from '@/sudarshan/books/useReturn'
 import { useSpacedRead } from '@/sudarshan/books/useSpacedRead'
@@ -450,19 +455,20 @@ export default function Scalping() {
   // monitor's auto-exits, which emit order events. refetchOnWindowFocus is an
   // event (tab focus), not an interval. The query key includes appMode so toggling
   // Analyze/Live re-fetches the corresponding (sandbox vs live) positions/books.
-  const { data: posResp } = useQuery({
+  // SUDARSHAN M1.11: each read is kept whole, so that one that failed is said (books/bookUnread.ts).
+  const positionsRead = useQuery({
     queryKey: ['scalping', 'positions', appMode],
     queryFn: () => tradingApi.getPositions(apiKey ?? ''),
     enabled: !!apiKey,
     refetchOnWindowFocus: true,
   })
-  const { data: ordResp } = useQuery({
+  const ordersRead = useQuery({
     queryKey: ['scalping', 'orders', appMode],
     queryFn: () => tradingApi.getOrders(apiKey ?? ''),
     enabled: !!apiKey,
     refetchOnWindowFocus: true,
   })
-  const { data: trdResp } = useQuery({
+  const tradesRead = useQuery({
     queryKey: ['scalping', 'trades', appMode],
     queryFn: () => tradingApi.getTrades(apiKey ?? ''),
     enabled: !!apiKey,
@@ -470,10 +476,14 @@ export default function Scalping() {
   })
   // The scalping list: instruments this terminal has traded (scopes the book to
   // the scalping strategy, since broker positions carry no strategy tag).
-  const { data: trackedResp } = useQuery({
+  const trackedRead = useQuery({
     queryKey: ['scalping', 'tracked', appMode],
     queryFn: () => scalpingApi.getTracked(),
   })
+  const { data: posResp } = positionsRead
+  const { data: ordResp } = ordersRead
+  const { data: trdResp } = tradesRead
+  const { data: trackedResp } = trackedRead
   // Memoised so an empty book is the same array from one render to the next,
   // and the memos built on it only recompute when a reply changes it.
   const positions = useMemo(() => posResp?.data ?? [], [posResp])
@@ -734,6 +744,19 @@ export default function Scalping() {
     () => buildPositionRows(positions, trades, slMap, liveLtp, trackedKeys),
     [positions, trades, slMap, liveLtp, trackedKeys]
   )
+  // SUDARSHAN M1.11: a book that could not be read is said, never drawn as an empty one. The list
+  // of what this terminal traded picks the rows of all three, so without it none can be shown.
+  const unlisted = bookUnread(trackedRead)
+  const notRead = {
+    positions:
+      unlisted ||
+      bookUnread(positionsRead) ||
+      (positionRows.length === 0 && bookUnread(tradesRead)),
+    orders: unlisted || bookUnread(ordersRead),
+    trades: unlisted || bookUnread(tradesRead),
+  }
+  const readAgain = () =>
+    Promise.all([positionsRead, ordersRead, tradesRead, trackedRead].map((read) => read.refetch()))
   // Summary reflects the displayed rows (scalping book), not raw account totals.
   const netQty = positionRows.reduce((a, r) => a + r.netQty, 0)
   const mtm = positionRows.reduce((a, r) => a + r.totalPnl, 0)
@@ -893,7 +916,11 @@ export default function Scalping() {
           ltp: legLtp != null && legLtp > 0 ? legLtp : undefined,
         })
         setLastLatencyMs(Math.round(performance.now() - t0))
-        if (res.status === 'success') {
+        if (waitsForApproval(res)) {
+          // SUDARSHAN v0.28.0: kept for approval: said so, and no stop is set for a position that
+          // is not there. It said nothing at all, and the stop was set.
+          sayWaits('order')
+        } else if (res.status === 'success') {
           attachPredefinedSL(leg, action, quantity, s.product)
           // Books refresh from this order's SocketIO event (order_event / analyzer_update)
           // via useBookSync — no manual refetch here, to avoid a double refresh.
@@ -902,7 +929,7 @@ export default function Scalping() {
         }
       } catch (e) {
         setLastLatencyMs(Math.round(performance.now() - t0))
-        const handledGlobally = s.appMode === 'analyzer' && !!(e as { response?: unknown }).response
+        const handledGlobally = saidBySandbox(s.appMode, e) // SUDARSHAN D22
         if (!handledGlobally) showToast.error(apiErrorMessage(e), 'orders')
       }
     },
@@ -920,11 +947,13 @@ export default function Scalping() {
   const doCloseAll = useCallback(async () => {
     try {
       const res = await scalpingApi.closeAll()
-      if (res.status !== 'success' && appMode === 'live') {
+      if (waitsForApproval(res)) {
+        sayWaits('closes') // SUDARSHAN v0.28.0: nothing has gone out
+      } else if (res.status !== 'success' && appMode === 'live') {
         showToast.error(res.message ?? 'Close all failed', 'orders')
       }
     } catch (e) {
-      const handledGlobally = appMode === 'analyzer' && !!(e as { response?: unknown }).response
+      const handledGlobally = saidBySandbox(appMode, e) // SUDARSHAN D22
       if (!handledGlobally) showToast.error(apiErrorMessage(e), 'orders')
     }
     refreshBooks()
@@ -940,7 +969,7 @@ export default function Scalping() {
         showToast[said.style](said.text, 'orders', said.options)
       }
     } catch (e) {
-      const handledGlobally = appMode === 'analyzer' && !!(e as { response?: unknown }).response
+      const handledGlobally = saidBySandbox(appMode, e) // SUDARSHAN D22
       if (!handledGlobally) {
         const said = liveCancelAllFailed(e) // SUDARSHAN v0.26.0
         showToast[said.style](said.text, 'orders', said.options)
@@ -961,12 +990,15 @@ export default function Scalping() {
           action,
           quantity: Math.abs(row.netQty),
           product: row.product,
+          may_wait: true, // SUDARSHAN v0.28.0: in Semi-Auto it is kept for approval, not refused
         })
-        if (res.status !== 'success' && appMode === 'live') {
+        if (waitsForApproval(res)) {
+          sayWaits('close') // SUDARSHAN v0.28.0: nothing has gone out
+        } else if (res.status !== 'success' && appMode === 'live') {
           showToast.error(res.message ?? 'Close failed', 'orders')
         }
       } catch (e) {
-        const handledGlobally = appMode === 'analyzer' && !!(e as { response?: unknown }).response
+        const handledGlobally = saidBySandbox(appMode, e) // SUDARSHAN D22
         if (!handledGlobally) showToast.error(apiErrorMessage(e), 'orders')
       }
       refreshBooks()
@@ -1557,13 +1589,13 @@ export default function Scalping() {
       <span className="text-xs whitespace-nowrap text-text-2">
         Net Qty:{' '}
         <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
-          {netQty}
+          {notRead.positions ? MISSING : netQty}
         </span>
       </span>
       <span className="text-xs whitespace-nowrap text-text-2">
         MTM:{' '}
         <span className={cn('font-mono text-lg font-semibold tabular-nums', signTone(mtm))}>
-          {mtm.toFixed(2)}
+          {notRead.positions ? MISSING : mtm.toFixed(2)}
         </span>
       </span>
     </div>
@@ -1832,6 +1864,8 @@ export default function Scalping() {
           })
         }
         onClose={doCloseRow}
+        notRead={notRead}
+        onReadAgain={readAgain}
       />
 
       {phone && (

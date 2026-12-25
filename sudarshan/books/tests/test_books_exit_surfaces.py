@@ -490,7 +490,7 @@ def half(scalping, monkeypatch):
 def test_the_apps_exit_half_in_semi_auto_is_refused_in_words_before_anything_is_sent(
     scalping, half, monkeypatch
 ):
-    """Quick order's Exit half names the mode it was decided in; in Live with Semi-Auto on it
+    """Quick order's Exit half asks to go at once or not at all; in Live with Semi-Auto on it
     is refused with a sentence. Nothing is queued, read, claimed or held."""
     from sudarshan.books import approval
 
@@ -519,10 +519,12 @@ def test_the_apps_exit_half_in_auto_goes_as_before(scalping, half):
     assert status == 200 and body["orderid"] and scalping.sent == [(X, "SELL", 65)]
 
 
-def test_the_terminals_own_close_in_semi_auto_is_left_to_upstream(scalping, half):
-    """Control: a close without the app's mode word (the scalping terminal's own) is not refused
-    here; upstream's door queues it, and since this fix its queued answer holds nothing."""
-    status, _body = half()
+@pytest.mark.parametrize("asked", [{}, {"expected_mode": "live", "may_wait": True}])
+def test_the_terminals_own_close_in_semi_auto_is_left_to_upstream(scalping, half, asked):
+    """Control: a close without the app's mode word, and one that says it may wait (the scalping
+    terminal's own, which names its mode since v0.28.0), is not refused here; upstream's door
+    queues it, and since this fix its queued answer holds nothing."""
+    status, _body = half(**asked)
     assert status == 200 and scalping.sent == [(X, "SELL", 65)]
 
 

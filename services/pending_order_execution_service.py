@@ -12,6 +12,7 @@ from database.action_center_db import (
     update_broker_status,
 )
 from database.auth_db import get_api_key_for_tradingview, get_auth_token
+from sudarshan.books import approved, kept  # SUDARSHAN D22, M6.9
 from utils.broker_backpressure import BrokerBusyError, RefusalRecorder
 from utils.logging import get_logger
 
@@ -167,7 +168,7 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
         claimed = True
 
         # Parse order data
-        order_data = json.loads(pending_order.order_data)
+        order_data, note = kept.taken(json.loads(pending_order.order_data))  # SUDARSHAN D22
         api_type = pending_order.api_type
         user_id = pending_order.user_id
 
@@ -204,13 +205,20 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
         # Knows whether a refusal (gthread only) happened while the order was
         # being placed, which proves a single order never reached the broker.
         refusals = RefusalRecorder().start()
+        note.start()  # SUDARSHAN D22: the mode the order was decided in, if the app noted it
         try:
             # Pass api_key, auth_token, and broker to:
             # 1. Include apikey in order_data for validation and broker functions
             # 2. Skip routing check (because auth_token and broker are present)
             # 3. Execute order with proper authentication
 
-            if api_type == "placeorder":
+            if note.closes and api_type in ("placeorder", "splitorder"):
+                # SUDARSHAN M6.9 (v0.28.0): at what is held now, under the claim every exit takes
+                success, response_data, status_code = approved.close(
+                    api_type, order_data, api_key, auth_token, broker
+                )
+
+            elif api_type == "placeorder":
                 from services.place_order_service import place_order
 
                 success, response_data, status_code = place_order(
@@ -282,6 +290,12 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
 
             # Update pending order with broker response
             if not success:
+                # SUDARSHAN D22: refused on the read that picks the pipe, so nothing was sent: the
+                # order waits on, and the trader is told why.
+                waits = note.why_waits(response_data)
+                if waits and return_approved_order_to_pending(pending_order_id, SUBMITTING):
+                    answer = {**response_data, "message": waits, RETURNED_TO_PENDING: True}
+                    return False, answer, status_code
                 if status_code == 429 and refusals.refused:
                     offered_back = _refused_single_order(pending_order_id, api_type)
                     if offered_back is not None:
@@ -290,7 +304,8 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
                             "back in the pending list"
                         )
                         return offered_back
-                update_broker_status(pending_order_id, None, "rejected")
+                # SUDARSHAN M6.9: a close that sent nothing by its own rule was not rejected
+                update_broker_status(pending_order_id, None, approved.left(response_data))
                 logger.warning(f"Order rejected by broker: pending_order_id={pending_order_id}")
 
             elif api_type == "placegttorder":
@@ -404,6 +419,7 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
 
         finally:
             refusals.stop()
+            note.stop()  # SUDARSHAN D22
 
     except Exception as e:
         logger.exception(f"Error in execute_approved_order: {e}")

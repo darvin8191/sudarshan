@@ -1582,7 +1582,7 @@ test.describe('the picked legs placed together (M11.7)', () => {
       await check('[role="dialog"]', 'the exit question')
       await question.getByRole('button', { name: 'Exit', exact: true }).tap()
       await expect(page.getByRole('button', { name: 'Exit sent: NIFTY 25,900 CE' })).toBeDisabled()
-      expect(exits).toEqual([{ symbol: BOUGHT, exchange: 'NFO', product: 'MIS' }])
+      expect(exits).toEqual([{ symbol: BOUGHT, exchange: 'NFO', product: 'MIS', expected_mode: 'live' }])
       expect(seen.orders, 'no order of its own').toBe(0)
     })
 
@@ -2051,6 +2051,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
         quantity: 65,
         pricetype: 'MARKET',
         product: 'MIS',
+        expected_mode: 'live', // the mode on the screen, which every order names (D22, v0.28.0)
       })
       await expect(page.getByRole('dialog')).toHaveCount(0)
       await page.clock.runFor(3_000)

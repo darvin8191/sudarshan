@@ -25,6 +25,7 @@ from services.option_symbol_service import (
 )
 from services.place_order_service import place_order
 from services.quotes_service import get_quotes
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: legs held whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.event_bus import bus
@@ -593,6 +594,12 @@ def process_multiorder_with_auth(
     Process options multi-order with provided authentication.
     BUY legs execute first, then SELL legs.
     """
+    # SUDARSHAN D22: refused whole when the app decided it in the other mode; each leg is asked
+    # again on the read that picks its own pipe (place_order_with_auth).
+    switched = expected_mode.refused_now()
+    if switched:
+        return switched
+
     # Prepare common data
     common_data = {
         "underlying": multiorder_data.get("underlying"),

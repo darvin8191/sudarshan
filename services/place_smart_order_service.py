@@ -10,6 +10,7 @@ from events import (
     OrderPlacedEvent,
     SmartOrderNoActionEvent,
 )
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
     REQUIRED_SMART_ORDER_FIELDS,
@@ -138,6 +139,10 @@ def place_smart_order_with_auth(
     api_key = original_data.get("apikey", "")
     # SUDARSHAN M6.9: read once, so a caller that claimed a book sends to that book.
     in_analyze = get_analyze_mode() if analyze is None else analyze
+    # SUDARSHAN D22: and refused when the app decided it in the other mode.
+    switched = expected_mode.refusal(in_analyze)
+    if switched:
+        return switched
 
     # Validate order data
     is_valid, error_message = validate_smart_order(order_data)

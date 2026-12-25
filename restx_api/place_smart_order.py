@@ -10,6 +10,7 @@ from utils.event_bus import bus
 from limiter import limiter
 from restx_api.schemas import SmartOrderSchema
 from services.place_smart_order_service import emit_analyzer_error, place_smart_order
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from utils.logging import get_logger
 
 SMART_ORDER_RATE_LIMIT = os.getenv("SMART_ORDER_RATE_LIMIT", "10 per second")
@@ -25,6 +26,7 @@ smart_order_schema = SmartOrderSchema()
 @api.route("/", strict_slashes=False)
 class SmartOrder(Resource):
     @limiter.limit(SMART_ORDER_RATE_LIMIT)
+    @expected_mode.from_request  # SUDARSHAN D22: the app's orders may name their mode
     def post(self):
         """Place a smart order"""
         try:
