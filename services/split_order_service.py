@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, OrderFailedEvent, SplitCompletedEvent
+from sudarshan.books import expected_mode  # SUDARSHAN D22
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: a split held whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
@@ -243,7 +244,12 @@ def split_order_with_auth(
         return held
 
     # If in analyze mode, route to sandbox for sandbox trading
-    if get_analyze_mode():
+    # SUDARSHAN D22: read once, and refused when the app decided it in the other mode.
+    analyze = get_analyze_mode()
+    switched = expected_mode.refusal(analyze)
+    if switched:
+        return switched
+    if analyze:
         from services.sandbox_service import sandbox_place_order
 
         api_key = original_data.get("apikey")

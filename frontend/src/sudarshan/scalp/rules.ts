@@ -169,7 +169,11 @@ export function mayBuy(state: PriceState): boolean {
   return state.kind === 'ok' || state.kind === 'old' || state.kind === 'hours'
 }
 
-/** What a finger lands on is asked about first when it changed by itself less than this long before. */
+/**
+ * What a finger lands on is asked about first when it changed by itself less than this long before
+ * the touch, or at any time after it: a slow phone can draw a new strike between the touch and
+ * the moment it handles it.
+ */
 export const JUST_MOVED_MS = 400
 /**
  * The same after something over the screen has closed (a question, a sheet, the app's menu): a
@@ -203,6 +207,7 @@ export function askReasons({
   changedAt: number | null
   /** When something over the button last closed, or was last tapped. */
   closedAt?: number | null
+  /** When the finger touched the glass (`press.ts`, touchedAt), not when the page handled it. */
   pressedAt: number
 }): AskWhy[] {
   const why: AskWhy[] = []
@@ -210,8 +215,7 @@ export function askReasons({
   if (price?.kind === 'closed') why.push('closed')
   if (price?.kind === 'old') why.push('old')
   if (price?.kind === 'hours') why.push('hours')
-  const lately = (at: number | null, within: number) =>
-    at !== null && pressedAt - at >= 0 && pressedAt - at < within
+  const lately = (at: number | null, within: number) => at !== null && pressedAt - at < within
   if (lately(changedAt, JUST_MOVED_MS) || lately(closedAt, JUST_CLOSED_MS)) why.push('moved')
   if (asks) why.push('switch')
   return why

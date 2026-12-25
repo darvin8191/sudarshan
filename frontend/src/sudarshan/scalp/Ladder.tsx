@@ -70,7 +70,7 @@ function Cell({
       data-cell={name}
       data-price={price.kind}
       aria-pressed={picked}
-      onPointerDown={() => press.land(name, strike)}
+      onPointerDown={(event) => press.land(name, strike, event)}
       onClick={() => onPick(side, press.take(name, strike).value)}
       className={cn(
         'relative flex min-h-12 min-w-0 flex-wrap content-center items-center justify-between gap-x-1 rounded-[0.75rem] border px-2 py-1 text-left tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring',

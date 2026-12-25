@@ -11,11 +11,15 @@ const PROFILE_HREFS = new Set(profileMenuItems.map((item) => item.href))
  * in that one hook.
  */
 export function useNavGroups(): NavGroup[] {
-  const shown = new Set(useProfileMenuItems().map((item) => item.href))
+  // SUDARSHAN M5.22: an entry is drawn as that hook names it ("Quick order (off)").
+  const named = new Map(useProfileMenuItems().map((item) => [item.href, item]))
+  const shown = new Set(named.keys())
   return navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => !PROFILE_HREFS.has(item.href) || shown.has(item.href)),
+      items: group.items
+        .filter((item) => !PROFILE_HREFS.has(item.href) || shown.has(item.href))
+        .map((item) => named.get(item.href) ?? item), // SUDARSHAN M5.22
     }))
     .filter((group) => group.items.length > 0)
 }

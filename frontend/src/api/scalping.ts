@@ -112,7 +112,9 @@ export const scalpingApi = {
 
   // Risk-reducing single-leg exit (trailing-SL). Bypasses the entry lot cap and
   // splits oversized exits on the server, so a >20-lot position can always flatten.
-  closeLeg: async (req: ScalpingOrderRequest): Promise<ScalpingOrderResponse> => {
+  closeLeg: async (
+    req: ScalpingOrderRequest & { expected_mode?: 'analyze' | 'live' } // SUDARSHAN D22
+  ): Promise<ScalpingOrderResponse> => {
     const response = await webClient.post<ScalpingOrderResponse>('/scalping/api/close_leg', req)
     return response.data
   },
