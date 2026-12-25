@@ -262,7 +262,8 @@ async function serve(page: Page, scene: Scene = {}) {
   )
   await page.goto('/quick-order')
   await page.clock.resume()
-  await expect(page.getByRole('heading', { level: 1, name: 'Quick order' })).toBeVisible()
+  // The page's own load, which is not what is measured here: a busy machine takes its time.
+  await expect(page.getByRole('heading', { level: 1, name: 'Quick order' })).toBeVisible({ timeout: 20_000 })
   return { ticks, sent, state }
 }
 

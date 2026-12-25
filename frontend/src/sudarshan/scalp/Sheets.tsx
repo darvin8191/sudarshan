@@ -42,8 +42,10 @@ import {
   waitingWords,
 } from './words'
 
-const goesTo = (sandbox: boolean): string =>
-  sandbox ? SANDBOX_SENTENCE : 'This is a real order at Upstox.'
+const goesTo = (sandbox: boolean, orders = 1): string => {
+  if (sandbox) return SANDBOX_SENTENCE
+  return orders === 1 ? 'This is a real order at Upstox.' : 'These are real orders at Upstox.'
+}
 
 /** Before a buy: exactly what goes, and why it is asked when the switch is off. */
 export function BuyConfirm({
@@ -233,7 +235,7 @@ export function ExitAllConfirm({
           <span className="block">
             {others > 0 &&
               `Your ${others} other open position${others === 1 ? ' stays' : 's stay'} as ${others === 1 ? 'it is' : 'they are'}. `}
-            {goesTo(sandbox)}
+            {goesTo(sandbox, n)}
           </span>
           {stays && (
             <StaysLine text="Their working stops and targets stay working. Cancel them in Orders after." />
@@ -435,7 +437,7 @@ export function SettingsSheet({
               <Choice
                 key={step}
                 name="quick-kind"
-                label={step === 0 ? 'At the ask' : `Ask + ${formatPrice(step, 2)}`}
+                label={kindWords('LIMIT', step)}
                 detail={quantity > 0 ? slippageWords(step * quantity) : undefined}
                 checked={settings.kind === 'LIMIT' && settings.step === step}
                 onPick={() => pick('LIMIT', step)}

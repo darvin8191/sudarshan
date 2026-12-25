@@ -22,6 +22,8 @@ export const MODE_UNREAD =
 export const TOO_LATE =
   'This phone went to sleep after the press, so nothing was sent. Check the price, then press again.'
 export const NAMED_NO_ORDER = 'The app took this buy, but could not say which order it became.'
+export const HAS_CHANGED =
+  'This position has changed, so nothing was sent. Look at it again, then press.'
 export const WAITS_FOR_YOU =
   'Nothing has gone out yet: this buy waits for your approval in the Action Center.'
 
@@ -47,10 +49,10 @@ export function priceWords(kind: OrderKind, price: number | null): string {
   return kind === 'LIMIT' && price !== null ? `limit ${formatPrice(price, 2)}` : 'at market'
 }
 
-/** "Limit, ask + 0.50" or "Market": the kind of order Buy sends. */
+/** "Ask + 0.50" or "Market order": the kind of order Buy sends; its button names the limit. */
 export function kindWords(kind: OrderKind, step: number): string {
   if (kind === 'MARKET') return 'Market order'
-  return step === 0 ? 'Limit at the ask' : `Limit, ask + ${formatPrice(step, 2)}`
+  return step === 0 ? 'At the ask' : `Ask + ${formatPrice(step, 2)}`
 }
 
 /** What a limit can cost over the ask, for the quantity on the screen: "up to ₹32.50 more". */

@@ -609,6 +609,7 @@ describe('the modes and the guard', () => {
     await settle()
     expect(place).not.toHaveBeenCalled()
     close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
+    await tick(1_000) // the list has stood for a moment: an exit pressed as it moves asks first
     press(document.querySelector('[data-exit="all"]') as HTMLElement)
     await settle()
     expect(close).toHaveBeenCalledTimes(1)
@@ -727,6 +728,7 @@ describe('what is held', () => {
     await open()
     await ticks()
     expect(button('half')).toHaveTextContent('Exit half 65')
+    await tick(1_000)
     press(button('half'))
     press(button('half'))
     press(button('all'))

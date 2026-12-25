@@ -2,8 +2,9 @@
  * What the quick-order screen sends (D22): one buy, one exit, half an exit, and an exit for each
  * option it lists. No new way to the broker: a buy is the order ticket's own call
  * (`/api/v1/placeorder`), Exit is the Positions page's (`closePositionSend`: the server sizes it),
- * and a half is the scalping terminal's reducing close (`/scalping/api/close_leg`: never more than
- * is held). Every one goes through the server's own checks (the risk guard, one exit at a time).
+ * and a half is the scalping terminal's reducing close (`/scalping/api/close_leg`: in Live never
+ * more than is held; the sandbox sends what it is asked, so there the position is read first).
+ * Every one goes through the server's own checks (the risk guard, one exit at a time).
  *
  * Before each one, two questions, because this screen can send on a single press:
  *
@@ -49,7 +50,15 @@ import type { Position } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 import { ANSWER_MS, type Buy, settleBuy } from './buys'
 import { forgetHalf, noteHalf } from './halves'
-import { MODE_UNREAD, modeChanged, NAMED_NO_ORDER, OFFLINE, TOO_LATE, WAITS_FOR_YOU } from './words'
+import {
+  HAS_CHANGED,
+  MODE_UNREAD,
+  modeChanged,
+  NAMED_NO_ORDER,
+  OFFLINE,
+  TOO_LATE,
+  WAITS_FOR_YOU,
+} from './words'
 
 /** The strategy this screen's buys carry, as the ticket's carry the page they came from. */
 export const STRATEGY = 'Quick order'
@@ -230,20 +239,43 @@ export function halfOf(position: Pick<Position, 'quantity'>, lot: number | null)
   return lot === null ? 0 : halfQuantity(Number(position.quantity) || 0, lot)
 }
 
+/**
+ * Whether the sandbox still holds at least `quantity` on this position's side: it was closed from
+ * another tab, say, or squared off, and a half of it would open a new position the other way. A
+ * read that fails does not stop an exit.
+ */
+async function stillThere(position: Position, quantity: number, apiKey: string): Promise<boolean> {
+  try {
+    const answer = await tradingApi.getPositions(apiKey)
+    if (answer.status !== 'success' || !Array.isArray(answer.data)) return true
+    const now = answer.data.find((each) => positionId(each) === positionId(position))
+    const held = Number(now?.quantity) || 0
+    return Math.sign(held) === Math.sign(Number(position.quantity)) && Math.abs(held) >= quantity
+  } catch {
+    return true
+  }
+}
+
 /** Exit half of one position at market, in whole lots. */
 export function exitHalf(
   position: Position,
   lot: number | null,
   sandbox: boolean,
-  refresh: () => void
+  refresh: () => void,
+  apiKey: string
 ): Promise<SendOutcome> {
   const quantity = halfOf(position, lot)
   if (quantity <= 0 || exitHeld(position, sandbox)) return Promise.resolve('refused')
   const id = positionId(position)
   noteHalf(sandbox, id, { was: Number(position.quantity), quantity })
-  return sendExit(position, sandbox, exitMayGo(sandbox), async () =>
-    closeHalf(position, quantity, sandbox, refresh)
-  ).then((outcome) => {
+  return sendExit(position, sandbox, exitMayGo(sandbox), async () => {
+    if (sandbox && !(await stillThere(position, quantity, apiKey))) {
+      showToast.error(HAS_CHANGED, 'positions')
+      refresh()
+      return 'refused'
+    }
+    return closeHalf(position, quantity, sandbox, refresh)
+  }).then((outcome) => {
     if (outcome === 'refused' || outcome === 'placing') forgetHalf(sandbox, id)
     return outcome
   })

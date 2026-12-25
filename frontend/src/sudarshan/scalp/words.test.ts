@@ -108,8 +108,8 @@ describe('what became of the last buy', () => {
 
 describe('the small words', () => {
   it('of an order’s kind, price and slippage', () => {
-    expect(kindWords('LIMIT', 0.5)).toBe('Limit, ask + 0.50')
-    expect(kindWords('LIMIT', 0)).toBe('Limit at the ask')
+    expect(kindWords('LIMIT', 0.5)).toBe('Ask + 0.50')
+    expect(kindWords('LIMIT', 0)).toBe('At the ask')
     expect(kindWords('MARKET', 0.5)).toBe('Market order')
     expect(priceWords('LIMIT', 102.9)).toBe('limit 102.90')
     expect(priceWords('MARKET', null)).toBe('at market')

@@ -180,18 +180,26 @@ export function BuyBar({
             wait={news.wait}
             testId="quick-news"
             onDismiss={news.done ? onDismiss : undefined}
+            // While it is not known, the two ways to find out; after that one link beside the words.
             actions={
-              news.orders && (
+              news.orders &&
+              !news.done && (
                 <>
-                  {!news.done && (
-                    <button type="button" onClick={onLook} className={LINK}>
-                      Check Orders now
-                    </button>
-                  )}
+                  <button type="button" onClick={onLook} className={LINK}>
+                    Check Orders now
+                  </button>
                   <Link to="/orderbook" className={LINK}>
                     Open Orders
                   </Link>
                 </>
+              )
+            }
+            aside={
+              news.orders &&
+              news.done && (
+                <Link to="/orderbook" className={LINK}>
+                  Open Orders
+                </Link>
               )
             }
           >
@@ -292,7 +300,7 @@ export function BuyBar({
             type="button"
             onClick={onKind}
             aria-haspopup="dialog"
-            className="flex min-h-12 min-w-32 flex-1 items-center justify-between gap-1 rounded-[0.75rem] border border-input bg-card px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-12 min-w-32 flex-1 items-center justify-between gap-0.5 rounded-[0.75rem] border border-input bg-card px-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="flex min-w-0 flex-col leading-tight">
               <span className="text-[0.84375rem] font-bold">{kindWords(kind, step)}</span>

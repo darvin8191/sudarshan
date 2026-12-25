@@ -426,7 +426,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
   }
   const exitNow = (position: Position, what: ExitWhat, ofLot: number | null) =>
     void (what === 'half'
-      ? exitHalf(position, ofLot, sandbox, reread)
+      ? exitHalf(position, ofLot, sandbox, reread, access.apiKey ?? '')
       : exitPosition(position, sandbox, reread))
   const pressExit = (
     position: Position,
@@ -497,7 +497,7 @@ function Screen({ settings }: { settings: QuickSettings }) {
       data-quick-order={settings.reach}
       onPointerDownCapture={press.onPointerDownCapture}
       style={{ minHeight: `calc(100dvh - ${header}px - 5.75rem - env(safe-area-inset-bottom))` }}
-      className="-mb-5 flex flex-col gap-2 md:mx-auto md:mb-0 md:max-w-xl"
+      className="-mb-5 flex touch-manipulation flex-col gap-2 md:mx-auto md:mb-0 md:max-w-xl"
     >
       <div className="-mt-2 flex flex-wrap items-center gap-x-1.5">
         <button
@@ -709,7 +709,11 @@ function Screen({ settings }: { settings: QuickSettings }) {
         asks={asksFirst(settings, mode, now)}
         quantity={lots * (lot ?? 0)}
         marketOrders={expiry === null || marketOffered(expiry, now)}
-        onChange={changeSettings}
+        onChange={(change) => {
+          // Off, there is no screen left for the sheet to stand on.
+          if (change.reach === 'off') close()
+          changeSettings(change)
+        }}
         onAsks={(on) => setAsksFirst(mode, on)}
         onClose={close}
       />
