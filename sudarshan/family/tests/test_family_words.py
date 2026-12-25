@@ -86,7 +86,7 @@ def test_every_refusal_is_a_code_with_its_status_and_envelope():
         FamilyError("teapot")
 
 
-# ---- in Gujarati (v0.26.0) -------------------------------------------------------------------------
+# ---- in Gujarati (v0.27.0) -------------------------------------------------------------------------
 GUJARATI = re.compile(r"[\u0a80-\u0aff]")
 
 

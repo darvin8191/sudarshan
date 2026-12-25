@@ -106,7 +106,7 @@ def test_the_one_call_out_is_the_internal_watchlist_route():
 
 
 def test_the_parts_use_the_same_door_and_each_names_the_member_it_is_for():
-    """v0.26.0: a part adds a route, never an address, a key or a principal of its own."""
+    """v0.27.0: a part adds a route, never an address, a key or a principal of its own."""
     assert c.INTERNAL_PREFIX == "/sudarshan/family/internal/"
     assert c.INTERNAL_PATH == c.INTERNAL_PREFIX + c.INTERNAL_OPS[0].name
     names = [op.name for op in (*c.INTERNAL_OPS, *c.INTERNAL_PARTS)]

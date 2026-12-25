@@ -1,4 +1,4 @@
-"""M4.17 (v0.26.0): the view-only chart. Off until the owner switches it on for the member, only
+"""M4.17 (v0.27.0): the view-only chart. Off until the owner switches it on for the member, only
 for a symbol the member already sees, prices and nothing else; its history through the price
 feed's request governor, and the service's own candles from its ticks while that is off.
 """

@@ -1,4 +1,4 @@
-"""M8.15 (v0.26.0): a member's own small list, and the switches every later part rests on.
+"""M8.15 (v0.27.0): a member's own small list, and the switches every later part rests on.
 
 What each half refuses alone is the point of most of these: the service's own row and OpenAlgo's
 note must both give a part to the member, a row written with only one of them shows nothing, and a

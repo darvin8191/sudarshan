@@ -116,6 +116,7 @@ KINDS = frozenset(
         "signals_back",
         "signals_format",
         "switch_done",
+        "switch_waits",
         "switch_put_back",
         "switch_failed",
         "switch_odd",

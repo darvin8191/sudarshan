@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M11.12): the numbers of the family phone's read-only option chain, free of
+// SUDARSHAN v0.27.0 (M11.12): the numbers of the family phone's read-only option chain, free of
 // React. The service sends the strikes with what it knew when it answered; ticks replace a leg's
 // price and open interest as they come.
 import type { ChainLeg, ChainRow } from './types'

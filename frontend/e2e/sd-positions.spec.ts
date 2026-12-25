@@ -1137,7 +1137,7 @@ for (const screen of [
 }
 
 /**
- * Convert to NRML on a position's sheet (M6.9, v0.26.0), where the server's setting offers it. The
+ * Convert to NRML on a position's sheet (M6.9, v0.27.0), where the server's setting offers it. The
  * server's route is answered here with what it says of a conversion (sudarshan/books/convert.py);
  * no conversion is asked of anyone. Every value is synthetic.
  */
@@ -1214,8 +1214,15 @@ for (const screen of [
     test('says the margin and the stop that stays first; three taps convert once, and the card reads NRML', async ({ page }, info) => {
       const book = await begin(page)
       const asked: Array<Record<string, unknown>> = []
+      // The answer comes after the taps, as a server's does: one that came between two of them
+      // closed the sheet, and the last tap opened Orders from the bar beneath it.
+      let release = () => {}
+      const tapped = new Promise<void>((done) => {
+        release = done
+      })
       await page.route('**/sudarshan/books/api/convert', async (route) => {
         asked.push(route.request().postDataJSON() as Record<string, unknown>)
+        await tapped
         book[0] = { ...TWO_LOTS, product: 'NRML' }
         return route.fulfill(
           json({
@@ -1250,6 +1257,8 @@ for (const screen of [
       expect(asked, 'nothing is asked before the tap').toEqual([])
       const box = (await send.boundingBox()) as Box
       for (let i = 0; i < 3; i += 1) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+      await expect.poll(() => asked.length).toBe(1)
+      release()
       await expect(page.getByText(/^Converted 130 NIFTY 25900 CE to NRML/)).toBeVisible()
       await expect(page.getByText('Your stop is still an MIS order. Cancel it in Orders and place a new one.')).toBeVisible()
       await expect(page.locator(`li[data-position="NFO:${CALL}:NRML"]`)).toBeVisible()

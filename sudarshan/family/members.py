@@ -178,7 +178,7 @@ def remove(tx: Tx, args: dict[str, Any], now: int) -> tuple[dict[str, Any], list
     revoked = sessions.revoke_member(tx, member["id"], now, "removed")
     invites.revoke_open(tx, member["id"], now)
     lockout.clear_member(tx, member)  # the name is free: a later member starts with no count
-    # their own small list goes with them (v0.26.0); the audit keeps what the owner did
+    # their own small list goes with them (v0.27.0); the audit keeps what the owner did
     for table in ("credential", "push_subscription", "telegram_link", "own_symbol"):
         tx.delete(table, member_id=member["id"])
     audit.record(tx, at=now, actor=audit.OWNER, kind="member_removed", member_id=member["id"],

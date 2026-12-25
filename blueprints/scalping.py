@@ -899,6 +899,16 @@ def close_leg():
     if err:
         return jsonify(err), code
 
+    # SUDARSHAN D22 (v0.27.0): the app's own Exit half in Live is refused in words while orders
+    # wait for approval (Semi-Auto), before anything is read or queued: an exit that waits for a
+    # tap is no exit (sudarshan/books/approval.py). The terminal's own closes are as upstream.
+    if expected_mode.named() and _current_mode() == "live":
+        from sudarshan.books import approval
+
+        waits = approval.exit_refusal(api_key)
+        if waits is not None:
+            return jsonify(waits[1]), waits[2]
+
     success, response, status_code = _reducing_exit(
         symbol, exchange, product, action, quantity, auth_token, broker, api_key
     )

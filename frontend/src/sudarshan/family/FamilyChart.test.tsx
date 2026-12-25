@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M4.17): the view-only chart through the real page, with a fake service and a
+// SUDARSHAN v0.27.0 (M4.17): the view-only chart through the real page, with a fake service and a
 // fake socket: what it reads, how ticks move it, what it says when there is no history, and that
 // there is nothing on it to order, draw or set.
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'

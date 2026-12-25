@@ -127,6 +127,73 @@ def test_bought_and_sold_today_with_no_row_is_named_not_called_closed(monkeypatc
     assert exit_guard.row_missing(Y_PLACE, "exit_all") in body["message"]
 
 
+def _bought_and_sold_again_today(monkeypatch, ago=AN_HOUR):
+    world = install(monkeypatch, Broker({}, 0.0))
+    world.broker.filled_ago = ago
+    world.broker.fills.append((time.monotonic(), Y, 65))
+    world.broker.fills.append((time.monotonic(), Y, -65))
+    return world
+
+
+def test_an_entry_goes_for_a_contract_bought_and_sold_again_today_that_no_row_lists(monkeypatch):
+    """The review's suspicion: if Upstox drops the row of a contract closed earlier today, the
+    missing-row rule refused every later Automation entry of it for the day. Its fills come to
+    nothing, so the entry is sized from flat, as a smart order sized from the rows alone is."""
+    from sudarshan.books import add_sizing
+
+    world = _bought_and_sold_again_today(monkeypatch)
+    with add_sizing.sized_from_fills():
+        code, body = world.tv_smart_exit(Y, quantity="65", action="BUY", position_size="65")
+    assert code == 200 and body.get("orderid"), body
+    assert _sent(world.broker, Y) == [("BUY", 65)]
+
+
+def test_nothing_that_closes_is_sized_that_way(monkeypatch):
+    """Control: the same books, and an Exit, a size-0 alert and Exit all still send nothing
+    (what was carried is in no book, and an exit sized on a guess opens a position)."""
+    world = _bought_and_sold_again_today(monkeypatch)
+    code, body = world.phone_exit(Y)
+    assert code == 424 and body["message"] == exit_guard.row_missing(Y_PLACE)
+    code, body = world.tv_smart_exit(Y, quantity="65", action="SELL")
+    assert code == 424 and body["message"] == exit_guard.row_missing(Y_PLACE)
+    assert world.app_exit_all()[0] == 409 and world.broker.orders == []
+
+
+Z = {"instrument_token": "T", "exchange": "NFO", "product": "D", "status": "complete"}
+
+
+@pytest.mark.parametrize(
+    ("orders", "positions", "closed_out"),
+    [
+        ([{**Z, "transaction_type": "BUY", "filled_quantity": 65},
+          {**Z, "transaction_type": "SELL", "filled_quantity": 65}], [], True),
+        ([{**Z, "transaction_type": "BUY", "filled_quantity": 130},
+          {**Z, "transaction_type": "SELL", "filled_quantity": 65},
+          {**Z, "transaction_type": "SELL", "filled_quantity": 65}], [], True),
+        # sold what was carried: the fills do not come to nothing
+        ([{**Z, "transaction_type": "SELL", "filled_quantity": 65}], [], False),
+        # nothing traded: nothing was closed out, and the plain rule already sizes it
+        ([], [], False),
+        ([{**Z, "transaction_type": "BUY", "filled_quantity": 0, "status": "rejected"}], [], False),
+        # a fill that is not told is not a fill of nothing
+        ([{**Z, "transaction_type": "BUY", "filled_quantity": 65},
+          {**Z, "transaction_type": "SELL", "filled_quantity": None}], [], False),
+        # bought in one product and sold in another: neither is closed out
+        ([{**Z, "transaction_type": "BUY", "filled_quantity": 65, "product": "I"},
+          {**Z, "transaction_type": "SELL", "filled_quantity": 65}], [], False),
+        # a row lists it: the row tells what is held, this rule is not asked
+        ([{**Z, "transaction_type": "BUY", "filled_quantity": 65},
+          {**Z, "transaction_type": "SELL", "filled_quantity": 65}],
+         [{"instrument_token": "T", "product": "D", "quantity": 0}], False),
+        (None, [], False),
+    ],
+)  # fmt: skip
+def test_closed_out_today_is_true_only_for_fills_that_come_to_nothing(
+    orders, positions, closed_out
+):
+    assert fills.closed_out_today(positions, orders, "T") is closed_out
+
+
 def test_an_exit_is_never_refused_where_the_rows_tell_what_is_held(monkeypatch):
     """A listed row, however old its fills: sized as before, from the row and the fills."""
     world = install(monkeypatch, Broker({Y: 65}, 0.0))

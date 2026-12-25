@@ -38,7 +38,7 @@ export function LogoutConfirmDialog({ open, onOpenChange, onConfirm }: LogoutCon
                 <li className="font-medium text-destructive">
                   All devices connected to this account will be logged out immediately.
                 </li>
-                {/* SUDARSHAN (v0.26.0 push review A4): a notification needs no login to arrive. */}
+                {/* SUDARSHAN (v0.27.0 push review A4): a notification needs no login to arrive. */}
                 <li>
                   Phone notifications keep arriving on a phone that has them on. To stop them on a
                   phone, press Remove beside it on the Phone notifications page first.

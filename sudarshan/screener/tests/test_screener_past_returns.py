@@ -129,7 +129,7 @@ def test_a_screen_that_checks_after_the_close_has_the_sessions_alone():
     got = report(many(3, "after_close"), "after_close", past_days=True)
     assert [h["key"] for h in got["horizons"]] == list(after.KEYS)
     assert got["words"]["sample"] == "From 3 entries on 1 session, 18 Dec 2026."
-    # v0.26.0 history review 5: the close its entries are measured from could not be bought
+    # v0.27.0 history review 5: the close its entries are measured from could not be bought
     assert got["words"]["notes"] == [
         "This screen checks after the close: its entries are measured from that day's closing "
         "price, which could no longer be bought by then.",

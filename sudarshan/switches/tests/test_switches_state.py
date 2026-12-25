@@ -9,12 +9,15 @@ from __future__ import annotations
 import json
 import os
 import threading
+from pathlib import Path
 
 import pytest
 from switches_server import EVENING, MARKET, Server
 
 from sudarshan.switches import ask, catalogue, state, words
 from sudarshan.switches.root import helper
+
+REPO = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture
@@ -112,6 +115,14 @@ def _files_disagree(server):
     (server.etc / "alerts.env").write_text("SUDARSHAN_FAMILY='off'\nSUDARSHAN_MARKET_ALERTS=yes\n")
 
 
+def _folder_open_to_others(server):
+    server.etc.chmod(0o770)
+
+
+def _a_link_for_the_holidays(server):
+    (server.etc / "nse_holidays.txt").symlink_to(server.root / "elsewhere")
+
+
 def _broken_file(server):
     (server.etc / "alerts.env").write_text("SUDARSHAN_MARKET_ALERTS='on\nand on'\n")
 
@@ -125,6 +136,8 @@ CASES = {
     "a service missing": _no_unit,
     "a service not started at boot": _not_started_at_boot,
     "a file that is not one": _broken_file,
+    "a folder that is not root's alone": _folder_open_to_others,
+    "a day file that is a link": _a_link_for_the_holidays,
 }
 
 
@@ -161,8 +174,75 @@ def test_a_server_without_roots_part_says_so_and_shows_the_states(server):
     server.release()
     page = state.page(server.seen(), {})
     assert page["ready"] is False and len(page["switches"]) == len(catalogue.SWITCHES)
-    server.host.run()  # it ran once, and is not started with the server
+    server.host.run()  # it ran once, and nothing watches for a request
     assert state.page(server.seen(), {})["ready"] is False
+
+
+@pytest.mark.parametrize(("says", "is_ready"), [(True, True), (None, True), (False, False)])
+def test_a_watcher_that_does_not_run_is_said_before_anybody_asks(ready, says, is_ready):
+    """systemd stops it for good when requests go on that root cannot take (the review, 3)."""
+    ready.watching = says
+    page = state.page(ready.seen(), {})
+    assert (page["installed"], page["ready"]) == (True, is_ready)
+    assert page["market_until"] == "" and len(page["switches"]) == len(catalogue.SWITCHES)
+
+
+def test_a_watcher_the_owner_turned_off_has_stopped_and_is_not_uninstalled(ready):
+    """``disable --now`` takes its start with the server away too."""
+    link = ready.root / "units/multi-user.target.wants" / state.WATCHER
+    link.unlink()
+    for says, is_ready in ((False, False), (True, True), (None, False)):
+        ready.watching = says
+        seen = ready.seen()
+        assert (seen.installed, seen.ready) == (True, is_ready), says
+
+
+def test_systemd_is_not_asked_on_a_server_without_roots_part(server):
+    server.release()
+    seen = server.seen()
+    seen.watched = lambda: pytest.fail("asked")
+    assert seen.ready is False
+
+
+@pytest.mark.parametrize(
+    ("line", "repo"),
+    [
+        ('REPO="https://github.com/example/sudarshan"', "example/sudarshan"),
+        ("REPO='https://github.com/ex-ample/a.b_c.git'", "ex-ample/a.b_c"),
+        ("REPO=https://github.com/example/sudarshan/", "example/sudarshan"),
+        ("REPO=https://github.com/old/one\nREPO=https://github.com/example/new", "example/new"),
+        ("REPO=https://example.invalid/a/b", ""),
+        ('REPO="https://github.com/a/b?x=1"', ""),
+        ("REPO=https://github.com/a", ""),
+        ("", ""),
+    ],
+)
+def test_the_page_names_the_readme_at_the_installed_release_and_no_command(ready, line, repo):
+    """The review, 6: a command for root on a page could be written by whoever took the app over."""
+    (ready.etc / "deploy.env").write_text(f"{line}\nSERVICE=openalgo\n")
+    ready.watching = False
+    page = state.page(ready.seen(), {})
+    where = f"https://github.com/{repo}/blob/v0.27.0/{state.README}" if repo else ""
+    assert page["guide"] == {"release": "v0.27.0", "url": where}
+    said = json.dumps(page)
+    for word in ("sudo", "systemctl", "curl", "bash", "/etc/", "/usr/"):
+        assert word not in said, word
+
+
+def test_without_a_release_or_a_readable_setting_there_is_no_address(ready):
+    ready.tag.unlink()
+    assert ready.seen().guide == {"release": "", "url": ""}
+    ready.tag.write_text("v0.27.0\n")
+    (ready.etc / "deploy.env").unlink()
+    (ready.etc / "deploy.env").symlink_to(ready.root / "nowhere")
+    assert ready.seen().guide == {"release": "v0.27.0", "url": ""}
+
+
+def test_the_readme_has_the_part_the_address_names():
+    path, _, part = state.README.partition("#")
+    headings = [line[3:] for line in (REPO / path).read_text().splitlines() if line[:3] == "## "]
+    assert part in ["".join(c for c in one.lower() if c.isalnum() or c in " -").replace(" ", "-")
+                    for one in headings]  # fmt: skip
 
 
 def test_an_installed_copy_of_an_older_release_does_not_know_a_new_switch(ready):
@@ -197,7 +277,7 @@ def test_the_family_set_up_is_known_by_its_account(ready):
 
 @pytest.mark.parametrize(
     ("hours", "minutes", "until"),
-    [(-11, -1, ""), (-11, 0, "15:45"), (-4, -16, "15:45"), (-4, -15, ""), (0, 0, "")],
+    [(-11, -31, ""), (-11, -30, "15:45"), (-4, -16, "15:45"), (-4, -15, ""), (0, 0, "")],
 )
 def test_the_page_says_when_the_market_closes(ready, hours, minutes, until):
     ready.now = EVENING + hours * 3600 + minutes * 60  # EVENING is 20:00
@@ -215,6 +295,33 @@ def test_a_card_says_in_market_hours_what_waits_and_why(ready):
         "Turning it off restarts the price feed, so that waits until 15:45."
     )
     assert card(ready, "screener")["why_not"]["off"] == "", "what misbehaves can be turned off"
+
+
+def test_a_change_that_waits_for_the_close_is_said_on_its_card(ready):
+    ready.cut_off("feed_rest", "on")
+    ready.now = MARKET + 24 * 3600
+    ready.host.run()
+    page = state.page(ready.seen(), {})
+    text = (
+        "Past candles from Upstox: the server stopped half way through turning this on. Nothing that "
+        "trading needs is restarted before the market closes, so it finishes this by itself after "
+        "15:45."
+    )
+    assert {one["id"]: one["waits"] for one in page["switches"] if one["waits"]} == {
+        "feed_rest": text
+    }
+    assert page["change"] is None, "the others may be changed meanwhile"
+    (last,) = page["last"]
+    assert (last["ok"], last["waits"], last["text"]) == (False, True, text)
+    ready.now += 6 * 3600
+    ready.host.run()
+    page = state.page(ready.seen(), {})
+    assert [one["id"] for one in page["switches"] if one["waits"]] == []
+    (last,) = page["last"]
+    assert (last["ok"], last["waits"]) == (True, False)
+    assert last["text"] == (
+        "Past candles from Upstox: now on. The server had stopped half way and has finished it now."
+    )
 
 
 def test_a_special_session_has_its_own_end(ready):
@@ -303,7 +410,7 @@ def test_the_steps_of_a_change(ready):
     page = state.page(ready.seen(), {})
     assert page["change"] is None
     assert page["last"][0] == {
-        "id": ident, "switch": "tax", "to": "on", "ok": True,
+        "id": ident, "switch": "tax", "to": "on", "ok": True, "waits": False,
         "text": "Tax view and actual charges: now on.", "at": int(ready.now),
     }  # fmt: skip
 

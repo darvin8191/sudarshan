@@ -1,6 +1,11 @@
 {
   "not_installed": {
     "ready": false,
+    "installed": false,
+    "guide": {
+      "release": "v0.27.0",
+      "url": "https://github.com/example/sudarshan/blob/v0.27.0/sudarshan/switches/README.md#installing-it-once"
+    },
     "market_until": "",
     "switches": [
       {
@@ -18,7 +23,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "sandbox_alerts",
@@ -35,7 +41,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "push",
@@ -52,7 +59,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "screener",
@@ -69,7 +77,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "screener_record",
@@ -86,7 +95,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "watchlists",
@@ -103,7 +113,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "charts_sync",
@@ -120,7 +131,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "portfolio",
@@ -137,7 +149,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "journal",
@@ -154,7 +167,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "tax",
@@ -172,7 +186,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "insights",
@@ -189,7 +204,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "goals",
@@ -206,7 +222,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "signals",
@@ -224,7 +241,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "feed_rest",
@@ -241,7 +259,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "family",
@@ -259,7 +278,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       }
     ],
     "fixed": [
@@ -331,32 +351,15 @@
       }
     ],
     "change": null,
-    "last": [],
-    "steps": [
-      {
-        "text": "Fetch the three files into a folder only root can read.",
-        "command": "sudo bash -c 'set -e; . /etc/sudarshan/deploy.env; t=\"$(cat /var/lib/sudarshan/deployed_tag)\"; u=\"https://raw.githubusercontent.com/${REPO#https://github.com/}/$t/sudarshan/switches/root\"; install -d -m 700 /root/sudarshan-switches; cd /root/sudarshan-switches; for f in helper.py sudarshan-switches.service sudarshan-switches.path; do curl -fsSL \"$u/$f\" -o \"$f\"; done; echo \"fetched the three files of $t\"'",
-        "see": "fetched the three files of (the release)"
-      },
-      {
-        "text": "Put them in their places.",
-        "command": "sudo bash -c 'set -e; cd /root/sudarshan-switches; install -m 755 -o root -g root helper.py /usr/local/sbin/sudarshan-switches; install -m 644 -o root -g root sudarshan-switches.service sudarshan-switches.path /etc/systemd/system/; systemctl daemon-reload; echo \"in place\"'",
-        "see": "in place"
-      },
-      {
-        "text": "Start it, now and at every boot.",
-        "command": "sudo systemctl enable --now sudarshan-switches.path sudarshan-switches.service",
-        "see": ""
-      },
-      {
-        "text": "Check it. This only reads and reports.",
-        "command": "cd /opt/sudarshan/apps/openalgo && sudo -u sudarshan .venv/bin/python -m sudarshan.switches.check",
-        "see": "PASS on every line; a FAIL line says what to do"
-      }
-    ]
+    "last": []
   },
   "evening": {
     "ready": true,
+    "installed": true,
+    "guide": {
+      "release": "v0.27.0",
+      "url": "https://github.com/example/sudarshan/blob/v0.27.0/sudarshan/switches/README.md#installing-it-once"
+    },
     "market_until": "",
     "switches": [
       {
@@ -374,7 +377,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "sandbox_alerts",
@@ -391,7 +395,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "push",
@@ -408,7 +413,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "screener",
@@ -425,7 +431,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "screener_record",
@@ -442,7 +449,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "watchlists",
@@ -459,7 +467,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "charts_sync",
@@ -476,7 +485,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "portfolio",
@@ -493,7 +503,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "journal",
@@ -510,7 +521,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "tax",
@@ -528,7 +540,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "insights",
@@ -545,7 +558,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "goals",
@@ -562,7 +576,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "signals",
@@ -580,7 +595,8 @@
         "why_not": {
           "on": "It needs TRINETRA's letterbox first, a one-time set-up on the server (the README, \"The TRINETRA view\").",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "feed_rest",
@@ -597,7 +613,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "family",
@@ -615,7 +632,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       }
     ],
     "fixed": [
@@ -693,6 +711,7 @@
         "switch": "screener",
         "to": "on",
         "ok": false,
+        "waits": false,
         "text": "Screener could not be turned on: still off, as before. With it on, the screener did not come up. Have the server looked at.",
         "at": 1798468275
       },
@@ -701,6 +720,7 @@
         "switch": "tax",
         "to": "on",
         "ok": true,
+        "waits": false,
         "text": "Tax view and actual charges: now on.",
         "at": 1798468212
       },
@@ -709,6 +729,7 @@
         "switch": "journal",
         "to": "on",
         "ok": true,
+        "waits": false,
         "text": "Journal and reports: now on.",
         "at": 1798468206
       },
@@ -717,14 +738,19 @@
         "switch": "market_alerts",
         "to": "on",
         "ok": true,
+        "waits": false,
         "text": "Market alerts: now on.",
         "at": 1798468203
       }
-    ],
-    "steps": []
+    ]
   },
   "changing": {
     "ready": true,
+    "installed": true,
+    "guide": {
+      "release": "v0.27.0",
+      "url": "https://github.com/example/sudarshan/blob/v0.27.0/sudarshan/switches/README.md#installing-it-once"
+    },
     "market_until": "",
     "switches": [
       {
@@ -742,7 +768,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "sandbox_alerts",
@@ -759,7 +786,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "push",
@@ -776,7 +804,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "screener",
@@ -793,7 +822,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "screener_record",
@@ -810,7 +840,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "watchlists",
@@ -827,7 +858,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "charts_sync",
@@ -844,7 +876,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "portfolio",
@@ -861,7 +894,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "journal",
@@ -878,7 +912,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "tax",
@@ -896,7 +931,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "insights",
@@ -913,7 +949,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "goals",
@@ -930,7 +967,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "signals",
@@ -948,7 +986,8 @@
         "why_not": {
           "on": "It needs TRINETRA's letterbox first, a one-time set-up on the server (the README, \"The TRINETRA view\").",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "feed_rest",
@@ -965,7 +1004,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "family",
@@ -983,7 +1023,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       }
     ],
     "fixed": [
@@ -1069,6 +1110,7 @@
         "switch": "screener",
         "to": "on",
         "ok": false,
+        "waits": false,
         "text": "Screener could not be turned on: still off, as before. With it on, the screener did not come up. Have the server looked at.",
         "at": 1798468275
       },
@@ -1077,6 +1119,7 @@
         "switch": "tax",
         "to": "on",
         "ok": true,
+        "waits": false,
         "text": "Tax view and actual charges: now on.",
         "at": 1798468212
       },
@@ -1085,6 +1128,7 @@
         "switch": "journal",
         "to": "on",
         "ok": true,
+        "waits": false,
         "text": "Journal and reports: now on.",
         "at": 1798468206
       },
@@ -1093,14 +1137,19 @@
         "switch": "market_alerts",
         "to": "on",
         "ok": true,
+        "waits": false,
         "text": "Market alerts: now on.",
         "at": 1798468203
       }
-    ],
-    "steps": []
+    ]
   },
   "market": {
     "ready": true,
+    "installed": true,
+    "guide": {
+      "release": "v0.27.0",
+      "url": "https://github.com/example/sudarshan/blob/v0.27.0/sudarshan/switches/README.md#installing-it-once"
+    },
     "market_until": "15:45",
     "switches": [
       {
@@ -1118,7 +1167,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "sandbox_alerts",
@@ -1135,7 +1185,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "push",
@@ -1152,7 +1203,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "screener",
@@ -1169,7 +1221,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "screener_record",
@@ -1186,7 +1239,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "watchlists",
@@ -1203,7 +1257,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "charts_sync",
@@ -1220,7 +1275,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "portfolio",
@@ -1237,7 +1293,8 @@
         "why_not": {
           "on": "",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "journal",
@@ -1254,7 +1311,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "tax",
@@ -1272,7 +1330,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "insights",
@@ -1289,7 +1348,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "goals",
@@ -1306,7 +1366,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "signals",
@@ -1324,7 +1385,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "feed_rest",
@@ -1341,7 +1403,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       },
       {
         "id": "family",
@@ -1359,7 +1422,8 @@
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""
-        }
+        },
+        "waits": ""
       }
     ],
     "fixed": [
@@ -1431,7 +1495,724 @@
       }
     ],
     "change": null,
-    "last": [],
-    "steps": []
+    "last": []
+  },
+  "stopped": {
+    "ready": false,
+    "installed": true,
+    "guide": {
+      "release": "v0.27.0",
+      "url": "https://github.com/example/sudarshan/blob/v0.27.0/sudarshan/switches/README.md#installing-it-once"
+    },
+    "market_until": "15:45",
+    "switches": [
+      {
+        "id": "market_alerts",
+        "group": "Alerts",
+        "title": "Market alerts",
+        "what": "Watches the prices and levels you set on the Market alerts page, and tells you on Telegram and in the app.",
+        "note": "",
+        "off_note": "Your alerts and their history are kept.",
+        "state": "off",
+        "restarts": [
+          "The alerts service restarts: order alerts pause for some seconds, then it catches up from the order book."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "sandbox_alerts",
+        "group": "Alerts",
+        "title": "Analyze mode orders on Telegram",
+        "what": "Tells you about fills and rejections of Analyze mode's sandbox orders too. Each of those lines starts with Sandbox.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The alerts service restarts: order alerts pause for some seconds, then it catches up from the order book."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "push",
+        "group": "Alerts",
+        "title": "Phone notifications",
+        "what": "Sends notifications to this app on your phone, beside Telegram. You choose which on the phone.",
+        "note": "Telegram stays the sure way: a phone can delay or drop a notification.",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The notification service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "screener",
+        "group": "Screener, watchlists and charts",
+        "title": "Screener",
+        "what": "Runs your screens through the day on the price feed's candles and fills the lists you chose.",
+        "note": "The first time, turn it on before 09:00 on a day without an expiry (not a Tuesday or a Thursday).",
+        "off_note": "Your screens and their results are kept.",
+        "state": "off",
+        "restarts": [
+          "The screener restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "screener_record",
+        "group": "Screener, watchlists and charts",
+        "title": "Closing record",
+        "what": "Keeps NIFTY's and BANKNIFTY's IV, straddle, put-call ratio and max pain at each day's close while the screener is off. While the screener is on, it is kept anyway.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The screener restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "watchlists",
+        "group": "Screener, watchlists and charts",
+        "title": "Watchlist sections and lists that follow",
+        "what": "Sections, flags, notes, rows that follow the ATM strike, import and export on the Watchlist page.",
+        "note": "",
+        "off_note": "The Watchlist page goes back to the simpler one. What you made is kept.",
+        "state": "off",
+        "restarts": [
+          "SUDARSHAN itself restarts: the app is away for up to a minute."
+        ],
+        "restarts_app": true,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "charts_sync",
+        "group": "Screener, watchlists and charts",
+        "title": "Charts on every device",
+        "what": "Keeps your drawings, the phone chart's indicators and your saved layouts on the server, so every device you sign in on shows the same ones.",
+        "note": "",
+        "off_note": "Each device keeps the copy it has.",
+        "state": "off",
+        "restarts": [
+          "SUDARSHAN itself restarts: the app is away for up to a minute."
+        ],
+        "restarts_app": true,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "portfolio",
+        "group": "Portfolio and journal",
+        "title": "Portfolio",
+        "what": "The Portfolio page: your Upstox account and your own portfolios.",
+        "note": "",
+        "off_note": "The Journal, the tax view and the family view read your account through it, so they stop getting new figures too.",
+        "state": "on",
+        "restarts": [
+          "The portfolio service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "journal",
+        "group": "Portfolio and journal",
+        "title": "Journal and reports",
+        "what": "Pairs your fills into trades, works out the journal's figures, and makes the day report, the morning brief and the other reports.",
+        "note": "",
+        "off_note": "No report is made and no fill is recorded while it is off.",
+        "state": "off",
+        "restarts": [
+          "The journal restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "tax",
+        "group": "Portfolio and journal",
+        "title": "Tax view and actual charges",
+        "what": "The Tax view, the tax working paper, and Upstox's actual charges beside the estimate.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The portfolio service restarts.",
+          "The journal restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "insights",
+        "group": "Portfolio and journal",
+        "title": "Calendar, dividends and risk",
+        "what": "The Calendar and Risk views and the dividends, from Upstox's corporate actions.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The portfolio service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "goals",
+        "group": "Portfolio and journal",
+        "title": "Goals and exports",
+        "what": "The Goals view, and Export this tab as a CSV file or a PDF.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The portfolio service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "signals",
+        "group": "TRINETRA, prices and family",
+        "title": "TRINETRA view",
+        "what": "Shows the readings TRINETRA publishes, and tells you when they change.",
+        "note": "It only reads what TRINETRA leaves for it. It never asks or changes TRINETRA.",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The TRINETRA reader restarts.",
+          "The journal restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "feed_rest",
+        "group": "TRINETRA, prices and family",
+        "title": "Past candles from Upstox",
+        "what": "Lets SUDARSHAN's services ask Upstox for past candles, quotes and option chains, at most 40% of what Upstox allows your account.",
+        "note": "TRINETRA asks Upstox on the same account; the other 60% is left to it and to your own screens.",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The price feed restarts: prices stop for some seconds."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "family",
+        "group": "TRINETRA, prices and family",
+        "title": "Family view",
+        "what": "Lets the family members you invited open the app and see what you share with them. They can only look.",
+        "note": "Look at the Family page first: who is invited, and what each may see.",
+        "off_note": "Members, what you share and their privacy are kept.",
+        "state": "off",
+        "restarts": [
+          "The family view restarts.",
+          "The alerts service restarts: order alerts pause for some seconds, then it catches up from the order book."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      }
+    ],
+    "fixed": [
+      {
+        "id": "risk_guard",
+        "title": "Risk guard",
+        "why": "It is the guard on your orders.",
+        "state": "Sandbox only"
+      },
+      {
+        "id": "automation",
+        "title": "TradingView automation",
+        "why": "",
+        "state": "Sandbox only"
+      },
+      {
+        "id": "protect",
+        "title": "Protect on a holding",
+        "why": "",
+        "state": "Sandbox only"
+      },
+      {
+        "id": "cancel_all",
+        "title": "Cancel all takes every working order",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "reversal",
+        "title": "Reversal from the day's fills",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "legs",
+        "title": "Option legs placed together",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "leftover",
+        "title": "Leftover orders cancelled by themselves",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "convert",
+        "title": "Convert a position",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "bracket",
+        "title": "Stop, target and trailing stop kept by the server",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "assistant",
+        "title": "AI assistant",
+        "why": "It lets an AI app read your account.",
+        "state": "Off"
+      },
+      {
+        "id": "order_alerts",
+        "title": "Order alerts on Telegram",
+        "why": "They tell you of every fill, and of every change made on this page.",
+        "state": "On"
+      }
+    ],
+    "change": null,
+    "last": []
+  },
+  "waits": {
+    "ready": true,
+    "installed": true,
+    "guide": {
+      "release": "v0.27.0",
+      "url": "https://github.com/example/sudarshan/blob/v0.27.0/sudarshan/switches/README.md#installing-it-once"
+    },
+    "market_until": "15:45",
+    "switches": [
+      {
+        "id": "market_alerts",
+        "group": "Alerts",
+        "title": "Market alerts",
+        "what": "Watches the prices and levels you set on the Market alerts page, and tells you on Telegram and in the app.",
+        "note": "",
+        "off_note": "Your alerts and their history are kept.",
+        "state": "off",
+        "restarts": [
+          "The alerts service restarts: order alerts pause for some seconds, then it catches up from the order book."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "sandbox_alerts",
+        "group": "Alerts",
+        "title": "Analyze mode orders on Telegram",
+        "what": "Tells you about fills and rejections of Analyze mode's sandbox orders too. Each of those lines starts with Sandbox.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The alerts service restarts: order alerts pause for some seconds, then it catches up from the order book."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "push",
+        "group": "Alerts",
+        "title": "Phone notifications",
+        "what": "Sends notifications to this app on your phone, beside Telegram. You choose which on the phone.",
+        "note": "Telegram stays the sure way: a phone can delay or drop a notification.",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The notification service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "screener",
+        "group": "Screener, watchlists and charts",
+        "title": "Screener",
+        "what": "Runs your screens through the day on the price feed's candles and fills the lists you chose.",
+        "note": "The first time, turn it on before 09:00 on a day without an expiry (not a Tuesday or a Thursday).",
+        "off_note": "Your screens and their results are kept.",
+        "state": "off",
+        "restarts": [
+          "The screener restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "screener_record",
+        "group": "Screener, watchlists and charts",
+        "title": "Closing record",
+        "what": "Keeps NIFTY's and BANKNIFTY's IV, straddle, put-call ratio and max pain at each day's close while the screener is off. While the screener is on, it is kept anyway.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The screener restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "watchlists",
+        "group": "Screener, watchlists and charts",
+        "title": "Watchlist sections and lists that follow",
+        "what": "Sections, flags, notes, rows that follow the ATM strike, import and export on the Watchlist page.",
+        "note": "",
+        "off_note": "The Watchlist page goes back to the simpler one. What you made is kept.",
+        "state": "off",
+        "restarts": [
+          "SUDARSHAN itself restarts: the app is away for up to a minute."
+        ],
+        "restarts_app": true,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "charts_sync",
+        "group": "Screener, watchlists and charts",
+        "title": "Charts on every device",
+        "what": "Keeps your drawings, the phone chart's indicators and your saved layouts on the server, so every device you sign in on shows the same ones.",
+        "note": "",
+        "off_note": "Each device keeps the copy it has.",
+        "state": "off",
+        "restarts": [
+          "SUDARSHAN itself restarts: the app is away for up to a minute."
+        ],
+        "restarts_app": true,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "portfolio",
+        "group": "Portfolio and journal",
+        "title": "Portfolio",
+        "what": "The Portfolio page: your Upstox account and your own portfolios.",
+        "note": "",
+        "off_note": "The Journal, the tax view and the family view read your account through it, so they stop getting new figures too.",
+        "state": "on",
+        "restarts": [
+          "The portfolio service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "journal",
+        "group": "Portfolio and journal",
+        "title": "Journal and reports",
+        "what": "Pairs your fills into trades, works out the journal's figures, and makes the day report, the morning brief and the other reports.",
+        "note": "",
+        "off_note": "No report is made and no fill is recorded while it is off.",
+        "state": "off",
+        "restarts": [
+          "The journal restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "tax",
+        "group": "Portfolio and journal",
+        "title": "Tax view and actual charges",
+        "what": "The Tax view, the tax working paper, and Upstox's actual charges beside the estimate.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The portfolio service restarts.",
+          "The journal restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "insights",
+        "group": "Portfolio and journal",
+        "title": "Calendar, dividends and risk",
+        "what": "The Calendar and Risk views and the dividends, from Upstox's corporate actions.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The portfolio service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "goals",
+        "group": "Portfolio and journal",
+        "title": "Goals and exports",
+        "what": "The Goals view, and Export this tab as a CSV file or a PDF.",
+        "note": "",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The portfolio service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "signals",
+        "group": "TRINETRA, prices and family",
+        "title": "TRINETRA view",
+        "what": "Shows the readings TRINETRA publishes, and tells you when they change.",
+        "note": "It only reads what TRINETRA leaves for it. It never asks or changes TRINETRA.",
+        "off_note": "",
+        "state": "off",
+        "restarts": [
+          "The TRINETRA reader restarts.",
+          "The journal restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "feed_rest",
+        "group": "TRINETRA, prices and family",
+        "title": "Past candles from Upstox",
+        "what": "Lets SUDARSHAN's services ask Upstox for past candles, quotes and option chains, at most 40% of what Upstox allows your account.",
+        "note": "TRINETRA asks Upstox on the same account; the other 60% is left to it and to your own screens.",
+        "off_note": "",
+        "state": "on",
+        "restarts": [
+          "The price feed restarts: prices stop for some seconds."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "",
+          "off": "Turning it off restarts the price feed, so that waits until 15:45."
+        },
+        "waits": "Past candles from Upstox: the server stopped half way through turning this on. Nothing that trading needs is restarted before the market closes, so it finishes this by itself after 15:45."
+      },
+      {
+        "id": "family",
+        "group": "TRINETRA, prices and family",
+        "title": "Family view",
+        "what": "Lets the family members you invited open the app and see what you share with them. They can only look.",
+        "note": "Look at the Family page first: who is invited, and what each may see.",
+        "off_note": "Members, what you share and their privacy are kept.",
+        "state": "off",
+        "restarts": [
+          "The family view restarts.",
+          "The alerts service restarts: order alerts pause for some seconds, then it catches up from the order book."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      }
+    ],
+    "fixed": [
+      {
+        "id": "risk_guard",
+        "title": "Risk guard",
+        "why": "It is the guard on your orders.",
+        "state": "Sandbox only"
+      },
+      {
+        "id": "automation",
+        "title": "TradingView automation",
+        "why": "",
+        "state": "Sandbox only"
+      },
+      {
+        "id": "protect",
+        "title": "Protect on a holding",
+        "why": "",
+        "state": "Sandbox only"
+      },
+      {
+        "id": "cancel_all",
+        "title": "Cancel all takes every working order",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "reversal",
+        "title": "Reversal from the day's fills",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "legs",
+        "title": "Option legs placed together",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "leftover",
+        "title": "Leftover orders cancelled by themselves",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "convert",
+        "title": "Convert a position",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "bracket",
+        "title": "Stop, target and trailing stop kept by the server",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "assistant",
+        "title": "AI assistant",
+        "why": "It lets an AI app read your account.",
+        "state": "Off"
+      },
+      {
+        "id": "order_alerts",
+        "title": "Order alerts on Telegram",
+        "why": "They tell you of every fill, and of every change made on this page.",
+        "state": "On"
+      }
+    ],
+    "change": null,
+    "last": [
+      {
+        "id": "00000000000000000000000000000006",
+        "switch": "feed_rest",
+        "to": "on",
+        "ok": false,
+        "waits": true,
+        "text": "Past candles from Upstox: the server stopped half way through turning this on. Nothing that trading needs is restarted before the market closes, so it finishes this by itself after 15:45.",
+        "at": 1798522200
+      }
+    ]
   }
 }

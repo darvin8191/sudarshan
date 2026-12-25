@@ -324,7 +324,7 @@ export function PickedLegsTrade({
     <>
       <MarginAll apiKey={apiKey} legs={legs} sandbox={sandbox} held={book} />
       <TradeLegs legs={legs} sandbox={sandbox} apiKey={apiKey} held={book} />
-      {/* v0.26.0: all of them from one confirmation, where the server's setting offers it. */}
+      {/* v0.27.0: all of them from one confirmation, where the server's setting offers it. */}
       <PlaceTogether
         apiKey={apiKey}
         legs={legs}

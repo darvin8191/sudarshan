@@ -343,7 +343,7 @@ def test_a_bus_that_cannot_be_opened_leaves_nothing_open_however_often_it_is_tri
 
 
 def test_a_key_whose_mode_changes_is_claimed_again_at_once(tmp_path):
-    """v0.26.0 (M11.12): a leg of an open option chain is claimed with its open interest; the same
+    """v0.27.0 (M11.12): a leg of an open option chain is claimed with its open interest; the same
     keys in another mode are another claim, though no key came or went."""
 
     async def go():

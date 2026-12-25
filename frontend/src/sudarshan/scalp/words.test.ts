@@ -230,7 +230,7 @@ describe('what stops a buy', () => {
   })
 })
 
-describe('review v0.26.0: an order that is only like the buy', () => {
+describe('review v0.27.0: an order that is only like the buy', () => {
   const alike = (over: Partial<Seen>) =>
     buyNews(buy('sent', { alike: true, orderid: 'DESK7', seen: seen(over) }), NOW + 1_000)
 

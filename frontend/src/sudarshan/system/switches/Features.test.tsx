@@ -8,7 +8,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FeatureSwitch, FeaturesState } from '@/api/switches'
+import type { FeatureSwitch, FeaturesState, PastChange } from '@/api/switches'
 
 const api = vi.hoisted(() => ({ state: vi.fn(), change: vi.fn() }))
 vi.mock('@/api/switches', () => ({ switchesApi: api }))
@@ -18,6 +18,8 @@ import Features, { FEATURES_KEY } from './Features'
 import { RESTARTING } from './progress'
 
 const MARKET = 'It can be turned on after 15:45.'
+const README =
+  'https://github.com/example/sudarshan/blob/v0.27.0/sudarshan/switches/README.md#installing-it-once'
 const PASSWORD = 'Fake-Pass-123!' // pragma: allowlist secret
 
 function feature(id: string, over: Partial<FeatureSwitch> = {}): FeatureSwitch {
@@ -32,6 +34,7 @@ function feature(id: string, over: Partial<FeatureSwitch> = {}): FeatureSwitch {
     restarts: ['The alerts service restarts.'],
     restarts_app: false,
     why_not: { on: '', off: '' },
+    waits: '',
     ...over,
   }
 }
@@ -51,6 +54,8 @@ const TAX = feature('tax', {
 function state(over: Partial<FeaturesState> = {}): FeaturesState {
   return {
     ready: true,
+    installed: true,
+    guide: { release: 'v0.27.0', url: README },
     market_until: '',
     switches: [ALERTS, JOURNAL, TAX],
     fixed: [
@@ -59,10 +64,19 @@ function state(over: Partial<FeaturesState> = {}): FeaturesState {
     ],
     change: null,
     last: [],
-    steps: [],
     ...over,
   }
 }
+const past = (over: Partial<PastChange>): PastChange => ({
+  id: 'a1',
+  switch: 'tax',
+  to: 'on',
+  ok: true,
+  waits: false,
+  text: '',
+  at: 1e9,
+  ...over,
+})
 const run = (text: string) => ({
   id: 'a1',
   switch: 'market_alerts',
@@ -163,33 +177,69 @@ describe('what the page shows', () => {
     api.state.mockResolvedValue(
       state({
         last: [
-          { id: 'x', switch: 'tax', to: 'on', ok: false, text: 'Could not be turned on.', at: 1e9 },
-          { id: 'y', switch: 'tax', to: 'off', ok: true, text: 'Tax view is off.', at: 1e9 },
+          past({ id: 'x', ok: false, text: 'Could not be turned on.' }),
+          past({ id: 'y', to: 'off', text: 'Tax view is off.' }),
+          past({ id: 'z', ok: false, waits: true, text: 'It waits.' }),
         ],
       })
     )
     show()
     const last = await card('Last changes')
-    expect(within(last).getAllByRole('listitem')).toHaveLength(2)
+    const lines = within(last).getAllByRole('listitem')
+    expect(lines.map((one) => one.querySelector('svg')?.classList[1])).toEqual([
+      'lucide-triangle-alert',
+      'lucide-circle-check',
+      'lucide-clock',
+    ])
     expect(last).toHaveTextContent('Could not be turned on.')
   })
 
-  it('gives the steps, and no button, on a server that cannot do it yet', async () => {
-    const steps = [
-      { text: 'Fetch the files.', command: 'sudo one', see: 'fetched' },
-      { text: 'Start it.', command: 'sudo two', see: '' },
-    ]
-    api.state.mockResolvedValue(state({ ready: false, steps }))
+  it('says on top and on its card that a change waits for the close, and offers no button for it', async () => {
+    const waits = 'Tax view: the server stopped half way. It finishes this by itself after 15:45.'
+    api.state.mockResolvedValue(
+      state({
+        switches: [ALERTS, JOURNAL, { ...TAX, state: 'on', why_not: { on: '', off: '' }, waits }],
+        last: [past({ id: 'z', ok: false, waits: true, text: waits })],
+      })
+    )
+    show()
+    const tax = await card('Tax view')
+    expect(within(tax).getByText('Waiting')).toBeInTheDocument()
+    expect(tax).toHaveTextContent(waits)
+    expect(within(tax).queryByText('On')).toBeNull()
+    expect(within(tax).queryByRole('button')).toBeNull()
+    expect(screen.getByText(/^A change waits for the market's close: Tax view\./)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Turn off Journal and reports' })).toBeEnabled()
+  })
+
+  it.each([
+    [false, 'This server cannot change settings from the phone yet', 'four commands'],
+    [true, 'This server takes no changes from the phone now', 'has stopped'],
+  ])('names the README and shows no command and no button when it is not ready (installed: %s)', async (installed, title, says) => {
+    api.state.mockResolvedValue(state({ ready: false, installed }))
+    const { container } = show()
+    const install = await card(title)
+    expect(install).toHaveTextContent(says)
+    const link = within(install).getByRole('link', {
+      name: 'Open the README at GitHub, release v0.27.0',
+    })
+    expect(link).toHaveAttribute('href', README)
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(install).toHaveTextContent('never from a page of the app')
+    expect(container.textContent).not.toMatch(/sudo|systemctl|curl /)
+    expect(container.querySelector('pre, code')).toBeNull()
+    expect(within(await card('Market alerts')).getByText('Off')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(Turn|Copy)/ })).toBeNull()
+  })
+
+  it('says where the README is when the server cannot tell its address', async () => {
+    api.state.mockResolvedValue(
+      state({ ready: false, installed: false, guide: { release: '', url: '' } })
+    )
     show()
     const install = await card('This server cannot change settings from the phone yet')
-    expect(install).toHaveTextContent('run 2 commands on the server')
-    expect(install).toHaveTextContent('sudo two')
-    expect(install).toHaveTextContent('You should see: fetched.')
-    expect(
-      within(install).getAllByRole('button', { name: /^Copy step/, hidden: true })
-    ).toHaveLength(2)
-    expect(within(await card('Market alerts')).getByText('Off')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Turn (on|off)/ })).toBeNull()
+    expect(install).toHaveTextContent('The README is at GitHub: sudarshan/switches')
+    expect(within(install).queryByRole('link')).toBeNull()
   })
 
   it('says so when it cannot be read at all, and reads again', async () => {
@@ -235,9 +285,7 @@ describe('a change', () => {
     api.state.mockResolvedValue(
       state({
         switches: [{ ...ALERTS, state: 'on' }, JOURNAL],
-        last: [
-          { id: 'a1', switch: 'market_alerts', to: 'on', ok: true, text: 'It is on.', at: 1e9 },
-        ],
+        last: [past({ switch: 'market_alerts', text: 'It is on.' })],
       })
     )
     await readAgain()
@@ -254,7 +302,7 @@ describe('a change', () => {
     await waitFor(() => expect(alerts).toHaveTextContent('Turning on.'))
     const text = 'Market alerts could not be turned on, so it is off as before.'
     api.state.mockResolvedValue(
-      state({ last: [{ id: 'a1', switch: 'market_alerts', to: 'on', ok: false, text, at: 1e9 }] })
+      state({ last: [past({ switch: 'market_alerts', ok: false, text })] })
     )
     await readAgain()
     expect(await within(alerts).findByRole('alert')).toHaveTextContent(text)

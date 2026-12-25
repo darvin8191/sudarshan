@@ -9,7 +9,7 @@
 // Besides ticks the socket carries three things the manager does not read itself, all kept here:
 // `feed_state` (is the server's own price feed up, reconnecting, or is the market closed),
 // `book` (the service has read a part of the books again: refetch it at once, cross-design Y11)
-// and `quotes` (v0.26.0: the last price of each symbol just followed, so a screen opened after
+// and `quotes` (v0.27.0: the last price of each symbol just followed, so a screen opened after
 // the close shows prices with their time, and the symbols past the feed's own limit).
 import { useSyncExternalStore } from 'react'
 import { MarketDataManager, type SubscriptionMode } from '@/lib/MarketDataManager'
@@ -105,7 +105,7 @@ interface Named {
 }
 
 /**
- * What a screen follows, in one message (v0.26.0). The shared manager sends a message for each
+ * What a screen follows, in one message (v0.27.0). The shared manager sends a message for each
  * symbol, and the service lets a phone send 40 in ten seconds: a list of 50 rows, or an option
  * chain opened on another expiry, went past that and lost its socket until the next try. The
  * subscribes and unsubscribes of one moment are gathered here and sent together, in their order.

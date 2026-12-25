@@ -1,4 +1,4 @@
-"""One part of OpenAlgo's, read for a member when a screen asks and kept a few seconds (v0.26.0).
+"""One part of OpenAlgo's, read for a member when a screen asks and kept a few seconds (v0.27.0).
 
 Each member's own: OpenAlgo's note is asked for every one, and what one member was given is never
 handed to another. In memory only (Y44), and forgotten the moment that member's switches change, so

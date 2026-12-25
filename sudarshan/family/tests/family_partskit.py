@@ -1,4 +1,4 @@
-"""A running family service for the parts' tests (v0.26.0): empty books from a fake portfolio,
+"""A running family service for the parts' tests (v0.27.0): empty books from a fake portfolio,
 OpenAlgo's sealed doors faked (``family_planekit.FakeOpenAlgo``), and the price feed faked too or
 at a port nothing listens on. Every server binds an ephemeral port on 127.0.0.1.
 

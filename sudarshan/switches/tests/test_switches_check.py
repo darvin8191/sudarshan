@@ -12,7 +12,7 @@ import pytest
 
 from sudarshan.switches import check
 from sudarshan.switches.root import helper
-from sudarshan.switches.state import WATCHER
+from sudarshan.switches.watcher import WATCHER
 
 ROOT = Path(helper.__file__).resolve().parent
 REPO = ROOT.parents[2]
@@ -24,15 +24,18 @@ def installed(server):
     server.install()
     ours = server.app / "sudarshan" / "switches" / "root"
     ours.mkdir(parents=True)
-    for name in ("helper.py", WATCHER, check.SERVICE):
+    for name in ("helper.py", *check.UNITS):
         shutil.copy(ROOT / name, ours / name)
-    for name in (WATCHER, check.SERVICE):
+    for name in check.UNITS:
         shutil.copy(ROOT / name, server.root / "units" / name)
-    (server.root / "units/multi-user.target.wants" / check.SERVICE).symlink_to("../x")
+    wants = server.root / "units" / f"{WATCHER}.wants"
+    wants.mkdir()
+    for name in (check.SERVICE, check.TIMER):
+        (wants / name).symlink_to("../x")
     server.program = server.root / "sbin-sudarshan-switches"
     shutil.copy(ROOT / "helper.py", server.program)
     server.program.chmod(0o755)
-    server.watcher = "active"
+    server.units = {WATCHER: "active", check.TIMER: "active"}
     return server
 
 
@@ -43,7 +46,7 @@ def report(server, root: int | None = None) -> dict[str, bool]:
     def control(*words):
         asked.append(words)
         assert words[0] == "show", "it only asks"
-        return server.watcher if words[-1] == WATCHER else server._control(*words)
+        return server.units.get(words[-1]) or server._control(*words)
 
     seen.control = control
     before = {path: path.lstat().st_mtime_ns for path in server.root.rglob("*")}
@@ -62,7 +65,7 @@ needs_root = pytest.mark.skipif(os.geteuid() != 0, reason="needs root to give a 
 
 def test_a_whole_install_passes_every_line(installed):
     lines = report(installed)
-    assert all(lines.values()) and len(lines) == 7, lines
+    assert all(lines.values()) and len(lines) == 8, lines
 
 
 def test_a_program_that_is_not_roots_fails(installed):
@@ -83,7 +86,12 @@ def test_a_program_that_is_not_roots_fails(installed):
          "sudarshan-switches.service is not this release's."),
         (lambda s: (s.root / "units/multi-user.target.wants" / WATCHER).unlink(),
          "sudarshan-switches.path does not start with the server."),
-        (lambda s: setattr(s, "watcher", "failed"), "The watcher is not running."),
+        (lambda s: s.units.update({WATCHER: "failed"}), "sudarshan-switches.path is not running."),
+        (lambda s: s.units.update({check.TIMER: "inactive"}),
+         "sudarshan-switches.timer is not running."),
+        (lambda s: (s.root / "units" / f"{WATCHER}.wants" / check.TIMER).unlink(),
+         "sudarshan-switches.timer does not start with the server."),
+        (lambda s: s.etc.chmod(0o775), "Somebody other than root could change a settings folder"),
         (lambda s: (s.state / "state.json").unlink(), "The program has not run yet."),
         (lambda s: (s.state / "state.json").write_text('{"switches": {"tax": ["off", "on"]}}'),
          "The program last ran as another release's."),
@@ -101,6 +109,13 @@ def test_each_thing_that_can_be_wrong_is_said_with_what_to_do(installed, spoil, 
     )
 
 
+def test_the_report_names_steps_and_never_a_command():
+    """It is a program of the app's: a command in it could be written by whoever took that over."""
+    text = Path(check.__file__).read_text()
+    for word in ("sudo", "systemctl ", "curl"):
+        assert word not in text, word
+
+
 def test_it_runs_as_the_step_says_and_reports_a_server_without_it(tmp_path):
     """The command itself, on a machine that has none of it: nothing but FAIL lines, no trace."""
     done = subprocess.run(
@@ -109,6 +124,6 @@ def test_it_runs_as_the_step_says_and_reports_a_server_without_it(tmp_path):
         env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
     )  # fmt: skip
     lines = done.stdout.splitlines()
-    assert done.returncode == 1 and done.stderr == "" and len(lines) == 7
+    assert done.returncode == 1 and done.stderr == "" and len(lines) == 8
     assert all(line[:6] in ("PASS  ", "FAIL  ") for line in lines)
     assert "FAIL  The program is not installed. Do steps 1 to 3 of the README again." in lines

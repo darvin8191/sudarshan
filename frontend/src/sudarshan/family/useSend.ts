@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0: one send at a time for a member's own small writes (their list). The lock is
+// SUDARSHAN v0.27.0: one send at a time for a member's own small writes (their list). The lock is
 // a ref, so two taps in one frame send once; the sentence of a refusal is the service's own, or
 // the phone's where no answer came.
 import { useCallback, useRef, useState } from 'react'

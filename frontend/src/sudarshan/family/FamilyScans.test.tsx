@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M9.27): the shared scans through the real page, with a fake service and a fake
+// SUDARSHAN v0.27.0 (M9.27): the shared scans through the real page, with a fake service and a fake
 // socket: a scan says when it was made, what it found, the price then and now, and what it could
 // not check; it is read only, and says in words when the screener is off.
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'

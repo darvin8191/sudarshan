@@ -107,7 +107,7 @@ export function FamilyLayout() {
   // Any "signed out" answer, or a socket closed for it, checks the session again at once.
   useEffect(() => onSignedOut(() => void client.invalidateQueries({ queryKey: ME_KEY })), [client])
 
-  // v0.26.0: a part the owner has switched off since is off the menu after its first refusal.
+  // v0.27.0: a part the owner has switched off since is off the menu after its first refusal.
   useEffect(() => onNotShared(() => void client.invalidateQueries({ queryKey: ME_KEY })), [client])
 
   const error = session.error instanceof FamilyError ? session.error : null

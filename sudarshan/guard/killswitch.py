@@ -273,7 +273,7 @@ def _clear_up(
     else:
         steps.note("sandbox", words.KS_SANDBOX_NO_KEY)
     agent: dict = {}
-    # SUDARSHAN M17.9 (v0.26.0, S2): the AI assistant's access ends at every stage. It can only
+    # SUDARSHAN M17.9 (v0.27.0, S2): the AI assistant's access ends at every stage. It can only
     # read since the locks (S1, S3a), so ending it touches nothing of Live.
     if (settings is None or settings.revoke_mcp) and _mcp_enabled():
         steps.run("mcp", _revoke_mcp)  # with MCP off there is nothing to say about it

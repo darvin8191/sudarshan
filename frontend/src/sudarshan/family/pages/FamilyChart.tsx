@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M4.17): the view-only chart of one symbol the member already sees, where the
+// SUDARSHAN v0.27.0 (M4.17): the view-only chart of one symbol the member already sees, where the
 // owner switched charts on for them. Today, or the last six months, as a line or as candles; a
 // finger on it reads a moment. There is no order, no position, no drawing and no setting here.
 //

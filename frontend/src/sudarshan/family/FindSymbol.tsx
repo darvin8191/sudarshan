@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M8.15): finding a share or an index for a member's own list. The words go to
+// SUDARSHAN v0.27.0 (M8.15): finding a share or an index for a member's own list. The words go to
 // the family service, which asks OpenAlgo's list of today's contracts for shares and indices only;
 // what comes back is a name, a symbol and an exchange, and picking one puts it on the list. There
 // is no price here and nothing to order with.

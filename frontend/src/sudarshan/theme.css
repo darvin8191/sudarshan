@@ -674,6 +674,32 @@ html[data-cvd='1'] {
 }
 
 /* -----------------------------------------------------------------------------
+   A question's answers stay in sight (v0.27.0)
+   -----------------------------------------------------------------------------
+   A question had no height of its own: at 320 x 640 with Larger text the logout
+   question lost its title above the screen and Cancel below it. One taller than
+   the phone now scrolls its text, and the row with the answers keeps to its
+   lower edge, over the question's own padding (p-5). One that fits is drawn as
+   before, to the pixel; a sheet keeps its own height (utilities win here).
+   ----------------------------------------------------------------------------- */
+@layer components {
+  [data-slot='alert-dialog-content'] {
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  [data-slot='alert-dialog-content']:not([class*='max-md:bottom-0'])
+    > [data-slot='alert-dialog-footer'] {
+    position: sticky;
+    bottom: -1.25rem; /* counted from inside the padding */
+    margin-bottom: -1.25rem;
+    padding-bottom: 1.25rem;
+    background: inherit;
+    box-shadow: 0 -0.5rem 0.5rem -0.25rem var(--overlay);
+  }
+}
+
+/* -----------------------------------------------------------------------------
    Motion (M1.21)
    -----------------------------------------------------------------------------
    Minimal: no colour flash on ticks, no pulsing live dots, and what has to

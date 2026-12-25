@@ -164,6 +164,10 @@ for (const screen of [
         .evaluateAll((buttons) => buttons.map((el) => el.getBoundingClientRect().height))
       expect(heights).toHaveLength(2)
       expect(Math.min(...heights), 'both answers are 48 dp').toBeGreaterThanOrEqual(47.5)
+      // v0.27.0: a question taller than the phone scrolls its text; its title and answers stay.
+      const whole = (await asked.boundingBox()) as DOMRect
+      expect(whole.y, 'the question starts on the screen').toBeGreaterThanOrEqual(0)
+      expect(whole.y + whole.height, 'and ends on it').toBeLessThanOrEqual(screen.height)
       await tapBelowMiddle(page, (await cancel.boundingBox()) as DOMRect)
       await expect(asked, 'Cancel takes a tap at its edge').toHaveCount(0)
 

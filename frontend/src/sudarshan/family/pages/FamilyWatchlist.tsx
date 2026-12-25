@@ -1,5 +1,5 @@
 // SUDARSHAN P6 D5 (M8.15): the lists the account owner shares with a member, read only, and since
-// v0.26.0 the member's own small list, where the owner switched it on for them. One list at a time
+// v0.27.0 the member's own small list, where the owner switched it on for them. One list at a time
 // behind chips; each row is a symbol, its last price and the day's change. A shared list has no
 // add, no reorder, no Buy or Sell, no option chain and no depth. The member's own list takes a
 // symbol on or off, and nothing else: it has no figure of the owner's and nothing to order with.

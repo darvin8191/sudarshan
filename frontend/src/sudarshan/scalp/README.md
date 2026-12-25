@@ -58,7 +58,12 @@ Each already knows the mode on its screen, and each can meet the same switch:
   `split_order_service` already; the others need it beside their own read.
 
 An order held for approval (Semi-Auto) is queued without the field: approving it is a new
-decision, made in the Action Center, in the mode of that moment.
+decision, made in the Action Center, in the mode of that moment. A buy waits there and the screen
+says so. An Exit half in Live is not queued: the server refuses it in words ("Semi-Auto is on:
+..."), because an exit that waits for a tap is no exit and one approved later would go at the
+size of the moment it was pressed; Exit, which closes the whole position, goes at once in either
+order mode. A half that was queued all the same (the mode was switched as it went, or in the
+sandbox) is said as waiting, never as sent, and holds nothing.
 
 ## Known, and left as it is
 

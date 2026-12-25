@@ -1,4 +1,4 @@
-// SUDARSHAN v0.26.0 (M7.34): the goals the account owner shares with a member. Each goal: how far it
+// SUDARSHAN v0.27.0 (M7.34): the goals the account owner shares with a member. Each goal: how far it
 // is, by when, and whether it is on track; what it holds, its target and what to add each month
 // only where the owner switched the amounts on for that goal. Read only: there is nothing here to
 // change a goal with, and what it counts (which tabs, at what assumed return) is not in the answer.

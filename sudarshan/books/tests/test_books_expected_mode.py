@@ -17,6 +17,9 @@ from pathlib import Path
 
 import pytest
 
+# Here, not in a test: once a test runs, pytest has put sudarshan/ first on the import path, and its
+# portfolio/ hides OpenAlgo's from restx_api. Alone, this file failed so.
+import restx_api  # noqa: F401
 from sudarshan.books import expected_mode
 from sudarshan.books.expected_mode import expecting, refusal
 
@@ -119,7 +122,6 @@ class _Pipes:
     """The place-order service with both pipes recorded and the toggle read from a script."""
 
     def __init__(self, monkeypatch, reads):
-        import restx_api  # noqa: F401, I001  (first, or place_order_service's import cycle fails)
         import services.place_order_service as service
         import services.sandbox_service as sandbox
 
@@ -189,7 +191,6 @@ def test_an_order_that_names_no_mode_goes_where_the_toggle_says_as_before(
 
 
 def test_a_split_close_decided_in_the_other_mode_sends_no_slice(monkeypatch):
-    import restx_api  # noqa: F401, I001
     import services.sandbox_service as sandbox
     import services.split_order_service as split
 
@@ -284,7 +285,6 @@ def test_the_apps_exit_goes_in_the_mode_it_names_and_as_before_when_it_names_non
 
 @pytest.fixture
 def scalping(monkeypatch):
-    import restx_api  # noqa: F401, I001
     import blueprints.scalping as scalping
     from sudarshan.books import surface_exits
 

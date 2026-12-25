@@ -248,7 +248,7 @@ def test_a_chain_that_never_comes_keeps_nobody_waiting(store, calendar, caplog):
     ids=["its share used up", "a route the governor does not take", "token"],
 )  # fmt: skip
 def test_a_chain_call_the_way_there_refuses_holds_no_candle_back(store, calendar, refusal):  # noqa: F811
-    """v0.26.0 review 6: a refusal of the way there, to the chain call alone, rested the whole
+    """v0.27.0 review 6: a refusal of the way there, to the chain call alone, rested the whole
     pass each time it was tried, and the evening's candles never came."""
 
     async def scenario():

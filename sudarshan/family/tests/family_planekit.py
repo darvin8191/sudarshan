@@ -202,7 +202,7 @@ class FakeFeed:
     PUT/DELETE /claims/<client> (recorded with the Authorization header), GET /health, GET
     /snapshot over HTTP, and a ZMQ PUB the test publishes ticks and health on.
 
-    ``GET /upstox/...`` is the request governor (v0.26.0): each is kept in ``asked`` (path,
+    ``GET /upstox/...`` is the request governor (v0.27.0): each is kept in ``asked`` (path,
     headers) and answered by ``upstox`` (path -> status, body, X-Sudarshan-Reason or None), after
     ``delay`` seconds; off until a test gives one, as the governor ships."""
 
@@ -311,7 +311,7 @@ class FakeOpenAlgo:
     other id as gone (``("all", None, list)``: every member's). ``down``: each request is answered
     500. ``calls`` holds what each asked.
 
-    The parts (v0.26.0) answer the same way: a part whose kind ``switched`` does not give the
+    The parts (v0.27.0) answer the same way: a part whose kind ``switched`` does not give the
     member is 403 ``not_shared``, whatever was asked, unless ``trusting`` (a publisher that forgot
     to look: the service must still refuse). ``parts`` gives each part its data, from the message;
     ``part_calls`` holds what each asked."""

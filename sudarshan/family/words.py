@@ -6,7 +6,7 @@ sentence answers a wrong sign-in name, a wrong password and a wrong code alike, 
 answer that told them apart would say which part an attacker already has right. A member is never
 named in a sentence.
 
-``GU`` (v0.26.0): the same sentences in Gujarati, for a signed-in member whose language it is, on
+``GU`` (v0.27.0): the same sentences in Gujarati, for a signed-in member whose language it is, on
 the screens that speak both (``frontend/src/sudarshan/family/lang.ts``). A key without one is
 answered in English, as the older screens and the owner's page always are.
 """
@@ -102,7 +102,7 @@ WORDS: dict[str, str] = {
         "This phone is not signed in to the family view. Sign in, or open the invite link the "
         "account owner sent you."
     ),
-    # ---- the parts switched on for one member (v0.26.0) ----
+    # ---- the parts switched on for one member (v0.27.0) ----
     "one_member": "This is switched on for one member at a time. Choose the member first.",
     "own_full": f"Your list holds up to {_LIM['own_symbols']} symbols. Take one off first.",
     "own_unknown": "That symbol could not be found. Search again and pick it from the results.",

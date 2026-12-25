@@ -1,4 +1,4 @@
-import { CircleCheck, Info, Loader2, TriangleAlert } from 'lucide-react'
+import { CircleCheck, Clock, Info, Loader2, TriangleAlert } from 'lucide-react'
 import type { FeatureSwitch, Way } from '@/api/switches'
 import { Button } from '@/components/ui/button'
 import { Card, StateMark } from './parts'
@@ -59,8 +59,10 @@ export function SwitchCard({
   const ways: Way[] =
     feature.state === 'on' ? ['off'] : feature.state === 'off' ? ['on'] : ['on', 'off']
   const running = track !== null && track.done === null
+  const waits = !running && feature.waits !== ''
   // The server's file says the new state before the change is over: it is not said until it is.
-  const word = running ? 'Changing' : feature.state ? WORDS[feature.state] : 'Not clear'
+  const state = feature.state ? WORDS[feature.state] : 'Not clear'
+  const word = running ? 'Changing' : waits ? 'Waiting' : state
   return (
     <Card title={feature.title} aside={<StateMark word={word} />}>
       <p className="text-[0.9375rem] leading-snug">{feature.what}</p>
@@ -69,9 +71,17 @@ export function SwitchCard({
           {feature.note}
         </p>
       )}
-      {track && <Progress track={track} />}
+      {waits ? (
+        <p className="sd-risk-note sd-risk-note--day">
+          <Clock aria-hidden="true" className="size-5 shrink-0" />
+          <span>{feature.waits}</span>
+        </p>
+      ) : (
+        track && <Progress track={track} />
+      )}
       {ready &&
         !running &&
+        !waits &&
         ways.map((to) =>
           feature.why_not[to] ? (
             <p
