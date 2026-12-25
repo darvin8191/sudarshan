@@ -11,7 +11,10 @@ anything is in doubt the order is left alone, with why; the owner is told of it 
 
 An order is cancelled only when every one of these holds:
 
-- nothing is held of the instrument in any product, as the books read now say;
+- nothing is held of the instrument in any product, as the books read now say, and the positions
+  themselves list the instrument in the product of the order that closed it. A row that is
+  missing is never read as "nothing held": Upstox can answer the positions with success and no
+  row, and what was carried from yesterday is then in no book at all (v0.27.0 review 1);
 - the order that closed it is a stop or a target (SL, SL-M or LIMIT) the owner placed himself,
   from the app's own screens or in Upstox's app, or the exit of the server's watch on that
   position (``sudarshan/bracket``: his stop or target, sent at market); it has ended, and its
@@ -31,7 +34,7 @@ the positions.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 
 #: How long after the closing fill an order left may still be cancelled by itself. Past it the
@@ -128,6 +131,7 @@ def judge(
     orders: Iterable[Order],
     fills: Iterable[Fill],
     now: float,
+    listed: Collection[str] | None = None,
 ) -> Verdict:
     """Which of one instrument's orders may be cancelled by itself now (see the module's text).
 
@@ -138,6 +142,10 @@ def judge(
         orders: Every order of the instrument today, whatever became of it.
         fills: Every trade of the instrument today.
         now: The time, on the clock of the orders' and the trades' own times (epoch seconds).
+        listed: The products the positions, as read, list the instrument in (a row at 0 counts).
+            When the closing order's product is not among them the answer is ``UNCHECKED``: the
+            day's fills alone cannot say what the day began with. None only for a caller with no
+            positions rows to name (the rule's own tables).
     """
     orders, fills = list(orders), list(fills)
     if held is None:
@@ -154,6 +162,8 @@ def judge(
     if len(last) != 1:
         return Verdict(NOT_A_PAIR)  # two orders filled in one second: which closed it?
     closing = by_id[last.pop()]
+    if listed is not None and closing.product not in listed:
+        return Verdict(UNCHECKED)  # no row of it: what was held cannot be told from the fills
     left = [
         order
         for order in orders

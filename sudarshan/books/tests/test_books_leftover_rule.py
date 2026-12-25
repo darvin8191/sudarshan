@@ -42,6 +42,17 @@ def test_an_order_is_cancelled_only_when_nothing_at_all_is_held():
         assert judged(PAIR, held=held) == rule.Verdict(rule.HELD)
 
 
+def test_a_product_the_positions_do_not_list_is_never_read_as_flat():
+    """v0.27.0 review 1: the closing order's product must have a row, even one at 0."""
+    assert judged(PAIR, listed=frozenset({"MIS"})).cancel == ("S",)
+    assert judged(PAIR, listed=frozenset({"MIS", "NRML"})).cancel == ("S",)
+    for listed in (frozenset(), frozenset({"NRML"}), frozenset({"CNC"})):
+        assert judged(PAIR, listed=listed) == rule.Verdict(rule.UNCHECKED)
+    # held stays held, and what cannot be worked out stays so, whatever is listed
+    assert judged(PAIR, held={"MIS": 65}, listed=frozenset()).state == rule.HELD
+    assert judged(PAIR, held=None, listed=frozenset({"MIS"})).state == rule.UNCHECKED
+
+
 def test_books_that_cannot_be_worked_out_cancel_nothing():
     orders, fills = rule_orders(PAIR), rule_fills(PAIR)
     assert judged(PAIR, held=None).state == rule.UNCHECKED

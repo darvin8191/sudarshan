@@ -258,6 +258,14 @@ def judge(key: str, books: HeldBooks, heard: dict[str, float], today: date) -> J
         held = held_by_product(rows, raw, key)
     except OverflowError:  # a quantity that is not a finite number (review L2): not checked
         held = None
+    # SUDARSHAN v0.27.0 review 1: a product traded today that the positions do not list, and
+    # that the day's fills alone leave at nothing, is not "flat": what was carried from yesterday
+    # is in no book when its row is missing (Upstox can answer with success and no row). Not
+    # checked, and looked at once more; a new position not listed yet is read from its fills.
+    listed = {row["product"] for row in rows}
+    traded = {order["product"] for order in raw if order["filled_quantity"]}
+    if held is not None and any(held.get(product, 0) == 0 for product in traded - listed):
+        held = None
     as_read = sum(row["quantity"] for row in rows) if _readable(rows) else None
     lagging = held is not None and as_read is not None and sum(held.values()) != as_read
     inputs = [

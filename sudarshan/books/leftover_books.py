@@ -57,8 +57,11 @@ OWN_SCREENS = frozenset(
 )
 #: The name of the server's own exit of a position it watches (``sudarshan/bracket/sender.py``).
 WATCH = "Server watch"
-#: An Upstox order resting at the exchange. Its other open statuses are on their way.
-_RESTING = frozenset({"OPEN", "TRIGGER PENDING"})
+#: An Upstox order resting at the exchange: open, waiting for its trigger, and the three that say
+#: what became of the last change asked of it while it rests on (``MODIFIED``; a modify or a
+#: cancel Upstox refused leaves it as it was), as ``broker/upstox/mapping/order_data.py`` reads
+#: them. Its other open statuses are on their way.
+_RESTING = frozenset({"OPEN", "TRIGGER PENDING", "MODIFIED", "NOT MODIFIED", "NOT CANCELLED"})
 _KINDS = {"SL": rule.STOP, "SL-M": rule.STOP, "LIMIT": rule.LIMIT, "MARKET": rule.MARKET}
 #: Upstox's plain orders, by their ``variety``; any other is a leg of something Upstox manages.
 _PLAIN = frozenset({"", "SIMPLE", "AMO", "REGULAR", "NONE"})
@@ -72,12 +75,17 @@ class Unreadable(Exception):
 @dataclass(frozen=True)
 class Books:
     """What the books say of one contract. ``held`` is None when it cannot be worked out;
-    ``rows`` are the broker's own rows by order id, for ``sources`` and for the words."""
+    ``rows`` are the broker's own rows by order id, for ``sources`` and for the words; ``listed``
+    are the products the positions themselves list the contract in, a row at 0 included. A
+    product with fills and no row is in ``held`` (the row may not be there yet) and not in
+    ``listed``: nothing may be cancelled, exited or sized on the strength of a row that is
+    missing (``leftover_rule.judge``)."""
 
     held: dict[str, int] | None
     orders: list[rule.Order]
     fills: list[rule.Fill]
     rows: dict[str, dict]
+    listed: frozenset[str] = frozenset()
 
 
 def moment(text: Any) -> float | None:
@@ -148,6 +156,11 @@ def live(auth: str, exchange: str, symbol: str) -> Books:
         orders=[_live_order(upstox, exchange, row) for row in orders],
         fills=[_live_fill(upstox, exchange, row) for row in trades],
         rows={str(row.get("order_id") or ""): row for row in orders},
+        listed=frozenset(
+            _product(upstox, exchange, row.get("product"))
+            for row in positions
+            if _token(row) == token
+        ),
     )
 
 
@@ -264,6 +277,7 @@ def sandbox(user_id: str, exchange: str, symbol: str) -> Books:
             for row in trades
         ],
         rows={row.orderid: _sandbox_row(row) for row in orders},
+        listed=frozenset(held),
     )
 
 

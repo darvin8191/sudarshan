@@ -297,6 +297,92 @@ def test_a_book_that_does_not_answer_cancels_nothing_and_is_asked_again(monkeypa
     assert upstox.cancelled == []
 
 
+#: 65 carried from yesterday in NRML. Today 65 more are bought, a stop for 65 is placed after
+#: it and the day trade's target fills: 65 are still held and the stop is theirs.
+CARRIED = Case(
+    "a carried position keeps its stop",
+    (
+        order("E", "BUY", rule.MARKET, 65, 10, 10, product="NRML"),
+        order("S", S, STOP, 65, 11, product="NRML"),
+        order("T", S, LIMIT, 65, 12, 60, product="NRML"),
+    ),
+    carried={"NRML": 65},
+    state=rule.HELD,
+)
+
+
+@pytest.mark.parametrize(
+    "shown", ["no row at all", "only another contract", "only another product"]
+)
+def test_positions_that_list_no_row_of_the_contract_cancel_nothing(monkeypatch, shown):
+    """v0.27.0 review 1: Upstox answers the positions with success and without this contract's
+    row. The day's fills alone net to zero, 65 are still held, and their stop stays; it is asked
+    again in a minute."""
+    upstox = world.live(monkeypatch, CARRIED)
+    assert ask(CARRIED)["state"] == "held" and upstox.cancelled == []  # the true row
+    true_rows = upstox.positions()
+    rows = {
+        "no row at all": [],
+        "only another contract": [{**true_rows[0], "instrument_token": "NSE_FO|4242"}],
+        "only another product": [
+            {**true_rows[0], "product": "I", "quantity": 0, "day_buy_quantity": 0,
+             "day_sell_quantity": 0}
+        ],
+    }[shown]  # fmt: skip
+    monkeypatch.setattr(upstox, "positions", lambda: rows)
+    answer = ask(CARRIED)
+    assert upstox.cancelled == [], f"the stop of a position still held was cancelled: {answer}"
+    assert (answer["state"], answer["again"], answer["results"]) == (rule.UNCHECKED, True, [])
+
+
+def test_a_pair_whose_row_is_missing_is_asked_again_and_cancelled_once_it_is_listed(monkeypatch):
+    upstox = world.live(monkeypatch, PAIR)
+    rows = upstox.positions()
+    monkeypatch.setattr(upstox, "positions", lambda: [])
+    assert ask()["state"] == rule.UNCHECKED and upstox.cancelled == []
+    monkeypatch.setattr(upstox, "positions", lambda: rows)
+    assert by_outcome(ask()) == {"cancelled": {"S": ""}}
+
+
+def test_the_sandbox_needs_a_row_of_the_closing_product_too(monkeypatch):
+    from database.sandbox_db import SandboxPositions, db_session
+
+    world.sandbox(monkeypatch, PAIR)
+    SandboxPositions.query.filter_by(user_id=world.USER).delete()
+    db_session.commit()
+    db_session.remove()
+    answer = ask(book="sandbox")
+    assert (answer["state"], answer["results"]) == (rule.UNCHECKED, [])
+
+
+@pytest.mark.parametrize("status", ["modified", "not modified", "not cancelled", "NOT_MODIFIED"])
+def test_a_stop_resting_after_a_change_or_a_refused_one_is_still_at_rest(monkeypatch, status):
+    """v0.27.0 review 5: these three statuses rest at Upstox as open does."""
+    upstox = world.live(monkeypatch, PAIR)
+    rows = upstox.orders()
+    rows[1]["status"] = status
+    monkeypatch.setattr(upstox, "orders", lambda: [dict(row) for row in rows])
+    assert by_outcome(ask()) == {"cancelled": {"S": ""}}
+
+
+@pytest.mark.parametrize("status", ["modify pending", "cancel pending", "open pending"])
+def test_a_stop_on_its_way_between_two_states_is_left(monkeypatch, status):
+    upstox = world.live(monkeypatch, PAIR)
+    rows = upstox.orders()
+    rows[1]["status"] = status
+    monkeypatch.setattr(upstox, "orders", lambda: [dict(row) for row in rows])
+    assert by_outcome(ask()) == {"left": {"S": rule.MOVING}}
+    assert upstox.cancelled == []
+
+
+def test_a_stop_modified_after_the_close_is_his_to_keep_whatever_its_status(monkeypatch):
+    upstox = world.live(monkeypatch, PAIR)
+    rows = upstox.orders()
+    rows[1].update(status="modified", exchange_timestamp=world.at(61))
+    monkeypatch.setattr(upstox, "orders", lambda: [dict(row) for row in rows])
+    assert by_outcome(ask()) == {"left": {"S": rule.CHANGED}}
+
+
 def test_the_positions_are_read_first_and_never_from_the_cache(monkeypatch):
     import broker.upstox.api.order_api as order_api
 

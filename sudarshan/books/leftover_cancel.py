@@ -216,12 +216,12 @@ def _handle(book: str, exchange: str, symbol: str, named: list[str] | None, pipe
             replace(order, source=rule.APP) if order.source == rule.UNKNOWN else order
             for order in books.orders
         ]
-        first = rule.judge(exchange, books.held, own, books.fills, _now())
+        first = rule.judge(exchange, books.held, own, books.fills, _now(), books.listed)
         if first.state in (rule.UNCHECKED, rule.HELD) or not (first.cancel or first.left):
             return _answer(first.state)
         asked = {first.closed_by, *first.cancel, *first.left}
         books = pipe.sourced(books, asked)
-        said = rule.judge(exchange, books.held, books.orders, books.fills, _now())
+        said = rule.judge(exchange, books.held, books.orders, books.fills, _now(), books.listed)
     except leftover_books.Unreadable as exc:
         logger.warning(f"Orders left working for {symbol} were not judged: {exc} was not read")
         return _answer(rule.UNCHECKED)
