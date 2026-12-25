@@ -91,14 +91,15 @@ def close(kind: str, order: dict[str, Any], api_key: str, auth_token: str, broke
         order["quantity"] = held
 
     def send() -> Answer:
-        session = {"api_key": api_key, "auth_token": auth_token, "broker": broker}
         if kind == "splitorder":
             from services.split_order_service import split_order
 
-            return split_order(split_data=order, **session)
+            return split_order(
+                split_data=order, api_key=api_key, auth_token=auth_token, broker=broker
+            )
         from services.place_order_service import place_order
 
-        return place_order(order_data=order, **session)
+        return place_order(order_data=order, api_key=api_key, auth_token=auth_token, broker=broker)
 
     where = (order.get("exchange"), order.get("symbol"), order.get("product"))
     if analyze:

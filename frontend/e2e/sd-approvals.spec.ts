@@ -1,7 +1,9 @@
 /**
  * The Action Center on a phone (M6.9, D22, v0.28.0), at 360 x 800, at 320 x 640, and there with
  * Larger text: what an order that waits says of itself, an approval that names the mode on the page
- * and is refused when the app is in the other one, and an approved order that was not placed.
+ * and is refused when the app is in the other one, and an approved order that was not placed. And a
+ * list that could not be read, here and on the scalping terminal, is said, never drawn as none
+ * (M1.11).
  *
  * Nothing reaches a server: every answer is a fixture here. Every value is synthetic.
  *
@@ -124,6 +126,12 @@ async function fits(page: Page, width: number) {
     expect(box.x, await cell.innerText()).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width, await cell.innerText()).toBeLessThanOrEqual(width + 0.5)
   }
+  // The column names, hidden from sight below 1280 px, are kept inside the screen too.
+  const names = await page
+    .locator('thead th')
+    .evaluateAll((all) => all.map((th) => th.getBoundingClientRect().right))
+  expect(names).toHaveLength(10)
+  expect(Math.max(...names)).toBeLessThanOrEqual(width)
 }
 
 for (const screen of [
@@ -197,6 +205,45 @@ for (const screen of [
       await expect(line(page, PUT)).toContainText('Not confirmed')
       await fits(page, screen.width)
       await page.screenshot({ path: `test-results/sd-approvals-approved-${file}.png` })
+    })
+
+    test('a list that could not be read is said, and Try again reads it', async ({ page }) => {
+      await serve(page)
+      let down = true
+      await page.route('**/action-center/api/data*', (route) =>
+        down ? route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' }) : route.fallback()
+      )
+      if (screen.larger)
+        await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await page.goto('/action-center')
+      await expect(page.getByText(/^These orders could not be read just now/)).toBeVisible()
+      await expect(page.getByText('No orders found')).toHaveCount(0)
+      const again = page.getByRole('button', { name: 'Try again' })
+      expect((await again.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(47.5)
+      await fits(page, screen.width)
+      await page.screenshot({ path: `test-results/sd-approvals-notread-${file}.png` })
+      down = false
+      await again.tap()
+      await expect(page.getByText(CALL).first()).toBeVisible()
+    })
+
+    test('the scalping terminal says that it could not read the positions', async ({ page }) => {
+      if (screen.larger)
+        await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      // Everything the terminal reads answers with the web server's error page.
+      await page.route(/\/(scalping\/api|api\/v1|sudarshan)\//, (route) =>
+        route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' })
+      )
+      await page.goto('/scalping')
+      const said = page.getByText(/^Your positions could not be read just now/)
+      await said.scrollIntoViewIfNeeded()
+      await expect(said).toBeVisible()
+      await expect(page.getByText('No positions or trades today')).toHaveCount(0)
+      const again = page.getByRole('button', { name: 'Try again' })
+      expect((await again.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(47.5)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      await page.screenshot({ path: `test-results/sd-approvals-scalping-${file}.png` })
     })
   })
 }

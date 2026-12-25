@@ -56,6 +56,7 @@ import { useAlertStore } from '@/stores/alertStore'
 // SUDARSHAN D22: an approval names the mode on this page, and approved is not the same as placed.
 import { APPROVAL_READ_MS, notPlaced, waitsNote } from '@/sudarshan/books/approvalWords'
 import { inThisMode, named } from '@/sudarshan/books/namedMode'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 interface PendingOrder {
@@ -233,15 +234,24 @@ export default function ActionCenterPage() {
   const { socket } = useSocketContext()
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
+  // SUDARSHAN M1.11: what became of the read of the tab on screen, and the counts, once any came.
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading')
+  const [counted, setCounted] = useState(false)
+  const asked = useRef(0)
+
   const fetchData = useCallback(async () => {
+    const mine = ++asked.current // SUDARSHAN M1.11: a late answer is not for another tab
     try {
       // Always named, "all" included: the server reads a missing status as
       // pending, so All Orders used to list only the pending ones.
       const response = await webClient.get<ActionCenterResponse>(
         `/action-center/api/data?status=${activeFilter}`
       )
+      if (mine !== asked.current) return // SUDARSHAN M1.11
+      setFirstRead(response.data.status === 'success' ? 'read' : unread) // SUDARSHAN M1.11
 
       if (response.data.status === 'success') {
+        setCounted(true) // SUDARSHAN M1.11
         const read = Date.now()
         setReadAt(read)
         setNow(read)
@@ -257,6 +267,8 @@ export default function ActionCenterPage() {
         )
       }
     } catch (_error) {
+      if (mine !== asked.current) return // SUDARSHAN M1.11
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load action center data', 'actionCenter')
     } finally {
       setIsLoading(false)
@@ -265,6 +277,7 @@ export default function ActionCenterPage() {
   }, [activeFilter])
 
   useEffect(() => {
+    setFirstRead('reading') // SUDARSHAN M1.11: each tab's own first read
     fetchData()
   }, [fetchData])
 
@@ -505,7 +518,7 @@ export default function ActionCenterPage() {
   }
 
   // Until the first answer the counts are unknown, not zero.
-  const count = (value: number) => (isLoading ? MISSING : value)
+  const count = (value: number) => (isLoading || !counted ? MISSING : value) // SUDARSHAN M1.11
   const showApproveAll = activeFilter === 'pending' && stats.total_pending > 0
 
   /*
@@ -643,12 +656,15 @@ export default function ActionCenterPage() {
           <h2 id="action-center-orders" className="text-sm leading-5 font-semibold">
             Orders
           </h2>
-          {!isLoading && <span className="text-text-2 text-xs">{orders.length} orders</span>}
+          {!isLoading && firstRead !== 'failed' && (
+            <span className="text-text-2 text-xs">{orders.length} orders</span>
+          )}
         </div>
         <Table className="max-xl:block">
           {/* Below 1280 the header is hidden from sight only: each cell keeps its column name. */}
           <TableHeader className="max-xl:sr-only">
-            <TableRow className="hover:bg-transparent">
+            {/* SUDARSHAN M1.11: hidden, they reached 350 px past a phone's edge. */}
+            <TableRow className="hover:bg-transparent max-xl:[&>th]:block max-xl:[&>th]:w-px max-xl:[&>th]:overflow-hidden max-xl:[&>th]:p-0">
               <TableHead className="w-[120px]">Strategy</TableHead>
               <TableHead className="2xl:w-32">Symbol</TableHead>
               <TableHead className="w-[88px]">Exchange</TableHead>
@@ -680,6 +696,16 @@ export default function ActionCenterPage() {
                   'w-24',
                 ]}
               />
+            ) : firstRead === 'failed' ? (
+              // SUDARSHAN M1.11: a list that could not be read is said, never drawn as none
+              <TableRow className="hover:bg-transparent max-xl:block">
+                <TableCell colSpan={10} className="whitespace-normal max-xl:block">
+                  <NotRead onRetry={fetchData} className="py-10">
+                    These orders could not be read just now. Any that wait for your approval still
+                    wait: try again in a moment.
+                  </NotRead>
+                </TableCell>
+              </TableRow>
             ) : orders.length === 0 ? (
               <TableRow className="hover:bg-transparent max-xl:block">
                 <TableCell

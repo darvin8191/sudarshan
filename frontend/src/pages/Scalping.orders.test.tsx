@@ -1,7 +1,8 @@
 /**
  * What the scalping terminal sends and says (SUDARSHAN v0.28.0, M6.9): in Semi-Auto its Buy, its
  * Close and its Close all wait for approval in the Action Center, and it said nothing at all; a Buy
- * that waited had its stop set, for a position that was not there.
+ * that waited had its stop set, for a position that was not there. And a book it could not read is
+ * said (M1.11), where it drew "No positions or trades today" over an open position.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, screen } from '@testing-library/react'
@@ -28,10 +29,7 @@ const { CALL, api } = vi.hoisted(() => {
         chain: [{ strike: 25900, ce: leg(CALL), pe: leg('NIFTY29DEC2625900PE') }],
       }),
       futures: none,
-      getTracked: async () => ({
-        status: 'success',
-        data: [{ symbol: CALL, exchange: 'NFO', product: 'MIS' }],
-      }),
+      getTracked: vi.fn(),
       getSLStates: none,
       saveSL: vi.fn(none),
       deleteSL: vi.fn(none),
@@ -43,18 +41,13 @@ const { CALL, api } = vi.hoisted(() => {
   }
 })
 vi.mock('@/api/scalping', () => ({ scalpingApi: api }))
-vi.mock('@/api/trading', () => {
-  const book = (data: unknown) => async () => ({ status: 'success', data })
-  const held = { symbol: CALL, exchange: 'NFO', product: 'MIS', quantity: 65 }
-  return {
-    tradingApi: {
-      getPositions: book([{ ...held, average_price: 100, ltp: 101, pnl: 65 }]),
-      getOrders: book({ orders: [], statistics: {} }),
-      getTrades: book([]),
-      getMultiQuotes: async () => ({ status: 'success', results: [] }),
-    },
-  }
-})
+const books = vi.hoisted(() => ({
+  getPositions: vi.fn(),
+  getOrders: vi.fn(),
+  getTrades: vi.fn(),
+  getMultiQuotes: async () => ({ status: 'success', results: [] }),
+}))
+vi.mock('@/api/trading', () => ({ tradingApi: books }))
 const toasts = vi.hoisted(() => ({
   success: vi.fn(),
   warning: vi.fn(),
@@ -96,6 +89,17 @@ const KEPT = {
   pending_order_id: 7,
 }
 
+/** Every book answers: 65 held, nothing ordered or traded. */
+function allRead() {
+  const contract = { symbol: CALL, exchange: 'NFO', product: 'MIS' }
+  const held = { ...contract, quantity: 65, average_price: 100, ltp: 101, pnl: 65 }
+  const answers = (data: unknown) => ({ status: 'success', data })
+  api.getTracked.mockReset().mockResolvedValue(answers([contract]))
+  books.getPositions.mockReset().mockResolvedValue(answers([held]))
+  books.getOrders.mockReset().mockResolvedValue(answers({ orders: [], statistics: {} }))
+  books.getTrades.mockReset().mockResolvedValue(answers([]))
+}
+
 async function pass(ms = 0) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
@@ -128,6 +132,7 @@ beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('scalping.armed', '1') // One-Click on
   feed.reset()
+  allRead()
   theme.appMode = 'live'
   for (const each of [api.placeOrder, api.closeAll, api.cancelAll, api.closeLeg, api.saveSL]) {
     each.mockClear()
@@ -167,5 +172,74 @@ describe('in Semi-Auto the terminal says that its order waits', () => {
     await pass()
     expect(api.closeLeg).toHaveBeenCalledTimes(1)
     expect(said()).toEqual([WAITS.closes, WAITS.close])
+  })
+})
+
+describe('a book the terminal could not read (M1.11)', () => {
+  const HELD = /^Your positions could not be read just now\. Any you hold are still open/
+  const down = async () => {
+    throw new Error('Network Error')
+  }
+
+  it.each([
+    ['positions did not come', () => books.getPositions.mockImplementation(down)],
+    [
+      'the server could not read the positions',
+      () => books.getPositions.mockResolvedValue({ status: 'error', message: 'x' }),
+    ],
+    ['the list of what it traded did not come', () => api.getTracked.mockImplementation(down)],
+  ])('%s: it says so, with no total, and Try again reads it', async (_what, fails) => {
+    fails()
+    await terminal()
+    expect(screen.getByText(HELD)).toBeInTheDocument()
+    expect(screen.queryByText('No positions or trades today')).toBeNull()
+    expect(screen.queryByText('0.00')).toBeNull()
+    allRead()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await pass(50)
+    expect(screen.queryByText(HELD)).toBeNull()
+    expect(screen.getAllByText(CALL).length).toBeGreaterThan(0)
+  })
+
+  it('while it is read again it never says that there are none', async () => {
+    books.getPositions.mockImplementation(down)
+    await terminal()
+    books.getPositions.mockImplementation(() => new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await pass(50)
+    expect(screen.getByRole('button', { name: 'Reading...' })).toBeDisabled()
+    expect(screen.queryByText('No positions or trades today')).toBeNull()
+  })
+
+  it('no trades: an open position keeps its row and its Close; none held is not said', async () => {
+    books.getTrades.mockImplementation(down)
+    await terminal()
+    expect(screen.queryByText(HELD)).toBeNull()
+    expect(screen.getAllByRole('button', { name: /^Close/ }).length).toBeGreaterThan(0)
+  })
+
+  it('Orders and Trades say it too, each its own', async () => {
+    books.getOrders.mockImplementation(down)
+    books.getTrades.mockImplementation(down)
+    await terminal()
+    const said = {
+      Orders: 'Your orders could not be read just now. Try again in a moment.',
+      Trades: 'Your trades could not be read just now. Try again in a moment.',
+    }
+    for (const [name, sentence] of Object.entries(said)) {
+      fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
+      await pass()
+      expect(screen.getByText(sentence)).toBeInTheDocument()
+    }
+  })
+
+  it('a later read that fails leaves the rows, as before', async () => {
+    await terminal()
+    books.getPositions.mockImplementation(down)
+    await key('F6') // any press that reads the books again
+    await pass(3_000)
+    expect(books.getPositions.mock.calls.length).toBeGreaterThan(1)
+    expect(screen.queryByText(HELD)).toBeNull()
+    expect(screen.getAllByText(CALL).length).toBeGreaterThan(0)
   })
 })

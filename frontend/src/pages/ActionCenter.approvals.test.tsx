@@ -116,6 +116,48 @@ describe('an approval on the Action Center’s page', () => {
   })
 })
 
+describe('a list that could not be read (M1.11)', () => {
+  const SAID = /These orders could not be read just now. Any that wait for your approval still wait/
+
+  it.each([
+    ['no answer', () => http.get.mockRejectedValue(new Error('Network Error'))],
+    ['a refusal', () => http.get.mockResolvedValue({ data: { status: 'error', message: 'x' } })],
+  ])('is said, never drawn as none, and Try again reads it (%s)', async (_what, fails) => {
+    fails()
+    render(<ActionCenterPage />)
+    await screen.findByText(SAID)
+    expect(screen.queryByText('No orders found')).toBeNull()
+    expect(screen.queryByText('0 orders')).toBeNull()
+    // The counts are not known either: none of the five is a 0.
+    expect(screen.getAllByText('--').length).toBeGreaterThanOrEqual(5)
+    lists(waiting)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByText('SBIN')
+    expect(screen.queryByText(SAID)).toBeNull()
+  })
+
+  it('of another tab never shows the orders of the tab before under its name', async () => {
+    render(<ActionCenterPage />)
+    await screen.findByText('SBIN')
+    http.get.mockRejectedValue(new Error('Network Error'))
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Approved/ }), { button: 0 })
+    await screen.findByText(SAID)
+    expect(screen.queryByText('SBIN')).toBeNull()
+  })
+
+  it('once read, stays on the page when a later read of it fails', async () => {
+    render(<ActionCenterPage />)
+    await screen.findByText('SBIN')
+    http.get.mockRejectedValue(new Error('Network Error'))
+    const reads = http.get.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }))
+    await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(reads))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.getByText('SBIN')).toBeInTheDocument()
+    expect(screen.queryByText(SAID)).toBeNull()
+  })
+})
+
 describe('the lists', () => {
   it('names the mode an order of the app’s own was placed in, and nothing for an alert’s', async () => {
     lists({ ...waiting, placed_in: 'Analyze mode' }, { ...waiting, id: 8, symbol: 'INFY' })

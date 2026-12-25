@@ -41,6 +41,13 @@ POSITION = ("NFO", CE, "MIS")
 VECTORS = Path(__file__).parent / "vectors" / "gtts.json"
 
 
+@pytest.fixture(autouse=True)
+def _no_claim_is_left_behind(monkeypatch):
+    """Whatever became of an exit, the position is free for the next one."""
+    yield
+    assert len(exit_guard.EXITS) == 0
+
+
 def sells(broker) -> list[int]:
     return [order["qty"] for order in broker.orders]
 
