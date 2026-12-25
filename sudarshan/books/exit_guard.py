@@ -396,10 +396,10 @@ def left_unlisted(position: Position, reason: object) -> bool:
     ``unlisted_in_another_product``, ``row_missing``): the kill switch's stop warning counts such
     a position."""
     said = str(reason or "")
-    return (
-        said in (unlisted_not_sized(position), row_missing(position, "exit_all"))
-        or said.startswith(_shown_only_as(position))
-    )
+    return said in (
+        unlisted_not_sized(position),
+        row_missing(position, "exit_all"),
+    ) or said.startswith(_shown_only_as(position))
 
 
 def exit_working(

@@ -1054,9 +1054,7 @@ class Gate:
             return None
         if kept is None or kept[0] != order.owner or now - kept[1] > LISTS_SHARED_S:
             return None
-        seen = witness.first_look(
-            kept[2], kept[3], instrument, product, order.side, time.time()
-        )
+        seen = witness.first_look(kept[2], kept[3], instrument, product, order.side, time.time())
         if seen.doubt:
             return None
         held = rules.held_in(order.pipe, order.exchange, order.product, seen.position)

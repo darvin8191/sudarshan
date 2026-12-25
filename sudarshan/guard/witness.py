@@ -51,6 +51,7 @@ DOUBTS = (ORDERS_UNREAD, NOT_SIZED, CONVERTED)
 #: The products an order can be sent in (rules.UPSTOX_PRODUCTS); Upstox has others (MTF, CO).
 _NAMED = frozenset(rules.UPSTOX_PRODUCTS.values())
 
+
 @dataclass(frozen=True)
 class Reading:
     """What is held in one instrument and product: the signed quantity the order is judged on;

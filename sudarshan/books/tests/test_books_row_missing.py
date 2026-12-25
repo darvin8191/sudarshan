@@ -46,7 +46,9 @@ def _carried_and_sold_today(monkeypatch, ago, listed=None):
 
 
 @pytest.mark.parametrize("exit_all", ["app_exit_all", "api_exit_all"])
-def test_exit_all_buys_nothing_for_a_contract_sold_today_whose_row_is_missing(monkeypatch, exit_all):
+def test_exit_all_buys_nothing_for_a_contract_sold_today_whose_row_is_missing(
+    monkeypatch, exit_all
+):
     world = _carried_and_sold_today(monkeypatch, AN_HOUR)
     code, body = getattr(world, exit_all)()
     assert world.broker.orders == [], "Exit all opened a position while closing everything"
@@ -160,4 +162,6 @@ def test_the_sentences_name_the_contract_and_the_upstox_app():
     ):
         said = exit_guard.row_missing(Y_PLACE, sender)
         assert said.startswith("BANKNIFTY 57500 PE") and done in said, said
-        assert said.endswith("Look at Positions in the Upstox app, and close it there if it is still held.")
+        assert said.endswith(
+            "Look at Positions in the Upstox app, and close it there if it is still held."
+        )
