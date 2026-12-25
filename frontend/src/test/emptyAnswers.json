@@ -496,5 +496,9 @@
  "/search/api/expiries": {
   "status": "success",
   "expiries": []
+ },
+ "/agent/api/bots": {
+  "status": "success",
+  "data": []
  }
 }

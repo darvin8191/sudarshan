@@ -217,7 +217,7 @@ function SkillList({
             type="button"
             size="sm"
             variant="outline"
-            className="max-md:h-11"
+            className="max-md:h-11 max-md:min-w-11"
             onClick={onRetry}
           >
             Retry
