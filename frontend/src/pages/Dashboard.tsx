@@ -18,6 +18,7 @@ import {
   MarketCalendarSource,
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
+import { MarketCard } from '@/sudarshan/dashboard/MarketCard' // SUDARSHAN D24
 import { type DashboardFunds, PnlCard } from '@/sudarshan/dashboard/PnlCard'
 import { PortfolioCard } from '@/sudarshan/dashboard/PortfolioCard'
 import { usePortfolioCard } from '@/sudarshan/dashboard/portfolioCard'
@@ -302,6 +303,8 @@ export default function Dashboard() {
         <div className="flex min-w-0 flex-col gap-2.5 md:gap-4">
           {/* SUDARSHAN M13.6: TRINETRA's swing readings (nothing while the view is off). */}
           <SwingCard />
+          {/* SUDARSHAN D24: what FIIs and DIIs did, and the way to what moves NIFTY. */}
+          <MarketCard ready={access.state === 'ready'} />
           {/* SUDARSHAN M9 UI8: the screener's day, live from its run pushes. */}
           <ScreenerCard marketOpen={marketOpen} />
           <Shortcuts />

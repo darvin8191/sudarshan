@@ -133,6 +133,7 @@ public_shell  /logs/live                             react.react_logs_live
 public_shell  /logs/sandbox                          react.react_logs_sandbox
 public_shell  /logs/security                         react.react_logs_security
 public_shell  /logs/traffic                          react.react_logs_traffic
+public_shell  /market                                react.react_market
 public_shell  /market-alerts                         react.react_market_alerts
 public_shell  /master-contract                       react.react_master_contract
 public_shell  /maxpain                               react.react_maxpain
@@ -995,6 +996,8 @@ protected     /sudarshan/journal/api/trips                                      
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_get
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_update
 protected     /sudarshan/journal/api/trips/<int:id>/photos                              sudarshan_journal.photo_add
+protected     /sudarshan/market/api/flows                                               sudarshan_market.flow_figures
+protected     /sudarshan/market/api/index                                               sudarshan_market.index_list
 protected     /sudarshan/options/api/chain                                              sudarshan_options.chain
 protected     /sudarshan/options/api/expiries                                           sudarshan_options.expiries
 protected     /sudarshan/options/api/futures                                            sudarshan_options.futures_list

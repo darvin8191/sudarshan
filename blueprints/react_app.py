@@ -1002,6 +1002,12 @@ def react_options_chain(exchange, underlying):
     return serve_react_app()
 
 
+# SUDARSHAN D24: FII and DII, and what moves NIFTY (its API is /sudarshan/market/api/*).
+@react_bp.route("/market", strict_slashes=False)
+def react_market():
+    return serve_react_app()
+
+
 # SUDARSHAN M5.22: the phone's quick-order screen for index options (no API of its own).
 @react_bp.route("/quick-order", strict_slashes=False)
 def react_quick_order():

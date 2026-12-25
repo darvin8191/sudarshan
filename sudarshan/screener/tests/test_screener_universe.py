@@ -129,7 +129,7 @@ def test_indices_and_the_shipped_lists(master):
     found = u.indices(master.rows("NSE_INDEX"))
     assert [m.key for m in found] == ["NSE_INDEX|Nifty Bank", "NSE_INDEX|Nifty 50"]
     names = u.read_list("NIFTYBANK")
-    assert "HDFCBANK" in names and len(names) == 12 and all(n == n.upper() for n in names)
+    assert "HDFCBANK" in names and len(names) == 14 and all(n == n.upper() for n in names)
     assert len(u.read_list("NIFTY50")) == 50
     for list_id in cat.INDEX_LISTS:
         if list_id in ("NIFTY50", "NIFTYBANK"):
