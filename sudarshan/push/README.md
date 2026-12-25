@@ -162,6 +162,7 @@ watch tells you on Telegram when the service is on and has not answered for 4 mi
 
 - It does not replace Telegram, and does not say when Telegram fails.
 - TRINETRA's messages, and the kill switch's own report, come on Telegram only.
+- The server watch's own messages also come on Telegram only.
 - Chrome does not give the app a window of its own (the home-screen icon opens a Chrome tab, because
   the daily Upstox login needs one, M1.3). A tap uses the SUDARSHAN tab that is open, else opens one.
 - Whether Android shows a message at once while the phone sleeps is Android's to decide; messages
