@@ -30,6 +30,24 @@ export class OrderWaits extends Error {
   }
 }
 
+/** How long the Action Center's page shows why an approval placed nothing, or not all of it. */
+export const APPROVAL_READ_MS = { duration: 12_000 }
+
+/**
+ * What an approved order that names no order at Upstox (or in the sandbox) says of itself in the
+ * Approved list: approved is not placed. `no_action`: it needed no order, so none went; `rejected`:
+ * it was refused, or its answer never came, and the row cannot say which. Null for every other.
+ */
+export function notPlaced(order: {
+  status: string
+  broker_status?: string | null
+  broker_order_id?: string | null
+}): string | null {
+  if (order.status !== 'approved' || order.broker_order_id) return null
+  if (order.broker_status === 'no_action') return 'Nothing sent'
+  return order.broker_status === 'rejected' ? 'Not confirmed' : null
+}
+
 /** Long enough to read: nothing else on the screen says it. */
 const READ_MS = 12_000
 

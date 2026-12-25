@@ -13,7 +13,7 @@ import pytest
 import route_world
 from route_world import LOT, QUEUED, SESSION_ROUTES, STATES, X
 
-from sudarshan.books import expected_mode, kept
+from sudarshan.books import approved, expected_mode, kept
 
 #: The API routes the app's own pages send an order through, or could (an alert's never name a mode).
 NAMED_KEY_ROUTES = {
@@ -208,3 +208,99 @@ def test_a_note_that_says_nothing_known_is_no_note(note):
     order, read = kept.taken({"symbol": X, kept.KEY: note})
     assert read.decided_in is None and kept.shown({kept.KEY: note}) == {}
     assert order["symbol"] == X
+
+
+# -- what the Action Center's page says of an approval (approved.py) -----------------------------------
+
+
+def _approve(world, route: str, **more) -> dict:
+    """The answer to one order left waiting by the app and approved on the app's own page."""
+    number = world.post(route, expected_mode="live", **more).get_json()["pending_order_id"]
+    did = world.ask(f"/action-center/approve/{number}", expected_mode="live")
+    return {"code": did["status"], **json.loads(did["answer"])}
+
+
+def test_an_approved_order_upstox_refuses_says_its_reason(world):
+    world.switch("live", "semi_auto")
+    refused = (type("R", (), {"status": 400})(), {"message": "Insufficient funds"}, None)
+    world.broker_says["place_order_api"] = refused
+    body = _approve(world, "/api/v1/placeorder")
+    assert (body["code"], body["status"]) == (400, "warning")
+    assert body["message"] == (
+        "The order was approved, but it was not placed. Insufficient funds."
+    )
+
+
+def test_an_approved_order_whose_answer_never_came_is_not_confirmed_never_failed(world):
+    world.switch("live", "semi_auto")
+    world.broker_says["place_order_api"] = TimeoutError("The read operation timed out")
+    body = _approve(world, "/api/v1/placeorder")
+    assert body["code"] >= 500
+    assert body["message"] == approved.NOT_CONFIRMED
+
+
+def test_an_approved_basket_with_a_refused_order_never_reads_as_done(world):
+    world.switch("live", "semi_auto")
+    order = {k: v for k, v in route_world._ORDER.items() if k != "strategy"}
+    ok, no = type("R", (), {"status": 200})(), type("R", (), {"status": 400})()
+    answers = iter([(ok, {}, "261227000001"), (no, {"message": "Insufficient funds"}, None)])
+    world.broker_says = _OneByOne(answers)
+    body = _approve(world, "/api/v1/basketorder", orders=[order, order])
+    assert (body["code"], body["status"]) == (200, "warning")
+    assert body["message"] == (
+        "Approved, but only 1 of its 2 orders were placed. Insufficient funds."
+    )
+
+
+class _OneByOne(dict):
+    """``world.broker_says`` giving a different answer to each order."""
+
+    def __init__(self, answers):
+        super().__init__()
+        self._answers = answers
+
+    def get(self, call, usual=None):
+        return next(self._answers) if call == "place_order_api" else usual
+
+
+def test_approve_all_says_which_order_was_not_placed_and_why(world):
+    world.switch("live", "semi_auto")
+    ok, no = type("R", (), {"status": 200})(), type("R", (), {"status": 400})()
+    for action in ("BUY", "SELL"):
+        world.post("/api/v1/placeorder", action=action, expected_mode="live")
+    world.broker_says = _OneByOne(
+        iter([(ok, {}, "261227000001"), (no, {"message": "Insufficient funds"}, None)])
+    )
+    did = world.ask("/action-center/approve-all", expected_mode="live")
+    body = json.loads(did["answer"])
+    assert (did["status"], body["status"]) == (200, "warning")
+    assert body["message"] == (
+        "1 of 2 approved orders went out. NIFTY 25900 CE: The order was approved, but it was not "
+        "placed. Insufficient funds."
+    )
+
+
+def test_the_same_approvals_without_a_mode_are_answered_in_openalgo_s_words(world):
+    world.switch("live", "semi_auto")
+    refused = (type("R", (), {"status": 400})(), {"message": "Insufficient funds"}, None)
+    world.broker_says["place_order_api"] = refused
+    number = world.post("/api/v1/placeorder").get_json()["pending_order_id"]
+    body = json.loads(world.ask(f"/action-center/approve/{number}")["answer"])
+    assert (body["status"], body["message"]) == ("warning", "Order approved but execution failed")
+    world.post("/api/v1/placeorder")
+    body = json.loads(world.ask("/action-center/approve-all")["answer"])
+    assert body["message"] == "Approved 1 orders but all executions failed"
+
+
+def test_no_login_at_upstox_is_said_in_words(world):
+    from database import auth_db
+
+    world.switch("live", "semi_auto")
+    number = world.post("/api/v1/placeorder", expected_mode="live").get_json()["pending_order_id"]
+    auth_db.Auth.query.delete()
+    auth_db.db_session.commit()
+    for name in ("auth_cache", "feed_token_cache", "broker_cache"):
+        vars(auth_db)[name].clear()
+    did = world.ask(f"/action-center/approve/{number}", expected_mode="live")
+    assert (did["status"], did["sent"]) == (403, [])
+    assert json.loads(did["answer"])["message"] == approved.NO_LOGIN

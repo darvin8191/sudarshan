@@ -1,0 +1,144 @@
+/**
+ * SUDARSHAN D22 and M6.9, v0.28.0: an approval names the mode this page shows, says why nothing was
+ * placed, and an approved order that was not placed never reads as one that was.
+ */
+import { AxiosError } from 'axios'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@/test/test-utils'
+
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  warning: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+}))
+vi.mock('@/api/client', () => ({
+  webClient: { get: http.get, post: http.post, delete: vi.fn() },
+  apiClient: { post: vi.fn(), get: vi.fn() },
+  authClient: { post: vi.fn() },
+  fetchCSRFToken: vi.fn(),
+  default: { post: vi.fn(), get: vi.fn() },
+}))
+vi.mock('@/components/socket/SocketProvider', () => ({
+  useSocketContext: () => ({ playAlertSound: () => {}, socket: null }),
+}))
+vi.mock('@/utils/toast', () => ({ showToast: toast }))
+
+import { useThemeStore } from '@/stores/themeStore'
+import ActionCenterPage from './ActionCenter'
+
+const waiting = { id: 7, symbol: 'SBIN', status: 'pending', broker_status: null }
+
+function lists(...rows: Array<Record<string, unknown>>) {
+  http.get.mockImplementation(async () => ({
+    data: {
+      status: 'success',
+      data: {
+        orders: rows.map((row) => ({
+          strategy: 'Scalping',
+          api_type: 'placeorder',
+          exchange: 'NSE',
+          action: 'SELL',
+          quantity: 10,
+          price: 0,
+          price_type: 'MARKET',
+          product_type: 'MIS',
+          created_at_ist: '2026-12-28 10:15:00 IST',
+          raw_order_data: {},
+          broker_order_id: null,
+          approved_age_seconds: row.status === 'approved' ? 600 : null,
+          ...row,
+        })),
+        statistics: {
+          total_pending: rows.filter((row) => row.status === 'pending').length,
+          total_approved: rows.filter((row) => row.status === 'approved').length,
+          total_rejected: 0,
+          total_buy_orders: 0,
+          total_sell_orders: rows.length,
+        },
+      },
+    },
+  }))
+}
+
+const rowOf = (symbol: string) => screen.getByText(symbol).closest('tr') as HTMLElement
+const refusal = (status: number, data: unknown) =>
+  new AxiosError('Request failed', '', undefined, undefined, { status, data } as never)
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  useThemeStore.getState().setAppMode('analyzer')
+  lists(waiting)
+})
+afterEach(() => useThemeStore.getState().setAppMode('live'))
+
+async function press(name: RegExp) {
+  render(<ActionCenterPage />)
+  await screen.findByText('SBIN')
+  const reads = http.get.mock.calls.length
+  fireEvent.click(screen.getAllByRole('button', { name })[0])
+  await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1))
+  // Whatever became of it, the list is read again: the order may wait no longer, or wait again.
+  await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(reads))
+}
+
+describe('an approval on the Action Center’s page', () => {
+  it.each([
+    ['one order', /^Approve(?! All)/, '/action-center/approve/7'],
+    ['all of them', /^Approve All/, '/action-center/approve-all'],
+  ])('of %s names the mode on the page', async (_what, button, path) => {
+    http.post.mockResolvedValue({ data: { status: 'success', message: 'Approved' } })
+    await press(button)
+    expect(http.post).toHaveBeenCalledWith(path, { expected_mode: 'analyze' })
+    expect(toast.success).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    /^Approve(?! All)/,
+    /^Approve All/,
+  ])('pressed in the other mode, it says so and takes the server’s (%s)', async (button) => {
+    const message = 'The app was switched to Live meanwhile. Nothing was sent.'
+    http.post.mockRejectedValue(
+      refusal(412, { status: 'error', message, mode_changed: true, platform_mode: 'live' })
+    )
+    await press(button)
+    expect(toast.error.mock.calls[0][0]).toBe(message)
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(useThemeStore.getState().appMode).toBe('live')
+  })
+
+  it('says why an approved order was not placed, long enough to read', async () => {
+    const message = 'The order was approved, but it was not placed. Insufficient funds.'
+    http.post.mockRejectedValue(refusal(400, { status: 'warning', message }))
+    await press(/^Approve(?! All)/)
+    expect(toast.error).toHaveBeenCalledWith(message, 'actionCenter', { duration: 12_000 })
+  })
+})
+
+describe('the lists', () => {
+  it('names the mode an order of the app’s own was placed in, and nothing for an alert’s', async () => {
+    lists({ ...waiting, placed_in: 'Analyze mode' }, { ...waiting, id: 8, symbol: 'INFY' })
+    render(<ActionCenterPage />)
+    await screen.findByText('SBIN')
+    expect(rowOf('SBIN')).toHaveTextContent('placed in Analyze mode')
+    expect(rowOf('INFY')).not.toHaveTextContent('placed in')
+  })
+
+  it('an approved order that was not placed says so; one that was says nothing more', async () => {
+    const approved = { status: 'approved' }
+    lists(
+      { ...approved, id: 1, symbol: 'SBIN', broker_status: 'no_action' },
+      { ...approved, id: 2, symbol: 'INFY', broker_status: 'rejected' },
+      { ...approved, id: 3, symbol: 'TCS', broker_status: 'complete', broker_order_id: '1' },
+      { ...approved, id: 4, symbol: 'ITC', broker_status: 'rejected', broker_order_id: '2' }
+    )
+    render(<ActionCenterPage />)
+    await screen.findByText('SBIN')
+    expect(within(rowOf('SBIN')).getByText('Nothing sent')).toBeInTheDocument()
+    expect(within(rowOf('INFY')).getByText('Not confirmed')).toBeInTheDocument()
+    for (const symbol of ['TCS', 'ITC']) {
+      expect(rowOf(symbol)).not.toHaveTextContent(/Nothing sent|Not confirmed/)
+    }
+  })
+})

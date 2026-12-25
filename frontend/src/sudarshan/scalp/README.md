@@ -33,37 +33,27 @@ mode before each order, and the app can still be switched between that look and 
 each request above carries `expected_mode`, "analyze" or "live", and the server refuses it with a
 sentence ("The app was switched to Live meanwhile. Nothing was sent.") when the pipe the order is
 about to take is the other one. The check sits on the read that picks the pipe, so no second read
-can disagree with it (`sudarshan/books/expected_mode.py`, which lists the three places). A request
+can disagree with it (`sudarshan/books/expected_mode.py`, which lists the places). A request
 without the field goes exactly as before: outside platforms never send it.
 
 The refusal answers 412, not 409: the phone reads a 409 on an exit as "an earlier exit is still
 being placed" and would hold the row. Its body carries `mode_changed` and `platform_mode`.
 
-### Tickets that could take it later (not changed now)
+### Every order of the app's own pages names it now (v0.28.0)
 
-Each already knows the mode on its screen, and each can meet the same switch:
+The list that stood here, of the tickets that could take the field later, is done: the order ticket,
+Exit from Positions, the watchlist and the charts, Exit all, Cancel, Cancel all, Modify, a GTT's
+change and cancel, Protect, the scalping terminal's Buy, Close, Close all and Cancel all, and the
+app's own baskets. It is named where the request is built (`books/namedMode.ts`), so a page cannot
+forget it, and `namedMode.test.tsx` refuses a page that builds an order request of its own. What each
+route does with it, and the approval of an order that waited, is in `sudarshan/books/README.md`,
+"The mode an order was decided in".
 
-- the order ticket (`PlaceOrderDialog`, `sudarshan/ticket`): `/api/v1/placeorder`, the field is
-  accepted there today; only the request needs it.
-- the Positions page's Exit and the watchlist's and chart's exits (`books/orderSends.ts`,
-  `closePositionSend` already takes the mode as its third argument).
-- Exit all (`/close_all_positions`), Cancel and Cancel all, Modify: the route needs
-  `@expected_mode.from_request` and the check where its service reads the toggle
-  (`services/close_position_service.py`, `cancel_order_service.py`, `cancel_all_order_service.py`,
-  `modify_order_service.py`).
-- the scalping terminal's own Buy, Close and Close all (`/scalping/api/order`, `close_leg`,
-  `close_all`): `close_leg` is ready; without the field its claim (taken for the mode read first)
-  and its pipe (read again in the order's service) can still disagree across a switch.
-- smart, basket, split and options orders from the app's own pages: the check is in
-  `split_order_service` already; the others need it beside their own read.
-
-An order held for approval (Semi-Auto) is queued without the field: approving it is a new
-decision, made in the Action Center, in the mode of that moment. A buy waits there and the screen
-says so. An Exit half in Live is not queued: the server refuses it in words ("Semi-Auto is on:
-..."), because an exit that waits for a tap is no exit and one approved later would go at the
-size of the moment it was pressed; Exit, which closes the whole position, goes at once in either
-order mode. A half that was queued all the same (the mode was switched as it went, or in the
-sandbox) is said as waiting, never as sent, and holds nothing.
+An Exit half never waits for approval in Live: this screen asks with `at_once`, and in Semi-Auto the
+server refuses it in words ("Semi-Auto is on: ..."), because an exit that waits for a tap is no
+exit. Exit, which closes the whole position, goes at once in either order mode. The scalping
+terminal's own Close asks without `at_once` and waits. A half that was kept all the same (the order
+mode was switched as it went, or in the sandbox) is said as waiting, never as sent, and holds nothing.
 
 ## Known, and left as it is
 

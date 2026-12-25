@@ -15,7 +15,7 @@ from services.positionbook_service import get_positionbook
 from services.tradebook_service import get_tradebook
 
 # SUDARSHAN M6.9: the app's Exit of one position, claimed in the book it goes to.
-from sudarshan.books import exit_guard, expected_mode
+from sudarshan.books import approved, exit_guard, expected_mode
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, exit_order, exit_sandbox
 from sudarshan.books.telegram_words import APP_EXIT_STRATEGY
 from utils import runtime
@@ -1213,11 +1213,13 @@ def approve_pending_order_route(order_id):
             {"action": "approved", "order_id": order_id, "user_id": login_username},
         )
 
+        # SUDARSHAN D22: what the app's own page says when not all of it went, with the reason.
+        told = approved.said((exec_success, response_data, status_code))
         if exec_success:
             return jsonify(
                 {
-                    "status": "success",
-                    "message": "Order approved and executed successfully",
+                    "status": "warning" if told else "success",  # SUDARSHAN D22
+                    "message": told or "Order approved and executed successfully",
                     "broker_order_id": response_data.get("broker_order_id")
                     or response_data.get("orderid")
                     or response_data.get("trigger_id"),
@@ -1227,7 +1229,7 @@ def approve_pending_order_route(order_id):
             return jsonify(
                 {
                     "status": "warning",
-                    "message": "Order approved but execution failed",
+                    "message": told or "Order approved but execution failed",  # SUDARSHAN D22
                     "error": response_data.get("message"),
                 }
             ), status_code
@@ -1335,6 +1337,7 @@ def approve_all_pending_orders():
     # Orders another screen approved, rejected or sent first. Not failures:
     # nothing was sent for them by this request, which is what must happen.
     already_handled = []
+    answers = []  # SUDARSHAN D22: (the order as it was kept, its answer), for the page's words
 
     # Approve and execute each order
     for order in pending_orders:
@@ -1349,7 +1352,10 @@ def approve_all_pending_orders():
         approved_count += 1
 
         # Execute the order
+        order_kept = order.order_data  # SUDARSHAN D22: read before the send ends the session
         exec_success, response_data, status_code = execute_approved_order(order.id)
+        if status_code != ALREADY_SUBMITTING_STATUS:  # SUDARSHAN D22: else another request's
+            answers.append((order_kept, (exec_success, response_data, status_code)))
 
         if exec_success:
             executed_count += 1
@@ -1392,6 +1398,10 @@ def approve_all_pending_orders():
             f". {count} {'order was' if count == 1 else 'orders were'} already handled "
             "from another screen and not sent again"
         )
+
+    told = approved.all_said(answers)  # SUDARSHAN D22: why, order by order, for the app's page
+    if told:
+        status, message = ("warning" if executed_count else "error"), told
 
     result = {
         "status": status,

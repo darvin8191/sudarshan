@@ -1,3 +1,5 @@
+// SUDARSHAN D22: every order from the terminal names the mode on the screen that sent it.
+import { inThisMode, type ModeWord, named } from '@/sudarshan/books/namedMode'
 import type {
   ExpiryResponse,
   OptionChainResponse,
@@ -106,26 +108,39 @@ export const scalpingApi = {
   },
 
   placeOrder: async (req: ScalpingOrderRequest): Promise<ScalpingOrderResponse> => {
-    const response = await webClient.post<ScalpingOrderResponse>('/scalping/api/order', req)
+    const response = await inThisMode(
+      () => webClient.post<ScalpingOrderResponse>('/scalping/api/order', named(req)) // SUDARSHAN D22
+    )
     return response.data
   },
 
   // Risk-reducing single-leg exit (trailing-SL). Bypasses the entry lot cap and
   // splits oversized exits on the server, so a >20-lot position can always flatten.
+  // SUDARSHAN D22: `at_once` refuses it in words where it would only wait for approval (Quick
+  // order's half); the terminal's own close waits, and is sized when it is approved.
   closeLeg: async (
-    req: ScalpingOrderRequest & { expected_mode?: 'analyze' | 'live' } // SUDARSHAN D22
+    req: ScalpingOrderRequest & { expected_mode?: ModeWord; at_once?: true }
   ): Promise<ScalpingOrderResponse> => {
-    const response = await webClient.post<ScalpingOrderResponse>('/scalping/api/close_leg', req)
+    const response = await inThisMode(() =>
+      webClient.post<ScalpingOrderResponse>(
+        '/scalping/api/close_leg',
+        named(req, req.expected_mode)
+      )
+    )
     return response.data
   },
 
   closeAll: async (): Promise<ScalpingOrderResponse> => {
-    const response = await webClient.post<ScalpingOrderResponse>('/scalping/api/close_all', {})
+    const response = await inThisMode(
+      () => webClient.post<ScalpingOrderResponse>('/scalping/api/close_all', named({})) // SUDARSHAN D22
+    )
     return response.data
   },
 
   cancelAll: async (): Promise<ScalpingOrderResponse> => {
-    const response = await webClient.post<ScalpingOrderResponse>('/scalping/api/cancel_all', {})
+    const response = await inThisMode(
+      () => webClient.post<ScalpingOrderResponse>('/scalping/api/cancel_all', named({})) // SUDARSHAN D22
+    )
     return response.data
   },
 

@@ -901,14 +901,15 @@ def close_leg():
         return jsonify(err), code
 
     # SUDARSHAN D22: decided in the other mode, it is refused before anything is read or kept.
-    switched = expected_mode.refused_now()
+    live = _current_mode() == "live"
+    switched = expected_mode.refusal(not live)
     if switched:
         return jsonify(switched[1]), switched[2]
     # SUDARSHAN D22 (v0.27.0): Quick order's Exit half, which asks to go at once or not at all, is
     # refused in words in Live while orders wait for approval (Semi-Auto), before anything is read
     # or queued: an exit that waits for a tap is no exit (sudarshan/books/approval.py). The
     # terminal's own closes wait there, and are sized when they are approved (books/kept.py).
-    if data.get("at_once") is True and _current_mode() == "live":
+    if data.get("at_once") is True and live:
         waits = approval.exit_refusal(api_key)
         if waits is not None:
             return jsonify(waits[1]), waits[2]
@@ -934,13 +935,14 @@ def close_all():
     if err:
         return jsonify(err), code
 
-    switched = expected_mode.refused_now()  # SUDARSHAN D22: before any book is read
+    mode = _current_mode()  # SUDARSHAN D22: refused in the other mode before any book is read
+    switched = expected_mode.refusal(mode != "live")
     if switched:
         return jsonify(switched[1]), switched[2]
 
     from database.scalping_db import get_tracked_symbols
 
-    tracked = get_tracked_symbols(mode=_current_mode())
+    tracked = get_tracked_symbols(mode=mode)
     if not tracked:
         return jsonify({"status": "success", "message": "No scalping positions to close", "results": []})
 

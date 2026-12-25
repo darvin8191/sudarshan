@@ -490,13 +490,13 @@ def half(scalping, monkeypatch):
 def test_the_apps_exit_half_in_semi_auto_is_refused_in_words_before_anything_is_sent(
     scalping, half, monkeypatch
 ):
-    """Quick order's Exit half names the mode it was decided in; in Live with Semi-Auto on it
+    """Quick order's Exit half asks to go at once or not at all; in Live with Semi-Auto on it
     is refused with a sentence. Nothing is queued, read, claimed or held."""
     from sudarshan.books import approval
 
     reads = []
     monkeypatch.setattr(surface_exits, "book_reader", lambda *a: reads.append(a))
-    status, body = half(expected_mode="live")
+    status, body = half(expected_mode="live", at_once=True)
     assert status == 403 and body["message"] == approval.EXIT_NOT_AT_ONCE_SAID[approval.SEMI_AUTO]
     assert body["message"].startswith("Semi-Auto is on: ") and body["nothing_sent"] is True
     assert scalping.sent == [] and reads == []
@@ -507,7 +507,7 @@ def test_the_apps_exit_half_is_refused_when_the_order_mode_cannot_be_read(scalpi
     from sudarshan.books import approval
 
     half.mode["now"] = half.modes.UNKNOWN
-    status, body = half(expected_mode="live")
+    status, body = half(expected_mode="live", at_once=True)
     assert status == 403 and body["message"] == approval.EXIT_NOT_AT_ONCE_SAID[approval.UNREAD]
     assert scalping.sent == []
 
@@ -515,14 +515,16 @@ def test_the_apps_exit_half_is_refused_when_the_order_mode_cannot_be_read(scalpi
 def test_the_apps_exit_half_in_auto_goes_as_before(scalping, half):
     """Control."""
     half.mode["now"] = half.modes.AUTO
-    status, body = half(expected_mode="live")
+    status, body = half(expected_mode="live", at_once=True)
     assert status == 200 and body["orderid"] and scalping.sent == [(X, "SELL", 65)]
 
 
-def test_the_terminals_own_close_in_semi_auto_is_left_to_upstream(scalping, half):
-    """Control: a close without the app's mode word (the scalping terminal's own) is not refused
-    here; upstream's door queues it, and since this fix its queued answer holds nothing."""
-    status, _body = half()
+@pytest.mark.parametrize("asked", [{}, {"expected_mode": "live"}])
+def test_the_terminals_own_close_in_semi_auto_is_left_to_upstream(scalping, half, asked):
+    """Control: a close that does not ask to go at once (the scalping terminal's own, which names
+    its mode since v0.28.0) is not refused here; upstream's door queues it, and since this fix its
+    queued answer holds nothing."""
+    status, _body = half(**asked)
     assert status == 200 and scalping.sent == [(X, "SELL", 65)]
 
 
@@ -530,5 +532,5 @@ def test_the_apps_exit_half_in_the_sandbox_is_not_refused_here(scalping, half, m
     """Control: only a Live half is refused; the sandbox is left alone."""
     monkeypatch.setattr(scalping, "_current_mode", lambda: "analyze")
     monkeypatch.setattr("sudarshan.books.expected_mode.refusal", lambda analyze: None)
-    status, _body = half(expected_mode="analyze")
+    status, _body = half(expected_mode="analyze", at_once=True)
     assert status == 200

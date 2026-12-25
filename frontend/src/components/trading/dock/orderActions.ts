@@ -21,6 +21,7 @@ import { sayWaits } from '@/sudarshan/books/approvalWords'
 // SUDARSHAN M6.9: a send that may have gone says so in the app's words, never the transport's.
 // SUDARSHAN v0.26.0: a refused cancel or change says why and what next, in the Orders page's words.
 import { REFUSED_READ_MS, refusedToast } from '@/sudarshan/books/liveToast'
+import { saidBySandbox } from '@/sudarshan/books/namedMode' // SUDARSHAN D22
 import { CANCEL_SENT } from '@/sudarshan/books/orderSends'
 // SUDARSHAN v0.25.0: Cancel all's result in the Orders page's words, as long (phone review 2, M2).
 import { cancelAllToast, cancelAllToastOptions } from '@/sudarshan/books/sandboxToast'
@@ -56,7 +57,7 @@ export function apiErrorMessage(e: unknown): string {
 
 /** Whether the analyzer_update handler already toasts this failure. */
 function handledGlobally(ctx: OrderActionContext, e: unknown): boolean {
-  return ctx.appMode === 'analyzer' && !!(e as { response?: unknown }).response
+  return saidBySandbox(ctx.appMode, e) // SUDARSHAN D22: but not a refusal for the mode
 }
 
 /**

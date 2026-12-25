@@ -1,3 +1,5 @@
+// SUDARSHAN D22: every order from the app's pages names the mode on the screen that sent it.
+import { inThisMode, type ModeWord, named } from '@/sudarshan/books/namedMode'
 import type {
   ApiResponse,
   GttOrder,
@@ -205,7 +207,12 @@ export const tradingApi = {
    * Place order
    */
   placeOrder: async (order: PlaceOrderRequest): Promise<ApiResponse<{ orderid: string }>> => {
-    const response = await apiClient.post<ApiResponse<{ orderid: string }>>('/placeorder', order)
+    const response = await inThisMode(() =>
+      apiClient.post<ApiResponse<{ orderid: string }>>(
+        '/placeorder',
+        named(order, order.expected_mode) // SUDARSHAN D22
+      )
+    )
     return response.data
   },
 
@@ -218,11 +225,12 @@ export const tradingApi = {
     strategy: string,
     orders: BasketOrderItem[]
   ): Promise<BasketOrderResponse> => {
-    const response = await apiClient.post<BasketOrderResponse>('/basketorder', {
-      apikey: apiKey,
-      strategy,
-      orders,
-    })
+    const response = await inThisMode(() =>
+      apiClient.post<BasketOrderResponse>(
+        '/basketorder',
+        named({ apikey: apiKey, strategy, orders }) // SUDARSHAN D22
+      )
+    )
     return response.data
   },
 
@@ -243,15 +251,14 @@ export const tradingApi = {
       disclosed_quantity?: number
     }
   ): Promise<ApiResponse<{ orderid: string }>> => {
-    const response = await webClient.post<ApiResponse<{ orderid: string }>>(
-      '/modify_order',
-      {
-        orderid,
-        ...orderData,
-      },
-      // SUDARSHAN M6.9 (v0.25.0 held review F2): given up as a cancel is, so a change with no
-      // answer is held 150 s from the tap (books/modifyHold.ts), not for as long as the request lives.
-      { timeout: SEND_TIMEOUT_MS }
+    const response = await inThisMode(() =>
+      webClient.post<ApiResponse<{ orderid: string }>>(
+        '/modify_order',
+        named({ orderid, ...orderData }), // SUDARSHAN D22
+        // SUDARSHAN M6.9 (v0.25.0 held review F2): given up as a cancel is, so a change with no
+        // answer is held 150 s from the tap (books/modifyHold.ts), not for as long as the request lives.
+        { timeout: SEND_TIMEOUT_MS }
+      )
     )
     return response.data
   },
@@ -260,10 +267,12 @@ export const tradingApi = {
    * Cancel order (uses session auth with CSRF)
    */
   cancelOrder: async (orderid: string): Promise<ApiResponse<{ orderid: string }>> => {
-    const response = await webClient.post<ApiResponse<{ orderid: string }>>(
-      '/cancel_order',
-      { orderid },
-      { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
+    const response = await inThisMode(() =>
+      webClient.post<ApiResponse<{ orderid: string }>>(
+        '/cancel_order',
+        named({ orderid }), // SUDARSHAN D22
+        { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
+      )
     )
     return response.data
   },
@@ -275,13 +284,15 @@ export const tradingApi = {
     symbol: string,
     exchange: string,
     product: string,
-    expectedMode?: 'analyze' | 'live' // SUDARSHAN D22: refused when the app is in the other mode
+    expectedMode?: ModeWord // SUDARSHAN D22: when it was decided earlier than now (Quick order)
   ): Promise<ApiResponse<void>> => {
     // Uses the web route which handles session-based auth with CSRF
-    const response = await webClient.post<ApiResponse<void>>(
-      '/close_position',
-      { symbol, exchange, product, ...(expectedMode ? { expected_mode: expectedMode } : {}) }, // SUDARSHAN D22
-      { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
+    const response = await inThisMode(() =>
+      webClient.post<ApiResponse<void>>(
+        '/close_position',
+        named({ symbol, exchange, product }, expectedMode), // SUDARSHAN D22
+        { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
+      )
     )
     return response.data
   },
@@ -290,10 +301,12 @@ export const tradingApi = {
    * Close all positions (uses session auth with CSRF)
    */
   closeAllPositions: async (): Promise<ApiResponse<void>> => {
-    const response = await webClient.post<ApiResponse<void>>(
-      '/close_all_positions',
-      {},
-      { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
+    const response = await inThisMode(() =>
+      webClient.post<ApiResponse<void>>(
+        '/close_all_positions',
+        named({}), // SUDARSHAN D22
+        { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
+      )
     )
     return response.data
   },
@@ -302,10 +315,12 @@ export const tradingApi = {
    * Cancel all orders (uses session auth with CSRF)
    */
   cancelAllOrders: async (): Promise<ApiResponse<void>> => {
-    const response = await webClient.post<ApiResponse<void>>(
-      '/cancel_all_orders',
-      {},
-      { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
+    const response = await inThisMode(() =>
+      webClient.post<ApiResponse<void>>(
+        '/cancel_all_orders',
+        named({}), // SUDARSHAN D22
+        { timeout: SEND_TIMEOUT_MS } // SUDARSHAN M6.9
+      )
     )
     return response.data
   },
@@ -328,10 +343,12 @@ export const tradingApi = {
    * Cancel an active GTT trigger (uses session auth with CSRF).
    */
   cancelGttOrder: async (triggerId: string): Promise<ApiResponse<{ trigger_id: string }>> => {
-    const response = await webClient.post<ApiResponse<{ trigger_id: string }>>(
-      '/cancel_gtt_order',
-      { trigger_id: triggerId },
-      { timeout: SEND_TIMEOUT_MS } // SUDARSHAN B1: held as the order cancels are (M6.9)
+    const response = await inThisMode(() =>
+      webClient.post<ApiResponse<{ trigger_id: string }>>(
+        '/cancel_gtt_order',
+        named({ trigger_id: triggerId }), // SUDARSHAN D22
+        { timeout: SEND_TIMEOUT_MS } // SUDARSHAN B1: held as the order cancels are (M6.9)
+      )
     )
     return response.data
   },
@@ -359,9 +376,11 @@ export const tradingApi = {
       strategy?: string
     }
   ): Promise<ApiResponse<{ trigger_id: string }>> => {
-    const response = await webClient.post<ApiResponse<{ trigger_id: string }>>(
-      '/modify_gtt_order',
-      { trigger_id: triggerId, ...payload }
+    const response = await inThisMode(() =>
+      webClient.post<ApiResponse<{ trigger_id: string }>>(
+        '/modify_gtt_order',
+        named({ trigger_id: triggerId, ...payload }) // SUDARSHAN D22
+      )
     )
     return response.data
   },

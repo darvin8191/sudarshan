@@ -111,6 +111,35 @@ placed or set, no hold kept for it, no stop set for a position that is not there
 closes so a second press leaves no second order. The `/trading` chart's x on a position was a
 plain market order of the size drawn there, outside the claim below; it is the app's Exit now.
 
+## The mode an order was decided in (D22, v0.28.0)
+
+Live and Analyze can be switched on another phone while a screen still shows the old one. An exit
+then went to the sandbox and read as sent, or a practice order went to Upstox. So every order, cancel
+and change of the app's own pages carries `expected_mode`, the mode on the screen that sent it, and
+the server refuses it in words (412, "The app was switched to Live meanwhile. Nothing was sent.") when
+the pipe it is about to take is the other one. The screen says the sentence, lets its "sent" mark go
+as for any refusal, and shows the server's mode from then on.
+
+- **Where it is asked** (`expected_mode.py`): in each service, on the read that picks the sandbox or
+  the broker, never on a read of its own. An order in several parts is asked again for each: a switch
+  in the middle refuses the rest, each part in words.
+- **Who names it**: the phone, in the one place each request is built (`books/namedMode.ts`). The
+  routes: the ten of the app's own pages, and `/api/v1/` placeorder, placesmartorder, basketorder,
+  splitorder, optionsorder, optionsmultiorder and placegttorder. A cancel, a change and a close by API
+  key are not among them: no page of the app uses them, and they answer 400 to a field they do not know.
+- **Nobody else is touched.** A request without the field does, byte for byte, what v0.27.0 did on
+  every route in every state (`test_books_route_matrix.py`; recorded on v0.27.0 in
+  `vectors/unnamed_requests.json`).
+- **An order that waits keeps it** (`kept.py`). One decided in the other mode is refused at the door,
+  not kept. Approved after a switch, it sends nothing and waits on ("This order was placed in Analyze
+  mode, and the app is in Live now ..."); the Action Center names the mode beside it. An approval
+  pressed on a page that shows the other mode approves nothing. An alert's order has no such note
+  and goes, as always, in the mode of the moment it is approved.
+- **What an approval did is said** (`approved.py`), to the app's own page: why nothing was placed, or
+  that it is not confirmed, or that only two of a basket's three went, where OpenAlgo says "execution
+  failed" or "executed successfully". In the Approved list such an order says "Nothing sent" or "Not
+  confirmed".
+
 ## One exit at a time: what the review of v0.27.0 changed
 
 - **An order that waits for approval is not an exit.** In Semi-Auto an order that comes by API
@@ -119,9 +148,8 @@ plain market order of the size drawn there, outside the claim below; it is the a
   and a hold for it refused Exit, Exit all and the server watch's stop for 150 seconds and
   longer. Quick order's Exit half in Live is refused before that, in words ("Semi-Auto is on:
   ...", `approval.exit_refusal`, asked in `blueprints/scalping.close_leg` only for a request that
-  names its mode, which only the app's own screens do). The scalping terminal's own closes are
-  upstream's: they are still queued, and one approved later goes at the size of the moment it was
-  pressed, outside the claim.
+  asks to go `at_once`, which only that half does). The scalping terminal's own closes are
+  upstream's: they are still queued.
 - **A refusal is repeated only to a surface that reads the books the same way.** The 2 s memory
   (`surface_exits.REFUSALS`) is shared by the scalping terminal and the strategy module, which use
   one reader; the server watch's reader also judges the owner's own resting orders, so its

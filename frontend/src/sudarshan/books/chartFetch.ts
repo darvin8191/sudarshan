@@ -21,6 +21,7 @@ import { webClient } from '@/api/client'
 import { SEND_TIMEOUT_MS } from '@/api/trading'
 import type { AppMode } from '@/stores/themeStore'
 import { OrderWaits } from './approvalWords'
+import { inThisMode, named, takeServerMode } from './namedMode'
 import { answerBody, heldText, thrownOutcome, waitsForApproval } from './sendOutcome'
 
 const PLACE = '/api/v1/placeorder'
@@ -42,7 +43,7 @@ async function byLogin(
   body: Record<string, unknown>
 ): Promise<Response> {
   try {
-    const answer = await webClient.post(path, body, { timeout: SEND_TIMEOUT_MS })
+    const answer = await inThisMode(() => webClient.post(path, body, { timeout: SEND_TIMEOUT_MS }))
     return answered(answer.status, answer.data)
   } catch (error) {
     const outcome = thrownOutcome(error)
@@ -61,17 +62,18 @@ export function chartFetch(mode: () => AppMode): typeof fetch {
     const route = String(input)
     if (route !== PLACE && !(route in OWN)) return fetch(input, init)
     const { apikey, strategy, ...order } = JSON.parse(String(init?.body ?? '{}'))
-    const named = { ...order, expected_mode: mode() === 'analyzer' ? 'analyze' : 'live' }
-    if (route !== PLACE) return byLogin(OWN[route as keyof typeof OWN], named)
+    const asked = named(order, mode() === 'analyzer' ? 'analyze' : 'live')
+    if (route !== PLACE) return byLogin(OWN[route as keyof typeof OWN], asked)
     const response = await fetch(input, {
       ...init,
-      body: JSON.stringify({ apikey, strategy, ...named }),
+      body: JSON.stringify({ apikey, strategy, ...asked }),
     })
     const body: unknown = await response
       .clone()
       .json()
       .catch(() => null)
     if (waitsForApproval(body)) throw new OrderWaits()
+    takeServerMode(body)
     return response
   }
 }

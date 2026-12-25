@@ -41,6 +41,7 @@ import { useThemeStore } from '@/stores/themeStore'
 import { sayWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
 import { liveCancelAll, liveCancelAllFailed } from '@/sudarshan/books/liveToast'
 import { useMarketCalendar } from '@/sudarshan/books/market'
+import { saidBySandbox } from '@/sudarshan/books/namedMode' // SUDARSHAN D22
 import { TickDirections } from '@/sudarshan/books/prices'
 import { waitsForApproval } from '@/sudarshan/books/sendOutcome' // SUDARSHAN v0.28.0
 import { useBookSync } from '@/sudarshan/books/useBookSync'
@@ -908,7 +909,7 @@ export default function Scalping() {
         }
       } catch (e) {
         setLastLatencyMs(Math.round(performance.now() - t0))
-        const handledGlobally = s.appMode === 'analyzer' && !!(e as { response?: unknown }).response
+        const handledGlobally = saidBySandbox(s.appMode, e) // SUDARSHAN D22
         if (!handledGlobally) showToast.error(apiErrorMessage(e), 'orders')
       }
     },
@@ -932,7 +933,7 @@ export default function Scalping() {
         showToast.error(res.message ?? 'Close all failed', 'orders')
       }
     } catch (e) {
-      const handledGlobally = appMode === 'analyzer' && !!(e as { response?: unknown }).response
+      const handledGlobally = saidBySandbox(appMode, e) // SUDARSHAN D22
       if (!handledGlobally) showToast.error(apiErrorMessage(e), 'orders')
     }
     refreshBooks()
@@ -948,7 +949,7 @@ export default function Scalping() {
         showToast[said.style](said.text, 'orders', said.options)
       }
     } catch (e) {
-      const handledGlobally = appMode === 'analyzer' && !!(e as { response?: unknown }).response
+      const handledGlobally = saidBySandbox(appMode, e) // SUDARSHAN D22
       if (!handledGlobally) {
         const said = liveCancelAllFailed(e) // SUDARSHAN v0.26.0
         showToast[said.style](said.text, 'orders', said.options)
@@ -976,7 +977,7 @@ export default function Scalping() {
           showToast.error(res.message ?? 'Close failed', 'orders')
         }
       } catch (e) {
-        const handledGlobally = appMode === 'analyzer' && !!(e as { response?: unknown }).response
+        const handledGlobally = saidBySandbox(appMode, e) // SUDARSHAN D22
         if (!handledGlobally) showToast.error(apiErrorMessage(e), 'orders')
       }
       refreshBooks()

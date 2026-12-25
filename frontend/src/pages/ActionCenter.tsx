@@ -53,6 +53,9 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
 import { useAlertStore } from '@/stores/alertStore'
+// SUDARSHAN D22: an approval names the mode on this page, and approved is not the same as placed.
+import { APPROVAL_READ_MS, notPlaced } from '@/sudarshan/books/approvalWords'
+import { inThisMode, named } from '@/sudarshan/books/namedMode'
 import { showToast } from '@/utils/toast'
 
 interface PendingOrder {
@@ -69,6 +72,8 @@ interface PendingOrder {
   status: 'pending' | 'approved' | 'rejected'
   created_at_ist: string
   raw_order_data: Record<string, unknown>
+  /** SUDARSHAN D22: the mode one of the app's own orders was placed in: "Live", "Analyze mode". */
+  placed_in?: string
   /** What the broker said once the order was sent, e.g. open, complete, rejected. */
   broker_status?: string | null
   broker_order_id?: string | null
@@ -349,23 +354,30 @@ export default function ActionCenterPage() {
   const handleApprove = async (orderId: number) => {
     setIsApproving(orderId)
     try {
-      const response = await webClient.post<{ status: string; message: string }>(
-        `/action-center/approve/${orderId}`,
-        {}
+      const response = await inThisMode(() =>
+        webClient.post<{ status: string; message: string }>(
+          `/action-center/approve/${orderId}`,
+          named({}) // SUDARSHAN D22: approved in the mode this page shows, or not at all
+        )
       )
 
       if (response.data.status === 'success') {
         showToast.success(response.data.message || 'Order approved and executed', 'actionCenter')
         fetchData()
       } else if (response.data.status === 'warning') {
-        showToast.warning(response.data.message, 'actionCenter')
+        showToast.warning(response.data.message, 'actionCenter', APPROVAL_READ_MS)
         fetchData()
       } else {
         showToast.error(response.data.message || 'Failed to approve order', 'actionCenter')
       }
     } catch (error: unknown) {
       const err = error as { response?: { data?: { message?: string } } }
-      showToast.error(err.response?.data?.message || 'Failed to approve order', 'actionCenter')
+      showToast.error(
+        err.response?.data?.message || 'Failed to approve order',
+        'actionCenter',
+        APPROVAL_READ_MS // SUDARSHAN D22: the reason, long enough to read
+      )
+      fetchData() // SUDARSHAN D22: refused or not confirmed, it waits no longer, or waits again
     } finally {
       setIsApproving(null)
     }
@@ -420,23 +432,35 @@ export default function ActionCenterPage() {
   const handleApproveAll = async () => {
     setIsApprovingAll(true)
     try {
-      const response = await webClient.post<{ status: string; message: string }>(
-        '/action-center/approve-all',
-        {}
+      const response = await inThisMode(() =>
+        webClient.post<{ status: string; message: string }>(
+          '/action-center/approve-all',
+          named({}) // SUDARSHAN D22
+        )
       )
 
       if (response.data.status === 'success') {
         showToast.success(response.data.message || 'All orders approved', 'actionCenter')
         fetchData()
       } else if (response.data.status === 'warning') {
-        showToast.warning(response.data.message, 'actionCenter')
+        showToast.warning(response.data.message, 'actionCenter', APPROVAL_READ_MS)
         fetchData()
       } else {
-        showToast.error(response.data.message || 'Failed to approve all orders', 'actionCenter')
+        showToast.error(
+          response.data.message || 'Failed to approve all orders',
+          'actionCenter',
+          APPROVAL_READ_MS // SUDARSHAN D22: the reasons, long enough to read
+        )
+        fetchData() // SUDARSHAN D22: none of them waits as it did
       }
     } catch (error: unknown) {
       const err = error as { response?: { data?: { message?: string } } }
-      showToast.error(err.response?.data?.message || 'Failed to approve all orders', 'actionCenter')
+      showToast.error(
+        err.response?.data?.message || 'Failed to approve all orders',
+        'actionCenter',
+        APPROVAL_READ_MS // SUDARSHAN D22
+      )
+      fetchData() // SUDARSHAN D22
     } finally {
       setIsApprovingAll(false)
     }
@@ -683,6 +707,8 @@ export default function ActionCenterPage() {
                       <Badge variant="outline">{order.strategy}</Badge>
                       <div className="text-text-2 mt-0.5 text-xs leading-4 max-xl:mt-0">
                         {order.api_type}
+                        {/* SUDARSHAN D22: approved in the other mode it would go nowhere. */}
+                        {order.placed_in && <span> · placed in {order.placed_in}</span>}
                       </div>
                     </TableCell>
                     <TableCell className="font-mono font-medium max-xl:order-[1]">
@@ -748,6 +774,8 @@ export default function ActionCenterPage() {
                         {isSendNotConfirmed(order, readAt, now) && (
                           <Badge variant="warning">Status unclear</Badge>
                         )}
+
+                        {notPlaced(order) && <Badge variant="warning">{notPlaced(order)}</Badge>}
 
                         {/* The decisions sit together at the cell's right edge. */}
                         <div className="ml-auto flex items-center gap-1 pl-1 max-xl:gap-2">

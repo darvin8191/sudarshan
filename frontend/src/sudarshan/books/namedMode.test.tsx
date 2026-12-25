@@ -1,0 +1,259 @@
+/**
+ * D22, v0.28.0: every order, cancel and change the app's own pages send names the mode on the screen,
+ * and when the server is in the other one the page says so, lets its mark go, and takes the
+ * server's mode. The requests are caught at the two web clients, so a page or a sender that builds
+ * one without the mode fails here.
+ */
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { AxiosError, AxiosHeaders } from 'axios'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  warning: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+}))
+vi.mock('@/utils/toast', () => ({ showToast: toast }))
+
+import { apiClient, webClient } from '@/api/client'
+import { scalpingApi } from '@/api/scalping'
+import { tradingApi } from '@/api/trading'
+import {
+  cancelAllDockOrders,
+  cancelDockOrder,
+  closeAllDockPositions,
+  closeDockPosition,
+} from '@/components/trading/dock/orderActions'
+import { useAuthStore } from '@/stores/authStore'
+import { useThemeStore } from '@/stores/themeStore'
+import type { Holding, Order, Position } from '@/types/trading'
+import { modeChanged, named, saidBySandbox, takeServerMode } from './namedMode'
+import { cancelOrderSend, closePositionSend, modifyOrderSend } from './orderSends'
+import { changeProtect, placeProtect, removeProtect } from './protect/send'
+import { exitMark, resetSentForTests, sendHeld, sentMarksNow } from './sent'
+
+const X = { symbol: 'NIFTY29DEC2625900CE', exchange: 'NFO', product: 'MIS' }
+const HELD = { ...X, quantity: 65 } as Position
+const LEG = { ...X, action: 'SELL', quantity: 65 } as never
+const WORKING = {
+  ...X,
+  orderid: 'A1',
+  action: 'SELL',
+  pricetype: 'LIMIT',
+  quantity: 65,
+  price: 101,
+}
+const GTT = { ...X, trigger_type: 'SINGLE', action: 'SELL', quantity: 65 } as never
+const SHARES = { symbol: 'RELIANCE', exchange: 'NSE', quantity: 12, product: 'CNC' } as Holding
+
+const LIVE_NOW = 'The app was switched to Live meanwhile. Nothing was sent.'
+const REFUSED = {
+  status: 'error',
+  message: LIVE_NOW,
+  mode_changed: true,
+  platform_mode: 'live',
+}
+
+const asked: Array<[string, Record<string, unknown>]> = []
+let answer: () => Promise<{ data: unknown }>
+
+function refuses() {
+  const response = {
+    status: 412,
+    statusText: '',
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+    data: REFUSED,
+  }
+  answer = () =>
+    Promise.reject(new AxiosError('Request failed', 'ERR', undefined, undefined, response))
+}
+
+beforeEach(() => {
+  asked.length = 0
+  answer = async () => ({ data: { status: 'success', orderid: 'L1', data: [] } })
+  const caught = (path: string, body: unknown) => {
+    asked.push([path, body as Record<string, unknown>])
+    // Protect reads the GTT book before it sends: that one is answered whatever is refused.
+    return path === '/gttorderbook'
+      ? Promise.resolve({ data: { status: 'success', data: [] } })
+      : answer()
+  }
+  vi.spyOn(webClient, 'post').mockImplementation(caught as never)
+  vi.spyOn(apiClient, 'post').mockImplementation(caught as never)
+  useAuthStore.setState({ apiKey: 'test-key' })
+  useThemeStore.getState().setAppMode('analyzer')
+  for (const each of Object.values(toast)) each.mockReset()
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  resetSentForTests()
+  useThemeStore.getState().setAppMode('live')
+})
+
+const dock = (appMode: 'live' | 'analyzer' = 'analyzer') => ({
+  appMode,
+  refuse: () => false,
+  refresh: vi.fn(),
+})
+const none = () => {}
+const form = { pricetype: 'LIMIT', quantity: 65, price: 102, trigger_price: 0 }
+
+/** Every way a page of the app sends something that places, changes or cancels an order. */
+const SENDS: Array<[string, string, () => Promise<unknown>]> = [
+  ['the order ticket', '/placeorder', () => tradingApi.placeOrder(LEG)],
+  ['a basket', '/basketorder', () => tradingApi.placeBasketOrder('k', 'Spread', [])],
+  ['Modify', '/modify_order', () => modifyOrderSend(WORKING as Order, form, none)],
+  ['Cancel', '/cancel_order', () => cancelOrderSend('A1', none)],
+  ['Cancel all', '/cancel_all_orders', () => tradingApi.cancelAllOrders()],
+  ['Exit', '/close_position', () => closePositionSend(HELD, none)],
+  ['Exit all', '/close_all_positions', () => tradingApi.closeAllPositions()],
+  ['the dock’s Close', '/close_position', () => closeDockPosition(HELD as never, dock())],
+  ['the dock’s Close all', '/close_all_positions', () => closeAllDockPositions(dock())],
+  ['the dock’s Cancel', '/cancel_order', () => cancelDockOrder(WORKING as never, dock())],
+  ['the dock’s Cancel all', '/cancel_all_orders', () => cancelAllDockOrders(dock())],
+  ['a GTT’s cancel', '/cancel_gtt_order', () => tradingApi.cancelGttOrder('G1')],
+  ['a GTT’s change', '/modify_gtt_order', () => tradingApi.modifyGttOrder('G1', GTT)],
+  ['a new Protect', '/placegttorder', () => placeProtect(SHARES, 12, 1400, 'falls')],
+  ['a changed Protect', '/modify_gtt_order', () => changeProtect('G1', SHARES, 12, 1400, 'falls')],
+  [
+    'a removed Protect',
+    '/cancel_gtt_order',
+    () => removeProtect({ triggerId: 'G1' } as never, 'S'),
+  ],
+  ['the terminal’s Buy', '/scalping/api/order', () => scalpingApi.placeOrder(LEG)],
+  ['the terminal’s Close', '/scalping/api/close_leg', () => scalpingApi.closeLeg(LEG)],
+  ['the terminal’s Close all', '/scalping/api/close_all', () => scalpingApi.closeAll()],
+  ['the terminal’s Cancel all', '/scalping/api/cancel_all', () => scalpingApi.cancelAll()],
+]
+
+describe('every order from the app’s own pages names the mode on the screen', () => {
+  it.each(SENDS)('%s', async (_name, path, send) => {
+    await send()
+    expect(asked.at(-1)?.[0]).toBe(path)
+    expect(asked.at(-1)?.[1].expected_mode).toBe('analyze')
+    useThemeStore.getState().setAppMode('live')
+    await send()
+    expect(asked.at(-1)?.[1].expected_mode).toBe('live')
+  })
+
+  it.each(
+    SENDS
+  )('%s: refused for the mode, the screen takes the server’s', async (_n, _p, send) => {
+    refuses()
+    await send().catch(() => {})
+    expect(useThemeStore.getState().appMode).toBe('live')
+  })
+
+  it('keeps the mode a screen decided in earlier (Quick order)', () => {
+    expect(named({ symbol: 'A' }, 'live')).toEqual({ symbol: 'A', expected_mode: 'live' })
+  })
+
+  it('takes nothing from an answer that is not that refusal', () => {
+    for (const body of [null, undefined, 'x', { mode: 'live' }, { mode_changed: true }]) {
+      expect(takeServerMode(body)).toBe(false)
+    }
+    expect(useThemeStore.getState().appMode).toBe('analyzer')
+  })
+})
+
+describe('what the trader reads when the app was switched meanwhile', () => {
+  const said = () => toast.error.mock.calls.map(([text]) => String(text))
+
+  it.each([
+    ['Exit', () => closePositionSend(HELD, none)],
+    ['Cancel', () => cancelOrderSend('A1', none)],
+    ['Modify', () => modifyOrderSend(WORKING as Order, form, none)],
+  ])('%s says it, and is a refusal: nothing is held', async (_name, send) => {
+    refuses()
+    expect(await send()).toBe('refused')
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toContain(LIVE_NOW)
+  })
+
+  it('the row lets go: the exit can be pressed again on the book it is in now', async () => {
+    refuses()
+    const id = `${X.exchange}:${X.symbol}:${X.product}`
+    const outcome = await sendHeld('exit', true, [{ id, was: 65 }], () =>
+      closePositionSend(HELD, none)
+    )
+    expect(outcome).toBe('refused')
+    for (const sandbox of [true, false]) {
+      expect(exitMark(sentMarksNow(), sandbox, id)).toBeUndefined()
+    }
+  })
+
+  // In Analyze mode the dock is silent about what the sandbox says itself. This never got there.
+  it.each([
+    ['Close', () => closeDockPosition(HELD as never, dock())],
+    ['Close all', () => closeAllDockPositions(dock())],
+    ['Cancel', () => cancelDockOrder(WORKING as never, dock())],
+    ['Cancel all', () => cancelAllDockOrders(dock())],
+  ])('the dock’s %s says it too, though the screen was in Analyze mode', async (_name, send) => {
+    refuses()
+    await send()
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toContain(LIVE_NOW)
+  })
+
+  it('only that refusal is said there: the sandbox’s own is the sandbox’s to say', () => {
+    const thrown = (data: unknown) =>
+      new AxiosError('', '', undefined, undefined, { data, status: 400 } as never)
+    expect(saidBySandbox('analyzer', thrown({ status: 'error', message: 'No' }))).toBe(true)
+    expect(saidBySandbox('analyzer', thrown(REFUSED))).toBe(false)
+    expect(saidBySandbox('live', thrown({ status: 'error', message: 'No' }))).toBe(false)
+    expect(saidBySandbox('analyzer', new AxiosError('timeout'))).toBe(false)
+    expect(modeChanged(new Error('x'))).toBe(false)
+  })
+})
+
+/** The routes that place, change or cancel an order, and the approvals of one that waited. */
+const ORDER_ROUTE = new RegExp(
+  `['"\`](?:/api/v1)?/(?:${[
+    '(?:place|placesmart|basket|split|options|optionsmulti|modify|cancel|cancelall)order',
+    '(?:place|modify|cancel)gttorder',
+    'closeposition',
+    'close_position|close_all_positions|cancel_order|cancel_all_orders|modify_order',
+    '(?:modify|cancel)_gtt_order',
+    'scalping/api/(?:order|close_leg|close_all|cancel_all)',
+    'action-center/approve',
+  ].join('|')})\\b`
+)
+
+describe('no page builds an order request of its own', () => {
+  // A new page that posts an order goes through one of these, or names the mode itself and is added.
+  const BUILDERS = [
+    'api/scalping.ts',
+    'api/trading.ts',
+    'pages/ActionCenter.tsx',
+    'sudarshan/books/chartFetch.ts',
+    'sudarshan/books/protect/send.ts',
+  ]
+  // The address of an alert, shown to be copied into TradingView: nothing is sent from there.
+  const SHOWN = ['pages/TradingView.tsx']
+
+  const files = (folder: string): string[] =>
+    readdirSync(join('src', folder), { withFileTypes: true }).flatMap((entry) => {
+      const path = folder ? `${folder}/${entry.name}` : entry.name
+      if (entry.isDirectory()) return files(path)
+      return /\.tsx?$/.test(entry.name) && !/\.test\.|harness/.test(entry.name) ? [path] : []
+    })
+  const code = (path: string) =>
+    readFileSync(join('src', path), 'utf8').replace(/\/\*[\s\S]*?\*\/|(?<=\s)\/\/.*$/gm, '')
+
+  it('every file that names an order route is one of the builders', () => {
+    const found = files('').filter((path) => ORDER_ROUTE.test(code(path)))
+    expect(found.sort()).toEqual([...BUILDERS, ...SHOWN].sort())
+  })
+
+  it.each(BUILDERS)('%s names the mode on every one', (path) => {
+    const source = code(path)
+    const routes = source.match(new RegExp(ORDER_ROUTE, 'g')) ?? []
+    // The chart's feed keeps its routes in a table and sends through one `named`.
+    const wanted = path.endsWith('chartFetch.ts') ? 1 : routes.length
+    expect(source.match(/\bnamed\(/g)?.length ?? 0).toBeGreaterThanOrEqual(wanted)
+    expect(source).toContain('inThisMode(')
+  })
+})

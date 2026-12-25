@@ -2,6 +2,7 @@ import { apiClient } from '@/api/client'
 import { SEND_TIMEOUT_MS, tradingApi } from '@/api/trading'
 import { useAuthStore } from '@/stores/authStore'
 import { sayWaits } from '@/sudarshan/books/approvalWords'
+import { inThisMode, named } from '@/sudarshan/books/namedMode'
 import {
   answerBody,
   answeredHeld,
@@ -146,10 +147,9 @@ export async function placeProtect(
     'set',
     done,
     async () => {
-      const response = await apiClient.post(
-        '/placegttorder',
-        protectRequest(apiKey, holding, quantity, trigger, side),
-        { timeout: SEND_TIMEOUT_MS }
+      const body = protectRequest(apiKey, holding, quantity, trigger, side)
+      const response = await inThisMode(() =>
+        apiClient.post('/placegttorder', named(body), { timeout: SEND_TIMEOUT_MS })
       )
       return response.data
     },

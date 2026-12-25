@@ -378,7 +378,8 @@ async function closeHalf(
   const { symbol, exchange } = position
   const product = position.product as 'MIS' | 'NRML'
   const order = { symbol, exchange, action, quantity, product }
-  const asked = { ...order, expected_mode: expected(sandbox) }
+  // `at_once`: refused in words where it would only wait for approval (an exit does not wait).
+  const asked = { ...order, expected_mode: expected(sandbox), at_once: true as const }
   const refuse = (reason: unknown): SendOutcome => {
     sayTicketFailure({ ...order, pricetype: 'MARKET' }, 'refused', reason, sandbox)
     return 'refused'

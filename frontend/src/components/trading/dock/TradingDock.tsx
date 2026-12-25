@@ -25,6 +25,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { type AppMode, useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN M6.9 (v0.25.0): one change of a working order at a time, as on every other screen.
 import { modifyHeldNow, sendModifyHeld } from '@/sudarshan/books/modifyHold'
+import { saidBySandbox } from '@/sudarshan/books/namedMode' // SUDARSHAN D22
 import type { ModifyOutcome } from '@/sudarshan/books/orderSends'
 import { changeSentToast } from '@/sudarshan/books/sandboxToast'
 import { answerBody, answeredHeld, heldText, thrownOutcome } from '@/sudarshan/books/sendOutcome'
@@ -169,7 +170,7 @@ export function TradingDock({
   )
   /** Analyzer mode toasts outcomes globally; see orderActions.ts. */
   const handledGlobally = useCallback(
-    (e: unknown) => appMode === 'analyzer' && !!(e as { response?: unknown }).response,
+    (e: unknown) => saidBySandbox(appMode, e), // SUDARSHAN D22: but not a refusal for the mode
     [appMode]
   )
 
