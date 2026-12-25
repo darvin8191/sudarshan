@@ -25,7 +25,7 @@
 # reading only, that they are still in place, loaded and the release's (ngx_check); it never edits nginx,
 # and it asks nginx to test its configuration only when one of SUDARSHAN's own nginx files has changed.
 # And where the owner has installed the settings helper of the Features page (sudarshan/switches, D25),
-# an install brings it to the release (switches_keep). It never installs it, nor touches its two units.
+# an install brings it to the release (switches_keep). It never installs it, nor touches its units.
 # Usage: sudarshan-deploy [--check | --redeploy | --force | --family-provision | --nginx-check]
 #   --check     show latest Release / deployed tag / market state and the .env settings and
 #               calendar lines that release would change, change nothing
@@ -694,7 +694,7 @@ unit_ok() {   # $1 = downloaded unit file, $2 = unit name; 0 = acceptable. It re
         return 0
     fi
     [[ "${n}" =~ ^sudarshan-[a-z0-9-]+\.(service|timer)$ ]] || { log "unit ${n}: bad name"; return 1; }
-    # sudarshan-switches (D25): the owner's own two units, one of which runs as root; never a release's to replace
+    # sudarshan-switches (D25): the owner's own units, one of which runs as root; never a release's to replace
     case "${n}" in sudarshan-deploy.*|sudarshan-claude.*|sudarshan-dev.*|sudarshan-switches.*) log "unit ${n}: reserved name"; return 1 ;; esac
     # The family view (P6) takes input from people who are not the owner, so it runs as its own account,
     # which can read none of the owner's secrets, and only once its check has passed: that one unit must
@@ -1906,7 +1906,7 @@ webhooks_fence_check
 # ---- the settings helper of the Features page (D25, sudarshan/switches/README.md): root's own program,
 # which the owner installs once by hand. Where it is installed, an install brings it to the release, read
 # straight from GitHub at the tag (never from APP_DIR, which the service user can write) and checked, as
-# this tool does with itself. It is never put on a server that has none, and its two units are never touched.
+# this tool does with itself. It is never put on a server that has none, and its units are never touched.
 # Best effort: the installed one stays when anything is wrong, and an install never fails on it.
 SWITCHES_PROGRAM="/usr/local/sbin/sudarshan-switches"
 switches_keep() {
@@ -1924,7 +1924,11 @@ switches_keep() {
         fi
         if install -m 755 "${new}" "${SWITCHES_PROGRAM}.tmp" && mv -f "${SWITCHES_PROGRAM}.tmp" "${SWITCHES_PROGRAM}"; then
             log "switches: the settings helper is now the one of ${tag}"
-            systemctl start --no-block sudarshan-switches.service || true   # it says which switches it knows
+            # so that it says which switches it knows. Not where the owner has turned the watcher off: a start
+            # takes a request that waits, too
+            if systemctl is-active --quiet sudarshan-switches.path; then
+                systemctl start --no-block sudarshan-switches.service || true
+            fi
         else
             rm -f "${SWITCHES_PROGRAM}.tmp"
             log "WARNING: switches: the settings helper of ${tag} could not be written; the installed one stays"

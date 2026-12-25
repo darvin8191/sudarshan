@@ -3,8 +3,8 @@
 The helper runs as root, so the owner installs it once by hand. Where he has, an install brings it to
 the release, read from GitHub at the tag and checked as the tool checks itself; where he has not,
 nothing of it is fetched or written. Whatever goes wrong with it, the installed one stays and the
-release is installed all the same. Its two units are the owner's: a release that ships a unit of
-that name is refused.
+release is installed all the same. It is not started where the owner turned its watcher off. Its
+units are the owner's: a release that ships a unit of that name is refused.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 import test_deploy_calendar as tool
-from test_deploy_calendar import whole_tool
+from test_deploy_calendar import _shim, whole_tool
 from test_deploy_journal_ops import policy, serve_units, systemctl_log
 from test_deploy_notices import install_box, told
 
@@ -25,6 +25,7 @@ HELPER = REPO / "sudarshan" / "switches" / "root" / "helper.py"
 OURS = HELPER.read_bytes()
 OLD = b"#!/usr/bin/python3 -I\n# sudarshan-switches: the one of the release before\n"
 START = "start --no-block sudarshan-switches.service"
+UNITS = ("sudarshan-switches.path", "sudarshan-switches.service", "sudarshan-switches.timer")
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the deploy tool is bash")
 bash = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
@@ -76,6 +77,26 @@ def test_an_installed_helper_is_brought_to_the_release(box):
     assert stat.S_IMODE(box.program.stat().st_mode) == 0o755
     assert "switches: the settings helper is now the one of v1.0.1\n" in out
     assert systemctl_log(box).count(START) == 1, "so the page learns which switches it knows"
+
+
+@whole_tool
+@system_python
+@pytest.mark.parametrize("said", ["inactive", "failed"])
+def test_where_the_owner_turned_the_watcher_off_it_is_brought_and_not_started(box, said):
+    """The review, 7: a start would also take a request that waits."""
+    installed(box)
+    box.serve(box.url, OURS)
+    _shim(
+        box.bin,
+        "systemctl",
+        'echo "$*" >> "${FAKE_WEB}/systemctl"\n'
+        f'if [[ "$*" == "is-active "*sudarshan-switches.path ]]; then echo {said}; exit 3; fi\n'
+        'if [[ "$1" == "is-active" ]]; then echo active; fi',
+    )
+    out = run(box)
+    assert box.program.read_bytes() == OURS and "is now the one of v1.0.1\n" in out
+    assert "is-active --quiet sudarshan-switches.path" in systemctl_log(box)
+    assert START not in systemctl_log(box)
 
 
 @whole_tool
@@ -132,8 +153,8 @@ def test_a_link_in_its_place_is_not_written_through(box):
 
 
 @bash
-@pytest.mark.parametrize("name", ["sudarshan-switches.service", "sudarshan-switches.path"])
-def test_a_release_can_never_replace_the_owners_two_units(name, tmp_path):
+@pytest.mark.parametrize("name", UNITS)
+def test_a_release_can_never_replace_the_owners_units(name, tmp_path):
     """Not as root (every ring unit must say User=sudarshan), and not as the ring's user either."""
     ours = REPO / "sudarshan" / "switches" / "root" / name
     assert policy(ours, name).stdout.splitlines()[-1] == "REFUSED"
@@ -143,13 +164,13 @@ def test_a_release_can_never_replace_the_owners_two_units(name, tmp_path):
 
 
 @whole_tool
-def test_an_install_leaves_the_owners_two_units_where_they_are(box):
+def test_an_install_leaves_the_owners_units_where_they_are(box):
     """They are not units of the tool's own (managed_units), so a release without them removes none."""
-    for name in ("sudarshan-switches.service", "sudarshan-switches.path"):
+    for name in UNITS:
         shutil.copy(HELPER.parent / name, box.units / name)
     serve_units(box, "v1.0.1", "sudarshan-journal.service")
     run(box)
-    for name in ("sudarshan-switches.service", "sudarshan-switches.path"):
+    for name in UNITS:
         assert (box.units / name).read_bytes() == (HELPER.parent / name).read_bytes()
     assert not [line for line in systemctl_log(box) if "switches" in line]
 
