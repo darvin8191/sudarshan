@@ -43,9 +43,10 @@ RestartSec=10
 RestartPreventExitStatus=2
 # SIGTERM: a push on its way gets 3 s, the rest is let go (Telegram has it); killed after 20 s.
 TimeoutStopSec=20
-# Squeezed before it is killed (75% of MemoryMax), and behind TRINETRA when the box is busy.
-MemoryHigh=96M
-MemoryMax=128M
+# Squeezed before it is killed (75% of MemoryMax), and behind TRINETRA when the box is busy. It
+# starts at about 75 MB (its TLS and database libraries) and stays there.
+MemoryHigh=144M
+MemoryMax=192M
 CPUWeight=40
 TasksMax=32
 LimitNOFILE=512

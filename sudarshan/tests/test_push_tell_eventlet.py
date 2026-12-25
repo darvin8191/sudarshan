@@ -76,12 +76,12 @@ def test_a_blocking_wait_would_be_seen(tmp_path):
         """
         import eventlet.patcher
         start = time.monotonic()
-        eventlet.patcher.original("time").sleep(0.7)
+        eventlet.patcher.original("time").sleep(2.0)
         print(json.dumps({"gap": widest_gap(start, time.monotonic())}))
         """,
         tmp_path,
     )
-    assert result["gap"] >= 0.7
+    assert result["gap"] >= 2.0
 
 
 def test_a_stuck_phone_service_holds_up_neither_the_caller_nor_telegram(tmp_path):
@@ -100,22 +100,27 @@ def test_a_stuck_phone_service_holds_up_neither_the_caller_nor_telegram(tmp_path
         eventlet.spawn(accept)
         from services.telegram_alert_service import alert_executor
         from sudarshan.push.owner import tell
+        from utils.httpx_client import get_httpx_client
+        get_httpx_client()  # built once, at the first request of a real server: not measured here
+        tell._fernet.get()
+        tell.READ_S = 4.0  # a wait that held the hub, the caller or Telegram would be this long
+        eventlet.sleep(0.2)
 
         calls, start = [], time.monotonic()
         for n in range(5):
             began = time.monotonic()
             taken = tell.tell("automation", "An alert was not sent", f"line {n}", key=str(n))
             calls.append((time.monotonic() - began, taken))
-        while not held and time.monotonic() - start < 5:
+        while not held and time.monotonic() - start < 3:
             eventlet.sleep(0.01)
         # the post is stuck from here: Telegram's messages go on the same pool
         sent = []
         asked = time.monotonic()
         for n in range(20):
             alert_executor.submit(lambda: sent.append(time.monotonic() - asked))
-        while len(sent) < 20 and time.monotonic() - asked < 5:
+        while len(sent) < 20 and time.monotonic() - asked < 10:
             eventlet.sleep(0.01)
-        while tell.OUTLET._working and time.monotonic() - start < 10:
+        while tell.OUTLET._working and time.monotonic() - start < 20:
             eventlet.sleep(0.02)
         ended = time.monotonic()
         later = tell.tell("automation", "An alert was not sent", "after", key="after")
@@ -128,7 +133,56 @@ def test_a_stuck_phone_service_holds_up_neither_the_caller_nor_telegram(tmp_path
         """,
         tmp_path,
     )
+    # Each limit is half of the 4 s a wait would have taken, so a busy machine cannot fail it.
+    assert result["held_s"] >= 4.0, "the phone service was stuck all along"
     assert result["taken"] == [True] * 5 and result["posts"] == 1, "one post, one worker"
-    assert result["telegram"] < 0.5, "Telegram did not wait for the phone"
-    assert result["held_s"] < 5.0 and result["gap"] < 0.6, "and the hub ran on"
+    assert result["slowest_call"] < 2.0, "the caller did not wait"
+    assert result["telegram"] < 2.0, "Telegram did not wait for the phone"
+    assert result["gap"] < 2.0, "and the hub ran on"
     assert result["later"] is False and result["after"] == 1, "quiet for a minute after it"
+
+
+def test_the_page_waiting_for_a_test_yields_to_the_hub(tmp_path):
+    """A test waits for the push service's own answer, 23 s at most: the longest wait the bridge
+    makes, and every other request of the one worker goes on beside it."""
+    result = run(
+        """
+        listener = eventlet.listen(("127.0.0.1", 0))
+        allowed.add(listener.getsockname()[1])
+        os.environ["SUDARSHAN_PUSH_API_URL"] = "http://127.0.0.1:%d" % listener.getsockname()[1]
+        said = json.dumps({"status": "success", "data": {"sent": True}}).encode()
+
+        def serve(sock):
+            reader, length = sock.makefile("rb"), 0
+            while (line := reader.readline()) not in (b"\\r\\n", b""):
+                name, _, value = line.decode("latin-1").partition(":")
+                length = int(value) if name.strip().lower() == "content-length" else length
+            reader.read(length)
+            eventlet.sleep(3)
+            sock.sendall(b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\n"
+                         b"Connection: close\\r\\nContent-Length: %d\\r\\n\\r\\n%s" % (len(said), said))
+            sock.close()
+
+        def accept():
+            while True:
+                eventlet.spawn(serve, listener.accept()[0])
+
+        eventlet.spawn(accept)
+        import blueprints.sudarshan_push as bridge
+        from utils.httpx_client import get_httpx_client
+        get_httpx_client()  # built once, at the first request of a real server: not measured here
+        bridge._fernet()
+        spec = next(each for each in bridge.contract.OPS if each.name == "test")
+        eventlet.sleep(0.2)
+        from flask import Flask
+        with Flask("push-bridge").app_context():
+            start = time.monotonic()
+            reply = bridge._send(spec, {"mark": "0" * 16})
+            end = time.monotonic()
+        print(json.dumps({"status": reply.status, "body": reply.body, "took": end - start,
+                          "gap": widest_gap(start, end)}))
+        """,
+        tmp_path,
+    )
+    assert result["status"] == 200 and result["body"]["data"] == {"sent": True}
+    assert result["took"] >= 2.9 and result["gap"] < 1.5

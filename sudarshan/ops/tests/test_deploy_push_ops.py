@@ -67,7 +67,7 @@ def test_it_is_restarted_squeezed_and_kept_as_the_other_services_are():
     assert unit["User"] == unit["Group"] == ["sudarshan"]
     assert unit["Restart"] == ["on-failure"] and unit["RestartSec"] == ["10"]
     assert unit["RestartPreventExitStatus"] == ["2"]
-    assert unit["MemoryMax"] == ["128M"] and unit["MemoryHigh"] == ["96M"]
+    assert unit["MemoryMax"] == ["192M"] and unit["MemoryHigh"] == ["144M"]
     assert unit["StateDirectory"] == ["sudarshan-push"] and unit["StateDirectoryMode"] == ["0700"]
     assert f"/var/lib/{unit['StateDirectory'][0]}" == contract.STATE_DIR
     assert unit["EnvironmentFile"] == [f"-{contract.SETTINGS_FILE}"]
