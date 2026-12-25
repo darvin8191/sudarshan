@@ -22,11 +22,13 @@
 import { AlertTriangle, ArrowLeft, BellPlus, ChevronDown, RefreshCw, Search, X } from 'lucide-react'
 import type { Bar } from 'openalgo-charts'
 import {
+  type CSSProperties,
   lazy,
   memo,
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1485,11 +1487,24 @@ function NoteSheet({ words, onSave }: { words: string; onSave(words: string): vo
   )
 }
 
+/** An edge of a row that scrolls sideways is shaded while more of it lies past that edge. */
+const MORE_BEYOND: CSSProperties = {
+  background: [
+    'linear-gradient(to right, var(--surface-card) 40%, transparent) left / 1.5rem 100% no-repeat local',
+    'linear-gradient(to left, var(--surface-card) 40%, transparent) right / 1.5rem 100% no-repeat local',
+    'linear-gradient(to right, rgb(15 26 36 / 0.16), transparent) left / 0.625rem 100% no-repeat scroll',
+    'linear-gradient(to left, rgb(15 26 36 / 0.16), transparent) right / 0.625rem 100% no-repeat scroll',
+  ].join(', '),
+}
+
 /**
  * The pinned timeframes and, last, More: every timeframe the broker offers,
  * in a sheet. A timeframe picked there that is not pinned takes More's place,
  * shown as chosen, so the row always says what the chart shows. Seven at
- * most, each 48 dp wide, fit a 360 px phone.
+ * most, each 48 dp wide, fit a 360 px phone. They are wider than a 320 px one,
+ * and than 360 px with Larger text: there the pinned ones scroll sideways
+ * inside their own strip, the one in use always in view, and More stays whole
+ * at the row's end (v0.26.0).
  */
 function TimeframeRow({
   chips,
@@ -1502,34 +1517,56 @@ function TimeframeRow({
   onPick(interval: string): void
   onMore(): void
 }) {
+  const strip = useRef<HTMLDivElement>(null)
   const elsewhere = !chips.includes(current)
+  const pinned = chips.join(',')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the chip in use moves with the timeframe and the pins
+  useLayoutEffect(() => {
+    const row = strip.current
+    const chip = row?.querySelector('[aria-pressed="true"]')
+    if (!row || !chip) return
+    const [view, mine] = [row.getBoundingClientRect(), chip.getBoundingClientRect()]
+    if (mine.left < view.left) row.scrollLeft -= view.left - mine.left
+    else if (mine.right > view.right) row.scrollLeft += mine.right - view.right
+  }, [current, pinned])
   const chip = (pressed: boolean) =>
     cn(
-      'h-12 min-w-12 flex-1 rounded-full text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      'h-12 min-w-12 rounded-full text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
       pressed
         ? 'bg-[color:var(--primary-tint)] text-primary shadow-[inset_0_0_0_1.5px_var(--primary)]'
         : 'text-muted-foreground hover:bg-accent'
     )
   return (
-    <fieldset className="flex shrink-0 gap-0.5 border-b bg-card px-1 py-1">
+    <fieldset className="flex min-w-0 shrink-0 gap-0.5 border-b bg-card px-1 py-1">
       <legend className="sr-only">Timeframe</legend>
-      {chips.map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={value === current}
-          onClick={() => onPick(value)}
-          className={chip(value === current)}
-        >
-          {intervalLabel(value)}
-        </button>
-      ))}
+      <div
+        ref={strip}
+        data-testid="timeframe-strip"
+        // It grows with its chips, so where they fit every chip and More share the row evenly.
+        style={{ ...MORE_BEYOND, flexGrow: chips.length }}
+        className="flex min-w-0 basis-0 gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+      >
+        {chips.map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={value === current}
+            onClick={() => onPick(value)}
+            className={cn(chip(value === current), 'flex-1')}
+          >
+            {intervalLabel(value)}
+          </button>
+        ))}
+      </div>
       <button
         type="button"
         aria-pressed={elsewhere}
         aria-label={elsewhere ? `${intervalLabel(current)}, more timeframes` : 'More timeframes'}
         onClick={onMore}
-        className={cn(chip(elsewhere), 'inline-flex items-center justify-center gap-0.5')}
+        className={cn(
+          chip(elsewhere),
+          'inline-flex flex-1 items-center justify-center gap-0.5 whitespace-nowrap'
+        )}
       >
         {elsewhere ? intervalLabel(current) : 'More'}
         <ChevronDown aria-hidden="true" className="size-3 shrink-0" />

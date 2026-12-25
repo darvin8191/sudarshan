@@ -223,6 +223,7 @@ vi.mock('@/sudarshan/watchlist/ListTabs', async (importOriginal) => {
 import { createQueryClient } from '@/app/providers'
 import { useAuthStore } from '@/stores/authStore'
 import { STALE_MS } from '@/sudarshan/dashboard/live'
+import { sessionBases } from '@/sudarshan/live/sessionBase'
 import { STORAGE_KEY as PRODUCT_KEY } from '@/sudarshan/ticket/productPref'
 import { LISTS_FULL } from '@/sudarshan/watchlist/ListTabs'
 import { OPEN_GUARD } from '@/sudarshan/watchlist/openGuard'
@@ -405,6 +406,7 @@ beforeEach(() => {
   commits = 0
   shell.renders = 0
   localStorage.clear()
+  sessionBases.reset() // v0.26.0: the previous closes a test's ticks gave are its own
   server.state.lists = JSON.parse(JSON.stringify([MAIN, OPTIONS]))
   server.state.nextId = 1000
   server.state.reorderGate = null

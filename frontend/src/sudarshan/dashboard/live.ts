@@ -184,31 +184,14 @@ function closeOf(value: unknown): number | null {
 }
 
 /**
- * v0.25.0: a previous close a tile can measure the day's change from: a finite figure above zero
- * that is not the level shown. A read after the close can carry 0 there, and a feed the session's
- * own close before the open and after the close: neither measures a change, and taken as one it
- * wiped INDIA VIX's change line after the close (14 Dec).
+ * v0.25.0: a previous close read while the market is shut that a change can be measured from: a
+ * finite figure above zero that is not the level shown. A read after the close can carry 0 there,
+ * and a feed the session's own close: neither measures a change, and taken as one it wiped INDIA
+ * VIX's change line after the close (14 Dec). `live/sessionBase.ts` has the whole rule.
  */
 export function usableClose(value: unknown, ltp: number | null): number | null {
   const close = closeOf(value)
   return close !== null && close !== ltp ? close : null
-}
-
-/**
- * v0.25.0: the close the last session's change is measured from, from daily candles that end
- * yesterday (`loadDailyBars`): once today's session has opened, the last close before today;
- * before it, and on a day that does not trade, the session shown is the last one before today,
- * so the close before that one. Null when the candles do not reach back so far.
- */
-export function lastSessionBase(
-  bars: ReadonlyArray<{ day: string; close: number | null }>,
-  today: string,
-  todayOpened: boolean
-): number | null {
-  const closes = bars
-    .filter((bar) => bar.day < today && closeOf(bar.close) !== null)
-    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
-  return (todayOpened ? closes.at(-1) : closes.at(-2))?.close ?? null
 }
 
 /**

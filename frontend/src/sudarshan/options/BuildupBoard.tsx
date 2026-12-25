@@ -11,7 +11,7 @@
  * No order code here: a tap on a row opens the contract's chart, and its "More" button (or a long
  * press) opens the watchlist's own symbol sheet, whose Buy and Sell open the app's own ticket.
  */
-import { MoreVertical } from 'lucide-react'
+import { Info, MoreVertical } from 'lucide-react'
 import { lazy, memo, Suspense, useCallback, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
@@ -32,20 +32,14 @@ import {
 import { HeldContext } from '@/sudarshan/ticket/held'
 import { useHeldTickets } from '@/sudarshan/ticket/useHeldTickets'
 import { SymbolSheet } from '@/sudarshan/watchlist/SymbolSheet'
-import { Change, Chips, dash, filterOf, StateTag } from './BuildupParts'
+import { Change, Chips, dash, filterOf, StatesHelp, StateTag } from './BuildupParts'
 import { BuildupStrikes, INDEX_CHOICES, indexChoice } from './BuildupStrikes'
-import { countStates, type Filter, NAMED, rankRows, STATE_HELP, STATE_WORDS } from './buildup'
-import {
-  futureName,
-  NOTHING_YET,
-  noFigureWords,
-  recordWords,
-  rolledWords,
-  TODAY_SO_FAR,
-} from './buildupWords'
+import { countStates, type Filter, rankRows, STATE_WORDS } from './buildup'
+import { futureName, NOTHING_YET, noFigureWords, recordWords, rolledWords } from './buildupWords'
 import { liveRow } from './StrikeEntry'
 import { useSheets } from './sheets'
 import { type BoardRow, type RecordReader, useBuildupBoard } from './useBuildupBoard'
+import { useSteadyOrder } from './useSteadyOrder'
 import { oiWords } from './words'
 
 const AlertFormSheet = lazy(() =>
@@ -55,6 +49,7 @@ const AlertFormSheet = lazy(() =>
 const QUIET =
   'inline-flex min-h-12 items-center rounded-sm text-sm font-semibold text-[color:var(--brand)] underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const NOTE = 'text-sm font-semibold text-[color:var(--text-secondary)]'
+const HELP_ID = 'buildup-states'
 
 const Row = memo(
   function Row({
@@ -137,6 +132,7 @@ export function BuildupBoard({
   const day = useIstDay()
   const { isOpen } = useMarketOpen(market)
   const now = useNow()
+  const [help, setHelp] = useState(false)
   const sheets = useSheets()
   const marketOpen = isOpen('NFO')
   // N6.5: `&of=NIFTY` is the same board by strike; the futures are then let go.
@@ -176,7 +172,9 @@ export function BuildupBoard({
     () => (known && measured ? countStates(board.rows) : null),
     [known, measured, board.rows]
   )
-  const shown = useMemo(() => rankRows(board.rows, filter), [board.rows, filter])
+  // The rows keep their places near a finger, and are ranked again at a quiet moment (v0.26.0).
+  const rank = useCallback((rows: readonly BoardRow[]) => rankRows(rows, filter), [filter])
+  const shown = useSteadyOrder({ rows: board.rows, rank, scope: `${filter}|${known}`, now })
 
   const open = sheets.sheet?.sheet === 'row' ? sheets.sheet.key : null
   const opened = open ? (board.rows.find((each) => each.key === open) ?? null) : null
@@ -208,15 +206,35 @@ export function BuildupBoard({
   const list = board.list
 
   return (
-    <div data-buildup-board="true" className="flex flex-col gap-3">
+    <div data-buildup-board="true" className="flex flex-col gap-2">
       <Calendar key={day} onChange={setMarket} />
+      {/* v0.26.0: one line of words under the title, so the list starts high on a phone. */}
       <header className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="sd-display text-[1.75rem] leading-none font-bold">Build-up</h1>
+        <div className="flex items-center gap-1">
+          <h1 className="sd-display mr-auto text-[1.75rem] leading-none font-bold">Build-up</h1>
+          <button
+            type="button"
+            aria-expanded={help}
+            aria-controls={help ? HELP_ID : undefined}
+            onClick={() => setHelp((shown) => !shown)}
+            className={cn(
+              'inline-flex size-12 shrink-0 items-center justify-center rounded-full text-[color:var(--brand)] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+              help && 'bg-[color:var(--primary-tint)]'
+            )}
+          >
+            <Info aria-hidden="true" className="size-5" />
+            <span className="sr-only">What the states mean</span>
+          </button>
           <Link to="/options" className={QUIET}>
             Option chain
           </Link>
         </div>
+        {ready && index === null && (
+          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[color:var(--text-secondary)]">
+            <LiveLine line={board.line} now={now} />
+            <span data-buildup-record={board.record.kind}>{recordWords(board.record)}</span>
+          </p>
+        )}
         <ul aria-label="Board" className="flex gap-2 overflow-x-auto pb-1">
           {[
             { of: null as string | null, label: 'Futures' },
@@ -245,17 +263,7 @@ export function BuildupBoard({
             )
           })}
         </ul>
-        {ready && index === null && (
-          <>
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className={NOTE}>Stock and index futures</span>
-              <LiveLine line={board.line} now={now} />
-            </p>
-            <p data-buildup-record={board.record.kind} className={NOTE}>
-              {recordWords(board.record)}
-            </p>
-          </>
-        )}
+        {help && <StatesHelp id={HELP_ID} futures={index === null} />}
       </header>
 
       {!ready ? (
@@ -287,21 +295,6 @@ export function BuildupBoard({
       ) : (
         <>
           <Chips filter={filter} total={board.rows.length} counts={counts} onPick={pick} />
-          <details className="text-sm text-[color:var(--text-secondary)]">
-            <summary className="inline-flex min-h-12 cursor-pointer items-center font-semibold text-[color:var(--brand)] underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              What the states mean
-            </summary>
-            <ul className="flex flex-col gap-1 pb-2">
-              {NAMED.map((state) => (
-                <li key={state}>{STATE_HELP[state]}</li>
-              ))}
-              <li>
-                A state is named once the price has moved 0.1% from the previous close and open
-                interest 1% from the last session's record; a future that record has no figure for
-                shows none. {TODAY_SO_FAR}
-              </li>
-            </ul>
-          </details>
           {board.rows.length > 0 && !measured && !marketOpen && (
             <p data-buildup-nothing-yet="true" className={NOTE}>
               {NOTHING_YET}

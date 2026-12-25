@@ -6,6 +6,7 @@ import { type TickDirection, TickDirections, tickCount } from '@/sudarshan/books
 import type { ForwardSource, OptionChainResponse, OptionStrike } from '@/types/option-chain'
 import { useMarketData } from './useMarketData'
 import { useOptionChainPolling } from './useOptionChainPolling'
+import { steadyChain } from '@/sudarshan/options/steadyChain' // SUDARSHAN M11.1 (v0.26.0)
 
 // Round price to nearest tick size (e.g., 0.05 for options)
 // Fixes broker WebSocket data that may not be aligned to tick size
@@ -341,6 +342,7 @@ export function useOptionChainLive(
     symbols: wsSymbols,
     mode: 'Depth', // Get LTP + Bid/Ask depth
     enabled: enabled && wsSymbols.length > 0,
+    perFrame: true, // SUDARSHAN M11.1 (v0.26.0): one merge a frame, however many legs ticked
   })
   const currentWsData = useMemo(() => {
     const relevantKeys = new Set(
@@ -482,15 +484,15 @@ export function useOptionChainLive(
     directionsRef.current.keep(new Set(directions.keys()))
     setTickDirections(directions)
 
-    setMergedData(
-      mergeOptionChainMarketData(
-        polledData,
-        optionExchange,
-        currentWsData,
-        clockOffsetRef.current,
-        interestRate
-      )
+    // SUDARSHAN M11.1 (v0.26.0): a strike whose figures stand keeps its row, and is not drawn again.
+    const merged = mergeOptionChainMarketData(
+      polledData,
+      optionExchange,
+      currentWsData,
+      clockOffsetRef.current,
+      interestRate
     )
+    setMergedData((shown) => steadyChain(shown, merged))
   }, [
     polledData,
     currentWsData,

@@ -1,7 +1,7 @@
 import { Clock, Moon, RefreshCw, WifiOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { istTime } from '@/sudarshan/books/time'
-import { ago, type FeedLine } from './live'
+import { ago, type FeedLine, istDay } from './live'
 
 const TEXT = 'inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap'
 
@@ -11,6 +11,8 @@ const IST_MINUTE = new Intl.DateTimeFormat('en-IN', {
   minute: '2-digit',
   hourCycle: 'h23',
 })
+
+const IST_WEEKDAY = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short' })
 
 /** N16.1: what a screen says once its first connect to prices has not come in 10 s. */
 export const NOT_CONNECTED = 'Not connected to prices'
@@ -25,9 +27,13 @@ export function stoppedWords(stoppedAt: number): string {
   return `Stopped trading at ${IST_MINUTE.format(stoppedAt)}`
 }
 
-/** "Closing value · 15:44": an index's value sent after the cash close, and when (v0.25.0). */
-export function closingWords(closingAt: number): string {
-  return `Closing value · ${IST_MINUTE.format(closingAt)}`
+/**
+ * "Closing value · 15:44": an index's value sent after the cash close, and when (v0.25.0); on a
+ * later day, before the next session, with its day: "Closing value · Mon 15:44" (v0.26.0).
+ */
+export function closingWords(closingAt: number, now: number): string {
+  const day = istDay(closingAt) === istDay(now) ? '' : `${IST_WEEKDAY.format(closingAt)} `
+  return `Closing value · ${day}${IST_MINUTE.format(closingAt)}`
 }
 
 /** "Pre-open · opens 09:15": the cash market's pre-open, as the market chip says it (v0.25.0). */
@@ -47,7 +53,7 @@ export function feedWords(
   switch (line.kind) {
     case 'closed':
       if (line.stoppedAt !== undefined) return stoppedWords(line.stoppedAt)
-      if (line.closingAt !== undefined) return closingWords(line.closingAt)
+      if (line.closingAt !== undefined) return closingWords(line.closingAt, now)
       return line.preOpenUntil === undefined ? 'Market closed' : preOpenWords(line.preOpenUntil)
     case 'waiting':
       return 'Waiting for prices'

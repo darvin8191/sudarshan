@@ -55,7 +55,15 @@ export interface FigureValues {
 /** M8.3 GA6.2: a row's figures beside the price, or none (an expired contract has none, TD1). */
 function cellsFor(row: LiveRow, shown: readonly Figure[] | undefined) {
   return shown && shown.length > 0 && row.expired === undefined
-    ? cellsOf(shown, row.item.symbol, row.item.exchange, row.snap, row.line, row.daily) // N4.3
+    ? cellsOf(
+        shown,
+        row.item.symbol,
+        row.item.exchange,
+        row.snap,
+        row.line,
+        row.daily, // N4.3
+        row.view.prevClose
+      )
     : undefined
 }
 

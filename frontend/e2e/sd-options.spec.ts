@@ -216,6 +216,9 @@ function wideChain() {
     underlying_ltp: SPOT,
     underlying_prev_close: 25_803.9,
     expiry_date: '17-NOV-26',
+    // With the expiry's instant the page works out each leg's greeks from its price, on every tick.
+    expiry_ts: ist('2026-11-17', '15:40') / 1000,
+    server_ts: Date.parse('2026-11-16T10:42:05+05:30') / 1000,
     atm_strike: atm,
     chain: STRIKES.filter((strike) => Math.abs(strike - atm) <= 25 * 50).map((strike) => ({
       strike,
@@ -965,6 +968,18 @@ test.describe('the options screen at 360 x 800', () => {
     expect(cost.ticked, 'the rows followed the tape').toBeGreaterThan(10)
   })
 
+  // M11.1 (v0.26.0): the wide table on a phone drew every strike again for each tick of one leg.
+  test('the cost run on the wide table: 51 strikes, their greeks worked out as they tick', async ({ page, browser }, info) => {
+    test.skip(!!process.env.CI && !process.env.SD_COST_RUN, QUIET_MACHINE)
+    test.slow()
+    const { ticks, seen } = await serve(page, { ...OPEN, wide: true }, '/optionchain?exchange=NFO&underlying=NIFTY&wide=1', 'Option Chain')
+    test.skip(await isDevServer(page), 'the cost run measures a production build: vite build, then vite preview')
+    await expect(page.locator('tr[data-strike]')).toHaveCount(51)
+    await expect.poll(() => seen.subscribed.size).toBeGreaterThan(100)
+    const cost = await costRun(page, browser, info, ticks, () => page.locator('[data-tick]').count())
+    expect(cost.ticked, 'the rows followed the tape').toBeGreaterThan(50)
+  })
+
   test('the cost run on the Straddle tab: the same tape with the computed chart drawing', async ({ page, browser }, info) => {
     test.skip(!!process.env.CI && !process.env.SD_COST_RUN, QUIET_MACHINE)
     test.slow()
@@ -1031,9 +1046,20 @@ for (const viewport of [
       await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
       await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
       // Monday measures from Friday's close: the session is named, never called yesterday.
-      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText(
-        "OI change is since the last session's record (Fri 13 Nov, 15:50). Upstox sends OI in steps, not with every trade."
-      )
+      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText('OI change since Fri 13 Nov, 15:50')
+      // v0.26.0: the rest is behind the info button, so the list starts high on the screen.
+      const meaning = page.getByRole('button', { name: 'What the states mean' })
+      if (viewport.width < viewport.height) {
+        const first = (await page.locator('[data-board-row]').first().boundingBox()) as DOMRect
+        // 274 px as drawn on 23 Dec 2026; three lines of words and a row of help made it about 410.
+        expect(first.y, 'the first row starts high on the screen').toBeLessThan(290)
+      }
+      await meaning.tap()
+      const help = page.getByRole('list', { name: 'What the states mean' })
+      await expect(help).toContainText('Upstox sends OI in steps, not with every trade.')
+      await expect(help).toContainText('never while a finger is on it')
+      await meaning.tap()
+      await expect(help).toHaveCount(0)
       for (const state of ['long_buildup', 'short_buildup', 'short_covering', 'long_unwinding']) {
         const tag = page.locator(`[data-board-row] [data-buildup="${state}"]`).first()
         await expect(tag).toBeVisible()

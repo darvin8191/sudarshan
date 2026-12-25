@@ -2747,10 +2747,12 @@ test.describe("the index's options under its chart at 320 px and on its side (N1
  * candle at the 15:29 value (25,885.85) and NSE's closing value (25,931.50) came at 15:44. The
  * same evening the server's window for the day serves it; the next morning before the pre-open,
  * on a weekend or a holiday, the last session's window, which the server gives until the next
- * pre-open begins. The 15:25 candle the finger holds reads C 25,931.50 in each, the price is
- * never said to be real-time, and no candle opens after 15:25.
+ * session's cash close. The 15:25 candle the finger holds reads C 25,931.50 in each, the price is
+ * never said to be real-time, and no candle opens after 15:25. v0.26.0: on a later day the marker
+ * names the closing value with its day and time, and a chart opened in the pre-open, whose first
+ * frame is that morning's, takes yesterday's closing value from the frame's previous close.
  */
-test.describe('an index chart opened after its session, 360 x 800 (v0.25.0)', () => {
+test.describe('an index chart opened after its session (v0.25.0, v0.26.0)', () => {
   /** Epoch milliseconds of a time in India on a day of December 2026. */
   const dec = (day: number, h: number, m: number) => Date.UTC(2026, 11, day, h, m) - 19_800_000
   const VALUE_1529 = 25_885.85
@@ -2852,13 +2854,14 @@ test.describe('an index chart opened after its session, 360 x 800 (v0.25.0)', ()
     throw new Error('no candle under the finger at the right of the chart')
   }
 
-  for (const scene of [
+  const scenes = [
     {
       name: 'Thu 17 Dec 19:00, the same evening',
       now: dec(17, 19, 0),
       days: [14, 15, 16, 17],
       facts: { closing: [dec(17, 15, 30), dec(17, 15, 45)] as [number, number], last: null },
-      sent: dec(17, 15, 44) + 49_000,
+      first: { ltp: CLOSING, at: dec(17, 15, 44) + 49_000, prev: PREV },
+      header: '25,931.50',
       stamp: /17 Dec,? 15:25/,
       marker: /^Closing value · 15:44$/,
     },
@@ -2870,42 +2873,118 @@ test.describe('an index chart opened after its session, 360 x 800 (v0.25.0)', ()
         closing: [dec(18, 15, 30), dec(18, 15, 45)] as [number, number],
         last: { day: 17, until: dec(18, 9, 0) },
       },
-      sent: dec(17, 15, 44) + 49_000,
+      first: { ltp: CLOSING, at: dec(17, 15, 44) + 49_000, prev: PREV },
+      header: '25,931.50',
       stamp: /17 Dec,? 15:25/,
-      marker: /^Market closed/,
+      marker: /^Closing value · Thu 15:44$/,
+    },
+    {
+      name: 'Fri 18 Dec 09:05, in the pre-open',
+      now: dec(18, 9, 5) + 30_000,
+      days: [14, 15, 16, 17],
+      facts: {
+        closing: [dec(18, 15, 30), dec(18, 15, 45)] as [number, number],
+        last: { day: 17, until: dec(18, 9, 0) },
+      },
+      // The pre-open's own value; what it names as the previous close is Thursday's closing value.
+      first: { ltp: 25_960, at: dec(18, 9, 5) + 28_000, prev: CLOSING },
+      header: '25,960.00',
+      stamp: /17 Dec,? 15:25/,
+      marker: /^Pre-open · opens 09:15$/,
     },
     {
       name: 'Sat 19 Dec 11:00, a weekend',
       now: dec(19, 11, 0),
       days: [14, 15, 16, 17, 18],
       facts: { closing: null, last: { day: 18, until: dec(21, 9, 0) } },
-      sent: dec(18, 15, 44) + 49_000,
+      first: { ltp: CLOSING, at: dec(18, 15, 44) + 49_000, prev: PREV },
+      header: '25,931.50',
       stamp: /18 Dec,? 15:25/,
-      marker: /^Market closed/,
+      marker: /^Closing value · Fri 15:44$/,
     },
+  ]
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800 },
+    { name: '320 x 640', width: 320, height: 640 },
   ])
-    test(`${scene.name}: the last session's 15:25 candle closes at the closing value, never as a live price`, async ({ page }, info) => {
-      const { strip, release } = await serveIndex(page, scene.now, scene.days, scene.facts)
-      await open(page, '/chart/NSE_INDEX/NIFTY')
-      await expect(price(page)).toContainText('25,931.50')
-      // The proxy's first frame, NSE's closing value as it came at 15:44:49, before the facts.
-      await expect
-        .poll(() => strip.seen.subscribed.has('NSE_INDEX:NIFTY'), { message: 'the index followed' })
-        .toBe(true)
-      await page.clock.runFor(500)
-      strip.index(CLOSING, scene.sent, PREV)
-      await page.clock.runFor(500)
-      release()
-      await page.clock.runFor(1500)
-      // The evening's own window names the closing value; later the market is simply closed.
-      await checkFresh(page, scene.marker)
-      const candle = await lastCandle(page)
-      expect(candle.stamp).toMatch(scene.stamp)
-      expect(candle.close, 'the 15:25 candle closes at the closing value, not the 15:29 value').toBe('25,931.50')
-      await page.screenshot({ path: info.outputPath(`index-closing-${scene.now}.png`) })
-      await checkScreen(page)
-    })
+    for (const scene of scenes)
+      test(`${scene.name}, ${size.name}: the last session's 15:25 candle closes at the closing value, never as a live price`, async ({ page }, info) => {
+        await page.setViewportSize({ width: size.width, height: size.height })
+        const { strip, release } = await serveIndex(page, scene.now, scene.days, scene.facts)
+        await open(page, '/chart/NSE_INDEX/NIFTY')
+        await expect(price(page)).toContainText('25,931.50')
+        // The proxy's first frame before the facts: NSE's closing value as it came at 15:44:49,
+        // or, in the pre-open, that morning's own value.
+        await expect
+          .poll(() => strip.seen.subscribed.has('NSE_INDEX:NIFTY'), { message: 'the index followed' })
+          .toBe(true)
+        await page.clock.runFor(500)
+        strip.index(scene.first.ltp, scene.first.at, scene.first.prev)
+        await page.clock.runFor(500)
+        // The facts' read has a time limit on the page's own clock: they have landed before it moves on.
+        const landed = page.waitForResponse((response) => response.url().includes('/sudarshan/session/instrument'))
+        release()
+        await (await landed).finished()
+        await page.clock.runFor(1500)
+        // Past the few seconds a pre-open value counts as fresh.
+        await page.clock.runFor(15_000)
+        await expect(price(page)).toContainText(scene.header)
+        await checkFresh(page, scene.marker)
+        const candle = await lastCandle(page)
+        expect(candle.stamp).toMatch(scene.stamp)
+        expect(candle.close, 'the 15:25 candle closes at the closing value, not the 15:29 value').toBe('25,931.50')
+        await page.screenshot({ path: info.outputPath(`index-closing-${scene.now}-${size.width}.png`) })
+        await checkScreen(page)
+      })
 })
+
+/**
+ * v0.26.0: seven targets of 48 dp are wider than a 320 px phone, and than 360 px with Larger text:
+ * More ran off the edge (left open since v0.21.0). The pinned timeframes scroll sideways inside
+ * their own strip where they do not fit, the one in use in view, and More stays whole.
+ */
+for (const size of [
+  { name: '360 x 800', width: 360, height: 800, larger: false, fits: true },
+  { name: '360 x 800 with Larger text', width: 360, height: 800, larger: true, fits: false },
+  { name: '320 x 640', width: 320, height: 640, larger: false, fits: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true, fits: false },
+])
+  test(`the timeframe row at ${size.name}: More whole, every pinned one reached, the one in use in view (v0.26.0)`, async ({ page }, info) => {
+    await page.setViewportSize({ width: size.width, height: size.height })
+    if (size.larger) await keep(page, LARGER)
+    await keep(page, { 'sudarshan-chart-interval': 'D' }) // the last of the six
+    await serve(page, { now: ist(10, 0, 30) })
+    await open(page)
+    const row = page.getByRole('group', { name: 'Timeframe' })
+    const strip = row.getByTestId('timeframe-strip')
+    const inside = async (target: Locator, tag: string) => {
+      const [box, view] = await Promise.all([target.boundingBox(), strip.boundingBox()])
+      if (!box || !view) throw new Error(`${tag} is not drawn`)
+      expect(box.x, `${tag} starts inside the strip`).toBeGreaterThanOrEqual(view.x - 0.5)
+      expect(box.x + box.width, `${tag} ends inside the strip`).toBeLessThanOrEqual(view.x + view.width + 0.5)
+      expect(Math.min(box.width, box.height), `${tag} is 48 dp`).toBeGreaterThanOrEqual(47.5)
+    }
+    await expect(row.getByRole('button', { name: '1D', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await inside(row.getByRole('button', { name: '1D', exact: true }), 'the daily chip, in use')
+    const more = row.getByRole('button', { name: 'More timeframes' })
+    const box = (await more.boundingBox()) as DOMRect
+    expect(box.x + box.width, 'More ends inside the screen').toBeLessThanOrEqual(size.width)
+    expect(Math.min(box.width, box.height), 'More is 48 dp').toBeGreaterThanOrEqual(47.5)
+    const scrolls = await strip.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+    expect(scrolls, 'the strip scrolls only where its chips do not fit').toBe(!size.fits)
+    await page.screenshot({ path: info.outputPath('timeframe-row.png') })
+    // Every pinned timeframe is a swipe and a tap away; the one picked is then whole.
+    for (const chip of (await strip.getByRole('button').all()).slice(0, 5).reverse()) {
+      await chip.scrollIntoViewIfNeeded()
+      await chip.tap()
+      await expect(chip).toHaveAttribute('aria-pressed', 'true')
+      await page.clock.runFor(100)
+      await inside(chip, ((await chip.textContent()) ?? '').trim())
+    }
+    await checkScreen(page)
+    await tapCentre(page, more, 'More')
+    await expect(page.getByRole('dialog', { name: 'Timeframe' })).toBeVisible()
+  })
 
 /**
  * N15.1: the chart's settings in one sheet. The rows under the chart (keep the screen on, move
