@@ -24,6 +24,8 @@
 # And once the owner has installed the family view's nginx lines (sudarshan/ops/nginx), every run checks,
 # reading only, that they are still in place, loaded and the release's (ngx_check); it never edits nginx,
 # and it asks nginx to test its configuration only when one of SUDARSHAN's own nginx files has changed.
+# And where the owner has installed the settings helper of the Features page (sudarshan/switches, D25),
+# an install brings it to the release (switches_keep). It never installs it, nor touches its two units.
 # Usage: sudarshan-deploy [--check | --redeploy | --force | --family-provision | --nginx-check]
 #   --check     show latest Release / deployed tag / market state and the .env settings and
 #               calendar lines that release would change, change nothing
@@ -692,7 +694,8 @@ unit_ok() {   # $1 = downloaded unit file, $2 = unit name; 0 = acceptable. It re
         return 0
     fi
     [[ "${n}" =~ ^sudarshan-[a-z0-9-]+\.(service|timer)$ ]] || { log "unit ${n}: bad name"; return 1; }
-    case "${n}" in sudarshan-deploy.*|sudarshan-claude.*|sudarshan-dev.*) log "unit ${n}: reserved name"; return 1 ;; esac
+    # sudarshan-switches (D25): the owner's own two units, one of which runs as root; never a release's to replace
+    case "${n}" in sudarshan-deploy.*|sudarshan-claude.*|sudarshan-dev.*|sudarshan-switches.*) log "unit ${n}: reserved name"; return 1 ;; esac
     # The family view (P6) takes input from people who are not the owner, so it runs as its own account,
     # which can read none of the owner's secrets, and only once its check has passed: that one unit must
     # say User=sudarshan-family, may name no other user or group, and must wait for the file the check
@@ -1899,6 +1902,35 @@ webhooks_fence_check() {
     ) || true
 }
 webhooks_fence_check
+# ---- the settings helper of the Features page (D25, sudarshan/switches/README.md): root's own program,
+# which the owner installs once by hand. Where it is installed, an install brings it to the release, read
+# straight from GitHub at the tag (never from APP_DIR, which the service user can write) and checked, as
+# this tool does with itself. It is never put on a server that has none, and its two units are never touched.
+# Best effort: the installed one stays when anything is wrong, and an install never fails on it.
+SWITCHES_PROGRAM="/usr/local/sbin/sudarshan-switches"
+switches_keep() {
+    (
+        set +eEu; trap - ERR
+        [[ -f "${SWITCHES_PROGRAM}" && ! -L "${SWITCHES_PROGRAM}" ]] || exit 0
+        local new="${tmp}/sudarshan-switches.new"
+        if ! curl -fsSL --max-time "${FETCH_TIMEOUT}" "https://raw.githubusercontent.com/${OWNER_REPO}/${tag}/sudarshan/switches/root/helper.py" -o "${new}" 2>/dev/null; then
+            log "switches: the settings helper of ${tag} could not be fetched; the installed one stays"; exit 0
+        fi
+        cmp -s "${new}" "${SWITCHES_PROGRAM}" && exit 0   # already current
+        if [[ "$(sed -n 2p "${new}")" != "# sudarshan-switches:"* ]] \
+                || ! /usr/bin/python3 -I -c 'import sys; compile(open(sys.argv[1], "rb").read(), "helper", "exec")' "${new}" 2>/dev/null; then
+            log "WARNING: switches: the settings helper of ${tag} did not pass its check; the installed one stays"; exit 0
+        fi
+        if install -m 755 "${new}" "${SWITCHES_PROGRAM}.tmp" && mv -f "${SWITCHES_PROGRAM}.tmp" "${SWITCHES_PROGRAM}"; then
+            log "switches: the settings helper is now the one of ${tag}"
+            systemctl start --no-block sudarshan-switches.service || true   # it says which switches it knows
+        else
+            rm -f "${SWITCHES_PROGRAM}.tmp"
+            log "WARNING: switches: the settings helper of ${tag} could not be written; the installed one stays"
+        fi
+    ) || true
+}
+switches_keep
 fam_provision run || true   # with the release just installed, before the ring starts: its own check decides
 ring_deploy || log "WARNING: ring service step failed - OpenAlgo itself is deployed"
 # keep the 10 newest backups: the folders this tool makes (<date>-<time>-<tag>), by their names, which
