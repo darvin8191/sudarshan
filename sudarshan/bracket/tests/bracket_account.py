@@ -142,7 +142,6 @@ def account(monkeypatch):
         from database import apilog_db, strategy_module_db
         from services import cancel_order_service
         from sudarshan.books import leftover_cancel
-        from sudarshan.bracket import own_orders
 
         broker = Upstox({CE: held}, lag)
         upstox_world.install(monkeypatch, broker)
@@ -155,7 +154,6 @@ def account(monkeypatch):
         monkeypatch.setattr("broker.upstox.api.rate_limiter.apply_rate_limit", lambda *_: None)
         monkeypatch.setattr(cancel_order_service, "get_analyze_mode", lambda: False)
         monkeypatch.setattr(leftover_cancel, "CLAIMS", leftover_cancel.Claims())
-        monkeypatch.setattr(own_orders, "OURS", own_orders._Ours())
         monkeypatch.setattr(place_order_service, "get_analyze_mode", lambda: False)
         monkeypatch.setenv(flag.ENV, stage)
         return broker

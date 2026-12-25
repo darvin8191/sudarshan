@@ -514,6 +514,20 @@ def _held_products(rows, symbol, exchange, orders):
     return fills.held_by_product(rows, orders, str(token).strip(), _epoch())
 
 
+def _held_for_an_add(rows, symbol, exchange, orders):
+    """SUDARSHAN v0.27.0: ``_held_products`` for an order that only adds (the Automation
+    intake's). A contract no row lists, bought and sold again today so that its fills come to
+    nothing, is read as flat however old those fills are (``fills.closed_out_today``): were it
+    refused as a missing row, no entry of that contract could be sent again that day. Never
+    used for an order that closes, reduces or crosses."""
+    held = _held_products(rows, symbol, exchange, orders)
+    if held is None and not rows:
+        token = get_token(symbol, exchange)
+        if token and fills.closed_out_today(rows, orders, str(token).strip()):
+            return {}
+    return held
+
+
 def _not_sized(rows, symbol, exchange, orders, place, order=False):
     """SUDARSHAN v0.27.0: why nothing is sent when ``_held_products`` cannot say what is held: the
     contract has fills today and Upstox's positions do not list it, long enough after them that
@@ -776,7 +790,7 @@ def place_smartorder_api(data, auth):
                     # mark (every other caller) that adds makes no order book read, as before.
                     rows = _position_rows(symbol, exchange, auth)
                     orders = _read_order_rows(auth, exit_guard.EXIT_ORDERS_READ_S)
-                    add_held = _held_products(rows, symbol, exchange, orders)
+                    add_held = _held_for_an_add(rows, symbol, exchange, orders)  # v0.27.0
                     if add_held is None:
                         logger.warning(f"Order for {symbol} not sent: the quantity held is unknown")
                         said = _not_sized(  # SUDARSHAN v0.27.0

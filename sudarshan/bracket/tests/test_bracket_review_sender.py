@@ -300,9 +300,29 @@ def test_r10_a_leftover_cancel_long_over_does_not_keep_the_exit_waiting(account,
     assert leftover_cancel.CLAIMS.take(c.LIVE, stop)  # claimed by it, and its cancel was refused
     assert ask_exit(price=132.0)["outcome"] == c.OWN_RESTS and broker.cancels == []
     sender.surface_exits.REFUSALS.clear()
-    monkeypatch.setattr(own_orders, "LEFTOVER_DONE_S", 0.0)
+    monkeypatch.setattr(leftover_cancel, "CANCEL_OVER_S", 0.0)
     assert ask_exit(price=132.0)["outcome"] == c.SENT and broker.cancels == [stop]
     assert broker.true_qty(CE) == 0
+
+
+def test_r10_an_order_the_server_once_tried_to_cancel_is_still_cancelled_as_a_leftover(
+    account, monkeypatch
+):
+    """rv-orders 3: the server's cancel of his stop got no answer and the stop still rests (L16).
+    The price comes back; later his own target closes the position, and the stop is left over.
+    The leftover rule used to answer "asked before" for it for the rest of the day."""
+    broker = account(65)
+    stop = broker.rests("SELL", 65, "SL-M", trigger=88.0, by="app")
+    broker.on_cancel[stop] = "unheard"
+    assert ask_exit(price=132.0)["outcome"] == c.OWN_RESTS and broker.working
+    # While the server's cancel may still be on its way, the leftover rule sends none beside it.
+    assert not leftover_cancel.CLAIMS.take(c.LIVE, stop)
+    monkeypatch.setattr(leftover_cancel, "CANCEL_OVER_S", 0.0)
+    assert leftover_cancel.CLAIMS.take(c.LIVE, stop), "what leftover_cancel._handle asks"
+    assert not leftover_cancel.CLAIMS.take(c.LIVE, stop), "the leftover rule: once an order"
+    # And once it has been the leftover rule's, never its a second time, whoever came between.
+    assert own_orders.may_cancel(c.LIVE, stop)
+    assert not leftover_cancel.CLAIMS.take(c.LIVE, stop)
 
 
 def test_r10_one_claim_for_both_whoever_asks_first():
@@ -311,7 +331,6 @@ def test_r10_one_claim_for_both_whoever_asks_first():
     for round_ in range(50):
         claims = leftover_cancel.Claims()
         leftover_cancel.CLAIMS, kept = claims, leftover_cancel.CLAIMS
-        own_orders.OURS, ours = own_orders._Ours(), own_orders.OURS
         try:
             barrier, won = threading.Barrier(8), {"leftover": 0, "server": 0}
             lock = threading.Lock()
@@ -333,4 +352,4 @@ def test_r10_one_claim_for_both_whoever_asks_first():
                 each.join(10)
             assert (won["leftover"], won["server"]) in ((1, 0), (0, 4)), won
         finally:
-            leftover_cancel.CLAIMS, own_orders.OURS = kept, ours
+            leftover_cancel.CLAIMS = kept

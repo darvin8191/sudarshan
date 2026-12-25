@@ -63,37 +63,63 @@ LEFT = "left"  # the rule leaves it, with why
 #: A claim is kept this long (an order lives a day at most) and at most this many are.
 CLAIM_KEPT_S = 24 * 3600.0
 MAX_CLAIMS = 5000
+#: A cancel claimed this long ago is over, however it went: one Upstox call takes 120 s at most.
+#: After it the other of the two that cancel an order by themselves may send its own.
+CANCEL_OVER_S = 150.0
+#: Who claimed a cancel: this rule, or the server watch ahead of its exit
+#: (``sudarshan/bracket/own_orders.py``). The two share this one claim.
+LEFTOVER, WATCH = "leftover", "watch"
 
 
 class Claims:
-    """The orders cancelled by themselves, so that each is only ever tried once. Checked and
-    taken in one hold of a real lock, which is held for dict work only."""
+    """The orders cancelled by themselves: by this rule, each only ever once; by the server
+    watch, which may repeat its own cancel. One claim an order for both, checked and taken in one
+    hold of a real lock, which is held for dict work only: while the cancel of one may still be
+    on its way (``CANCEL_OVER_S``) the other sends none beside it, and after that it may take the
+    claim over, so an order the watch once tried to cancel can still be cancelled as a leftover
+    (v0.27.0), and the other way round."""
 
     def __init__(self) -> None:
         self._lock = real_threading.Lock()
-        self._taken: dict[tuple[str, str], float] = {}
+        # (book, order id) -> when it was last claimed, by whom, and whether this rule ever was.
+        self._taken: dict[tuple[str, str], tuple[float, str, bool]] = {}
 
-    def take(self, book: str, order_id: str) -> bool:
-        """True when the order was not claimed before and now is."""
+    def take(self, book: str, order_id: str, by: str = LEFTOVER) -> bool:
+        """True when ``by`` may send a cancel for the order now, and the claim is then its own.
+
+        The leftover rule: an order nobody claimed, or one the watch claimed more than
+        ``CANCEL_OVER_S`` ago; never one it claimed itself before. The watch: an order nobody
+        claimed, its own again (the time starts anew), or one the leftover rule claimed more than
+        ``CANCEL_OVER_S`` ago.
+        """
         now = time.monotonic()
         with self._lock:
             if len(self._taken) >= MAX_CLAIMS:
                 self._taken = {
-                    key: at for key, at in self._taken.items() if now - at < CLAIM_KEPT_S
+                    key: found
+                    for key, found in self._taken.items()
+                    if now - found[0] < CLAIM_KEPT_S
                 }
             key = (book, order_id)
-            if key in self._taken or len(self._taken) >= MAX_CLAIMS:
-                return False
-            self._taken[key] = now
+            found = self._taken.get(key)
+            if found is None:
+                if len(self._taken) >= MAX_CLAIMS:
+                    return False
+                tried = False
+            else:
+                at, owner, tried = found
+                if by == LEFTOVER and tried:
+                    return False
+                if owner != by and now - at <= CANCEL_OVER_S:
+                    return False
+            self._taken[key] = (now, by, tried or by == LEFTOVER)
             return True
 
     def age(self, book: str, order_id: str) -> float | None:
-        """SUDARSHAN M5.20 D20: how long ago the order was claimed, None when it never was. The
-        server watch asks before it cancels the owner's own order ahead of its exit
-        (``sudarshan/bracket/own_orders.py``): the two share this one claim."""
+        """How long ago the order was last claimed, None when it never was."""
         with self._lock:
-            at = self._taken.get((book, order_id))
-        return None if at is None else time.monotonic() - at
+            found = self._taken.get((book, order_id))
+        return None if found is None else time.monotonic() - found[0]
 
 
 CLAIMS = Claims()
