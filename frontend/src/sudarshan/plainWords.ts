@@ -113,7 +113,7 @@ const SAID: ReadonlyMap<string, string> = new Map([
 ])
 
 /** "Failed to fetch GEX data" and its kin: what the tools say of a read that did not come. */
-const UNREAD = /^Failed to (?:fetch|load|get) ([\w&' -]{2,40})\.?$/
+const UNREAD = /^Failed to (?:fetch|load|get) ([\w&' -]{2,40})\.?(?: Please try again\.)?$/
 const NOT_WORKED_OUT = /^Failed to calculate ([\w&' -]{2,40})\.?$/
 /** The option chain's own status line. */
 const STATUS_LINE = /^HTTP error! status: (\d{3})$/
@@ -144,6 +144,16 @@ export function plainWords(text: string): string {
     return `${capital(unworked[1])} could not be worked out just now. Try again in a moment.`
   const status = STATUS_LINE.exec(said)
   return status ? wordsForStatus(Number(status[1]), false) : text
+}
+
+/**
+ * A sentence and what to do next, for a page that puts the two together: one full stop between
+ * them, and no second "try again" after a sentence that has said it.
+ */
+export function andNext(sentence: string, next = 'Try again.'): string {
+  const said = sentence.trim()
+  const ended = /[.!?]$/.test(said) ? said : `${said}.`
+  return /\btry again\b/i.test(said) ? ended : `${ended} ${next}`
 }
 
 /**

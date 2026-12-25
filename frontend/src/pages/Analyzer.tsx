@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 // SUDARSHAN: new sandbox requests appear as they happen (analyzer_update).
 import { cancelledOrder } from '@/sudarshan/books/analyzerWords'
 import { useBookSync } from '@/sudarshan/books/useBookSync'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 
 interface ApiRequest {
   timestamp: string
@@ -149,6 +150,7 @@ function StatCell({
 export default function Analyzer() {
   const [data, setData] = useState<AnalyzerData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [selectedRequest, setSelectedRequest] = useState<ApiRequest | null>(null)
@@ -188,9 +190,11 @@ export default function Analyzer() {
         const result = await response.json()
         if (result.status === 'success' && request === dataRequest.current) {
           setData(result.data)
+          setFirstRead('read') // SUDARSHAN M1.11
         }
-      }
+      } else setFirstRead(unread) // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
     } finally {
       if (request === dataRequest.current) setIsLoading(false)
     }
@@ -354,7 +358,15 @@ export default function Analyzer() {
   const statValue = (value: number | undefined) =>
     isLoading ? <Skeleton className="my-1 h-4 w-10" /> : value === undefined ? '--' : value
 
-  const emptyState = <EmptyState icon={Inbox} title="No requests found" />
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  const emptyState =
+    firstRead === 'failed' ? (
+      <NotRead onRetry={() => fetchData()} className="py-10">
+        The sandbox's requests could not be read just now. Try again in a moment.
+      </NotRead>
+    ) : (
+      <EmptyState icon={Inbox} title="No requests found" />
+    )
 
   const viewButton = (request: ApiRequest, stretch: boolean) => (
     <Button

@@ -21,6 +21,7 @@ import { PHONE_QUERY } from '@/lib/breakpoints'
 import { moneyOf } from '@/lib/sandboxCharges'
 import { cn, makeFormatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 
 /** Four views share a phone's width with the export button, so their labels stay at 12. */
 const VIEW_TRIGGER = cn(SEGMENTED_TRIGGER, 'px-1 text-xs md:px-[7px]')
@@ -38,6 +39,7 @@ export default function SandboxPnL() {
   const formatCurrency = useMemo(() => makeFormatCurrency(user?.broker), [user?.broker])
   const [data, setData] = useState<SandboxData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [activeTab, setActiveTab] = useState('daily')
   // Below 768 the tables become one list row per entry.
   const phone = useMediaQuery(PHONE_QUERY)
@@ -56,9 +58,11 @@ export default function SandboxPnL() {
         const result = await response.json()
         if (result.status === 'success') {
           setData(result.data)
-        }
-      }
+          setFirstRead('read') // SUDARSHAN M1.11
+        } else setFirstRead(unread) // SUDARSHAN M1.11
+      } else setFirstRead(unread) // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
     } finally {
       setIsLoading(false)
     }
@@ -199,6 +203,18 @@ export default function SandboxPnL() {
       </Button>
     )
   }
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed')
+    return (
+      <div data-page-flush className="flex min-w-0 flex-col">
+        <h1 className="sr-only">My P&L History</h1>
+        <SandboxSectionNav />
+        <NotRead onRetry={fetchData} className="py-10">
+          The sandbox's profit and loss could not be read just now. Try again in a moment.
+        </NotRead>
+      </div>
+    )
 
   return (
     <div data-page-flush className="flex min-w-0 flex-col">

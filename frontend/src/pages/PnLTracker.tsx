@@ -39,6 +39,7 @@ import { type AppMode, onModeChange, type ThemeMode, useThemeStore } from '@/sto
 import { useMarketCalendar } from '@/sudarshan/books/market'
 import { istTime } from '@/sudarshan/books/time'
 import { useBookSync, useLatestRead } from '@/sudarshan/books/useBookSync'
+import { CHART_BRANDING } from '@/sudarshan/brand'
 import { directionOf } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
@@ -51,9 +52,8 @@ import {
   type PositionsSnapshot,
 } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
-
-import { CHART_BRANDING } from '@/sudarshan/brand'
 
 // PnL and drawdown are plotted in separate panes rather than sharing one price
 // scale. Drawdown is always <= 0 and usually an order of magnitude smaller than
@@ -190,6 +190,7 @@ export default function PnLTracker() {
 
   // State
   const [isLoading, setIsLoading] = useState(false)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [isCapturing, setIsCapturing] = useState(false)
   // SUDARSHAN: when the tracker's own figures were last worked out.
   const [trackerAt, setTrackerAt] = useState<number | null>(null)
@@ -318,6 +319,7 @@ export default function PnLTracker() {
       const result = await response.json()
 
       if (result.status === 'success') {
+        setFirstRead('read') // SUDARSHAN M1.11
         const data: PnLData = result.data
 
         // Update metrics
@@ -383,9 +385,11 @@ export default function PnLTracker() {
           chartRef.current.fitContent()
         }
       } else {
+        setFirstRead(unread) // SUDARSHAN M1.11
         showToast.error(result.message || 'Failed to load PnL data', 'positions')
       }
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load PnL data. Please try again.', 'positions')
     } finally {
       setIsLoading(false)
@@ -562,6 +566,13 @@ export default function PnLTracker() {
           </>
         }
       />
+
+      {/* SUDARSHAN M1.11: the dashes below are said to be a failed read, not a day without trades. */}
+      {firstRead === 'failed' && (
+        <NotRead onRetry={loadPnLData} className="border-b border-line">
+          The day's P&L could not be read just now. Try again in a moment.
+        </NotRead>
+      )}
 
       {/* Screenshot Container */}
       <div ref={screenshotContainerRef} className="bg-surface flex min-w-0 flex-col">

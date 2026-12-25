@@ -47,8 +47,14 @@ export function TimedRefresh({
       className="flex flex-wrap items-center gap-x-3 gap-y-1"
     >
       <span className="flex min-h-12 items-center gap-2">
-        <Switch id={id} checked={on} onCheckedChange={onChange} disabled={disabled} />
-        <label htmlFor={id} className="cursor-pointer text-sm">
+        <Switch
+          id={id}
+          checked={on}
+          onCheckedChange={onChange}
+          disabled={disabled}
+          className="relative max-md:after:absolute max-md:after:-inset-x-2 max-md:after:-inset-y-3.5 max-md:after:content-['']"
+        />
+        <label htmlFor={id} className="flex min-h-12 cursor-pointer items-center text-sm">
           {timedLabel(everyMs)}
         </label>
       </span>

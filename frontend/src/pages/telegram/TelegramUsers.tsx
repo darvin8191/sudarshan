@@ -38,6 +38,7 @@ import {
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import type { CommandStats, TelegramUser } from '@/types/telegram'
 import { showToast } from '@/utils/toast'
 
@@ -47,6 +48,7 @@ export default function TelegramUsers() {
   const [stats, setStats] = useState<CommandStats[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
 
   // Message dialog state
   const [messageUser, setMessageUser] = useState<TelegramUser | null>(null)
@@ -87,7 +89,9 @@ export default function TelegramUsers() {
       setUsers(fetchedUsers)
       setFilteredUsers(fetchedUsers)
       setStats(fetchedStats)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load users', 'telegram')
     } finally {
       setIsLoading(false)
@@ -212,6 +216,21 @@ export default function TelegramUsers() {
       </div>
     )
   }
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed')
+    return (
+      <div data-page-flush className={PAGE}>
+        <BackBand
+          heading="Telegram Users"
+          description="Manage users linked to the Telegram bot"
+          back={{ to: '/telegram', label: 'Back to Telegram Bot' }}
+        />
+        <NotRead onRetry={fetchUsers} className="py-10">
+          The bot's users could not be read just now. Try again in a moment.
+        </NotRead>
+      </div>
+    )
 
   return (
     <div data-page-flush className={PAGE}>

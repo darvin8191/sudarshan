@@ -50,6 +50,7 @@ import { draftName, type KeyDrafts, partsProblem, typedKey } from '@/lib/brokerK
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
+import { BrokersNotRead } from '@/sudarshan/BrokersNotRead'
 import { inOurName } from '@/sudarshan/brand'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 
@@ -403,16 +404,10 @@ export default function BrokerConfig() {
                 </p>
               </div>
 
+              {/* SUDARSHAN M1.11: with Try again. */}
               {list.error &&
                 !(list.error instanceof BrokerConfigError && list.error.status === 401) && (
-                  <Alert variant="destructive">
-                    <CircleAlert />
-                    <AlertDescription>
-                      {list.error instanceof Error
-                        ? list.error.message
-                        : 'Could not load your brokers. Try again.'}
-                    </AlertDescription>
-                  </Alert>
+                  <BrokersNotRead error={list.error} onRetry={list.refetch} />
                 )}
             </div>
           }
@@ -499,6 +494,14 @@ export default function BrokerConfig() {
                       placeholder={redirectAutomatic}
                       className={cn(FIELD, 'font-mono')}
                     />
+                    {/* SUDARSHAN M1.11: a phone's box cuts a long address, and the broker wants
+                        it to the letter. */}
+                    <code
+                      className="font-mono text-xs leading-4 break-all text-foreground md:hidden"
+                      data-testid="redirect-whole"
+                    >
+                      {redirectDraft.trim() || redirectAutomatic}
+                    </code>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <p className={CAPTION}>
                         {redirectDraft.trim() === '' || redirectDraft.trim() === redirectAutomatic
@@ -563,7 +566,8 @@ export default function BrokerConfig() {
                   </Alert>
                 )}
 
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                {/* SUDARSHAN M1.11: on a phone Forget stands clear of Save. */}
+                <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-2">
                   <Button type="submit" className={ACTION} disabled={saving || !hasChanges}>
                     {saving ? <Spinner /> : <Save />}
                     {saving ? 'Saving...' : 'Save'}

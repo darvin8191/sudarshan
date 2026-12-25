@@ -101,7 +101,7 @@ for (const screen of [
       if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
     })
 
-    for (const { path, says, press } of [
+    for (const { path, says, press, below } of [
       {
         path: '/strategy',
         says: 'Your strategies could not be read just now. This page reads them again by itself every half minute.',
@@ -118,11 +118,39 @@ for (const screen of [
       },
       // Nothing of the Agent is read until it is set up, which its page says.
       { path: '/agent', says: /SUDARSHAN does not need it/, press: 'Configure the agent' },
+      // Its settings, whose Try again was 28 px high, and its automations, where a sentence with a
+      // full stop of its own got a second one.
+      { path: '/agent/config', says: RESTARTING, press: 'Try again' },
+      { path: '/agent/automations', says: RESTARTING, press: 'Retry' },
       { path: '/arbitrage', says: RESTARTING },
       { path: '/sector-rotation', says: RESTARTING },
-      // A toast.
-      { path: '/ivchart', says: 'Expiry dates could not be read just now. Try again in a moment.' },
-    ] as { path: string; says: string | RegExp; press?: string }[]) {
+      // Where the chart would be (M11.5): the option tools, which said nothing.
+      ...['/ivchart', '/gex', '/maxpain', '/ivsmile', '/oitracker', '/strikeprofile'].map((path) => ({
+        path,
+        says: 'Expiry dates could not be read just now. Try again in a moment.',
+        press: 'Try again',
+      })),
+      // Pages that drew a failed read as nothing (every one of them: firstReads.test.tsx).
+      { path: '/strategybuilder/portfolio', says: /^Your strategies in MyTrades could not be read/, press: 'Try again' },
+      { path: '/python', says: /^Your Python strategies could not be read/, press: 'Try again' },
+      { path: '/admin/remote-mcp', says: /^Whether Remote MCP is on could not be read/, press: 'Try again' },
+      { path: '/logs/security', says: /^Who is banned and what was tried could not be read/, press: 'Try again' },
+      // Below the note that this address (127.0.0.1) cannot be reached from outside.
+      { path: '/chartink', says: /^Your Chartink strategies could not be read/, press: 'Try again', below: true },
+      { path: '/telegram/config', says: /^The bot's settings could not be read/, press: 'Try again' },
+      { path: '/profile', says: /^Your account's details and mail settings could not be read/, press: 'Try again' },
+      { path: '/pnl-tracker', says: /^The day's P&L could not be read/, press: 'Try again' },
+      { path: '/strategybuilder', says: /^Expiry dates could not be read/, press: 'Try again' },
+      {
+        path: '/portfolio-backtester',
+        says: /^The indices to compare with could not be read/,
+        press: 'Try again',
+        below: true,
+      },
+      // Where the owner logs in by hand when the morning's auto-login has failed.
+      { path: '/broker', says: /^Your brokers could not be read/, press: 'Try again' },
+      { path: '/broker/config', says: /^Your brokers could not be read/, press: 'Try again' },
+    ] as { path: string; says: string | RegExp; press?: string; below?: boolean }[]) {
       test(`OpenAlgo's ${path} says so in a trader's words`, async ({ page }, info) => {
         await serve(page)
         await page.goto(path)
@@ -134,8 +162,17 @@ for (const screen of [
             .join('\n')
         )
         expect(shown).not.toMatch(DEVELOPER)
-        if (press)
-          await forAThumb(page.getByRole('main').locator('a, button').filter({ hasText: press }).first())
+        expect(shown, 'two full stops').not.toMatch(/[a-z]\.\.(?!\.)/)
+        if (press) {
+          const way = page.getByRole('main').locator('a, button').filter({ hasText: press }).first()
+          await forAThumb(way)
+          // The answer is on the first screen, and the bottom bar does not cover it.
+          const seen = await way.evaluate((button) => {
+            const { left, width, bottom } = button.getBoundingClientRect()
+            return button.contains(document.elementFromPoint(left + width / 2, bottom - 4))
+          })
+          if (press === 'Try again' && !below) expect(seen, 'Try again is in sight').toBe(true)
+        }
         expect(await sideways(page), 'sideways scroll').toBeLessThanOrEqual(0)
         await page.screenshot({ path: info.outputPath('page.png') })
       })

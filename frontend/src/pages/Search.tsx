@@ -487,7 +487,7 @@ export default function Search() {
   )
 
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush data-thumb-areas className="flex min-w-0 flex-col">
       {/* Header */}
       <div
         className={cn(

@@ -91,7 +91,7 @@ export function PageBand({
 
 /**
  * One figure of a monitor's strip under its label, which is cut short rather
- * than wrapped. While `loading`, a placeholder bar stands in for the figure.
+ * than wrapped, except on a phone, where "Total requests" lost its last word. While `loading`, a placeholder bar stands in for the figure.
  */
 export function StatCell({
   label,
@@ -107,11 +107,11 @@ export function StatCell({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-col gap-1 border-r border-b border-line px-3 py-3 xl:px-4',
+        'flex min-w-0 flex-col justify-between gap-1 border-r border-b border-line px-3 py-3 xl:px-4',
         RULE
       )}
     >
-      <span className={cn(MICRO, 'truncate')}>{label}</span>
+      <span className={cn(MICRO, 'md:truncate')}>{label}</span>
       {loading ? (
         <Skeleton className="my-1 h-4 w-10" />
       ) : (

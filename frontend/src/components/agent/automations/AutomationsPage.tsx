@@ -33,6 +33,7 @@ import {
 } from '@/lib/agent/automationSwitches'
 import { automationCount, botOfRoutine, groupByBot, ordered } from '@/lib/agent/automations'
 import { useRoutineCounts, useRoutines } from '@/lib/agent/routines'
+import { andNext } from '@/sudarshan/plainWords'
 import { BotAvatar } from '../BotAvatar'
 import { AutomationEditor } from './AutomationEditor'
 import { AutomationList, type AutomationRowActions } from './AutomationList'
@@ -433,7 +434,9 @@ function Body(props: BodyProps) {
     return (
       <Alert variant="destructive" className="m-3 w-auto xl:m-4">
         <AlertDescription className="flex flex-wrap items-center gap-4">
-          <span className="min-w-0 flex-1">{`${routines.listError}. Check that OpenAlgo is running, then try again.`}</span>
+          <span className="min-w-0 flex-1">
+            {andNext(routines.listError, 'Check that OpenAlgo is running, then try again.')}
+          </span>
           <Button type="button" size="sm" variant="outline" onClick={routines.retry}>
             Retry
           </Button>

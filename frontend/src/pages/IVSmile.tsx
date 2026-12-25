@@ -52,6 +52,7 @@ import {
 } from '@/lib/trading/format'
 import { useThemeStore } from '@/stores/themeStore'
 import { TimedRefresh } from '@/sudarshan/options/TimedRefresh'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
@@ -83,6 +84,9 @@ export default function IVSmile() {
   const [selectedExpiry, setSelectedExpiry] = useState('')
   const [ivData, setIvData] = useState<IVSmileDataResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const [autoRefresh, setAutoRefresh] = useState(false)
   // SUDARSHAN (M11.5, T6): when the figures on the page were read.
   const [updatedAt, setUpdatedAt] = useState<number | null>(null)
@@ -127,8 +131,10 @@ export default function IVSmile() {
   }, [selectedExchange, defaultUnderlyings])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setIvData(null)
@@ -144,9 +150,11 @@ export default function IVSmile() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         setExpiries([])
         setSelectedExpiry('')
       }
@@ -155,13 +163,14 @@ export default function IVSmile() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // Fetch IV Smile data
   const fetchIVSmileData = useCallback(async () => {
     if (!selectedExpiry) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const expiryForAPI = convertExpiryForAPI(selectedExpiry)
       const response = await ivSmileApi.getIVSmileData({
@@ -175,10 +184,12 @@ export default function IVSmile() {
         setUpdatedAt(Date.now())
       } else {
         showToast.error(response.message || 'Failed to fetch IV Smile data')
+        setNotRead(toolNotRead(undefined, response.message || 'Failed to fetch IV Smile data')) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, 'Failed to fetch IV Smile data'))
+      setNotRead(toolNotRead(error, 'Failed to fetch IV Smile data')) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -187,6 +198,7 @@ export default function IVSmile() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: must fire only on selectedExpiry change; including fetchIVSmileData would re-run with mixed exchange/underlying params during an exchange switch and fire a stale IV Smile request
   useEffect(() => {
     if (selectedExpiry) {
+      setIvData(null) // SUDARSHAN M11.5: never one expiry's figures under another's name
       fetchIVSmileData()
     }
     // react-doctor-disable-next-line react-doctor/exhaustive-deps -- fires only on an expiry change; following fetchIVSmileData would refetch mid exchange switch with a mixed exchange and underlying, and its replies are ordered by requestIdRef
@@ -362,6 +374,9 @@ export default function IVSmile() {
       }))
   }, [ivData])
 
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? fetchIVSmileData : () => setTurn((n) => n + 1)
+
   return (
     <div data-page-flush className="flex flex-col lg:min-h-[calc(100dvh-var(--frame-h))]">
       <h1 className="sr-only">IV Smile</h1>
@@ -454,7 +469,7 @@ export default function IVSmile() {
         </div>
 
         {/* Refresh */}
-        <Button onClick={fetchIVSmileData} disabled={isLoading} className={CONTROL}>
+        <Button onClick={readAgain} disabled={isLoading} className={CONTROL}>
           {isLoading ? 'Loading...' : 'Refresh'}
         </Button>
       </ToolBand>
@@ -494,7 +509,11 @@ export default function IVSmile() {
             />
           )}
           <div className="relative h-[400px] md:h-[460px] lg:h-auto lg:min-h-[420px] lg:flex-1">
-            {isLoading && !ivData ? (
+            {notRead && !ivData ? (
+              <div className="absolute inset-0">
+                <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+              </div>
+            ) : (isLoading || (selectedUnderlying && !selectedExpiry)) && !ivData ? (
               <ChartMessage loading className="absolute inset-0">
                 Loading IV Smile data...
               </ChartMessage>

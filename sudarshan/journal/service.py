@@ -261,12 +261,15 @@ class Service:
                     except Exception:
                         log.exception("the journal's %s did not close cleanly", name)
             self.parts.clear()
-            store, self.store = self.store, None
+            # M0.1 v0.28.0, as the TRINETRA view's service: closed before it is let go. Closing
+            # waits for the work on the store's thread, and that work can still need it.
+            store = self.store
             if store is not None:
                 try:
                     self._closer(store)
                 except Exception:
                     log.exception("the journal's store did not close cleanly")
+            self.store = None
             log.info("stopped (%s)", self._stop_reason or "ended")
 
     def _open(self) -> None:

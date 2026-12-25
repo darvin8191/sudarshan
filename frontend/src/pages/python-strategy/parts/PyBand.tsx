@@ -73,7 +73,8 @@ export function PyBand({
       {actions ? (
         <div
           className={cn(
-            'flex w-full min-w-0 items-center gap-2 md:ml-auto md:w-auto md:shrink-0',
+            // SUDARSHAN M1.11: on a second line where a small phone has no room for all three
+            'flex w-full min-w-0 items-center gap-2 max-md:flex-wrap md:ml-auto md:w-auto md:shrink-0',
             actionsClassName
           )}
         >

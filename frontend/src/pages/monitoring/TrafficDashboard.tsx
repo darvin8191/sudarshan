@@ -38,6 +38,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 interface TrafficLog {
@@ -97,6 +98,7 @@ function successRate(data: { total: number; errors: number }) {
 
 export default function TrafficDashboard() {
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [logs, setLogs] = useState<TrafficLog[]>([])
   const [stats, setStats] = useState<TrafficStats | null>(null)
   const [activeTab, setActiveTab] = useState<'all' | 'api'>('all')
@@ -122,7 +124,9 @@ export default function TrafficDashboard() {
 
       setLogs(Array.isArray(logsResponse.data) ? logsResponse.data : [])
       setStats(statsResponse.data)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load traffic data', 'monitoring')
     } finally {
       setIsLoading(false)
@@ -249,7 +253,7 @@ export default function TrafficDashboard() {
             <CardHeader className="flex min-h-10 flex-row items-center gap-3 py-1.5">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:flex-row md:items-baseline md:gap-3">
                 <CardTitle>Traffic Logs</CardTitle>
-                {!isLoading && (
+                {!isLoading && firstRead !== 'failed' && (
                   <CardDescription className="text-xs leading-4 text-text-3">
                     {filteredLogs.length} requests
                   </CardDescription>
@@ -274,7 +278,14 @@ export default function TrafficDashboard() {
               </CardAction>
             </CardHeader>
             <CardContent className="p-0">
-              <TrafficLogsBody isLoading={isLoading} listRows={listRows} logs={filteredLogs} />
+              {/* SUDARSHAN M1.11: what could not be read is said, never drawn as nothing */}
+              {firstRead === 'failed' ? (
+                <NotRead onRetry={fetchData} className="py-10">
+                  The traffic log could not be read just now. Try again in a moment.
+                </NotRead>
+              ) : (
+                <TrafficLogsBody isLoading={isLoading} listRows={listRows} logs={filteredLogs} />
+              )}
             </CardContent>
           </Card>
 

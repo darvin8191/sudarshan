@@ -54,6 +54,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
 import { TimedRefresh } from '@/sudarshan/options/TimedRefresh'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 // Default number of strikes shown above and below ATM when the page first loads
@@ -100,6 +101,9 @@ export default function OIRange() {
   const [selectedExpiry, setSelectedExpiry] = useState('')
   const [oiData, setOiData] = useState<OIDataResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const requestIdRef = useRef(0)
 
   // Strike-range filter (client-side over the fetched chain)
@@ -152,8 +156,10 @@ export default function OIRange() {
   }, [selectedExchange, exchangeDefaults])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setOiData(null)
@@ -171,9 +177,11 @@ export default function OIRange() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         setExpiries([])
         setSelectedExpiry('')
       }
@@ -182,13 +190,14 @@ export default function OIRange() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // Fetch OI data - uses requestIdRef to discard stale responses
   const fetchOIData = useCallback(async () => {
     if (!selectedExpiry) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const expiryForAPI = convertExpiryForAPI(selectedExpiry)
       const response = await oiTrackerApi.getOIData({
@@ -202,10 +211,12 @@ export default function OIRange() {
         setLastUpdated(new Date())
       } else {
         showToast.error(response.message || 'Failed to fetch OI data')
+        setNotRead(toolNotRead(undefined, response.message || 'Failed to fetch OI data')) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, 'Failed to fetch OI data'))
+      setNotRead(toolNotRead(error, 'Failed to fetch OI data')) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -216,6 +227,7 @@ export default function OIRange() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: must fire only when selectedExpiry changes; adding fetchOIData would refire on underlying/exchange changes mid-switch and issue a stale request with mixed params
   useEffect(() => {
     if (selectedExpiry) {
+      setOiData(null) // SUDARSHAN M11.5: never one expiry's figures under another's name
       fetchOIData()
     }
     // react-doctor-disable-next-line react-doctor/exhaustive-deps -- each run calls this render's fetchOIData, which already holds the current underlying and exchange; re-running on its identity would fetch mid-switch with the new underlying and the old expiry
@@ -480,6 +492,9 @@ export default function OIRange() {
 
   const hasData = oiData?.status === 'success' && (oiData.chain?.length ?? 0) > 0
 
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? fetchOIData : () => setTurn((n) => n + 1)
+
   return (
     <div data-page-flush className="flex flex-col">
       <h1 className="sr-only">OI Range</h1>
@@ -560,7 +575,7 @@ export default function OIRange() {
           </>
         }
         actions={
-          <Button onClick={fetchOIData} disabled={isLoading} className={TOOL_PRIMARY}>
+          <Button onClick={readAgain} disabled={isLoading} className={TOOL_PRIMARY}>
             {isLoading ? 'Loading...' : 'Refresh'}
           </Button>
         }
@@ -577,7 +592,7 @@ export default function OIRange() {
       </ToolControlBand>
 
       {/* Strike range controls */}
-      <div className="border-line bg-surface grid grid-cols-2 items-end gap-x-3 gap-y-3 border-b px-3 py-2 [--tw-border-style:var(--rule-style)] md:flex md:flex-wrap md:items-center md:gap-x-6 md:gap-y-2 xl:px-4">
+      <div className="border-line bg-surface grid grid-cols-2 items-end gap-x-3 gap-y-3 border-b px-3 py-2 max-[22rem]:grid-cols-1 [--tw-border-style:var(--rule-style)] md:flex md:flex-wrap md:items-center md:gap-x-6 md:gap-y-2 xl:px-4">
         {/* Min strike */}
         <div className="flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-2">
           <span className={RANGE_LABEL}>Min Strike</span>
@@ -653,7 +668,7 @@ export default function OIRange() {
         </div>
 
         {/* Strikes above/below ATM quick selectors */}
-        <div className="col-span-2 flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-2">
+        <div className="col-span-2 flex min-w-0 flex-col gap-1 max-[22rem]:col-span-1 md:flex-row md:items-center md:gap-2">
           <span className={RANGE_LABEL}>Strikes above & below ATM</span>
           <div className="flex flex-wrap items-center gap-1.5">
             {AROUND_OPTIONS.map((n) => (
@@ -661,7 +676,7 @@ export default function OIRange() {
                 key={n}
                 variant="outline"
                 size="sm"
-                className="min-w-7 font-mono max-md:h-11 max-md:min-w-10 max-md:px-2"
+                className="min-w-7 font-mono max-md:h-11 max-md:min-w-11 max-md:px-2"
                 onClick={() => applyAround(n)}
                 disabled={!hasData}
               >
@@ -716,7 +731,9 @@ export default function OIRange() {
         )}
         style={PLOT_MODEBAR_GLYPHS}
       >
-        {isLoading && !oiData ? (
+        {notRead && !oiData ? (
+          <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+        ) : (isLoading || (selectedUnderlying && !selectedExpiry)) && !oiData ? (
           <ToolChartState loading>Loading OI data...</ToolChartState>
         ) : visibleChain.length > 0 ? (
           <>

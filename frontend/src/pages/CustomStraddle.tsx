@@ -69,8 +69,9 @@ import { useSupportedExchanges } from '@/hooks/useSupportedExchanges'
 import { serverSentence } from '@/lib/serverSentence'
 import { buildChartTheme, resolveCssColor } from '@/lib/trading/chartTheme'
 import { type AppMode, type ThemeMode, useThemeStore } from '@/stores/themeStore'
-import { showToast } from '@/utils/toast'
 import { CHART_BRANDING } from '@/sudarshan/brand'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
+import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
 
@@ -205,6 +206,9 @@ export default function CustomStraddle() {
 
   // Control state
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const [selectedExchange, setSelectedExchange] = useState(defaultFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(
     defaultUnderlyings[defaultFnoExchange] || []
@@ -554,8 +558,10 @@ export default function CustomStraddle() {
   }, [selectedUnderlying, selectedExchange])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setChartData(null)
@@ -572,8 +578,10 @@ export default function CustomStraddle() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
       } catch (error) {
+        if (!cancelled) setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         if (!cancelled)
           showToast.error(serverSentence(error, 'Failed to fetch expiry dates'), 'positions')
       }
@@ -582,13 +590,14 @@ export default function CustomStraddle() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // ── Load simulation data ─────────────────────────────────────
 
   const loadData = useCallback(async () => {
     if (!selectedExpiry) return
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const res = await customStraddleApi.simulate({
         underlying: selectedUnderlying,
@@ -606,11 +615,13 @@ export default function CustomStraddle() {
         applyDataToChart(res.data)
       } else {
         showToast.error(res.message || 'Failed to load simulation data', 'positions')
+        setNotRead(toolNotRead(undefined, res.message || 'Failed to load simulation data')) // SUDARSHAN M11.5
       }
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { message?: string } } }
       const msg = axiosErr?.response?.data?.message || 'Failed to fetch simulation data'
       showToast.error(msg, 'positions')
+      setNotRead(toolNotRead(undefined, msg)) // SUDARSHAN M11.5
     } finally {
       setIsLoading(false)
     }
@@ -636,6 +647,9 @@ export default function CustomStraddle() {
   const summary = chartData?.summary
 
   // ── Render ───────────────────────────────────────────────────
+
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? loadData : () => setTurn((n) => n + 1)
 
   return (
     <div data-page-flush className="flex flex-col">
@@ -853,6 +867,12 @@ export default function CustomStraddle() {
           className="pointer-events-none absolute z-20 hidden whitespace-nowrap rounded-md border border-line bg-overlay px-3 py-2 font-mono text-xs leading-relaxed text-foreground shadow-overlay"
         />
         {isLoading && <LoadingVeil>Running simulation...</LoadingVeil>}
+        {/* SUDARSHAN M11.5: over the engine's canvas, which is always on the page */}
+        {notRead && !isLoading && (
+          <div className="absolute inset-0 z-20 bg-surface">
+            <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+          </div>
+        )}
       </div>
 
       {/* Trades Table */}

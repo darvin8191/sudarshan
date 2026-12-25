@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import type { ChartinkStrategy } from '@/types/chartink'
 import { showToast } from '@/utils/toast'
 
@@ -47,6 +48,7 @@ export default function ChartinkIndex() {
   const navigate = useNavigate()
   const [strategies, setStrategies] = useState<ChartinkStrategy[]>([])
   const [loading, setLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [hostConfig, setHostConfig] = useState<{
     host_server: string
@@ -58,7 +60,9 @@ export default function ChartinkIndex() {
       setLoading(true)
       const data = await chartinkApi.getStrategies()
       setStrategies(data)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load Chartink strategies', 'chartink')
     } finally {
       setLoading(false)
@@ -207,7 +211,12 @@ export default function ChartinkIndex() {
         </div>
 
         {/* Strategies */}
-        {!loading && strategies.length === 0 ? (
+        {/* SUDARSHAN M1.11: what could not be read is said, never drawn as nothing. */}
+        {firstRead === 'failed' ? (
+          <NotRead onRetry={fetchStrategies} className="py-10">
+            Your Chartink strategies could not be read just now. Try again in a moment.
+          </NotRead>
+        ) : !loading && strategies.length === 0 ? (
           <div className={cn('border-b border-line py-8', RULE)}>
             <EmptyState
               icon={Zap}

@@ -123,7 +123,37 @@
       "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Market closed"
     },
     {
-      "name": "Fri 09:05, a share in the pre-open: a previous close can be adjusted that day (a bonus, a split), so it closes nothing",
+      "name": "Fri 09:05, a share in the pre-open: its previous close is Thursday's closing price, less than 2% from the 15:29 trade the candle ends at",
+      "at": "2026-12-11T09:05:00", "symbol": "RELIANCE", "exchange": "NSE",
+      "facts": {
+        "closing": { "from": "2026-12-11T15:30", "until": "2026-12-11T15:45" },
+        "last_closing": { "day": "2026-12-10", "from": "2026-12-10T15:30", "until": "2026-12-10T15:45", "holds_until": "2026-12-11T09:00" }
+      },
+      "price": { "value": 26002.55, "time": "2026-12-11T09:04:58", "previous_close": 25931.5 },
+      "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Pre-open · opens 09:15"
+    },
+    {
+      "name": "Fri 10:00, a share's chart opened in the session: Thursday's last candle by the previous close too",
+      "at": "2026-12-11T10:00:00", "symbol": "RELIANCE", "exchange": "NSE",
+      "facts": {
+        "closing": { "from": "2026-12-11T15:30", "until": "2026-12-11T15:45" },
+        "last_closing": { "day": "2026-12-10", "from": "2026-12-10T15:30", "until": "2026-12-10T15:45", "holds_until": "2026-12-11T09:00" }
+      },
+      "price": { "value": 26010.2, "time": "2026-12-11T09:59:59", "previous_close": 25931.5 },
+      "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Real-time"
+    },
+    {
+      "name": "Fri 09:05, a share on the day of a one for twenty bonus: its previous close is adjusted, 4.6% from the candle's, so it closes nothing",
+      "at": "2026-12-11T09:05:00", "symbol": "RELIANCE", "exchange": "NSE",
+      "facts": {
+        "closing": { "from": "2026-12-11T15:30", "until": "2026-12-11T15:45" },
+        "last_closing": { "day": "2026-12-10", "from": "2026-12-10T15:30", "until": "2026-12-10T15:45", "holds_until": "2026-12-11T09:00" }
+      },
+      "price": { "value": 24760, "time": "2026-12-11T09:04:58", "previous_close": 24696.65 },
+      "closes": null, "marker": "Pre-open · opens 09:15"
+    },
+    {
+      "name": "Fri 09:05, a share on the day of a split in two: half the candle's price closes nothing",
       "at": "2026-12-11T09:05:00", "symbol": "RELIANCE", "exchange": "NSE",
       "facts": {
         "closing": { "from": "2026-12-11T15:30", "until": "2026-12-11T15:45" },

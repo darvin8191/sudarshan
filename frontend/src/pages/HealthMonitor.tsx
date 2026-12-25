@@ -71,6 +71,7 @@ import { RULE } from '@/lib/classes'
 import { buildChartTheme, resolveCssColor } from '@/lib/trading/chartTheme'
 import { cn } from '@/lib/utils'
 import { type AppMode, type ThemeMode, useThemeStore } from '@/stores/themeStore'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 const AUTO_REFRESH_INTERVAL = 10000 // 10 seconds
@@ -311,6 +312,7 @@ export default function HealthMonitor() {
   const [stats, setStats] = useState<HealthStats | null>(null)
   const [alerts, setAlerts] = useState<HealthAlert[]>([])
   const [loading, setLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [refreshing, setRefreshing] = useState(false)
   const [autoRefresh, setAutoRefresh] = useState(true)
   const [tabVisible, setTabVisible] = useState(true)
@@ -341,11 +343,13 @@ export default function HealthMonitor() {
       setHistoricalMetrics(historyData)
       setStats(statsData)
       setAlerts(alertsData)
+      setFirstRead('read') // SUDARSHAN M1.11
 
       if (displayToast) {
         showToast.success('Metrics refreshed', 'monitoring')
       }
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to fetch health metrics', 'monitoring')
     } finally {
       setLoading(false)
@@ -465,6 +469,12 @@ export default function HealthMonitor() {
 
   return (
     <div data-page-flush className="flex min-w-0 flex-col">
+      {/* SUDARSHAN M1.11: over the panels, whose dashes do not say why; the charts keep their boxes */}
+      {firstRead === 'failed' && (
+        <NotRead onRetry={() => fetchData()}>
+          The server's figures could not be read just now. Try again in a moment.
+        </NotRead>
+      )}
       <div
         className={cn(
           'flex flex-col gap-3 border-b border-line bg-surface px-3 py-3 md:min-h-12 md:flex-row md:items-center md:gap-4 md:py-2 xl:px-4',

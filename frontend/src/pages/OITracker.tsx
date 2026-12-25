@@ -51,6 +51,7 @@ import {
 } from '@/lib/trading/format'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
@@ -84,6 +85,9 @@ export default function OITracker() {
   const [selectedExpiry, setSelectedExpiry] = useState('')
   const [oiData, setOiData] = useState<OIDataResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const requestIdRef = useRef(0)
 
   // Re-sync exchange when broker capabilities load asynchronously
@@ -125,8 +129,10 @@ export default function OITracker() {
   }, [selectedExchange, exchangeDefaults])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setOiData(null)
@@ -142,9 +148,11 @@ export default function OITracker() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         setExpiries([])
         setSelectedExpiry('')
       }
@@ -153,13 +161,14 @@ export default function OITracker() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // Fetch OI data - uses requestIdRef to discard stale responses
   const fetchOIData = useCallback(async () => {
     if (!selectedExpiry) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const expiryForAPI = convertExpiryForAPI(selectedExpiry)
       const response = await oiTrackerApi.getOIData({
@@ -172,10 +181,12 @@ export default function OITracker() {
         setOiData(response)
       } else {
         showToast.error(response.message || 'Failed to fetch OI data')
+        setNotRead(toolNotRead(undefined, response.message || 'Failed to fetch OI data')) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, 'Failed to fetch OI data'))
+      setNotRead(toolNotRead(error, 'Failed to fetch OI data')) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -186,6 +197,7 @@ export default function OITracker() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: must fire only when selectedExpiry changes; adding fetchOIData would refire on underlying/exchange changes mid-switch and issue a stale request with mixed params
   useEffect(() => {
     if (selectedExpiry) {
+      setOiData(null) // SUDARSHAN M11.5: never one expiry's figures under another's name
       fetchOIData()
     }
     // react-doctor-disable-next-line react-doctor/exhaustive-deps -- fires on a new expiry only: fetchOIData changes with the exchange and underlying first, and firing then would request a stale expiry for the new pair
@@ -324,6 +336,9 @@ export default function OITracker() {
     []
   )
 
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? fetchOIData : () => setTurn((n) => n + 1)
+
   return (
     <div data-page-flush className="flex flex-col">
       <h1 className="sr-only">OI Tracker</h1>
@@ -404,7 +419,7 @@ export default function OITracker() {
           </>
         }
         actions={
-          <Button onClick={fetchOIData} disabled={isLoading} className={TOOL_PRIMARY}>
+          <Button onClick={readAgain} disabled={isLoading} className={TOOL_PRIMARY}>
             {isLoading ? 'Loading...' : 'Refresh'}
           </Button>
         }
@@ -434,7 +449,9 @@ export default function OITracker() {
         )}
         style={PLOT_MODEBAR_GLYPHS}
       >
-        {isLoading && !oiData ? (
+        {notRead && !oiData ? (
+          <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+        ) : (isLoading || (selectedUnderlying && !selectedExpiry)) && !oiData ? (
           <ToolChartState loading>Loading OI data...</ToolChartState>
         ) : oiData?.chain && oiData.chain.length > 0 ? (
           <>

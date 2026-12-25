@@ -153,6 +153,13 @@ LINK_AGAIN_MESSAGE = (
     "Link it again with /link <api_key> <host_url>"
 )
 
+# SUDARSHAN M16.1: the two books by the names of their pages, Orders and Trades, and a read that
+# failed said as the app says it, never as an empty book.
+ORDERS_HEAD = "*ORDERS*\n━━━━━━━━━━━━━━━\n\n"
+TRADES_HEAD = "*TRADES*\n━━━━━━━━━━━━━━━\n\n"
+ORDERS_NOT_READ = "Your orders could not be read just now. Try again in a moment."
+TRADES_NOT_READ = "Your trades could not be read just now. Try again in a moment."
+
 
 def _username_for_api_key(api_key: str | None) -> str | None:
     """The OpenAlgo user an API key belongs to on this instance, or None.
@@ -1050,6 +1057,8 @@ class TelegramBotService:
             "status": self.cmd_status,
             "orderbook": self.cmd_orderbook,
             "tradebook": self.cmd_tradebook,
+            "orders": self.cmd_orderbook,  # SUDARSHAN M16.1: the pages' own names; the two above stay
+            "trades": self.cmd_tradebook,  # SUDARSHAN M16.1
             "positions": self.cmd_positions,
             "holdings": self.cmd_holdings,
             "funds": self.cmd_funds,
@@ -1616,6 +1625,7 @@ class TelegramBotService:
         from telegram.constants import ParseMode
 
         # SUDARSHAN M16.7: /killswitch is listed under Remote Actions below.
+        # SUDARSHAN M16.1: /orders and /trades, as the pages are named; the old names work too.
         help_text = """
 *Available Commands:*
 
@@ -1633,8 +1643,8 @@ class TelegramBotService:
 Once paired, any other message goes to your bot.
 
 *Trading Information:*
-/orderbook - View open orders
-/tradebook - View executed trades
+/orders - Your orders today (/orderbook does the same)
+/trades - Your trades today (/tradebook does the same)
 /positions - View current positions
 /holdings - View holdings
 /funds - View account funds
@@ -1991,7 +2001,7 @@ Once paired, any other message goes to your bot.
         response = await loop.run_in_executor(None, client.orderbook)
 
         if not response or response.get("status") != "success":
-            await update.message.reply_text("Failed to fetch orderbook")
+            await update.message.reply_text(ORDERS_NOT_READ)  # SUDARSHAN M16.1
             return
 
         orders = response.get("data", {}).get("orders", [])
@@ -1999,11 +2009,12 @@ Once paired, any other message goes to your bot.
 
         if not orders:
             await update.message.reply_text(
-                "*ORDERBOOK*\n━━━━━━━━━━━━━━━\n\nNo open orders", parse_mode=ParseMode.MARKDOWN
+                f"{ORDERS_HEAD}No orders today",  # SUDARSHAN M16.1
+                parse_mode=ParseMode.MARKDOWN,
             )
             return
 
-        message = "*ORDERBOOK*\n━━━━━━━━━━━━━━━\n\n"
+        message = ORDERS_HEAD  # SUDARSHAN M16.1
 
         for order in orders[:10]:  # Limit to 10 orders
             status = order.get("order_status", "unknown")
@@ -2121,19 +2132,19 @@ Once paired, any other message goes to your bot.
         response = await loop.run_in_executor(None, client.tradebook)
 
         if not response or response.get("status") != "success":
-            await update.message.reply_text("Failed to fetch tradebook")
+            await update.message.reply_text(TRADES_NOT_READ)  # SUDARSHAN M16.1
             return
 
         trades = response.get("data", [])
 
         if not trades:
             await update.message.reply_text(
-                "*TRADEBOOK*\n━━━━━━━━━━━━━━━\n\nNo trades executed today",
+                f"{TRADES_HEAD}No trades today",  # SUDARSHAN M16.1
                 parse_mode=ParseMode.MARKDOWN,
             )
             return
 
-        message = "*TRADEBOOK*\n━━━━━━━━━━━━━━━\n\n"
+        message = TRADES_HEAD  # SUDARSHAN M16.1
         total_buy_value = 0
         total_sell_value = 0
 
@@ -2684,8 +2695,8 @@ Once paired, any other message goes to your bot.
 
         keyboard = [
             [
-                InlineKeyboardButton("Orderbook", callback_data="orderbook"),
-                InlineKeyboardButton("Tradebook", callback_data="tradebook"),
+                InlineKeyboardButton("Orders", callback_data="orderbook"),  # SUDARSHAN M16.1
+                InlineKeyboardButton("Trades", callback_data="tradebook"),  # SUDARSHAN M16.1
             ],
             [
                 InlineKeyboardButton("Positions", callback_data="positions"),
@@ -2713,13 +2724,13 @@ Once paired, any other message goes to your bot.
     def _format_orderbook(self, response: dict, cs: str = "₹") -> str:
         """Format orderbook response into message"""
         if not response or response.get("status") != "success":
-            return "Failed to fetch orderbook"
+            return ORDERS_NOT_READ  # SUDARSHAN M16.1
 
         orders = response.get("data", {}).get("orders", [])
         if not orders:
-            return "*ORDERBOOK*\n━━━━━━━━━━━━━━━\n\nNo open orders"
+            return f"{ORDERS_HEAD}No orders today"  # SUDARSHAN M16.1
 
-        message = "*ORDERBOOK*\n━━━━━━━━━━━━━━━\n\n"
+        message = ORDERS_HEAD  # SUDARSHAN M16.1
         for order in orders[:10]:
             status = order.get("order_status", "unknown")
             status_emoji = (
@@ -2753,13 +2764,13 @@ Once paired, any other message goes to your bot.
     def _format_tradebook(self, response: dict, cs: str = "₹") -> str:
         """Format tradebook response into message"""
         if not response or response.get("status") != "success":
-            return "Failed to fetch tradebook"
+            return TRADES_NOT_READ  # SUDARSHAN M16.1
 
         trades = response.get("data", [])
         if not trades:
-            return "*TRADEBOOK*\n━━━━━━━━━━━━━━━\n\nNo trades executed today"
+            return f"{TRADES_HEAD}No trades today"  # SUDARSHAN M16.1
 
-        message = "*TRADEBOOK*\n━━━━━━━━━━━━━━━\n\n"
+        message = TRADES_HEAD  # SUDARSHAN M16.1
         for trade in trades[:10]:
             action_emoji = "[BUY]" if trade.get("action") == "BUY" else "[SELL]"
             try:
@@ -3373,8 +3384,8 @@ Once paired, any other message goes to your bot.
         if callback_data == "menu":
             keyboard = [
                 [
-                    InlineKeyboardButton("Orderbook", callback_data="orderbook"),
-                    InlineKeyboardButton("Tradebook", callback_data="tradebook"),
+                    InlineKeyboardButton("Orders", callback_data="orderbook"),  # SUDARSHAN M16.1
+                    InlineKeyboardButton("Trades", callback_data="tradebook"),  # SUDARSHAN M16.1
                 ],
                 [
                     InlineKeyboardButton("Positions", callback_data="positions"),

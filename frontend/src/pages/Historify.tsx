@@ -93,6 +93,7 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 import { DOWNLOAD_LIST, downloadListWords } from '@/sudarshan/historifyWords' // SUDARSHAN M8.19
+import { NotRead } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 // Types
@@ -342,6 +343,7 @@ export default function Historify() {
     'GLOBAL_INDEX',
     'CRYPTO',
   ])
+  const [unreadLists, setUnreadLists] = useState<readonly string[]>([]) // SUDARSHAN M1.11
   const [stats, setStats] = useState<Stats>({
     database_size_mb: 0,
     total_records: 0,
@@ -701,12 +703,19 @@ export default function Historify() {
   }, [newSymbol])
 
   // API Functions
+  // SUDARSHAN M1.11: the lists whose read failed, so that none of them is drawn as "nothing yet".
+  const noteRead = (list: string, read: boolean) =>
+    setUnreadLists((was) => (read ? was.filter((each) => each !== list) : [...was, list]))
+
   const loadWatchlist = async () => {
     try {
       const response = await fetch('/historify/api/watchlist', { credentials: 'include' })
       const data = await readJsonReply(response)
       if (data.status === 'success') setWatchlist(data.data || [])
-    } catch (_error) {}
+      noteRead('watchlist', data.status === 'success') // SUDARSHAN M1.11
+    } catch (_error) {
+      noteRead('watchlist', false) // SUDARSHAN M1.11
+    }
   }
 
   const loadCatalog = async () => {
@@ -714,7 +723,10 @@ export default function Historify() {
       const response = await fetch('/historify/api/catalog', { credentials: 'include' })
       const data = await readJsonReply(response)
       if (data.status === 'success') setCatalog(data.data || [])
-    } catch (_error) {}
+      noteRead('catalog', data.status === 'success') // SUDARSHAN M1.11
+    } catch (_error) {
+      noteRead('catalog', false) // SUDARSHAN M1.11
+    }
   }
 
   const loadIntervals = async () => {
@@ -744,7 +756,10 @@ export default function Historify() {
       const response = await fetch('/historify/api/stats', { credentials: 'include' })
       const data = await readJsonReply(response)
       if (data.status === 'success') setStats(data.data)
-    } catch (_error) {}
+      noteRead('stats', data.status === 'success') // SUDARSHAN M1.11
+    } catch (_error) {
+      noteRead('stats', false) // SUDARSHAN M1.11
+    }
   }
 
   const loadExchanges = async () => {
@@ -761,7 +776,9 @@ export default function Historify() {
       const response = await fetch('/historify/api/jobs?limit=50', { credentials: 'include' })
       const data = await readJsonReply(response)
       if (data.status === 'success') setJobs(data.data || [])
+      noteRead('jobs', data.status === 'success') // SUDARSHAN M1.11
     } catch (_error) {
+      noteRead('jobs', false) // SUDARSHAN M1.11
     } finally {
       setJobsLoading(false)
     }
@@ -774,7 +791,9 @@ export default function Historify() {
       const response = await fetch('/historify/api/schedules', { credentials: 'include' })
       const data = await readJsonReply(response)
       if (data.status === 'success') setSchedules(data.data || [])
+      noteRead('schedules', data.status === 'success') // SUDARSHAN M1.11
     } catch (_error) {
+      noteRead('schedules', false) // SUDARSHAN M1.11
     } finally {
       setSchedulesLoading(false)
     }
@@ -1646,7 +1665,11 @@ export default function Historify() {
               Only download new data after last timestamp
             </p>
           </div>
-          <Switch checked={incrementalDownload} onCheckedChange={setIncrementalDownload} />
+          <Switch
+            aria-label="Incremental Download"
+            checked={incrementalDownload}
+            onCheckedChange={setIncrementalDownload}
+          />
         </div>
       </div>
     </section>
@@ -1812,6 +1835,7 @@ export default function Historify() {
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-10">
               <Checkbox
+                aria-label="Select every symbol of the list"
                 checked={watchlistSelectedSymbols.size === watchlist.length && watchlist.length > 0}
                 onCheckedChange={(checked) => {
                   if (checked) {
@@ -1831,12 +1855,22 @@ export default function Historify() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {watchlist.length === 0 ? (
+          {watchlist.length === 0 && unreadLists.includes('watchlist') ? (
+            <TableRow className="hover:bg-transparent">
+              <TableCell colSpan={5} className="whitespace-normal">
+                <NotRead onRetry={loadWatchlist} className="py-8">
+                  The download list could not be read just now. Try again in a moment.
+                </NotRead>
+              </TableCell>
+            </TableRow>
+          ) : watchlist.length === 0 ? (
             <TableRow className="hover:bg-transparent">
               <TableCell colSpan={5} className="py-12 text-center text-text-2">
                 <Target className="mx-auto mb-3 size-6 text-text-3" />
                 {/* SUDARSHAN M8.19 */}
-                <p className="text-sm font-medium text-foreground">No symbols in the download list</p>
+                <p className="text-sm font-medium text-foreground">
+                  No symbols in the download list
+                </p>
                 <p className="mt-1 text-sm">Add symbols using the search above</p>
               </TableCell>
             </TableRow>
@@ -1852,6 +1886,7 @@ export default function Historify() {
               >
                 <TableCell className="max-md:py-2">
                   <Checkbox
+                    aria-label={`Select ${item.symbol}`}
                     checked={watchlistSelectedSymbols.has(`${item.symbol}:${item.exchange}`)}
                     onCheckedChange={() => {
                       setWatchlistSelectedSymbols((prev) => {
@@ -1916,7 +1951,7 @@ export default function Historify() {
 
   // Render
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-surface">
+    <div data-thumb-areas className="flex min-h-0 flex-1 flex-col bg-surface">
       {/* The page draws no app frame, so it draws the Analyzer tape itself. */}
       <DraftTape />
       {/* Header: the page's own title and account controls, then its band */}
@@ -2044,18 +2079,21 @@ export default function Historify() {
           <span className="flex items-center gap-1.5">
             <HardDrive className="size-4 text-text-3" />
             <span className="font-mono text-sm font-medium">
-              {stats.database_size_mb.toFixed(1)} MB
+              {/* SUDARSHAN M1.11: figures that were not read are absent, not 0 */}
+              {unreadLists.includes('stats') ? '--' : `${stats.database_size_mb.toFixed(1)} MB`}
             </span>
           </span>
           <span className="flex items-center gap-1.5">
             <BarChart3 className="size-4 text-text-3" />
             <span className="font-mono text-sm font-medium">
-              {stats.total_records.toLocaleString()}
+              {unreadLists.includes('stats') ? '--' : stats.total_records.toLocaleString()}
             </span>
           </span>
           <span className="flex items-center gap-1.5">
             <TrendingUp className="size-4 text-text-3" />
-            <span className="font-mono text-sm font-medium">{stats.total_symbols}</span>
+            <span className="font-mono text-sm font-medium">
+              {unreadLists.includes('stats') ? '--' : stats.total_symbols}
+            </span>
           </span>
         </div>
 
@@ -2277,6 +2315,7 @@ export default function Historify() {
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="w-10">
                         <Checkbox
+                          aria-label="Select every symbol of the list"
                           checked={
                             catalogSelectedSymbols.size === filteredGroupedCatalog.length &&
                             filteredGroupedCatalog.length > 0
@@ -2305,7 +2344,16 @@ export default function Historify() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredGroupedCatalog.length === 0 ? (
+                    {catalog.length === 0 && unreadLists.includes('catalog') ? (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell colSpan={7} className="whitespace-normal">
+                          <NotRead onRetry={loadCatalog} className="py-8">
+                            What you have downloaded could not be read just now. Try again in a
+                            moment.
+                          </NotRead>
+                        </TableCell>
+                      </TableRow>
+                    ) : filteredGroupedCatalog.length === 0 ? (
                       <TableRow className="hover:bg-transparent">
                         <TableCell colSpan={7} className="py-8 text-center text-text-2">
                           No data available. Add symbols to the download list and download data.
@@ -2354,6 +2402,7 @@ export default function Historify() {
                           >
                             <TableCell>
                               <Checkbox
+                                aria-label={`Select ${item.symbol}`}
                                 checked={catalogSelectedSymbols.has(
                                   `${item.symbol}:${item.exchange}`
                                 )}
@@ -2483,7 +2532,11 @@ export default function Historify() {
                 </Button>
               </div>
               <ScrollArea className="min-h-0 flex-1">
-                {jobs.length === 0 ? (
+                {jobs.length === 0 && unreadLists.includes('jobs') ? (
+                  <NotRead onRetry={loadJobs} className="py-10">
+                    The downloads could not be read just now. Try again in a moment.
+                  </NotRead>
+                ) : jobs.length === 0 ? (
                   <div className="px-3 py-12 text-center text-text-2">
                     <DownloadCloud className="mx-auto mb-3 size-6 text-text-3" />
                     <p className="text-sm font-medium text-foreground">No download jobs yet</p>
@@ -2672,6 +2725,10 @@ export default function Historify() {
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="size-6 animate-spin text-text-2" />
                 </div>
+              ) : schedules.length === 0 && unreadLists.includes('schedules') ? (
+                <NotRead onRetry={loadSchedules} className="py-10">
+                  The schedules could not be read just now. Try again in a moment.
+                </NotRead>
               ) : schedules.length === 0 ? (
                 <div className="px-3 py-12 text-center text-text-2">
                   <RefreshCw className="mx-auto mb-3 size-6 text-text-3" />

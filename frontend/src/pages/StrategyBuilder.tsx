@@ -83,6 +83,8 @@ import type { Direction, StrategyTemplate } from '@/lib/strategyTemplates'
 import { normalizeExpiryCode } from '@/lib/templateResolution'
 import { cn, makeFormatCurrency } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
+import { NotRead } from '@/sudarshan/NotRead'
+import { noExpiry, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 function optionExchangeFor(exchange: string): string {
@@ -164,6 +166,9 @@ export default function StrategyBuilder() {
   const [underlyingOpen, setUnderlyingOpen] = useState(false)
   const [expiries, setExpiries] = useState<string[]>([])
   const [futureExpiries, setFutureExpiries] = useState<string[]>([])
+  // SUDARSHAN M11.5: why there is no expiry to choose, and the reads asked for with Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [readAgain, setReadAgain] = useState(0)
   const [selectedExpiry, setSelectedExpiry] = useState('')
 
   const [chainData, setChainData] = useState<ListedOptionChainResponse | null>(null)
@@ -652,6 +657,7 @@ export default function StrategyBuilder() {
   // every downstream component (header, dialogs, symbol builders) sees a single
   // consistent string — otherwise the Edit dialog can't match leg.expiry
   // ("21APR26") against the raw API value ("21-APR-2026") and the field blanks.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: readAgain is Try again's count, read by nothing here
   useEffect(() => {
     if (isHydrating || !apiKey || !selectedUnderlying) return
     // IMPORTANT: clear expiries + selectedExpiry + chainData synchronously
@@ -678,6 +684,7 @@ export default function StrategyBuilder() {
     setFutureExpiries([])
     setSelectedExpiry(hydratedExpiry)
     setChainData(null)
+    setNotRead(null)
     let cancelled = false
     ;(async () => {
       try {
@@ -708,6 +715,7 @@ export default function StrategyBuilder() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, optsRes)) // SUDARSHAN M11.5
         }
         if (futsRes.status === 'success' && Array.isArray(futsRes.data)) {
           setFutureExpiries(normaliseList(futsRes.data))
@@ -716,6 +724,7 @@ export default function StrategyBuilder() {
         }
       } catch (error) {
         if (!cancelled) {
+          setNotRead(toolNotRead(error, 'Failed to fetch expiry dates')) // SUDARSHAN M11.5
           showToast.error(serverSentence(error, 'Failed to fetch expiries'))
         }
       }
@@ -723,7 +732,7 @@ export default function StrategyBuilder() {
     return () => {
       cancelled = true
     }
-  }, [apiKey, selectedUnderlying, selectedExchange, isHydrating])
+  }, [apiKey, selectedUnderlying, selectedExchange, isHydrating, readAgain])
 
   // Derived: ATM strike, lot size, spot
   const spotPrice = activeChain?.underlying_ltp ?? null
@@ -1747,6 +1756,12 @@ export default function StrategyBuilder() {
         connectionStatus={connectionStatus}
         figuresAt={lastChainUpdate}
       />
+      {/* SUDARSHAN M11.5: the expiry box stood empty with nothing said once the toast had gone. */}
+      {notRead && (
+        <NotRead onRetry={() => setReadAgain((n) => n + 1)} className="border-b border-line">
+          {notRead}
+        </NotRead>
+      )}
 
       <h2 className="sr-only">Build a strategy</h2>
       <WorkspaceLayout

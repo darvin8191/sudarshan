@@ -35,6 +35,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/breakpoints'
 import { RULE } from '@/lib/classes'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 interface LogEntry {
@@ -176,6 +177,7 @@ export default function LogsPage() {
   const [totalPages, setTotalPages] = useState(1)
   const [currentPage, setCurrentPage] = useState(1)
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [isRefreshing, setIsRefreshing] = useState(false)
 
   // Filters
@@ -211,7 +213,9 @@ export default function LogsPage() {
         setLogs(Array.isArray(response.data.logs) ? response.data.logs : [])
         setTotalPages(response.data.total_pages || 1)
         setCurrentPage(response.data.current_page || 1)
+        setFirstRead('read') // SUDARSHAN M1.11
       } catch (_error) {
+        setFirstRead(unread) // SUDARSHAN M1.11
         showToast.error('Failed to load logs', 'monitoring')
       } finally {
         setIsLoading(false)
@@ -467,9 +471,15 @@ export default function LogsPage() {
     </FilterBar>
   )
 
-  const emptyState = (
-    <EmptyState icon={FileText} title="No logs found for the selected date range" />
-  )
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  const emptyState =
+    firstRead === 'failed' ? (
+      <NotRead onRetry={() => fetchLogs()} className="py-10">
+        The logs could not be read just now. Try again in a moment.
+      </NotRead>
+    ) : (
+      <EmptyState icon={FileText} title="No logs found for the selected date range" />
+    )
 
   const renderTable = () => (
     <Table>

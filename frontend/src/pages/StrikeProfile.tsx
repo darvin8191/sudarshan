@@ -58,6 +58,7 @@ import {
   PLOTLY_INDIAN_LOCALE,
 } from '@/lib/trading/format'
 import { useThemeStore } from '@/stores/themeStore'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 const AUTO_REFRESH_INTERVAL = 60000
@@ -114,7 +115,7 @@ function Segmented<T extends string | number | null>({
             type="button"
             aria-pressed={option.value === value}
             onClick={() => onChange(option.value)}
-            className={`inline-flex h-11 min-w-8 items-center justify-center rounded-sm px-2 text-xs transition-colors md:h-9 xl:h-6 ${
+            className={`inline-flex h-11 min-w-8 max-md:min-w-[48px] items-center justify-center rounded-sm px-2 text-xs transition-colors md:h-9 xl:h-6 ${
               option.value === value
                 ? 'bg-pressed font-medium text-foreground'
                 : 'text-text-2 hover:bg-raised hover:text-foreground'
@@ -584,6 +585,9 @@ export default function StrikeProfile() {
   const [paneCount, setPaneCount] = useState<1 | 2>(2)
   const [data, setData] = useState<StrikeProfileResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const [autoRefresh, setAutoRefresh] = useState(false)
   const requestIdRef = useRef(0)
 
@@ -625,8 +629,10 @@ export default function StrikeProfile() {
   }, [selectedExchange, defaultUnderlyings])
 
   // Fetch expiries when underlying changes; the nearest few are selected
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiries([])
     setData(null)
@@ -639,9 +645,12 @@ export default function StrikeProfile() {
         if (response.status === 'success' && response.expiries.length > 0) {
           setExpiries(response.expiries)
           setSelectedExpiries(response.expiries.slice(0, DEFAULT_EXPIRY_COUNT))
+        } else {
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         setExpiries([])
       }
     }
@@ -649,12 +658,13 @@ export default function StrikeProfile() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   const fetchProfile = useCallback(async () => {
     if (selectedExpiries.length === 0) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const response = await strikeProfileApi.getProfileData({
         underlying: selectedUnderlying,
@@ -667,10 +677,12 @@ export default function StrikeProfile() {
         setData(response)
       } else {
         showToast.error(response.message || FETCH_FALLBACK)
+        setNotRead(toolNotRead(undefined, response.message || FETCH_FALLBACK)) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, FETCH_FALLBACK))
+      setNotRead(toolNotRead(error, FETCH_FALLBACK)) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -709,6 +721,9 @@ export default function StrikeProfile() {
         : `${selectedExpiries.length} of ${expiries.length} expiries`
 
   const look = useMemo(() => plotLook(mode, appMode), [mode, appMode])
+
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiries.length > 0 ? fetchProfile : () => setTurn((n) => n + 1)
 
   return (
     // From 1280 the panes fill the page down to the status strip (the space the frame
@@ -880,10 +895,13 @@ export default function StrikeProfile() {
           className="md:ml-auto"
         />
 
-        <Button onClick={fetchProfile} disabled={isLoading} className={CONTROL}>
+        <Button onClick={readAgain} disabled={isLoading} className={CONTROL}>
           {isLoading ? 'Loading...' : 'Refresh'}
         </Button>
       </ToolBand>
+
+      {/* SUDARSHAN M11.5: before the line about the figures, so a small phone shows its Try again */}
+      {notRead && !data && <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>}
 
       {/* What was loaded, and what the figures are */}
       <div className={`flex flex-col gap-1 border-b border-line py-2 ${INSET} ${RULE}`}>
@@ -908,13 +926,18 @@ export default function StrikeProfile() {
         </p>
       </div>
 
-      {!data ? (
-        <ChartMessage loading={isLoading} className="h-[400px]">
+      {notRead && !data ? null : !data ? (
+        <ChartMessage
+          loading={isLoading || (selectedUnderlying !== '' && expiries.length === 0)}
+          className="h-[400px]"
+        >
           {isLoading
             ? `Loading ${selectedExpiries.length} expiries. Each expiry is one option chain, so this can take a few seconds.`
             : selectedExpiries.length > 0
               ? 'No strike profile loaded'
-              : 'Select an underlying and expiries to view the strike profile'}
+              : selectedUnderlying
+                ? 'Reading the expiries...'
+                : 'Select an underlying and expiries to view the strike profile'}
         </ChartMessage>
       ) : (
         <div

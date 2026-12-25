@@ -41,6 +41,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead } from '@/sudarshan/NotRead'
 import type { Holiday, SpecialSessionExchange } from '@/types/admin'
 import { showToast } from '@/utils/toast'
 import {
@@ -67,6 +68,7 @@ export default function HolidaysPage() {
   const [exchanges, setExchanges] = useState<string[]>([])
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear())
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
 
   // Add dialog state
   const [showAddDialog, setShowAddDialog] = useState(false)
@@ -108,8 +110,11 @@ export default function HolidaysPage() {
       setHolidays(response.data)
       setYears(response.years)
       setExchanges(response.exchanges)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
-      if (request === holidaysRequest.current) showToast.error('Failed to load holidays', 'admin')
+      if (request !== holidaysRequest.current) return
+      setFirstRead('failed') // SUDARSHAN M1.11: one year's holidays never stand under another
+      showToast.error('Failed to load holidays', 'admin')
     } finally {
       if (request === holidaysRequest.current) setIsLoading(false)
     }
@@ -299,6 +304,17 @@ export default function HolidaysPage() {
         )
     }
   }
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed' && !isLoading)
+    return (
+      <AdminPage title="Market Holidays">
+        <AdminBand back={<BackArrow />} />
+        <NotRead onRetry={() => fetchHolidays(currentYear)} className="py-10">
+          The holidays of {currentYear} could not be read just now. Try again in a moment.
+        </NotRead>
+      </AdminPage>
+    )
 
   return (
     <AdminPage

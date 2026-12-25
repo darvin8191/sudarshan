@@ -138,7 +138,8 @@ export function AccountControls({ variant = 'navbar' }: { variant?: 'navbar' | '
         <Badge
           variant="outline"
           className={cn(
-            'hidden lg:flex',
+            // SUDARSHAN M4.1: in the terminal's band from 1366, where the chart controls leave it room
+            toolbar ? 'hidden min-[1366px]:flex' : 'hidden lg:flex',
             toolbar ? 'h-6 px-2 text-[11px] font-medium text-muted-foreground' : 'text-xs'
           )}
         >

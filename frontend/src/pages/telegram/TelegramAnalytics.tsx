@@ -16,6 +16,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { NotRead } from '@/sudarshan/NotRead'
 import type {
   CommandStats,
   TelegramAnalytics as TelegramAnalyticsType,
@@ -145,9 +146,10 @@ export default function TelegramAnalytics() {
 
   if (!analytics) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <p className="text-sm leading-5 text-text-2">Failed to load analytics data</p>
-      </div>
+      // SUDARSHAN M1.11: with Try again, which upstream's line had not
+      <NotRead onRetry={fetchAnalytics} className="py-16">
+        What the bot was asked could not be read just now. Try again in a moment.
+      </NotRead>
     )
   }
 

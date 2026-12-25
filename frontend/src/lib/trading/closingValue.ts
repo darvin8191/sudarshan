@@ -13,12 +13,14 @@
  *    when the chart is built anew (another timeframe).
  * 2. **The price shown after it, while no later session has begun.** A quote carries no time, and
  *    until the next pre-open the price it gives is still that value.
- * 3. **The previous close the stream sends with an index's price of the next session**, from its
- *    pre-open to its cash close: it is then the last session's closing value, and the price
- *    shown, the new session's, never is. Taken from the stream alone: a quote does not say which
- *    session its price is of, so in the first seconds of the pre-open its previous close can still
- *    be the day before's. Taken for an index alone: a share's previous close is adjusted on the
- *    day of a bonus or a split, and the candles of the day before are not.
+ * 3. **The previous close the stream sends with a price of the next session**, from its pre-open to
+ *    its cash close: it is then the last session's closing value, and the price shown, the new
+ *    session's, never is. Taken from the stream alone: a quote does not say which session its
+ *    price is of, so in the first seconds of the pre-open its previous close can still be the day
+ *    before's. A share's is adjusted on the day of a bonus or a split, and the candles of the day
+ *    before may not be: it is taken only when it is within `SAME_CLOSE_PERCENT` of what the candle
+ *    ends at, which an adjusted one never is (v0.28.0; until then a share's was never taken, and
+ *    its chart ended on the 15:29 trade every morning).
  *
  * The class keeps the last price and the facts, nothing else: no timer, no request, no page.
  */
@@ -54,6 +56,23 @@ export function withoutIndexCount<T extends { dayVolume?: number; ltq?: number }
 ): T {
   return index ? { ...tick, dayVolume: undefined, ltq: undefined } : tick
 }
+
+/**
+ * How far apart, in percent, a share's last trade and its closing price can be and still be the
+ * same day's: far under the smallest bonus (one for twenty moves the price 4.8%). The rule the
+ * screener tells an adjusted day by (sudarshan/screener/history/basis.py, `TOLERANCE`).
+ */
+export const SAME_CLOSE_PERCENT = 2
+
+/** What the last candle before `from` ends at in the list a host draws, or null without one. */
+function closeBefore(held: readonly Bar[], from: number): number | null {
+  let i = held.length - 1
+  while (i >= 0 && held[i].time >= from) i--
+  return held[i]?.close ?? null
+}
+
+const sameClose = (a: number, b: number) =>
+  Math.abs(a - b) * 100 <= SAME_CLOSE_PERCENT * Math.max(a, b)
 
 const sameWindow = (a: ClosingWindow | null, b: ClosingWindow | null) =>
   a === b || (a !== null && b !== null && a.from === b.from && a.until === b.until)
@@ -98,7 +117,7 @@ export class ClosingValue {
   private shown: Priced | null = null
   /** The previous close the stream sent last, and the trade time of the frame that carried it. */
   private previous: Priced | null = null
-  /** The previous close the chart's builder has already taken. */
+  /** The previous close the chart's builder has already been asked to take. */
   private taken: { builder: LiveBarBuilder; price: number } | null = null
   private of: string | null = null
 
@@ -170,7 +189,11 @@ export class ClosingValue {
     const value = this.fromPrevious()
     if (!value) return null
     if (this.taken?.builder === builder && this.taken.price === value.price) return null
+    // A share's candle says whether the previous close is still of the same share (rule 3).
+    const own = this.index ? value.price : closeBefore(held, value.window.from)
+    if (own === null) return null // no history yet: asked again with the next price
     this.taken = { builder, price: value.price }
+    if (!sameClose(own, value.price)) return null
     return builder.closeSession(value.window, value.price, value.window.until, held)
   }
 
@@ -186,7 +209,7 @@ export class ClosingValue {
   private fromPrevious(): { window: ClosingWindow; price: number } | null {
     const { last, closing } = this
     const previous = this.previous
-    if (!this.index || !last || last.holdsUntil === null || !previous) return null
+    if (!last || last.holdsUntil === null || !previous) return null
     if (previous.time < last.holdsUntil || (closing && previous.time >= closing.from)) return null
     return { window: last, price: previous.price }
   }

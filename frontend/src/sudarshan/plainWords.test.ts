@@ -5,6 +5,7 @@ import { refusalReason, thrownOutcome } from '@/sudarshan/books/sendOutcome'
 import { answer } from '@/test/axiosAnswer'
 import vectors from '../../../sudarshan/books/tests/unanswered_vectors.json'
 import {
+  andNext,
   LOGGED_OUT,
   MAY_BE_DONE,
   NO_ANSWER,
@@ -284,5 +285,26 @@ describe('a failed request, through the real clients', () => {
     const error = await failure(webClient.get('/x', { signal: stop.signal }))
     expect(error.code).toBe(AxiosError.ERR_CANCELED)
     expect(error.message).toBe('canceled')
+  })
+})
+
+it('words a failed read the same when upstream added "Please try again" to it', () => {
+  expect(plainWords('Failed to load PnL data. Please try again.')).toBe(
+    'PnL data could not be read just now. Try again in a moment.'
+  )
+})
+
+describe('a sentence and what to do next', () => {
+  it('has one full stop between the two, whether the sentence brought its own or not', () => {
+    expect(andNext('Could not read the skills')).toBe('Could not read the skills. Try again.')
+    expect(andNext('The broker returned no bars.', 'Try another interval.')).toBe(
+      'The broker returned no bars. Try another interval.'
+    )
+  })
+  it('does not say "try again" twice', () => {
+    expect(andNext(NOT_ANSWERING)).toBe(NOT_ANSWERING)
+    expect(andNext('Too many at once: try again in a minute')).toBe(
+      'Too many at once: try again in a minute.'
+    )
   })
 })

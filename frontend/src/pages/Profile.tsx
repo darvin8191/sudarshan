@@ -61,6 +61,7 @@ import { cn } from '@/lib/utils'
 import { type AlertCategories, type ToastPosition, useAlertStore } from '@/stores/alertStore'
 import { useAuthStore } from '@/stores/authStore'
 import { DisplaySettings } from '@/sudarshan/DisplaySettings'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast, toast } from '@/utils/toast'
 
 // The seven sections, in tab order.
@@ -81,7 +82,7 @@ const SECTION_COLUMN = `shrink-0 xl:w-60 xl:border-r xl:border-line ${RULE}`
 const SECTION_BAND = `flex h-11 items-center gap-1 border-b border-line pr-3 md:gap-2 md:px-2 xl:h-auto xl:flex-col xl:items-start xl:gap-3 xl:p-4 ${RULE}`
 const SECTION_STRIP = `flex h-11 w-full items-stretch justify-start gap-6 overflow-x-auto border-b border-line px-3 [scrollbar-width:none] md:h-10 md:gap-8 xl:h-auto xl:flex-col xl:gap-0.5 xl:overflow-visible xl:border-b-0 xl:px-0 xl:py-2 ${RULE}`
 const SECTION_TRIGGER = cn(
-  'flex-none rounded-none px-0',
+  'flex-none rounded-none px-0 max-md:min-w-12',
   'xl:mx-2 xl:h-9 xl:justify-start xl:gap-3 xl:rounded-md xl:px-2 xl:font-normal xl:hover:bg-raised',
   'xl:data-[state=active]:bg-pressed xl:data-[state=active]:font-medium',
   // From 1280 the underline becomes a 2px rule at the column's left edge.
@@ -330,6 +331,7 @@ export default function ProfilePage() {
     strip.scrollTo({ left: strip.scrollLeft + shift, behavior: still ? 'auto' : 'smooth' })
   }, [activeTab, isLoading])
   const [profileData, setProfileData] = useState<ProfileData | null>(null)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
 
   // Password form state
   const [oldPassword, setOldPassword] = useState('')
@@ -394,6 +396,7 @@ export default function ProfilePage() {
       )
       if (response.data.status === 'success') {
         setProfileData(response.data.data)
+        setFirstRead('read') // SUDARSHAN M1.11
 
         // Populate SMTP form with existing settings
         const smtp = response.data.data.smtp_settings
@@ -408,6 +411,7 @@ export default function ProfilePage() {
         }
       }
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load profile data', 'admin')
     } finally {
       setIsLoading(false)
@@ -781,7 +785,7 @@ export default function ProfilePage() {
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
-            <p className="min-w-0 truncate text-xs leading-4 text-text-2 md:text-sm md:leading-5 xl:text-xs xl:leading-4 xl:whitespace-normal">
+            <p className="min-w-0 text-xs leading-4 text-text-2 md:truncate md:text-sm md:leading-5 xl:text-xs xl:leading-4 xl:whitespace-normal">
               Manage your account settings and security preferences
             </p>
           </div>
@@ -801,6 +805,13 @@ export default function ProfilePage() {
         </div>
 
         <div className="min-w-0 flex-1">
+          {/* SUDARSHAN M1.11: the SMTP boxes hold OpenAlgo's defaults until the saved ones are read. */}
+          {firstRead === 'failed' && (
+            <NotRead onRetry={fetchProfileData} className="border-b border-line">
+              Your account's details and mail settings could not be read just now, so the boxes
+              under Account and SMTP are not what is saved. Try again in a moment.
+            </NotRead>
+          )}
           {/* Account Tab */}
           <TabsContent value="account" className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
             {/* Account Info: first in the one-column layout, the aside beside Change Password from 1024. */}

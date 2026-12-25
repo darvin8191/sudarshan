@@ -47,6 +47,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import type { MCPAuditEntry, MCPSettings, OAuthClient } from '@/types/admin'
 import { showToast } from '@/utils/toast'
 import {
@@ -256,6 +257,7 @@ function Count({
 
 export default function RemoteMcp() {
   const [loading, setLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [mcpEnabled, setMcpEnabled] = useState(false)
   const [clients, setClients] = useState<OAuthClient[]>([])
   const [summary, setSummary] = useState({ pending: 0, approved: 0, revoked: 0 })
@@ -317,7 +319,9 @@ export default function RemoteMcp() {
       } else {
         setRestartPending(null)
       }
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load Remote MCP state', 'admin')
     } finally {
       setLoading(false)
@@ -530,6 +534,7 @@ export default function RemoteMcp() {
               </p>
             </div>
             <Switch
+              aria-label="Remote MCP enabled"
               checked={pendingSettings.http_enabled}
               onCheckedChange={(v) => setPendingSettings({ ...pendingSettings, http_enabled: v })}
               className="mt-0.5"
@@ -549,6 +554,7 @@ export default function RemoteMcp() {
               </p>
             </div>
             <Switch
+              aria-label="Auto-approve hosted clients"
               checked={!pendingSettings.require_approval}
               onCheckedChange={(v) =>
                 setPendingSettings({ ...pendingSettings, require_approval: !v })
@@ -569,6 +575,7 @@ export default function RemoteMcp() {
               </p>
             </div>
             <Switch
+              aria-label="Allow order placement"
               checked={pendingSettings.write_scope_enabled}
               onCheckedChange={(v) =>
                 setPendingSettings({ ...pendingSettings, write_scope_enabled: v })
@@ -616,8 +623,24 @@ export default function RemoteMcp() {
       </AdminPanel>
     ) : null
 
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed' && !loading)
+    return (
+      <AdminPage title="Remote MCP">
+        <AdminBand back={<BackToAdmin />} />
+        <NotRead onRetry={loadAll} className="py-10">
+          Whether Remote MCP is on could not be read just now. Try again in a moment.
+        </NotRead>
+      </AdminPage>
+    )
+
   return (
-    <AdminPage title="Remote MCP" aria-busy={loading || undefined} inert={loading || undefined}>
+    <AdminPage
+      title="Remote MCP"
+      data-thumb-areas
+      aria-busy={loading || undefined}
+      inert={loading || undefined}
+    >
       <AdminBand
         back={<BackToAdmin />}
         actions={

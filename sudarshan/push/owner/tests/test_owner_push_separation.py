@@ -128,3 +128,15 @@ def test_a_message_can_open_only_the_owners_pages():
         read = c.Item.read(item(1, url=url, at=NOW))
         assert read.url == "/orderbook", url
     assert json.dumps(c.WORDS).count("/family") == 0
+
+
+def test_what_the_readme_says_comes_on_telegram_only_has_no_way_to_the_phone():
+    """The server watch writes to Telegram through its own teller and never to this service's inbox:
+    the owner reads so before he leaves the phone's notifications as his only look."""
+    readme = (REPO / "sudarshan/push/README.md").read_text(encoding="utf-8")
+    assert "The server watch's own messages also come on Telegram only." in readme
+    watch = imports_of(REPO / "sudarshan/bracket")
+    assert "sudarshan/bracket/telling.py" in watch, "the scan reads the watch's own teller"
+    for name, names in watch.items():
+        assert not [each for each in names if each.startswith("sudarshan.push")], name
+        assert not [each for each in names if each.endswith("alerts.phone")], name

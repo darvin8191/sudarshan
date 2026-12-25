@@ -63,6 +63,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { MICRO, RULE } from '@/lib/classes'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 interface SecuritySettings {
@@ -420,6 +421,7 @@ function loginAttemptKeys(attempts: LoginAttemptEntry[]): Map<LoginAttemptEntry,
 
 export default function SecurityDashboard() {
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [settings, setSettings] = useState<SecuritySettings>({
     auto_ban_enabled: false,
     '404_threshold': 100,
@@ -608,7 +610,9 @@ export default function SecurityDashboard() {
         setSettings(response.data.security_settings)
         setFormSettings(response.data.security_settings)
       }
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load security data', 'monitoring')
     } finally {
       setIsLoading(false)
@@ -897,8 +901,31 @@ export default function SecurityDashboard() {
     </div>
   )
 
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed')
+    return (
+      <div data-page-flush className="flex min-w-0 flex-col">
+        <PageBand
+          heading="Security Dashboard"
+          description="Monitor and manage IP bans, suspicious activity, and security settings"
+          back={{ to: '/dashboard', label: 'Back to Dashboard' }}
+        />
+        <NotRead
+          className="py-10"
+          onRetry={() => {
+            fetchStats()
+            fetchLoginActivity()
+            fetchActiveSessions()
+            return fetchDashboardData()
+          }}
+        >
+          Who is banned and what was tried could not be read just now. Try again in a moment.
+        </NotRead>
+      </div>
+    )
+
   return (
-    <div data-page-flush className="flex min-w-0 flex-col">
+    <div data-page-flush data-thumb-areas className="flex min-w-0 flex-col">
       <PageBand
         heading="Security Dashboard"
         description="Monitor and manage IP bans, suspicious activity, and security settings"
@@ -908,7 +935,7 @@ export default function SecurityDashboard() {
       {/* Until the first answer the page shows its frame with nothing it can act on. */}
       <fieldset disabled={isLoading} aria-busy={isLoading} className="m-0 min-w-0 border-0 p-0">
         <Tabs defaultValue="threats" className="gap-0">
-          <TabsList className="h-10 w-full px-0.5 max-md:h-11 xl:px-1">
+          <TabsList className="h-10 w-full px-0.5 max-md:h-11 max-[22rem]:*:px-1.5 xl:px-1">
             <TabsTrigger value="threats" className="flex-none">
               Threats
             </TabsTrigger>

@@ -141,7 +141,7 @@ export function SymbolHeader({
 
         <div
           data-testid="symbol-selectors"
-          className="grid w-full min-w-0 grid-cols-[80fr_148fr_122fr] items-stretch gap-1.5 md:w-auto md:grid-cols-[92px_128px_120px] xl:grid-cols-[76px_104px_104px]"
+          className="grid w-full min-w-0 grid-cols-[80fr_148fr_122fr] items-stretch gap-1.5 max-[22rem]:grid-cols-[98fr_136fr_116fr] md:w-auto md:grid-cols-[92px_128px_120px] xl:grid-cols-[76px_104px_104px]"
         >
           {/* Exchange */}
           <Select value={selectedExchange} onValueChange={onExchangeChange}>

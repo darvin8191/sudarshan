@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/page-loader'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast } from '@/utils/toast'
 
 /** A command or value set in running text. */
@@ -26,6 +27,7 @@ interface TelegramConfig {
 export default function TelegramConfig() {
   const [config, setConfig] = useState<TelegramConfig | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
   const [isSaving, setIsSaving] = useState(false)
 
   // Form state
@@ -48,7 +50,9 @@ export default function TelegramConfig() {
       setConfig(configData)
       setBroadcastEnabled(configData.broadcast_enabled)
       setRateLimit(configData.rate_limit_per_minute)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load configuration', 'telegram')
     } finally {
       setIsLoading(false)
@@ -98,6 +102,22 @@ export default function TelegramConfig() {
       </div>
     )
   }
+
+  // SUDARSHAN M1.11: OpenAlgo's own defaults stood here as if they were the saved settings, and
+  // Save would have kept them.
+  if (firstRead === 'failed')
+    return (
+      <div data-page-flush className={PAGE}>
+        <BackBand
+          heading="Bot Configuration"
+          description="Configure your Telegram bot settings"
+          back={{ to: '/telegram', label: 'Back to Telegram Bot' }}
+        />
+        <NotRead onRetry={fetchConfig} className="py-10">
+          The bot's settings could not be read just now. Try again in a moment.
+        </NotRead>
+      </div>
+    )
 
   return (
     <div data-page-flush className={PAGE}>
@@ -299,8 +319,9 @@ function BotCommands() {
           <div>
             <p className="text-text-3"># Trading Information</p>
             <p>/menu - Interactive menu</p>
-            <p>/orderbook - View orders</p>
-            <p>/tradebook - View trades</p>
+            {/* SUDARSHAN M16.1: the pages' own names; /orderbook and /tradebook still work */}
+            <p>/orders - Your orders today</p>
+            <p>/trades - Your trades today</p>
             <p>/positions - Open positions</p>
             <p>/holdings - View holdings</p>
             <p>/funds - Account funds</p>

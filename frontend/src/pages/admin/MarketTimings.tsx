@@ -14,6 +14,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import type { MarketTiming, TodayTiming } from '@/types/admin'
 import { showToast } from '@/utils/toast'
 import {
@@ -125,6 +126,7 @@ export default function MarketTimingsPage() {
   const [todayTimings, setTodayTimings] = useState<TodayTiming[]>([])
   const [today, setToday] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const [firstRead, setFirstRead] = useState<FirstRead>('reading') // SUDARSHAN M1.11
 
   // Edit state
   const [editingExchange, setEditingExchange] = useState<string | null>(null)
@@ -149,7 +151,9 @@ export default function MarketTimingsPage() {
       setTimings(response.data)
       setTodayTimings(response.today_timings)
       setToday(response.today)
+      setFirstRead('read') // SUDARSHAN M1.11
     } catch (_error) {
+      setFirstRead(unread) // SUDARSHAN M1.11
       showToast.error('Failed to load market timings', 'admin')
     } finally {
       setIsLoading(false)
@@ -214,6 +218,17 @@ export default function MarketTimingsPage() {
       setIsChecking(false)
     }
   }
+
+  // SUDARSHAN M1.11: what could not be read is said, never drawn as nothing
+  if (firstRead === 'failed' && !isLoading)
+    return (
+      <AdminPage title="Market Timings">
+        <AdminBand back={<BackArrow />} />
+        <NotRead onRetry={fetchTimings} className="py-10">
+          The market timings could not be read just now. Try again in a moment.
+        </NotRead>
+      </AdminPage>
+    )
 
   return (
     <AdminPage
@@ -371,7 +386,7 @@ export default function MarketTimingsPage() {
                   setCheckDate(e.target.value)
                   setCheckTimings(null)
                 }}
-                className="h-11 flex-1 font-mono md:h-8"
+                className="h-11 flex-1 font-mono max-sm:flex-none md:h-8"
               />
               <Button
                 variant="secondary"

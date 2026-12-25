@@ -46,6 +46,7 @@ import {
 import { serverSentence } from '@/lib/serverSentence'
 import { PLOTLY_INDIAN_LOCALE } from '@/lib/trading/format'
 import { useThemeStore } from '@/stores/themeStore'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
 import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
@@ -118,6 +119,9 @@ export default function OIProfile() {
   const [selectedInterval, setSelectedInterval] = useState('5m')
   const [profileData, setProfileData] = useState<OIProfileDataResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const requestIdRef = useRef(0)
 
   // Re-sync exchange when broker capabilities load asynchronously
@@ -177,8 +181,10 @@ export default function OIProfile() {
   }, [selectedExchange, exchangeDefaults])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setProfileData(null)
@@ -194,9 +200,11 @@ export default function OIProfile() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         setExpiries([])
         setSelectedExpiry('')
       }
@@ -205,13 +213,14 @@ export default function OIProfile() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // Fetch profile data
   const fetchProfileData = useCallback(async () => {
     if (!selectedExpiry) return
     const requestId = ++requestIdRef.current
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const expiryForAPI = convertExpiryForAPI(selectedExpiry)
       const days = INTERVAL_DAYS[selectedInterval] || 5
@@ -230,10 +239,12 @@ export default function OIProfile() {
         if (response.message) showToast.warning(response.message)
       } else {
         showToast.error(response.message || 'Failed to fetch OI Profile data')
+        setNotRead(toolNotRead(undefined, response.message || 'Failed to fetch OI Profile data')) // SUDARSHAN M11.5
       }
     } catch (error) {
       if (requestIdRef.current !== requestId) return
       showToast.error(serverSentence(error, 'Failed to fetch OI Profile data'))
+      setNotRead(toolNotRead(error, 'Failed to fetch OI Profile data')) // SUDARSHAN M11.5
     } finally {
       if (requestIdRef.current === requestId) setIsLoading(false)
     }
@@ -241,6 +252,7 @@ export default function OIProfile() {
 
   useEffect(() => {
     if (selectedExpiry) {
+      setProfileData(null) // SUDARSHAN M11.5: never one expiry's figures under another's name
       fetchProfileData()
     }
   }, [selectedExpiry, fetchProfileData])
@@ -473,6 +485,9 @@ export default function OIProfile() {
     return { data, layout }
   }, [profileData, themeColors, wide, phonePane, indianFigures])
 
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? fetchProfileData : () => setTurn((n) => n + 1)
+
   return (
     <div data-page-flush className="flex min-h-[calc(100dvh-var(--frame-h))] flex-col">
       <h1 className="sr-only">OI Profile</h1>
@@ -568,7 +583,7 @@ export default function OIProfile() {
 
         {/* Refresh */}
         <Button
-          onClick={fetchProfileData}
+          onClick={readAgain}
           disabled={isLoading}
           className={`col-start-3 md:ml-auto ${CONTROL}`}
         >
@@ -612,7 +627,11 @@ export default function OIProfile() {
         </>
       )}
       <div className="relative min-h-[480px] flex-1">
-        {isLoading && !profileData ? (
+        {notRead && !profileData ? (
+          <div className="absolute inset-0">
+            <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+          </div>
+        ) : (isLoading || (selectedUnderlying && !selectedExpiry)) && !profileData ? (
           <ChartMessage loading className="absolute inset-0">
             Loading OI Profile data...
           </ChartMessage>

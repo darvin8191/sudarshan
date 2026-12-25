@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import type { UseAutomationSwitchesResult } from '@/lib/agent/automationSwitches'
 import { cn } from '@/lib/utils'
+import { andNext } from '@/sudarshan/plainWords'
 
 export const AUTOMATIONS_ON = 'Automations on'
 
@@ -75,7 +76,7 @@ export function PausedNotice({
   return (
     <Alert variant={switches.error ? 'destructive' : 'default'}>
       <AlertDescription role={switches.error ? 'alert' : 'status'}>
-        {switches.error ? `${switches.error}. Try again.` : message}
+        {switches.error ? andNext(switches.error) : message}
       </AlertDescription>
     </Alert>
   )

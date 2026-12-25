@@ -99,7 +99,14 @@ import {
 } from '@/components/trading/shell/shellStyles'
 import { TickBox } from '@/components/trading/TickBox'
 import { Tip } from '@/components/trading/Tip'
-import { TB_BTN, TB_HIT, TB_ICON, TB_ON, ToolbarDivider } from '@/components/trading/toolbarStyles'
+import {
+  TB_BTN,
+  TB_HIT,
+  TB_ICON,
+  TB_ON,
+  TB_YIELD,
+  ToolbarDivider,
+} from '@/components/trading/toolbarStyles'
 import { WorkspaceGrid } from '@/components/trading/WorkspaceGrid'
 import { WorkspaceMenu } from '@/components/trading/WorkspaceMenu'
 import { type ReplayPickSource, WorkspaceReplayBar } from '@/components/trading/WorkspaceReplayBar'
@@ -1657,7 +1664,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
             <button
               type="button"
               disabled={paneCount < 2}
-              className={cn(TB_BTN, TB_ICON, syncOn && paneCount > 1 && TB_ON)}
+              className={cn(TB_BTN, TB_ICON, TB_YIELD, syncOn && paneCount > 1 && TB_ON)}
               aria-label="Chart sync"
             >
               <LinkIcon className="h-4 w-4" strokeWidth={lineStroke24(16)} />
@@ -1853,12 +1860,13 @@ function TradingWorkspace({ account }: { account: string | null }) {
               aria-label="Dashboard"
               className={cn(
                 TB_BTN,
-                'gap-1 max-md:w-7 max-md:px-0 md:pr-2 md:pl-1',
+                // SUDARSHAN M4.1: its glyph alone below 1366, as every other label of the band
+                'gap-1 max-[1365.98px]:w-[var(--tb-size,1.75rem)] max-[1365.98px]:px-0 min-[1366px]:pr-2 min-[1366px]:pl-1',
                 PHONE_DASHBOARD
               )}
             >
               <ChromeIcon id="chevron-left" size={phone ? 20 : 16} className="text-text-3" />
-              <span className="hidden md:inline">Dashboard</span>
+              <span className="hidden min-[1366px]:inline">Dashboard</span>
             </Link>
           </Tip>
           <ToolbarDivider className={PHONE_HIDDEN} />

@@ -62,8 +62,9 @@ import { useSupportedExchanges } from '@/hooks/useSupportedExchanges'
 import { serverSentence } from '@/lib/serverSentence'
 import { buildChartTheme, resolveCssColor } from '@/lib/trading/chartTheme'
 import { type AppMode, type ThemeMode, useThemeStore } from '@/stores/themeStore'
-import { showToast } from '@/utils/toast'
 import { CHART_BRANDING } from '@/sudarshan/brand'
+import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
+import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
 
@@ -154,6 +155,9 @@ export default function StraddleChart() {
 
   // Control state
   const [isLoading, setIsLoading] = useState(false)
+  // SUDARSHAN M11.5: what could not be read, said where the chart would be; `turn` is its Try again.
+  const [notRead, setNotRead] = useState<string | null>(null)
+  const [turn, setTurn] = useState(0)
   const [selectedExchange, setSelectedExchange] = useState(defaultFnoExchange)
   const [underlyings, setUnderlyings] = useState<string[]>(
     defaultUnderlyings[defaultFnoExchange] || []
@@ -459,8 +463,10 @@ export default function StraddleChart() {
   }, [selectedExchange, defaultUnderlyings])
 
   // Fetch expiries when underlying changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SUDARSHAN M11.5: `turn` is Try again, which reads the expiries once more
   useEffect(() => {
     if (!selectedUnderlying) return
+    setNotRead(null) // SUDARSHAN M11.5
     setExpiries([])
     setSelectedExpiry('')
     setChartData(null)
@@ -477,9 +483,11 @@ export default function StraddleChart() {
         } else {
           setExpiries([])
           setSelectedExpiry('')
+          setNotRead(noExpiry(selectedUnderlying, response)) // SUDARSHAN M11.5
         }
       } catch (error) {
         if (cancelled) return
+        setNotRead(noExpiry(selectedUnderlying, { error })) // SUDARSHAN M11.5
         showToast.error(serverSentence(error, 'Failed to fetch expiry dates'), 'positions')
       }
     }
@@ -487,13 +495,14 @@ export default function StraddleChart() {
     return () => {
       cancelled = true
     }
-  }, [selectedUnderlying, selectedExchange])
+  }, [selectedUnderlying, selectedExchange, turn])
 
   // ── Load straddle data ────────────────────────────────────────
 
   const loadData = useCallback(async () => {
     if (!selectedExpiry) return
     setIsLoading(true)
+    setNotRead(null) // SUDARSHAN M11.5
     try {
       const res = await straddleChartApi.getStraddleData({
         underlying: selectedUnderlying,
@@ -508,9 +517,11 @@ export default function StraddleChart() {
         applyDataToChart(res.data)
       } else {
         showToast.error(res.message || 'Failed to load straddle data', 'positions')
+        setNotRead(toolNotRead(undefined, res.message || 'Failed to load straddle data')) // SUDARSHAN M11.5
       }
     } catch (error) {
       showToast.error(serverSentence(error, 'Failed to fetch straddle data'), 'positions')
+      setNotRead(toolNotRead(error, 'Failed to fetch straddle data')) // SUDARSHAN M11.5
     } finally {
       setIsLoading(false)
     }
@@ -535,6 +546,9 @@ export default function StraddleChart() {
   }, [chartData])
 
   // ── Render ────────────────────────────────────────────────────
+
+  // SUDARSHAN M11.5: Refresh and Try again: the expiries while there is none, else the figures.
+  const readAgain = selectedExpiry ? loadData : () => setTurn((n) => n + 1)
 
   return (
     <div data-page-flush className="flex min-h-[calc(100dvh-var(--frame-h))] flex-col">
@@ -634,7 +648,7 @@ export default function StraddleChart() {
           </SelectContent>
         </Select>
 
-        <Button onClick={loadData} disabled={isLoading} className={`md:ml-auto ${CONTROL}`}>
+        <Button onClick={readAgain} disabled={isLoading} className={`md:ml-auto ${CONTROL}`}>
           {isLoading ? 'Loading...' : 'Refresh'}
         </Button>
       </ToolBand>
@@ -696,6 +710,12 @@ export default function StraddleChart() {
           className="pointer-events-none absolute z-20 hidden whitespace-nowrap rounded-md border border-line bg-overlay px-3 py-2 font-mono text-xs leading-relaxed text-foreground shadow-overlay"
         />
         {isLoading && <LoadingVeil>Loading straddle data...</LoadingVeil>}
+        {/* SUDARSHAN M11.5: over the engine's canvas, which is always on the page */}
+        {notRead && !isLoading && (
+          <div className="absolute inset-0 z-20 bg-surface">
+            <ToolNotRead onRetry={readAgain}>{notRead}</ToolNotRead>
+          </div>
+        )}
       </div>
     </div>
   )
