@@ -210,6 +210,90 @@ def test_more_rows_columns_and_parts_than_an_import_has_are_refused():
     assert refused(book_of(ROWS, extra=parts)) == words.XLSX_TOO_LARGE
 
 
+def test_a_sheet_whose_every_cell_is_one_long_text_is_refused_as_it_is_read():
+    """Review rv-money 2: 1,500 rows of 100 cells, each pointing at one shared text of 2,000
+    characters, are a 300 KB file and 300 MB of cells. The old reader kept them all and looked at
+    the size once the CSV text was written (971 MB at its peak); the count now runs as cells are
+    kept."""
+    names = [f"{chr(65 + n // 26 - 1) if n >= 26 else ''}{chr(65 + n % 26)}" for n in range(100)]
+    rows = "".join(
+        f'<row r="{r}">' + "".join(f'<c r="{n}{r}" t="s"><v>0</v></c>' for n in names) + "</row>"
+        for r in range(1, 1501)
+    )
+    raw = book_of(rows, strings=[text("x" * 2000)])
+    assert len(raw) < kinds.IMPORT_MAX_FILE_BYTES
+    tracemalloc.start()
+    try:
+        assert refused(raw) == words.XLSX_TOO_LARGE
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 48 * 1024 * 1024  # the sheet's own XML, never the cells it stands for
+
+
+def test_a_sheet_of_the_size_an_import_may_have_is_read_and_one_cell_more_is_not():
+    cell = "y" * 1799  # with its comma, 1,800 characters: 500 of them are the 900,000 allowed
+    rows = "".join(f'<row r="{r}"><c r="A{r}" t="inlineStr"><is><t>{cell}</t></is></c></row>'
+                   for r in range(1, 501))  # fmt: skip
+    assert refused(book_of(rows)) == words.XLSX_TOO_LARGE  # 500 line ends more than the limit
+    assert xlsx.sheet_of(book_of(rows[: rows.index('<row r="500">')])).text.count("\r\n") == 499
+    twice = '<row r="1">' + '<c r="A1" t="inlineStr"><is><t>z</t></is></c>' * 5 + "</row>"
+    assert xlsx.sheet_of(book_of(twice)).text == "z\r\n"  # a cell written again counts once
+
+
+def test_every_list_made_from_a_part_has_its_bound():
+    many = [(f"S{n}", sheet(ROWS), "visible") for n in range(xlsx.MAX_SHEETS + 1)]
+    assert refused(workbook(many, strings=STRINGS)) == words.XLSX_TOO_LARGE
+    links = "".join(f'<Relationship Id="x{n}" Target="worksheets/sheet1.xml"/>'
+                    for n in range(xlsx.MAX_PARTS + 1))  # fmt: skip
+    assert refused(book_of(ROWS, rels=links)) == words.XLSX_TOO_LARGE
+    styles = (f"{HEAD}<styleSheet {MAIN}><cellXfs>" + '<xf numFmtId="0"/>' * (xlsx.MAX_STYLES + 1)
+              + "</cellXfs></styleSheet>")  # fmt: skip
+    assert refused(book_of(ROWS, extra={"xl/styles.xml": styles})) == words.XLSX_TOO_LARGE
+    long = text("x" * xlsx.MAX_CELL_CHARS)
+    texts = [long] * (xlsx.MAX_STRING_CHARS // xlsx.MAX_CELL_CHARS + 1)
+    assert refused(book_of(ROWS, strings=texts)) == words.XLSX_TOO_LARGE
+    assert xlsx.sheet_of(book_of(ROWS, strings=[*STRINGS, *texts[:-1]])).name == "Entries"
+
+
+def test_a_sheet_of_millions_of_empty_cells_is_given_up(monkeypatch):
+    """6 million ``<c/>`` are a 24 KB file and were looked at for 25 seconds; the bridge waits 15."""
+    monkeypatch.setattr(xlsx, "MAX_ELEMENTS", 5_000)
+    assert refused(book_of('<row r="1">' + "<c/>" * 5_000 + "</row>")) == words.XLSX_TOO_LARGE
+    assert xlsx.sheet_of(book_of(ROWS, strings=STRINGS)).name == "Entries"
+    assert xlsx.MAX_ELEMENTS * 4 < xlsx.MAX_PART  # reached before a part's own size is
+
+
+def test_a_part_that_says_it_is_too_large_is_not_unpacked():
+    raw = book_of(ROWS, extra={"xl/worksheets/sheet1.xml": " " * (xlsx.MAX_PART + 1)})
+    assert len(raw) < 100_000
+    parts = xlsx._Parts(raw)
+    with pytest.raises(BadFile) as caught:
+        parts.feed("xl/worksheets/sheet1.xml", print, print, print)
+    assert str(caught.value) == words.XLSX_TOO_LARGE and parts.total == 0
+
+
+@pytest.mark.parametrize("number", ["1e9999999", "-1E+99999999", "1e-9999999", "9" * 400])
+def test_a_number_no_sheet_holds_is_text_and_costs_nothing(number):
+    """As a day (style 1) its ten million digits were worked out, for minutes; as a plain number
+    it ended the read with an error that was no sentence."""
+    rows = f'<row r="1"><c r="A1" s="1"><v>{number}</v></c><c r="B1"><v>{number}</v></c></row>'
+    began = time.monotonic()
+    assert xlsx.sheet_of(book_of(rows)).text == f"{number},{number}\r\n"
+    assert time.monotonic() - began < 2
+
+
+def test_a_row_style_or_text_number_that_is_no_plain_number_is_passed_over():
+    digits = "9" * 5000  # more digits than Python turns into a number
+    rows = (
+        f'<row r="\u00b2"><c r="A1" s="\u00b2" t="s"><v>0</v></c><c t="s"><v>\u00b2</v></c></row>'
+        f'<row r="{digits}"><c s="{digits}" t="s"><v>1</v></c><c t="s"><v>{digits}</v></c></row>'
+    )
+    assert xlsx.sheet_of(book_of(rows, strings=STRINGS)).text == "Date\r\nAction\r\n"
+    styles = f'{HEAD}<styleSheet {MAIN}><cellXfs><xf numFmtId="{digits}"/></cellXfs></styleSheet>'
+    assert refused(book_of(ROWS, extra={"xl/styles.xml": styles})) == words.XLSX_UNREADABLE
+
+
 def test_what_is_no_workbook_says_what_to_do():
     good = book_of(ROWS, strings=STRINGS)
     assert refused(b"PK\x03\x04" + b"\x00" * 50) == words.XLSX_UNREADABLE

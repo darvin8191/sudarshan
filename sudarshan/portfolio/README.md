@@ -631,6 +631,15 @@ part that declares a document type or an entity is refused, a sheet has at most 
 columns, and no link is followed. An `.xls`, a workbook with a password and one that is not whole
 are refused in words.
 
+What is kept is counted as it is kept (v0.26.0 review): every cell of a sheet may point at one
+long shared text, so the characters kept are added up cell by cell and the sheet is refused past
+the 900,000 its CSV text may have (a 300 KB file of 150,000 such cells was 971 MB before the size
+was looked at). Every other list made from a part has its own bound (500 sheets, 1,000 links,
+70,000 styles, 200,000 shared texts of 8 MiB in all), a part that says it is over 24 MiB is not
+opened, a part is given up past 2 million elements (6 million empty cells pack to 24 KB and took
+25 seconds), and a cell's number over 1e30 is text, never worked out (`1e9999999` as a date took
+minutes). Worst cases measured after the change: under 100 MB and about 5 seconds.
+
 **Trendlyne and TradingView files.** Neither was checked against a real download: no file was at
 hand, and their help pages could not be read when this was written. So the columns are matched
 loosely (case, spaces, brackets and full stops ignored; the header may stand under up to 14 title
