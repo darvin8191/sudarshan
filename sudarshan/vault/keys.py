@@ -57,6 +57,9 @@ PORTFOLIO_JOURNAL_API_INFO = b"sudarshan/portfolio/api/journal/v1"
 #: Seals the screener's one portfolio read (principal sudarshan-screener): ``ex_dates``, the
 #: corporate actions' ex-dates for its "days to ex-date" line (M9.13).
 PORTFOLIO_SCREENER_API_INFO = b"sudarshan/portfolio/api/screener/v1"
+#: Seals the market alerts' one portfolio read (principal sudarshan-alerts): ``splits``, the splits
+#: and bonuses a price alert set before one stops at (M10.2).
+PORTFOLIO_ALERTS_API_INFO = b"sudarshan/portfolio/api/alerts/v1"
 #: Seals OpenAlgo's bridge to the journal's local API (sudarshan-journal, 127.0.0.1:5586; P7).
 JOURNAL_API_INFO = b"sudarshan/journal/api/v1"
 #: Seals the alerts' report desk calls to the journal: report_get, report_file and delivery only.
@@ -75,6 +78,9 @@ SIGNALS_PUSH_INFO = b"sudarshan/signals/push/v1"
 #: Seals the TRINETRA view's changes for the alerts' signals desk (sudarshan-signals to
 #: sudarshan-alerts): their own purpose, so the alerts API opens no other op under it.
 ALERTS_SIGNALS_INFO = b"sudarshan/alerts/signals/v1"
+#: Seals the alerts' question about an order left working when its position closed (N10.4:
+#: sudarshan-alerts to OpenAlgo's sudarshan/books route, which may cancel it).
+BOOKS_LEFTOVER_INFO = b"sudarshan/books/leftover/v1"
 #: Every purpose: a key derived for one never opens another's seal (a test holds them apart).
 PURPOSES = (
     VAULT_INFO,
@@ -92,6 +98,7 @@ PURPOSES = (
     PORTFOLIO_FAMILY_API_INFO,
     PORTFOLIO_JOURNAL_API_INFO,
     PORTFOLIO_SCREENER_API_INFO,
+    PORTFOLIO_ALERTS_API_INFO,
     JOURNAL_API_INFO,
     JOURNAL_DELIVERY_INFO,
     JOURNAL_NUDGE_INFO,
@@ -100,6 +107,7 @@ PURPOSES = (
     SIGNALS_JOURNAL_INFO,
     SIGNALS_PUSH_INFO,
     ALERTS_SIGNALS_INFO,
+    BOOKS_LEFTOVER_INFO,
 )
 _FINGERPRINT_LABEL = b"sudarshan/vault/key-fingerprint/v1"
 

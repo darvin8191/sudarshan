@@ -14,6 +14,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
   SocketProvider: ({ children }: { children: ReactNode }) => children,
   useSocketContext: () => ({ socket: null, playAlertSound: () => {} }),
 }))
+vi.mock('@/components/agent/AgentEvents', () => ({ AgentEvents: () => null }))
 vi.mock('@/hooks/useProfileMenuItems', () => ({ useProfileMenuItems: () => [] }))
 
 import { noteKillSwitch, resetKillSwitchForTests } from '@/sudarshan/risk/killSwitch'

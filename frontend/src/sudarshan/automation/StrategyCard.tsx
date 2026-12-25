@@ -12,6 +12,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 import type { MarketOpen } from '@/sudarshan/dashboard/live'
 import { journalCall } from '@/sudarshan/journal/api'
 import { paiseAmount, paiseText } from '@/sudarshan/journal/money'
@@ -95,6 +96,19 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
 /** From this many trading days without an alert, an Active strategy's card says so. */
 export const QUIET_DAYS = 3
 
+/** What the owner has to look at, in the warning ink with its icon. */
+function Warn({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <p
+      data-testid={id}
+      className="mt-2 flex items-start gap-1.5 text-[0.875rem] leading-snug font-semibold text-[color:var(--warning-text)]"
+    >
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>{children}</span>
+    </p>
+  )
+}
+
 /** Today's closed trades of this strategy in its mode, as the journal counts them. */
 function DayLine({ strategy }: { strategy: Strategy }) {
   const day = useQuery({
@@ -175,17 +189,22 @@ export function StrategyCard({
           )}
         </Line>
       </dl>
+      {strategy.unsent_note && (
+        <Warn id="auto-unsent">
+          {strategy.unsent_note}
+          <Link
+            to="/positions"
+            className="flex min-h-12 w-fit items-center gap-1 text-[color:var(--brand)] underline underline-offset-2"
+          >
+            Open Positions
+          </Link>
+        </Warn>
+      )}
       {strategy.state === 'active' && strategy.quiet_days >= QUIET_DAYS && (
-        <p
-          data-testid="auto-quiet"
-          className="mt-2 flex items-start gap-1.5 text-[0.875rem] leading-snug font-semibold text-[color:var(--warning-text)]"
-        >
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>
-            No alert for {strategy.quiet_days} trading days. An alert that TradingView halted or
-            that expired looks exactly like a quiet strategy: check it in TradingView.
-          </span>
-        </p>
+        <Warn id="auto-quiet">
+          No alert for {strategy.quiet_days} trading days. An alert that TradingView halted or that
+          expired looks exactly like a quiet strategy: check it in TradingView.
+        </Warn>
       )}
       {actions}
     </li>

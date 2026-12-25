@@ -76,9 +76,11 @@ export function Group({ title, children }: { title: string; children: ReactNode 
   )
 }
 
-/** The run a day-only screen has now, as the owner's choice. */
-export const whenOf = (spec: ScreenRow['spec']): When =>
-  spec.run.on === 'after_close' ? 'after_close' : 'during_day'
+/** The run a day-only screen has now, as the owner's choice; null at market open or close. */
+export function whenOf(spec: ScreenRow['spec']): When | null {
+  if (spec.run.on === 'close') return 'during_day'
+  return spec.run.on === 'after_close' ? 'after_close' : null
+}
 
 export function Problem({ words }: { words: string | null }) {
   if (!words) return null

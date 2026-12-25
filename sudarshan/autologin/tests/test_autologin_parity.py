@@ -5,10 +5,12 @@ than calling it, because that function also writes a browser session cookie, whi
 login must not create. Two tests keep the copy honest:
 
 * behaviour: both run against the same recorders and must make the same calls, in the same order,
-  with the same token arguments. The documented differences: the device label and type, and the
+  with the same token arguments. The documented differences: the device label and type; the
   active-session row, which the auto-login writes before the token, not after it (v0.19.0 server
   review L1, ``test_autologin_row_window.py``), and writes again under the commit guard if a stale
   cookie's teardown cleared it meanwhile (v0.19.0 verifier V1, ``test_autologin_teardown_race.py``);
+  and the login's own record, which goes in the token's commit, not after it (v0.26.0 review,
+  ``test_autologin_e2e.py``);
 * upstream drift: the set of calls inside ``handle_auth_success`` is pinned. When OpenAlgo adds a
   step there, this fails and says what to re-check, instead of the auto-login silently skipping it.
 """
@@ -19,8 +21,8 @@ import ast
 from pathlib import Path
 
 import pytest
-from autologin_app import OWNER, FakeSocketIO, Recorder
-from autologin_fakes import FAKE_TOKEN
+from autologin_app import OWNER, FakeSocketIO, Recorder, WallClock, reset_openalgo_db
+from autologin_fakes import FAKE_TOKEN, MONDAY_0835
 from flask import Flask
 
 import blueprints.sudarshan_autologin as bp_module
@@ -30,7 +32,7 @@ import utils.auth_utils as auth_utils
 
 REPO = Path(__file__).resolve().parents[3]
 
-#: Everything handle_auth_success calls, as of OpenAlgo 2.0.3.6. Browser-only: _refused_login (the
+#: Everything handle_auth_success calls, as of OpenAlgo 2.0.4.4. Browser-only: _refused_login (the
 #: page a refused login is sent to), g.get (what a browser's login staged: nothing for the
 #: auto-login), get_real_ip, get_session_expiry_time, is_ajax_request, jsonify, mark_signed_in
 #: (the browser's sign-in stamp), redirect, request.headers.get, set_session_login_time, url_for.
@@ -65,10 +67,8 @@ HANDLE_AUTH_SUCCESS_CALLS = {
     "restore_published",
     "secrets.token_hex",
     "set_session_login_time",
-    "should_download_master_contract",
     "socketio.emit",
-    "try_start_cached_master_contract_load",
-    "try_start_master_contract_download",
+    "start_master_contract_for_login",
     "upsert_auth",
     "url_for",
 }
@@ -114,20 +114,14 @@ class _Upsert(Recorder):
         return super().__call__(*args, **kwargs)
 
 
-def _recorders(monkeypatch, module, log, *, should_download):
+def _recorders(monkeypatch, module, log):
     """Point every persistence call of ``module``'s login path at shared recorders."""
     import utils.broker_keys as broker_keys
 
     targets = {
         "upsert_auth": _Upsert("upsert_auth", log, 1),
-        "should_download_master_contract": Recorder(
-            "should_download_master_contract", log, (should_download, "reason")
-        ),
-        "try_start_master_contract_download": Recorder(
-            "try_start_master_contract_download", log, True
-        ),
-        "try_start_cached_master_contract_load": Recorder(
-            "try_start_cached_master_contract_load", log, True
+        "start_master_contract_for_login": Recorder(
+            "start_master_contract_for_login", log, "cached"
         ),
     }
     for name, recorder in targets.items():
@@ -152,16 +146,16 @@ def _recorders(monkeypatch, module, log, *, should_download):
     else:
         monkeypatch.setattr(module, "register_session", register)
         monkeypatch.setattr(module, "get_active_sessions", sessions)
-        monkeypatch.setattr(module, "log_login_attempt", attempt)
+        monkeypatch.setattr(module, "_record_login", attempt)
         monkeypatch.setattr(module, "socketio", socket)
         monkeypatch.setattr(module, "remove_session", Recorder("remove_session", log))
         monkeypatch.setattr(module, "_keep_session_row", Recorder("_keep_session_row", log))
 
 
-def _manual_upstox_login(monkeypatch, *, should_download):
+def _manual_upstox_login(monkeypatch):
     """What brlogin's generic OAuth branch does for Upstox after a successful code exchange."""
     log: list = []
-    _recorders(monkeypatch, auth_utils, log, should_download=should_download)
+    _recorders(monkeypatch, auth_utils, log)
     app = Flask("parity")
     app.secret_key = "test-only"  # pragma: allowlist secret
     with app.test_request_context(
@@ -171,10 +165,10 @@ def _manual_upstox_login(monkeypatch, *, should_download):
     return log
 
 
-def _auto_login(monkeypatch, vault, *, should_download):
+def _auto_login(monkeypatch, vault):
     """The auto-login's store, inside a request as the worker's report runs it (no cookie)."""
     log: list = []
-    _recorders(monkeypatch, bp_module, log, should_download=should_download)
+    _recorders(monkeypatch, bp_module, log)
     monkeypatch.setattr(bp_module, "_vault", lambda: vault)
     app = Flask("parity")
     app.secret_key = "test-only"  # pragma: allowlist secret
@@ -183,24 +177,29 @@ def _auto_login(monkeypatch, vault, *, should_download):
     return [entry for entry in log if entry[0] != "remove_session"]
 
 
-def _row_first(names: list[str]) -> list[str]:
-    """A manual login's calls with its session row moved to where the auto-login writes it:
-    after the login's first checks, before anything under the commit guard; and, under the
-    guard, the check that the row is still on record (written again if not)."""
-    moved = [name for name in names if name != "register_session"]
-    assert len(moved) == len(names) - 1, names
+def _as_the_auto_login_orders_them(names: list[str]) -> list[str]:
+    """A manual login's calls with its two records moved to where the auto-login writes them.
+
+    The session row after the login's first checks, before anything under the commit guard, and,
+    under the guard, the check that it is still on record (written again if not). The login
+    record last in the write's fence, so the token's own commit stores it.
+    """
+    moved = [name for name in names if name not in ("register_session", "log_login_attempt")]
+    assert len(moved) == len(names) - 2, names
     moved.insert(moved.index("live_broker"), "register_session")
     moved.insert(moved.index("live_broker") + 1, "_keep_session_row")
+    moved.insert(moved.index("upsert_auth"), "log_login_attempt")
     return moved
 
 
-@pytest.mark.parametrize("should_download", [True, False])
-def test_same_calls_same_order_same_token_arguments(monkeypatch, vault, should_download):
-    manual = _manual_upstox_login(monkeypatch, should_download=should_download)
+def test_same_calls_same_order_same_token_arguments(monkeypatch, vault):
+    manual = _manual_upstox_login(monkeypatch)
     monkeypatch.undo()
-    auto = _auto_login(monkeypatch, vault, should_download=should_download)
+    auto = _auto_login(monkeypatch, vault)
 
-    assert [name for name, _, _ in auto] == _row_first([name for name, _, _ in manual])
+    assert [name for name, _, _ in auto] == _as_the_auto_login_orders_them(
+        [name for name, _, _ in manual]
+    )
     by_name = {name: (args, kwargs) for name, args, kwargs in manual}
     for name, args, kwargs in auto:
         if name == "upsert_auth":
@@ -224,9 +223,7 @@ def test_same_calls_same_order_same_token_arguments(monkeypatch, vault, should_d
             assert args == manual_args == (KEYS,)
             assert manual_kwargs.get("if_generation") is None and kwargs == {}
         elif name in (
-            "should_download_master_contract",
-            "try_start_master_contract_download",
-            "try_start_cached_master_contract_load",
+            "start_master_contract_for_login",
             "get_active_sessions",
             "socketio.emit",
         ):
@@ -240,10 +237,35 @@ def test_same_calls_same_order_same_token_arguments(monkeypatch, vault, should_d
             assert kwargs["device_info"] == bp_module.AUTOLOGIN_DEVICE
             assert len(kwargs["session_id"]) == len(manual_kwargs["session_id"]) == 64
         elif name == "log_login_attempt":
-            manual_kwargs = by_name[name][1]
-            for key in ("username", "status", "broker"):
-                assert kwargs[key] == manual_kwargs[key]
-            assert (manual_kwargs["login_type"], kwargs["login_type"]) == ("oauth", "auto_totp")
+            # What it writes: test_the_login_record_is_the_one_openalgo_writes.
+            assert (args, kwargs) == ((OWNER,), {})
+            assert by_name[name][1]["login_type"] == "oauth"
+
+
+def test_the_login_record_is_the_one_openalgo_writes(monkeypatch):
+    """The auto-login adds its Login activity row itself, so that the token's commit stores it.
+    Every column but the row's id is what ``log_login_attempt`` writes for the same login."""
+    reset_openalgo_db()
+    clock = WallClock(monkeypatch, MONDAY_0835)
+    auth_db.log_login_attempt(
+        username=OWNER,
+        ip_address=None,
+        device_info=bp_module.AUTOLOGIN_DEVICE,
+        status="success",
+        login_type=bp_module.LOGIN_TYPE,
+        broker=bp_module.BROKER,
+    )
+    bp_module._record_login(OWNER)
+    auth_db.db_session.commit()
+    auth_db.db_session.remove()
+    columns = [c.name for c in auth_db.LoginAttempt.__table__.columns if c.name != "id"]
+    openalgos, ours = (
+        {name: getattr(row, name) for name in columns}
+        for row in auth_db.LoginAttempt.query.order_by(auth_db.LoginAttempt.id).all()
+    )
+    auth_db.db_session.remove()
+    assert ours == openalgos
+    assert ours["timestamp"].replace(tzinfo=None) == clock.at.replace(tzinfo=None)
 
 
 def test_the_upstox_oauth_callback_passes_no_feed_token_or_user_id():

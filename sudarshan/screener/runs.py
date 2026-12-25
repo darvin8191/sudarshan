@@ -28,13 +28,14 @@ differences, so the page replays them.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol
 
 from . import alerting as al
 from . import catalog as cat
-from . import digests, forward, words
+from . import digests, forward, scheduler, words
 from . import membership as mem
 from .engine import ENGINE_VERSION, Context, Subject, judge
 from .scheduler import Due
@@ -42,6 +43,9 @@ from .store import OWNER, Tx, VersionConflict
 from .types import HIT, MISS, NO_FEED, NOT_CHECKED, Outcome, Plan, Why
 
 SLICE = 25
+#: The most a slice may take before the loop has its turn, whatever it still holds (seconds): well
+#: inside the 50 ms the loop may ever be held, with room for the instrument it is in the middle of.
+SLICE_S = 0.015
 #: The ``run_value`` row of a run's not-checked instruments, grouped (no instrument key has a "*").
 NOT_CHECKED_KEY = "*not_checked"
 #: The names a group keeps; its count carries the rest.
@@ -117,27 +121,32 @@ async def evaluate(
     *,
     slice_size: int = SLICE,
     yielder: Callable[[], Any] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[Judged]:
-    """Judge every member at ``ctx.boundary``; a yield to the loop after each slice."""
+    """Judge every member at ``ctx.boundary``; a yield to the loop after each slice: ``slice_size``
+    members, or fewer once they have taken ``SLICE_S``. The loop also takes the ticks, and late in
+    the day 25 futures with an hour's candles took 55 ms of it on their own (v0.26.0)."""
     out: list[Judged] = []
-    for start in range(0, len(members), slice_size):
-        for member in members[start : start + slice_size]:
-            subject = source.subject(member, plan, ctx.boundary)
-            if subject is None:
-                outcome = Outcome(NOT_CHECKED, (Why(NO_FEED),))
-            elif isinstance(subject, Why):  # the source knows why it cannot be judged yet
-                outcome = Outcome(NOT_CHECKED, (subject,))
-            else:
-                # each instrument its own indicator memo: one memo for the run gave every
-                # instrument after the first the first one's moving averages, RSI and the rest
-                # (engine.Reading: "never for another"), and failed the run with an IndexError
-                # when two instruments held a different number of candles
-                outcome = judge(plan, subject, ctx, {})
-            out.append(Judged(member, outcome, source.prices(member)))
-        if start + slice_size < len(members):
+    since, began = 0, clock()
+    for member in members:
+        subject = source.subject(member, plan, ctx.boundary)
+        if subject is None:
+            outcome = Outcome(NOT_CHECKED, (Why(NO_FEED),))
+        elif isinstance(subject, Why):  # the source knows why it cannot be judged yet
+            outcome = Outcome(NOT_CHECKED, (subject,))
+        else:
+            # each instrument its own indicator memo: one memo for the run gave every
+            # instrument after the first the first one's moving averages, RSI and the rest
+            # (engine.Reading: "never for another"), and failed the run with an IndexError
+            # when two instruments held a different number of candles
+            outcome = judge(plan, subject, ctx, {})
+        out.append(Judged(member, outcome, source.prices(member)))
+        since += 1
+        if len(out) < len(members) and (since >= slice_size or clock() - began >= SLICE_S):
             if yielder is not None:
                 yielder()
             await asyncio.sleep(0)
+            since, began = 0, clock()
     return out
 
 
@@ -307,13 +316,15 @@ def record(
     repaired: bool = False,
     push: bool = True,
     ex_dates: Mapping[str, Any] | None = None,
+    bench: int | None = None,
 ) -> Report:
     """Write one evaluated run inside ``tx`` (a write transaction on the store thread).
 
     ``screen`` and ``state`` are the rows as read in this transaction; ``due`` names the boundary
     and the version the run judged. A screen that moved on gets a superseded row only.
     ``ex_dates``: for a run that counted days to an ex-date, ``{"as_of"}`` of the ex-dates it used
-    (``words.M_EX_DATES``, v0.18.0).
+    (``words.M_EX_DATES``, v0.18.0). ``bench``: NIFTY 50's level now, kept with each entry
+    (M9.20 D4); None: not known.
     """
     spec = screen["spec"]
     run_key = str(due.key)
@@ -376,6 +387,7 @@ def record(
             ran_at=now,
             rule=forward.rule_of(spec),
             entered=mem.EV_ENTERED,
+            bench=bench,
         )
     )
 
@@ -407,7 +419,9 @@ def record(
         for key, row in tx.told(screen["id"], due.key.session).items()
     }
     decision = al.decide(policy, facts, told, paused=bool(state.get("alerts_paused")))
-    marks = words.run_marks(repaired=repaired, late_at=late_at)
+    marks = words.run_marks(
+        repaired=repaired, late_at=late_at, short=scheduler.short_of(due.boundary)
+    )
     if ex_dates is not None:
         marks[words.M_EX_DATES] = dict(ex_dates)
     if applied.waiting:  # matches the list could not take this run (MEDIUM-2)
@@ -539,7 +553,9 @@ def _not_loaded(
         groups = not_checked_groups((r["symbol"], words.NOT_LOADED) for r in held)
         tx.run_values_put(run["id"], {NOT_CHECKED_KEY: {"groups": groups}})
     counts = {"matched": 0, "entered": 0, "exited": 0, "missing": 0, "not_checked": len(held)}
-    marks = words.run_marks(late_at=now if due.late else None, not_loaded=True)
+    marks = words.run_marks(
+        late_at=now if due.late else None, not_loaded=True, short=scheduler.short_of(due.boundary)
+    )
     tx.run_finish(run["id"], marks, **counts)
     tx.state_put(screen["id"], now, last_run_key=str(due.key), last_run_at=now)
     if push:
@@ -570,6 +586,7 @@ __all__ = [
     "NOT_CHECKED_KEY",
     "NO_LIST",
     "SLICE",
+    "SLICE_S",
     "Judged",
     "Member",
     "Report",

@@ -13,8 +13,11 @@ DELETE /claims/<client>
 
 FL1: every write above and every /upstox/ call carries ``Authorization: Bearer <token>`` of the
 client it names (the path for /claims/<client>, X-Sudarshan-Client for the rest); 401 otherwise.
-While no client has a token at all, writes stay open (client_auth.py). /health, /snapshot,
-/subscriptions and GET /claims are open.
+While no client has a token at all, writes stay open (client_auth.py).
+
+The reads that say what the feed follows (/snapshot, /snapshot/all, /subscriptions) carry a
+client's token too, the two lists any but the family view's (v0.26.0). /health and GET /claims
+are open: states and counts, no instrument.
 """
 
 from __future__ import annotations
@@ -37,6 +40,8 @@ PATHS = {"/health", "/snapshot", "/snapshot/all", "/subscriptions", "/subscribe"
          "/claims"}  # fmt: skip
 CLAIMS = "/claims/"
 CLIENT_HEADER = "x-sudarshan-client"
+#: Reads that name what the owner holds and watches, and whether each is a whole list.
+PRIVATE_READS = {"/snapshot": False, "/snapshot/all": True, "/subscriptions": True}
 REFUSED_KEY = (
     "The price feed did not accept this request because the part of SUDARSHAN sending it did "
     "not show its key. This is a fault in SUDARSHAN itself; nothing in your settings needs "
@@ -77,6 +82,12 @@ async def _serve(service, reader: asyncio.StreamReader, writer: asyncio.StreamWr
             writer_name, headers.get("authorization")
         ):
             service.client_tokens.refuse(writer_name)
+            raise HTTPError(401, REFUSED_KEY)
+        lists = PRIVATE_READS.get(url.path.rstrip("/")) if method == "GET" else None
+        if lists is not None and not service.client_tokens.reads(
+            headers.get("authorization"), lists=lists
+        ):
+            service.client_tokens.refuse(headers.get(CLIENT_HEADER, ""), "read")
             raise HTTPError(401, REFUSED_KEY)
         if url.path.startswith(REST):  # M18.9: the governor answers, Upstox's bytes or its own
             work = service.rest.serve(method, url, headers, partial(_answer, writer))

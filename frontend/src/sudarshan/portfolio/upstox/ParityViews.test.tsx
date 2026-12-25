@@ -17,6 +17,8 @@ const api = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   portfolioCall: api.call,
+  saveTaxInput: (args: object) => api.call('tax_input_set', args),
+  deleteTaxInput: (args: object) => api.call('tax_input_delete', args),
 }))
 vi.mock('@/components/socket/SocketProvider', () => ({
   useSocketContext: () => ({
@@ -367,6 +369,100 @@ describe('the class and sector of a holding, set from Allocation (N8.1)', () => 
     expect(
       await screen.findByText('Saved. Allocation now counts it under Equity, no sector set.')
     ).toBeTruthy()
+  })
+
+  // v0.26.0: the tax paper's choice on an ETF, kept apart from its class.
+  describe('the tag on an ETF', () => {
+    const TAG = 'Equity ETF (taxed like shares)'
+    const etf = {
+      isin: 'INF204KB14I2',
+      name: 'Nifty',
+      symbol: 'NIFTYBEES',
+      not_equity: null,
+      words: null,
+      id: null,
+      version: null,
+    }
+    /** The TCS row stands in for an ETF: its class answer carries the tag's state. */
+    function serveEtf(change: object = {}) {
+      serve({
+        upstox_allocation: () => ({
+          ...CLASSES,
+          classes: CLASSES.classes.map((c) =>
+            c.instrument_key === TCS.instrument_key ? { ...c, etf: { ...etf, ...change } } : c
+          ),
+        }),
+      })
+      const answers = api.call.getMockImplementation() as (op: string) => Promise<unknown>
+      api.call.mockImplementation(async (op: string, args: { row?: { isin?: string } }) => {
+        if (op === 'tax_input_set')
+          return {
+            enabled: true,
+            data: { kind: 'equity_etf', row: { ...args.row, id: 9, version: 1 } },
+          }
+        if (op === 'tax_input_delete' || op === 'upstox_classify')
+          return { enabled: true, data: {} }
+        return answers(op)
+      })
+    }
+    const of = (op: string) => api.call.mock.calls.filter(([name]) => name === op)
+
+    it('is saved alone when no class is picked, and says what the tax paper does now', async () => {
+      serveEtf()
+      show('allocation')
+      await screen.findByRole('list', { name: 'Allocation by class' })
+      await userEvent.click(rowOf('TCS'))
+      const sheet = screen.getByRole('dialog', { name: 'TCS' })
+      const box = within(sheet).getByRole('checkbox', { name: /^Equity ETF/ })
+      expect(box).not.toBeChecked()
+      expect(within(sheet).getByText(TAG)).toBeTruthy()
+      await userEvent.click(box)
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+      expect(
+        await screen.findByText(
+          'Saved. The tax paper now counts it as an equity ETF, taxed like shares.'
+        )
+      ).toBeTruthy()
+      expect(of('tax_input_set')).toEqual([
+        [
+          'tax_input_set',
+          { kind: 'equity_etf', row: { isin: 'INF204KB14I2' }, request_id: expect.any(String) },
+        ],
+      ])
+      expect(of('upstox_classify')).toEqual([]) // nothing was classified for him
+    })
+
+    it('comes off with the tick, from the version it was read at', async () => {
+      serveEtf({ id: 4, version: 2 })
+      show('allocation')
+      await screen.findByRole('list', { name: 'Allocation by class' })
+      await userEvent.click(rowOf('TCS'))
+      const sheet = screen.getByRole('dialog', { name: 'TCS' })
+      const box = within(sheet).getByRole('checkbox', { name: /^Equity ETF/ })
+      expect(box).toBeChecked()
+      await userEvent.click(box)
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+      expect(
+        await screen.findByText('Saved. The tax paper no longer counts it like shares.')
+      ).toBeTruthy()
+      expect(of('tax_input_delete')).toEqual([
+        ['tax_input_delete', { kind: 'equity_etf', id: 4, version: 2 }],
+      ])
+    })
+
+    it('is not offered on a gold ETF, which says why; a share has no word of it', async () => {
+      const words = 'This is a gold ETF by its name or class. Ask your CA.'
+      serveEtf({ not_equity: 'gold', words })
+      show('allocation')
+      await screen.findByRole('list', { name: 'Allocation by class' })
+      await userEvent.click(rowOf('TCS'))
+      const sheet = screen.getByRole('dialog', { name: 'TCS' })
+      expect(within(sheet).getByText(words)).toBeTruthy()
+      expect(within(sheet).queryByRole('checkbox')).toBeNull()
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+      await userEvent.click(rowOf('INFY'))
+      expect(within(screen.getByRole('dialog', { name: 'INFY' })).queryByText(/ETF/)).toBeNull()
+    })
   })
 
   it('a refusal is said in the sheet in the service words, and the bars stay', async () => {

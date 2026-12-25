@@ -172,6 +172,42 @@ describe('the Automation page', () => {
     expect(quiet[0].querySelector('svg')).not.toBeNull() // never colour alone
   })
 
+  it('says what is left to do after an exit that came while the market was closed (C6)', async () => {
+    const note =
+      'An exit alert came at 15:45 while the market was closed and was not sent. ORB still holds long NIFTY 29 Dec FUT. Close it yourself in Positions.'
+    api.list.mockResolvedValue(
+      listOf([
+        strategy({ held_symbol: 'NIFTY29DEC26FUT', held_side: 'long', unsent_note: note }),
+        strategy({ id: 2, name: 'Swing' }),
+      ])
+    )
+    renderBook('/automation', <Automation />)
+    await settle()
+    const said = screen.getAllByTestId('auto-unsent')
+    expect(said).toHaveLength(1)
+    expect(screen.getByTestId('auto-card-1')).toContainElement(said[0])
+    expect(said[0]).toHaveTextContent(note)
+    expect(said[0].querySelector('svg')).not.toBeNull() // never colour alone
+    expect(within(said[0]).getByRole('link', { name: 'Open Positions' })).toHaveAttribute(
+      'href',
+      '/positions'
+    )
+  })
+
+  it('shows an alert refused while the market was closed in the warning tone, with its icon', async () => {
+    const line = alertLine({
+      verdict: 'market_closed',
+      sentence: 'ORB: a buy alert came while the market was closed and was not sent.',
+    })
+    api.list.mockResolvedValue(listOf([strategy({ last_alert: line })]))
+    renderBook('/automation', <Automation />)
+    await settle()
+    const shown = screen.getByText(/came while the market was closed and was not sent\./)
+    const row = shown.closest('[data-verdict]')
+    expect(row).toHaveAttribute('data-verdict', 'market_closed')
+    expect(row?.querySelector('svg')?.getAttribute('class')).toContain('--warning-text')
+  })
+
   it('lists a Python script among the other automation, as a link to its page (P4)', async () => {
     api.list.mockResolvedValue(listOf([]))
     api.others.mockResolvedValue({

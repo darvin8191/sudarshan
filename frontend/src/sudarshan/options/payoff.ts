@@ -18,6 +18,7 @@ import { impliedVolatility } from '@/lib/optionGreeks'
 import { computePayoff, nearestLegDays, type StrategyLeg, totalPnlAt } from '@/lib/strategyMath'
 import { type Contract, contractOf } from '@/sudarshan/chart/combination'
 import { contractWords, formatAmount, formatRupees, toNumber } from '@/sudarshan/dashboard/format'
+import { timeValueEnds } from './settled'
 
 const DAY_MS = 86_400_000
 const YEAR_MS = 365 * DAY_MS
@@ -279,7 +280,7 @@ export function ivOfPrice({
   now: number
 }): number | null {
   if (price === null || forward === null) return null
-  const years = (stopsAt - now) / YEAR_MS
+  const years = (timeValueEnds(stopsAt) - now) / YEAR_MS
   const sigma = impliedVolatility(price, right === 'CE' ? 'c' : 'p', forward, strike, years, 0)
   return sigma !== null && Number.isFinite(sigma) && sigma > 0 ? sigma * 100 : null
 }
@@ -317,7 +318,7 @@ export function strategyLeg(
     active: true,
     symbol: leg.symbol,
     exchange: leg.exchange,
-    expiryTs: stopOf(leg) / 1000,
+    expiryTs: timeValueEnds(stopOf(leg)) / 1000,
     // The chain's forward is the nearest expiry's: only its legs are pinned to it.
     ...(option && leg.contract.expiry === at.nearest && positive(at.forward) !== null
       ? { referenceUnderlying: at.spot, forwardPrice: at.forward as number }
@@ -402,19 +403,22 @@ export function summary(
 ): PayoffSummary | null {
   if (legs.length === 0 || spot === null || !(spot > 0)) return null
   const expiries = [...new Set(legs.map((leg) => leg.contract.expiry))].sort()
-  const nearest = [...legs].sort((a, b) => stopOf(a) - stopOf(b))[0].contract.expiry
+  const first = [...legs].sort((a, b) => stopOf(a) - stopOf(b))[0]
+  const nearest = first.contract.expiry
   const mine = legs.map((leg) => strategyLeg(leg, { spot, forward, nearest }))
   const clock = new Date(now)
   const days = nearestLegDays(mine, clock)
 
   const options = legs.filter((leg) => leg.contract.right !== 'FUT')
   const noIv = options.find((leg) => leg.iv === null)
-  const stopped = days <= 0
-  const today = !stopped && noIv === undefined
+  const over = days <= 0
+  const today = !over && noIv === undefined
   const todayWhy = today
     ? null
-    : stopped
-      ? 'These contracts have stopped trading, so the expiry line is the result.'
+    : over
+      ? now < stopOf(first)
+        ? 'What these contracts settle at was fixed at 15:30, so the expiry line is the result.'
+        : 'These contracts have stopped trading, so the expiry line is the result.'
       : `The line for today needs every option's IV. ${nameOf((noIv as PayoffLeg).symbol)} has none yet, so only the expiry line is drawn.`
   const later = options.find((leg) => leg.contract.expiry !== nearest && leg.iv === null)
   const laterWhy = later
@@ -422,8 +426,8 @@ export function summary(
     : null
 
   const strikes = options.flatMap((leg) => (leg.contract.strike ? [leg.contract.strike] : []))
-  const first = computePayoff(mine, spot, days, 0, [spot * 0.8, spot * 1.2], 8, 0, 0, clock)
-  const span = rangeFor([...strikes, ...first.breakevens], spot, keep)
+  const rough = computePayoff(mine, spot, days, 0, [spot * 0.8, spot * 1.2], 8, 0, 0, clock)
+  const span = rangeFor([...strikes, ...rough.breakevens], spot, keep)
   const result = computePayoff(mine, spot, days, 0, span, STEPS, 0, 0, clock)
   const points = result.samples
     .filter((sample) => sample.underlying >= span[0] && sample.underlying <= span[1])

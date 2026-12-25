@@ -49,6 +49,17 @@ const INPUTS = {
   carries: [],
   day_overrides: [],
   trade_marks: [],
+  etfs: [
+    {
+      isin: 'INF204KB14I2',
+      name: 'NIP IND ETF NIFTY BEES',
+      symbol: 'NIFTYBEES',
+      not_equity: null,
+      words: null,
+      id: null,
+      version: null,
+    },
+  ],
   settings: {},
 }
 const OWNER: Member = { id: 1, name: 'Owner', relation: null, version: 1 }
@@ -302,6 +313,53 @@ describe('the view', () => {
       await screen.findByText('Upstox keeps the last three financial years only.')
     ).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  // v0.26.0: how many ETFs the owner's tag alone put in the gains is said on the card itself.
+  it('says how many holdings are counted as equity ETFs, and marks their sales', async () => {
+    const { unmount } = show(pack())
+    const plain = await screen.findByRole('region', { name: 'Capital gains' })
+    expect(within(plain).queryByText(/equity ETF/)).toBeNull()
+    unmount()
+    show(
+      pack((x) => {
+        x.equity_etfs = [{ isin: 'INE000A01010', name: 'NIFTY BEES' }]
+        x.capital_gains.schedule[0].equity_etf = true
+      })
+    )
+    const card = await screen.findByRole('region', { name: 'Capital gains' })
+    expect(
+      within(card).getByText(
+        '1 holding is counted as an equity ETF by your own tag. Your CA should confirm it.'
+      )
+    ).toBeTruthy()
+    await userEvent.click(within(card).getByRole('button', { name: /Every sale of the year/ }))
+    const sales = within(await screen.findByRole('dialog')).getAllByRole('listitem')
+    expect(within(sales[0]).getByText('Equity ETF, by your tag')).toBeTruthy()
+    expect(within(sales[1]).queryByText('Equity ETF, by your tag')).toBeNull()
+  })
+
+  it('opens the tag of an ETF sold outside the paper from its own row', async () => {
+    show(
+      pack((x) => {
+        x.not_computed_sales = [
+          { instrument: 'INF204KB14I2', name: 'NIFTY BEES', day: 1, amount_paise: 1, etf: 'offer' },
+        ]
+      })
+    )
+    const left = await screen.findByRole('region', { name: 'Not computed here' })
+    await userEvent.click(
+      within(left).getByRole('button', { name: 'Equity ETF (taxed like shares)' })
+    )
+    const sheet = await screen.findByRole('dialog', { name: 'Inputs' })
+    expect(
+      await within(sheet).findByRole('heading', { name: 'Equity ETF (taxed like shares)' })
+    ).toBeTruthy()
+    expect(within(sheet).getByText('NIFTYBEES')).toBeTruthy()
+    expect(within(sheet).getByRole('button', { name: 'See what it changes' })).toBeTruthy()
+    // Back in the list, the whole of it is there; the form does not come back by itself.
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Back to the list' }))
+    expect(within(sheet).getByRole('region', { name: 'Accounts' })).toBeTruthy()
   })
 
   it('opens the inputs from the header and from what needs the owner, and Back closes the sheet', async () => {

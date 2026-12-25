@@ -27,7 +27,7 @@ import sys
 import tarfile
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -841,10 +841,12 @@ def test_the_gate_takes_the_stricter_of_the_two_views(tmp_path, then, now, tradi
 
 def test_the_shipped_list_on_the_server(tmp_path):
     """Over the holiday file the server has, the Muhurat Sunday becomes a trading day with the
-    afternoon session's own window."""
+    afternoon session's own window, and 2027's holidays come after the server's own lines."""
     holidays = b"# NSE trading holidays 2026\n2026-10-20  # Dussehra\n2026-11-10\n"
     server, out = _applied(tmp_path, {HOLIDAYS: holidays}, SHIPPED_LIST.read_bytes())
-    assert server.day(HOLIDAYS).read_bytes() == holidays
+    shipped = "".join(f"{text}\n" for name, text in _shipped(SHIPPED_LIST.read_text())
+                      if name == HOLIDAYS)  # fmt: skip
+    assert server.day(HOLIDAYS).read_bytes() == holidays + shipped.encode()
     assert server.day().read_bytes() == SHIPPED + b"\n"
     sunday = date(2026, 11, 8)
     calendar = TradingCalendar(server.day(HOLIDAYS), server.day())
@@ -869,6 +871,53 @@ def test_the_shipped_list_on_the_server(tmp_path):
     for now in ("7 0300 2026-11-08", "7 1830 2026-11-08", "7 2330 2026-11-08"):
         assert _market_gate(server.etc, now) == 0
     assert _market_gate(server.etc, "7 1830 2026-11-15") == 1  # an ordinary Sunday stays open
+
+
+#: NSE's trading holidays of 2027 (circular NSE/FAOP/78112), written here by hand: ten weekdays.
+HOLIDAYS_2027 = (
+    "2027-01-26", "2027-03-10", "2027-03-22", "2027-03-26", "2027-04-14", "2027-04-15",
+    "2027-04-19", "2027-05-17", "2027-06-16", "2027-10-29",
+)  # fmt: skip
+
+
+def test_the_holidays_of_2027_close_every_reader_of_the_day_file(tmp_path):
+    """The server's file held 2026 only, so each of the ten was a trading day: an install refused
+    at 11:00, a login, the feed's socket and no backup in market hours. With the list each reader
+    is closed that day, and open on the nearest weekdays around it."""
+    from sudarshan.feed.window import MarketWindow
+    from sudarshan.ops import backup
+
+    server = Server(tmp_path, {HOLIDAYS: b"2026-12-25  # Christmas\n"}, SHIPPED_LIST.read_bytes())
+    calendar = TradingCalendar(server.day(HOLIDAYS), server.day())
+    feed = MarketWindow(server.day(HOLIDAYS), extra_days_file=server.day())
+
+    def readers(day: date) -> dict[str, bool]:
+        at = datetime(day.year, day.month, day.day, 11, 0, tzinfo=IST)
+        return {
+            "auto-login": calendar.next_slot(at.replace(hour=1)).date() == day,
+            "feed": feed.status(at.timestamp())[0],
+            "alerts": AlertWindow(calendar, parse_window("08:45-16:00"), False, server.day()).status(at)[0],
+            "backup": backup.market_blocks(calendar, at),
+            "deploy": _market_gate(server.etc, f"{day.isoweekday()} 1100 {day}") == 0,
+        }  # fmt: skip
+
+    trading = dict.fromkeys(("auto-login", "feed", "alerts", "backup", "deploy"), True)
+    closed = dict.fromkeys(trading, False)
+    days = [date.fromisoformat(text) for text in HOLIDAYS_2027]
+    assert all(readers(day) == trading for day in days)  # as the server was
+    done = server.sync("run", today="2026-12-24")  # the next run of the timer, any time of day
+    assert done.returncode == 0 and done.stdout.count(f"{HOLIDAYS}: added") == 10, done.stdout
+    for day in days:
+        assert readers(day) == closed, day
+        assert feed.plan(day).closed == "NSE holiday"
+        for step in (-1, 1):
+            near = day + timedelta(days=step)
+            while near.weekday() >= 5 or near in days:
+                near += timedelta(days=step)
+            assert readers(near) == trading, near
+    assert calendar.holidays_note() == "11 dates"
+    again = server.sync("run", today="2026-12-24")
+    assert again.returncode == 0 and "added" not in again.stdout
 
 
 def test_the_tool_runs_the_calendar_where_it_must():
@@ -1152,8 +1201,9 @@ class Box:
         compares /etc/sudarshan before and after a run starts with them there)."""
         folder = self.etc / "feed-clients"
         folder.mkdir(mode=0o750, exist_ok=True)
-        for name in ("alerts", "screener", "portfolio", "journal", "family", "protect"):
-            (folder / f"sudarshan-{name}").write_text("t" * 43 + "\n")
+        listed = re.search(r"^FEED_CLIENTS=\(([^)]*)\)", DEPLOY_TOOL.read_text(), re.M)
+        for name in listed.group(1).split():
+            (folder / name).write_text("t" * 43 + "\n")
 
     def run(
         self, *args: str, timeout: float = 120, prefix: tuple[str, ...] = ()

@@ -405,7 +405,7 @@ def test_step_seven_on_a_populated_schema_six_file_keeps_every_row(schema_six):
     assert _dump(path) == before and _sql(path, "PRAGMA user_version") == [(6,)]
     applied = _run(path)
     assert applied.returncode == 0 and "[OK] step 7" in applied.stdout, applied.stdout
-    assert _sql(path, "PRAGMA user_version") == [(7,)]
+    assert _sql(path, "PRAGMA user_version") == [(migrations.LATEST,)]
     after = _dump(path)
     assert after.pop("iv_daily") == [("NIFTY", 20261027, "0.12", 20000, "1.1", 2550000, "12.0",
                                       None, None, None, None, None)]  # fmt: skip

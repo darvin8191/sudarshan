@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   portfolioCall: api.call,
+  getFo: (id: number) => api.call('fo_get', { id }),
 }))
 vi.mock('@/components/socket/SocketProvider', () => ({
   useSocketContext: () => ({ playAlertSound: () => {}, socket: null }),
@@ -30,9 +31,13 @@ import type { TabView } from '../types'
 import { FIXED, report, row, view } from './fixtures'
 import { TabOverview } from './Overview'
 
+/** A tab with no futures or options in it. */
+const NO_FO = { contracts: [], positions: [], closed: [], entries: [] }
+
 function show(data: object, part: 'overview' | 'holdings' = 'overview') {
   api.call.mockImplementation(async (op: string) => {
     if (op === 'tab_get') return { enabled: true, data }
+    if (op === 'fo_get') return { enabled: true, data: NO_FO }
     throw new Error(`unexpected op ${op}`)
   })
   return render(
@@ -529,5 +534,20 @@ describe('the Overview', () => {
       serveLayout(view([row(1, 'Alpha')]), true)
       expect(await screen.findByRole('dialog', { name: /Customize/ })).toBeTruthy()
     })
+  })
+})
+
+describe('futures and options', () => {
+  it('stand under the holdings of a tab in use, and on no day in the past', async () => {
+    show(view([row(1, 'Alpha')]))
+    const wait = { timeout: 5000 } // two reads and two draws: more than a second on a busy machine
+    expect(await screen.findByRole('region', { name: 'Futures and options' }, wait)).toBeTruthy()
+    expect(api.call).toHaveBeenCalledWith('fo_get', { id: 2 })
+  })
+
+  it('are left out of a view of a day in the past', async () => {
+    show({ ...view([row(1, 'Alpha')]), as_of: 20261001 })
+    await screen.findByText('Value as on 1 Oct 2026')
+    expect(screen.queryByRole('region', { name: 'Futures and options' })).toBeNull()
   })
 })

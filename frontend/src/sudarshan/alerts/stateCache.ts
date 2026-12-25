@@ -144,6 +144,9 @@ export function applyStatePush(
       status_reason: next.status_reason,
       check: next.check,
       fired_today: next.fired_today,
+      ...(next.checks_at === undefined
+        ? {}
+        : { words: { ...row.words, checks_at: next.checks_at } }),
     })
   }
   const applied = applyGroupPush(state.groups, push)

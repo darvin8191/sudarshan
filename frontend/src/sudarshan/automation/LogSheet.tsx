@@ -31,7 +31,8 @@ export function LogSheet({
 }: {
   open: boolean
   onClose: () => void
-  strategy: Strategy | null
+  /** A strategy of the page, or a deleted one, whose log is kept. */
+  strategy: Pick<Strategy, 'id' | 'name'> | null
 }) {
   const id = strategy?.id ?? 0
   const log = useInfiniteQuery({

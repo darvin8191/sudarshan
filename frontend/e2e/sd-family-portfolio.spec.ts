@@ -315,7 +315,7 @@ for (const screen of [
         if (request.method() !== 'GET') sent.push(`${request.method()} ${new URL(request.url()).pathname}`)
       })
       await page.goto('/family/positions')
-      const card = page.getByRole('button', { name: /NIFTY 25900 CE/ })
+      const card = page.getByRole('button', { name: /NIFTY 25,900 CE/ })
       await expect(card.locator('[data-cover]')).toHaveText('Stop ₹88.00 for 65')
       await expect(page.getByText(/^Read at \d{2}:\d{2}:\d{2}\. It updates when an order changes\.$/)).toBeVisible()
       await expect(page.getByText(/every 45 s/)).toHaveCount(0)

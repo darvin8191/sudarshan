@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import actual
-from ..book import charges_of, shares_of, update_trip
+from .. import actual, context
+from ..book import plan_of, update_trip
 from ..core import kinds
 from ..core.metrics import strategy_of
 from ..errors import ApiError
+from ..finish import STATES, estimate_of, settlement_out
 from ..schedule import schedule_for
 from ..views import (
     actual_out,
@@ -17,6 +18,7 @@ from ..views import (
     fill_out,
     leg_out,
     note_out,
+    photo_out,
     ref_out,
     row_out,
     trip_out,
@@ -29,7 +31,7 @@ LIMIT_DEFAULT, LIMIT_MAX = 100, 500
 #: Fetched before the filters that are not columns (strategy, tag), so a page still fills.
 OVERFETCH = 4
 TRIP_FIELDS = ("strategy_override", "setup_id", "risk_paise", "notes", "mistakes", "checklist",
-               "mood")  # fmt: skip
+               "mood", "own_open_u", "own_open_day", "settle_level_u")  # fmt: skip
 
 
 @op("trips")
@@ -50,11 +52,17 @@ async def trips(ctx, args):
         status = "closed"
     hidden = () if status is not None else ("orphan",)
     filtered = strategy is not None or tag is not None or bool(hidden)
+    # "closed" is every trade with a result, whichever way it ended: one held to its contract's
+    # expiry and one opened before the journal are among the closed trades of their day once
+    # their missing part is known. Asked for by their own status, only those still waiting.
+    finished = status == "closed"
+    waiting = status in STATES
 
     def read(tx):
         rows = tx.trips_page(
-            mode, status=status, before_ms=before, from_day=start, to_day=end,
-            setup_id=playbook, limit=limit * OVERFETCH if filtered else limit,
+            mode, status=None if finished else status, before_ms=before, from_day=start,
+            to_day=end, setup_id=playbook, limit=limit * OVERFETCH if filtered else limit,
+            finished=finished, waiting=waiting,
         )  # fmt: skip
         rows = [r for r in rows if r["status"] not in hidden]
         if strategy is not None:
@@ -96,13 +104,7 @@ async def trip_get(ctx, args):
         legs = tx.legs_of(trip_id)
         refs = tx.order_refs(row["mode"], {leg["order_id"] for leg in legs})
         fills = tx.fills_by_trade(row["mode"], [leg["trade_id"] for leg in legs])
-        charges = None
-        if legs and all(leg["trade_id"] in fills for leg in legs):
-            charges = charges_of(
-                [{"trade_id": leg["trade_id"], "qty": leg["leg_qty"]} for leg in legs],
-                fills, refs, row["mode"], tx.settings()["charges_plan"],
-                shares_of(tx, row, {leg["order_id"] for leg in legs}),
-            )  # fmt: skip
+        charges = estimate_of(tx, row, plan_of(tx))
         entry = next((leg for leg in legs if leg["leg_role"] == "entry"), None)
         first_ref = refs.get(entry["order_id"]) if entry else None
         mine: dict[str, int] = {}
@@ -126,6 +128,9 @@ async def trip_get(ctx, args):
             "charges": charges,
             "charges_actual": actual_out(row),
             "charges_note": charges_note(tx, row, legs, sched),
+            "settlement": settlement_out(tx, row, plan_of(tx)),
+            "photos": [photo_out(p) for p in tx.photos_of(trip_id)],
+            "context": context.shown(ctx, tx.contexts_of([trip_id]).get(trip_id)),
             "latency_ms": (first_ref or {}).get("rtt_ms"),
             "orders": [ref_out(refs[o]) for o in sorted(refs)],
         }

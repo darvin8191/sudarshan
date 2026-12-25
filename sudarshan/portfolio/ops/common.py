@@ -96,13 +96,14 @@ def parts(ctx: Any):
     )
 
 
-async def warmed(ctx: Any) -> None:
-    """Bring the price book's feed data into memory before a read that values holdings."""
+async def warmed(ctx: Any, more: list[str] | None = None) -> None:
+    """Bring the price book's feed data into memory before a read that values holdings; ``more``
+    names instrument keys beside the owner's own assets (the Upstox account's shares)."""
     book = ctx.ensure_prices()
     if hasattr(book, "warm"):
         try:
             bounded = getattr(book, "warm_for_read", None) or book.warm
-            await bounded(need(ctx), ctx.clock())
+            await bounded(need(ctx), ctx.clock(), **({"more": more} if more else {}))
         except Exception:  # prices degrade to the last closing record; the read goes on
             log.exception("the price book could not be warmed")
 

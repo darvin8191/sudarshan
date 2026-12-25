@@ -32,7 +32,7 @@ from utils.logging import get_logger
 from utils.thread_safe_cache import LockedTTLCache
 
 from . import model as m
-from . import symbols, words
+from . import rules, symbols, words
 
 logger = get_logger(__name__)
 
@@ -72,6 +72,8 @@ def _line(strategy: m.Strategy, state: m.State, last: dict | None) -> str:
         held = f"holds nothing ({words.contract_name(state.held_symbol)} closed at session end)"
     elif state.held_symbol:
         held = f"{state.held_side} {words.contract_name(state.held_symbol)}"
+        if state.unsent_target not in (None, rules.held_points(strategy, state)):
+            held += f" ({words.unsent_short(state.unsent_target)})"
     alert = "no alert yet"
     if last:
         alert = f"last alert {words.clock((last['received_ms'] or 0) / 1000)}"

@@ -114,7 +114,8 @@
   "view": {
     "chains": {
       "NIFTY": {"spot": 2587500, "strikes": [
-        {"strike": 2585000, "ce_oi": 400000, "pe_oi": 500000, "ce_iv": 12.0, "pe_iv": 13.0, "ce_ltp": 15000, "pe_ltp": 13000},
+        {"strike": 2585000, "ce_oi": 400000, "pe_oi": 500000, "ce_iv": 12.0, "pe_iv": 13.0, "ce_ltp": 15000, "pe_ltp": 13000,
+         "ce_greeks": {"delta": 0.52, "gamma": 0.0011, "theta": -1240.0, "vega": 920.0}, "pe_greeks": {"delta": -0.47, "gamma": 0.0011, "theta": -1150.0, "vega": null}},
         {"strike": 2590000, "ce_oi": 300000, "pe_oi": 400000, "ce_iv": 11.0, "pe_iv": 12.0, "ce_ltp": 12000, "pe_ltp": 16000},
         {"strike": 2595000, "ce_oi": 300000, "pe_oi": 300000, "ce_iv": 10.0, "pe_iv": 11.0, "ce_ltp": 9000, "pe_ltp": 20000}]},
       "BANKNIFTY": {"spot": 5500000, "strikes": [
@@ -155,7 +156,15 @@
       {"id": "W16", "what": "vix_pct", "underlying": "NIFTY", "expect": "400/19"},
       {"id": "W17", "what": "iv_rank", "underlying": "self", "own": "RELIANCE", "expect": {"why": "no_options", "detail": ["RELIANCE"]},
        "note": "its nearest window is followed, its monthly legs are not: never a rank from the nearest expiry"},
-      {"id": "W18", "what": "atm_iv", "underlying": "NIFTY", "expect": 12.5, "note": "ATM IV itself stays the nearest expiry's"}
+      {"id": "W18", "what": "atm_iv", "underlying": "NIFTY", "expect": 12.5, "note": "ATM IV itself stays the nearest expiry's"},
+      {"id": "W19", "what": "atm_delta", "side": "CE", "underlying": "NIFTY", "expect": 0.52, "note": "the call at 25,850, the strike the index at 25,875 is on (the lower of two equally near)"},
+      {"id": "W20", "what": "atm_delta", "side": "PE", "underlying": "NIFTY", "expect": -0.47, "note": "a put's delta is below 0"},
+      {"id": "W21", "what": "atm_gamma", "side": "CE", "underlying": "NIFTY", "expect": 0.0011},
+      {"id": "W22", "what": "atm_theta", "side": "PE", "underlying": "NIFTY", "expect": -1150.0, "note": "11.50 rupees a share a day, in paise"},
+      {"id": "W23", "what": "atm_vega", "side": "CE", "underlying": "NIFTY", "expect": 920.0},
+      {"id": "W24", "what": "atm_vega", "side": "PE", "underlying": "NIFTY", "expect": {"why": "no_data", "detail": ["greeks"]}, "note": "Upstox sent no vega for the put"},
+      {"id": "W25", "what": "atm_delta", "side": "CE", "underlying": "BANKNIFTY", "expect": {"why": "no_data", "detail": ["greeks"]}, "note": "a strike with no Greeks at all"},
+      {"id": "W26", "what": "atm_delta", "side": "CE", "underlying": "self", "own": "TCS", "expect": {"why": "no_options", "detail": ["TCS"]}}
     ]
   }
 }

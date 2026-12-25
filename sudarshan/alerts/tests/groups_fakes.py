@@ -15,6 +15,20 @@ def row(n: int, **more) -> dict:
             "expiry": None} | more  # fmt: skip
 
 
+def future(n: int, **more) -> dict:
+    return {"instrument_key": f"NSE_FO|{n}", "symbol": f"S{n}24NOV26FUT", "exchange": "NFO",
+            "tick_size": "0.05", "expiry": "2026-11-24"} | more  # fmt: skip
+
+
+def option(n: int, **more) -> dict:
+    return future(n, symbol=f"S{n}24NOV261000CE") | more
+
+
+def index(name: str = "Nifty 50", symbol: str = "NIFTY") -> dict:
+    return {"instrument_key": f"NSE_INDEX|{name}", "symbol": symbol, "exchange": "NSE_INDEX",
+            "tick_size": "0.01", "expiry": None}  # fmt: skip
+
+
 class StubMembers:
     """Lists by ref; ``state`` is the whole feature's (ok or off); ``gone`` holds deleted refs;
     ``down`` makes every call unavailable. ``calls`` is what was asked, in order."""

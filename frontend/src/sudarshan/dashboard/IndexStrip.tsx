@@ -4,9 +4,10 @@ import { type QuotesData, tradingApi } from '@/api/trading'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMarketData } from '@/hooks/useMarketData'
 import { cn } from '@/lib/utils'
-import { type DailyBar, loadDailyBars } from '@/sudarshan/chart/api'
 import { SymbolChartLink } from '@/sudarshan/chart/SymbolChartLink'
-import { shiftDay } from '@/sudarshan/watchlist/dailyFigures'
+import { changeWords } from '@/sudarshan/live/changeWords'
+import { baseShown } from '@/sudarshan/live/sessionBase'
+import { useBaseReads } from '@/sudarshan/live/useBaseReads'
 import { directionOf, formatPercent, formatPrice } from './format'
 import { useNow } from './hooks'
 import { INDEX_CHOICES, useDashboardIndices } from './indexChoice'
@@ -18,11 +19,9 @@ import {
   isStale,
   istDay,
   keyOf,
-  lastSessionBase,
   latest,
   type MarketOpen,
   priceOf,
-  usableClose,
 } from './live'
 import { type DayFacts, preOpenUntil } from './marketPhase'
 import { TREND_TEXT, TrendArrow } from './Trend'
@@ -150,53 +149,6 @@ export function useIndexSnapshot(
   return snapshot
 }
 
-/** How far back the daily candles for a last session's base are read: a long weekend and more. */
-const BASE_DAYS = 10
-
-/**
- * v0.25.0: the daily candles of the indices whose tiles have no previous close to measure from,
- * read once per index and day while this strip is shown (a first snapshot, never on a timer):
- * after the close, or before the open, when neither the feed nor the quote carries one.
- */
-function useBaseCandles(
-  apiKey: string | null,
-  wanted: ReadonlyArray<{ symbol: string; exchange: string }>,
-  today: string
-): Map<string, DailyBar[] | null> {
-  const [found, setFound] = useState(() => new Map<string, DailyBar[] | null>())
-  const asked = useRef(new Set<string>())
-  const alive = useRef(true)
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-    }
-  }, [])
-  const ask = wanted.map(({ symbol, exchange }) => `${keyOf(symbol, exchange)}|${today}`).join(',')
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `ask` names what `wanted` holds
-  useEffect(() => {
-    if (!apiKey) return
-    for (const { symbol, exchange } of wanted) {
-      const id = `${keyOf(symbol, exchange)}|${today}`
-      if (asked.current.has(id)) continue
-      asked.current.add(id)
-      void loadDailyBars(
-        apiKey,
-        symbol,
-        exchange,
-        shiftDay(today, -BASE_DAYS),
-        shiftDay(today, -1)
-      ).then(
-        (bars) => {
-          if (alive.current) setFound((before) => new Map(before).set(id, bars))
-        },
-        () => {}
-      )
-    }
-  }, [apiKey, ask, today])
-  return found
-}
-
 function IndexTile({
   symbol,
   exchange,
@@ -285,7 +237,9 @@ function IndexTile({
  * open, a level that has stopped arriving is muted and marked with a clock;
  * the line underneath says "Real-time" only while ticks are coming in, and
  * "Reconnecting" with the age of the levels while the socket is down (after
- * the phone wakes, say). A tile opens its index's phone chart (M4.15). Shown
+ * the phone wakes, say). While the market is shut the line also says whose
+ * change the tiles show: "Market closed · change on Thu 17 Dec" (v0.26.0).
+ * A tile opens its index's phone chart (M4.15). Shown
  * only with a key to read with, which the feed and the quote call need; the
  * dashboard passes one once Upstox is logged in and says why when it cannot
  * (AccessNotice).
@@ -323,45 +277,71 @@ export function IndexStrip({
   })
   const snapshot = useIndexSnapshot(apiKey, nseOpen, connectionEpoch, symbols)
   const now = useNow()
-  // v0.25.0: each index's day's change stays until the next session brings its own previous
-  // close: a usable one from the feed or the read is kept, and one that reads 0 or the session's
-  // own close later never wipes it. Where none has come, the daily candles give the base.
-  const kept = useRef(new Map<string, number>())
+  // v0.26.0: a tile's change is measured from the close before the session of its level
+  // (`sessionBase.ts`), so it stays after the close and until the index's next value: a field that
+  // has moved on to the session's own close, or reads 0, never wipes it. Where this phone did not
+  // see that session, the daily candles settle it.
   const today = istDay(now)
   const nse = dayFacts?.exchanges.NSE
-  const todayOpened = dayFacts?.tradingDay === true && nse !== undefined && now >= nse.open
-  const measured = indices.map((index) => {
-    const key = keyOf(index.symbol, index.exchange)
-    const view = indexView(snapshot.quotes.get(key), snapshot.at, prices.get(key))
-    const fresh =
-      usableClose(prices.get(key)?.data.prev_close, view.ltp) ??
-      usableClose(snapshot.quotes.get(key)?.prev_close, view.ltp)
-    if (fresh !== null) kept.current.set(key, fresh)
-    return { index, key, view, base: fresh ?? kept.current.get(key) ?? null }
-  })
-  // Only with the day's facts: without them a session's base cannot be told from the last one's.
-  const wanted =
-    dayFacts === null
-      ? []
-      : measured
-          .filter((row) => row.base === null && row.view.ltp !== null)
-          .map(({ index }) => ({ symbol: index.symbol, exchange: index.exchange }))
-  const candles = useBaseCandles(apiKey, wanted, today)
-  if (!apiKey) return null
-
-  const rows = measured.map(({ index, key, view, base }) => {
-    const tick = priceOf(prices.get(key))
-    const bars = candles.get(`${key}|${today}`)
-    const prevClose =
-      base ?? (bars && dayFacts !== null ? lastSessionBase(bars, today, todayOpened) : null)
+  const openedToday =
+    dayFacts === null ? null : dayFacts.tradingDay && nse !== undefined && now >= nse.open
+  const rows = indices.map((index) => {
+    const { symbol, exchange } = index
+    const key = keyOf(symbol, exchange)
+    const line = prices.get(key)
+    const quote = snapshot.quotes.get(key)
+    const open = marketOpen(exchange)
+    const base = baseShown({
+      symbol,
+      exchange,
+      line,
+      snapshot: quote && snapshot.at !== null ? { quote, at: snapshot.at } : undefined,
+      open,
+      now,
+      openedToday,
+    })
+    const tick = priceOf(line)
     return {
       ...index,
-      view: { ...view, prevClose },
+      open,
+      base,
+      view: { ...indexView(quote, snapshot.at, line), prevClose: base.close },
       tickAt: tick?.live ? tick.at : null,
     }
   })
+  useBaseReads(
+    apiKey,
+    rows.flatMap(({ symbol, exchange, base, view }) =>
+      base.ask && base.session !== null && view.ltp !== null
+        ? [{ symbol, exchange, session: base.session, missing: base.close === null }]
+        : []
+    ),
+    today
+  )
+  if (!apiKey) return null
+
   const feedTickAt = latest(...rows.map((row) => row.tickAt))
   const empty = rows.every((row) => row.view.ltp === null)
+  const preOpen = preOpenUntil(dayFacts, now)
+  const line = feedLine({
+    now,
+    marketOpen: nseOpen,
+    lastTickAt: feedTickAt,
+    lastUpdateAt: latest(...rows.map((row) => row.view.at)),
+    connected: isAuthenticated && !isPaused,
+    preOpenUntil: preOpen,
+  })
+  // Whose change it is, only where the line says the market is shut and a change is shown.
+  const whose =
+    line.kind !== 'closed'
+      ? null
+      : changeWords(
+          rows
+            .filter((row) => row.view.ltp !== null && row.view.prevClose !== null)
+            .map(({ label, base, open }) => ({ label, session: base.session, open })),
+          today,
+          preOpen !== null
+        )
 
   return (
     <section aria-label="Indices">
@@ -392,18 +372,10 @@ export function IndexStrip({
           Index prices are not available right now.
         </p>
       ) : (
-        <LiveLine
-          className="mt-1.5 flex px-1"
-          now={now}
-          line={feedLine({
-            now,
-            marketOpen: nseOpen,
-            lastTickAt: feedTickAt,
-            lastUpdateAt: latest(...rows.map((row) => row.view.at)),
-            connected: isAuthenticated && !isPaused,
-            preOpenUntil: preOpenUntil(dayFacts, now),
-          })}
-        />
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 px-1 text-xs font-semibold text-muted-foreground">
+          <LiveLine now={now} line={line} />
+          {whose !== null && <span data-testid="index-change-of">{`· ${whose}`}</span>}
+        </p>
       )}
     </section>
   )

@@ -290,17 +290,20 @@ export function gttChangedToast(
 
 /**
  * v0.25.0: the GTT tab's toast once its Cancel went through ("GTT cancelled: <trigger id>"
- * before): which GTT, by what it would have done. Its id, small, only when the book did not
- * have it. The sandbox says nothing of its own for a cancel.
+ * before): which GTT, by what it would have done. One the book did not have is said without its
+ * id (v0.26.0), with where to see what is left. The sandbox says nothing of its own for a cancel.
  */
 export function gttCancelledToast(
   gtt: GttOrder | undefined,
-  triggerId: string,
   sandbox: boolean
 ): { text: string; detail?: string } {
   const where = sandbox ? ' in the sandbox' : ''
   const leg = gtt?.legs?.[0]
-  if (!gtt || !leg) return { text: `GTT cancelled${where}`, detail: `GTT ID ${triggerId}` }
+  if (!gtt || !leg)
+    return {
+      text: `GTT cancelled${where}. It will not fire.`,
+      detail: 'The GTT tab in Orders shows the ones still waiting.',
+    }
   const does = gttDoes({
     action: leg.action,
     quantity: leg.quantity,

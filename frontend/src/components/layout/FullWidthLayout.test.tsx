@@ -10,6 +10,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
   // SUDARSHAN M20.7: the kill switch banner listens on the shell's connection.
   useSocketContext: () => ({ socket: null, playAlertSound: () => {} }),
 }))
+vi.mock('@/components/agent/AgentEvents', () => ({ AgentEvents: () => null }))
 
 import { FullWidthLayout } from './FullWidthLayout'
 

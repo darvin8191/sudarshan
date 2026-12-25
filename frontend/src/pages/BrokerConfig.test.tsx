@@ -45,6 +45,8 @@ function serve(answer: Record<string, unknown> = { status: 'success', message: '
       const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
       if (url === '/api/broker/list') return json({ status: 'success', data: list })
       if (url === '/auth/csrf-token') return json({ csrf_token: 'tok' })
+      // The footer's version label, read by the frame on every page before the app opens.
+      if (url === '/auth/app-info') return json({ status: 'success', version: '2.0.4.3' })
       const method = init?.method ?? 'GET'
       calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
       return json(answer)
@@ -332,11 +334,154 @@ describe('Broker Configuration', () => {
     ).toBeInTheDocument()
   })
 
-  it('offers no API plan (the plan selector comes in a later change)', async () => {
+  it('offers no API plan for a broker with one plan', async () => {
     serve()
     renderPage('fyers')
     expect(await screen.findByLabelText('API Key')).toBeInTheDocument()
     expect(screen.queryByLabelText('API plan')).toBeNull()
+  })
+
+  it("saves the broker's API plan at once, without ending its session", async () => {
+    const PLANS = [
+      { id: 'standard', label: 'Standard', hint: 'Market data: 5 requests a second.' },
+      { id: 'prime', label: 'Prime', hint: 'Market data: 10 requests a second.' },
+    ]
+    list = brokerList([
+      {
+        ...saved(brokerEntry('fyers', 'Fyers', 'redirect'), {}),
+        active: true,
+        rate_plans: PLANS,
+        rate_plan: 'standard',
+      },
+      brokerEntry('zerodha', 'Zerodha', 'redirect'),
+    ])
+    serve({ status: 'success', message: 'Fyers requests are now paced for the Prime plan.' })
+    renderPage('fyers')
+    const plan = await screen.findByLabelText('API plan')
+    expect(plan).toHaveValue('standard')
+    expect(screen.getByTestId('rate-plan-hint')).toHaveTextContent(
+      'Market data: 5 requests a second. SUDARSHAN paces Fyers requests to stay within these limits.'
+    )
+    fireEvent.change(plan, { target: { value: 'prime' } })
+    expect(
+      await screen.findByText('Fyers requests are now paced for the Prime plan.')
+    ).toBeInTheDocument()
+    expect(calls).toEqual([
+      { url: '/api/broker/rate-plan/fyers', method: 'PUT', body: { plan: 'prime' } },
+    ])
+    expect(screen.queryByText('End your Fyers session?')).toBeNull()
+  })
+})
+
+const FIVEPAISA_KEY: BrokerKeyField = {
+  key: 'api_key',
+  label: 'User Key, User ID and Client Code',
+  hint: 'The User Key and User ID of your 5paisa app and your client code.',
+  parts: [
+    { label: 'User Key', hint: 'The User Key of your 5paisa Xstream API app.' },
+    { label: 'User ID', hint: 'The User ID of your 5paisa Xstream API app.' },
+    { label: 'Client Code', hint: 'Your 5paisa client code, shown in the profile menu.' },
+  ],
+  secret: false,
+  required: true,
+  saved: null,
+}
+const ENCRYPTION_KEY: BrokerKeyField = {
+  key: 'api_secret',
+  label: 'Encryption Key',
+  hint: 'The encryption key of your 5paisa app.',
+  secret: true,
+  required: true,
+  saved: null,
+}
+const FIVEPAISA_DOCS = 'https://docs.openalgo.in/connect-brokers/brokers/5paisa'
+
+function fivepaisa() {
+  return brokerEntry('fivepaisa', '5 Paisa', 'form', {
+    fields: [FIVEPAISA_KEY, ENCRYPTION_KEY],
+    docs_url: FIVEPAISA_DOCS,
+  })
+}
+
+describe('A key the broker reads as several values', () => {
+  it('asks for each value in its own box and saves them joined as the broker reads them', async () => {
+    list = brokerList([fivepaisa()])
+    serve({ status: 'success', message: 'Saved your 5 Paisa settings.' })
+    renderPage('fivepaisa')
+    fireEvent.change(await screen.findByLabelText('User Key'), { target: { value: ' ukey ' } })
+    fireEvent.change(screen.getByLabelText('User ID'), { target: { value: 'uid' } })
+    fireEvent.change(screen.getByLabelText('Client Code'), { target: { value: 'code' } })
+    fireEvent.change(screen.getByLabelText('Encryption Key'), { target: { value: 'enc' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Saved your 5 Paisa settings.')).toBeInTheDocument()
+    expect(calls).toEqual([
+      {
+        url: '/api/broker/credentials/fivepaisa',
+        method: 'PUT',
+        body: { api_key: 'ukey:::uid:::code', api_secret: 'enc' },
+      },
+    ])
+    expect(screen.queryByText(/:::/)).toBeNull()
+  })
+
+  it('names the boxes still empty instead of saving part of a key', async () => {
+    list = brokerList([saved(fivepaisa(), { api_key: 'ukey12********', api_secret: '********' })])
+    serve()
+    renderPage('fivepaisa')
+    fireEvent.change(await screen.findByLabelText('Client Code'), { target: { value: 'code2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(
+      await screen.findByText(
+        'Enter the User Key and User ID too. 5 Paisa needs the User Key, User ID and Client Code together.'
+      )
+    ).toBeInTheDocument()
+    expect(calls).toEqual([])
+  })
+
+  it('keeps a saved key when its boxes are left blank', async () => {
+    list = brokerList([saved(fivepaisa(), { api_key: 'ukey12********', api_secret: '********' })])
+    serve({ status: 'success', message: 'Saved your 5 Paisa settings.' })
+    renderPage('fivepaisa')
+    expect(await screen.findByTestId('saved-api_key')).toHaveTextContent('Saved: ukey12')
+    fireEvent.change(screen.getByLabelText('Encryption Key'), { target: { value: 'enc2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Saved your 5 Paisa settings.')).toBeInTheDocument()
+    expect(calls.map((c) => c.body)).toEqual([{ api_secret: 'enc2' }])
+  })
+
+  it('refuses a box that holds more than its own value', async () => {
+    list = brokerList([fivepaisa()])
+    serve()
+    renderPage('fivepaisa')
+    fireEvent.change(await screen.findByLabelText('User Key'), {
+      target: { value: 'ukey:::uid:::code' },
+    })
+    fireEvent.change(screen.getByLabelText('User ID'), { target: { value: 'uid' } })
+    fireEvent.change(screen.getByLabelText('Client Code'), { target: { value: 'code' } })
+    fireEvent.change(screen.getByLabelText('Encryption Key'), { target: { value: 'enc' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Enter only the User Key in its box.')).toBeInTheDocument()
+    expect(calls).toEqual([])
+  })
+})
+
+describe("The broker's setup guide", () => {
+  it('links to the page that says where the broker shows each key', async () => {
+    list = brokerList([fivepaisa()])
+    serve()
+    renderPage('fivepaisa')
+    const guide = await screen.findByRole('link', { name: 'How to get your 5 Paisa keys' })
+    expect(guide).toHaveAttribute('href', FIVEPAISA_DOCS)
+    expect(guide).toHaveAttribute('target', '_blank')
+    expect(guide).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('offers no link for a broker without a page', async () => {
+    list = brokerList([brokerEntry('coindcx', 'CoinDCX', 'saved_keys', { docs_url: null })])
+    serve()
+    renderPage('coindcx')
+    expect(await screen.findByTestId('broker-banner')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /How to get your/ })).toBeNull()
   })
 })
 
@@ -412,6 +557,13 @@ describe('Broker Configuration confirmations, in their first 500 ms', () => {
 })
 
 describe('Broker Configuration speaks as SUDARSHAN (v0.19.0 phone review L6)', () => {
+  /** The page's words, without the footer: it credits OpenAlgo, whose licence asks for it. */
+  const words = () =>
+    (document.body.textContent ?? '').replace(
+      document.querySelector('footer')?.textContent ?? '',
+      ''
+    )
+
   it('carries the lockup, and no sentence on it names OpenAlgo', async () => {
     serve()
     list.brokers[0].fields[0] = {
@@ -425,7 +577,7 @@ describe('Broker Configuration speaks as SUDARSHAN (v0.19.0 phone review L6)', (
     )
     expect(screen.getByText('SUDARSHAN sends it with every login, as OpenAlgo Desktop does.'))
     expect(screen.getByRole('img', { name: 'सुदर्शन' })).toBeInTheDocument()
-    expect(document.body.textContent?.replaceAll('OpenAlgo Desktop', '')).not.toMatch(/OpenAlgo/)
+    expect(words().replaceAll('OpenAlgo Desktop', '')).not.toMatch(/OpenAlgo/)
   })
 
   it("says so in a form broker's banner", async () => {
@@ -445,6 +597,6 @@ describe('Broker Configuration speaks as SUDARSHAN (v0.19.0 phone review L6)', (
     expect(
       await screen.findByText(/SUDARSHAN stops placing stop-loss and target exits for Fyers/)
     ).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/OpenAlgo/)
+    expect(words()).not.toMatch(/OpenAlgo/)
   })
 })

@@ -121,8 +121,8 @@ def test_the_owner_reads_what_the_watch_last_saw(server):
     assert "extra" not in watch
     assert data["drill"]["outcome"] == "failed" and "secret" not in data["drill"]
     assert data["assistant"] == {
-        "switched_on": False, "read_only": False, "write_scope_offered": True,
-        "approval_required": False, "running": False, "registered": False, "address": "",
+        "switched_on": False, "read_only": False, "write_scope_offered": False,
+        "approval_required": True, "running": False, "registered": False, "address": "",
         "words": "The assistant is switched off.",
     }  # fmt: skip
 

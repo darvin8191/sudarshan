@@ -37,10 +37,11 @@ from sudarshan.portfolio.imports.csvutil import BOM, guard
 
 from . import alerting as al
 from . import catalog as cat
-from . import chains, events, presets, scheduler, spec, words
+from . import chains, events, presets, rollover, scheduler, spec, words
 from . import membership as mem
 from . import runs as runs_module
 from .contract import EVENT_STATE, MEMBERSHIP_ACTIONS, SCREEN_ACTIONS, WORDS
+from .history.reader import past_sessions  # M9.1 D4
 from .operand import SpecError
 from .ops import ApiError, op
 from .store import OWNER, NotFound, StoreError, Tx, VersionConflict
@@ -266,12 +267,19 @@ def _label(operand: Mapping[str, Any]) -> str:
     if "ind" in operand:
         return str(operand["ind"]).upper()
     if "oi" in operand:
-        return "OI change" if operand["oi"] == "oi_change_pct" else "OI"
+        found = cat.OI.get(operand["oi"])
+        if found is not None and not found.windowed:
+            return found.words
+        return "OI" if operand["oi"] == "buildup" else "OI change"
     if "opt" in operand:
-        return str(operand["opt"]).replace("_", " ")
+        found = operand["opt"]
+        return cat.opt_label(found, operand.get("side", "")) if found in cat.OPT else str(found)
     if "event" in operand:
         spec = cat.EVENTS.get(operand["event"])
         return spec.words if spec else "days"
+    if "breadth" in operand:
+        found = cat.BREADTH.get(operand["breadth"])
+        return found.words if found else "breadth"
     if "math" in operand:
         return "value"
     return ""
@@ -305,8 +313,11 @@ def values_text(
     for clause in clauses:
         value = found.get(clause["id"])
         if isinstance(value, dict) and value.get("l") is not None:
-            label = _label(clause["left"])
-            parts.append(f"{label} {value['l']}".strip())
+            left = clause["left"]
+            of_oi = cat.OI.get(left.get("oi"))
+            # a share is said in percent, so it is never read as a count
+            share = "breadth" in left or (of_oi is not None and not of_oi.windowed)
+            parts.append(f"{_label(left)} {value['l']}{'%' if share else ''}".strip())
         if len(parts) == VALUE_COLUMNS:
             break
     return " · ".join(parts)
@@ -609,7 +620,18 @@ async def over_keys(
 async def _within_keys(ctx, stored: Mapping[str, Any], screen_id: int | None) -> None:
     over = await over_keys(ctx, stored, screen_id)
     if over is not None:
-        raise ApiError.of("refused", words.over_keys_words(*over), "universe")
+        rolls = await _rolls(ctx, stored)
+        raise ApiError.of("refused", words.over_keys_words(*over, rolls), "universe")
+
+
+async def _rolls(ctx, stored: Mapping[str, Any]) -> int:
+    """How many futures a screen's Rollover line adds to its own list (0: it has no such line)."""
+    extra = [s for s in _needs_of(stored) if s["kind"] == rollover.ROLL]
+    if not extra:
+        return 0
+    count = ctx.parts["source"].keys_with
+    both, alone = await count([stored["universe"], *extra]), await count([stored["universe"]])
+    return max(0, both - alone) if both is not None and alone is not None else 0
 
 
 @op("create")
@@ -978,14 +1000,17 @@ def _refusal(action: str, row: mem.Row) -> str:
 
 
 async def recorded(ctx) -> dict[str, int] | None:
-    """The day's record's sessions a preset waits for (M9.25), read off the loop; None when the
-    store cannot say (the presets then wait as listed)."""
+    """The day's record's sessions a preset waits for (M9.25), read off the loop, and the past
+    sessions kept (M9.1 D4, absent while they are switched off); None when the store cannot say
+    (the presets then wait as listed)."""
     if ctx.store is None:
         return None
     try:
-        return await ctx.store.aread(OWNER, lambda tx: tx.record_counts())
+        found = await ctx.store.aread(OWNER, lambda tx: tx.record_counts())
     except StoreError:
         return None
+    past = past_sessions(ctx)
+    return found if past is None else {**found, "past_sessions": past}
 
 
 @op("presets")

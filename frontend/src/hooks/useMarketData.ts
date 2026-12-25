@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMarketDataContextOptional } from '@/contexts/MarketDataContext'
 import { MarketDataManager, type SubscriptionMode, type SymbolData } from '@/lib/MarketDataManager'
+import { framePacer } from '@/sudarshan/live/framePacer' // SUDARSHAN M11.1 (v0.26.0)
 
 // Re-export types for backward compatibility
 export type { DepthLevel, MarketData, SymbolData } from '@/lib/MarketDataManager'
@@ -19,6 +20,8 @@ interface UseMarketDataOptions {
   mode?: SubscriptionMode
   enabled?: boolean
   autoReconnect?: boolean
+  /** SUDARSHAN M11.1 (v0.26.0): draw the ticks of one frame together, for a screen of many symbols. */
+  perFrame?: boolean
 }
 
 interface UseMarketDataReturn {
@@ -39,6 +42,7 @@ export function useMarketData({
   mode = 'LTP',
   enabled = true,
   autoReconnect = true,
+  perFrame = false, // SUDARSHAN M11.1 (v0.26.0)
 }: UseMarketDataOptions): UseMarketDataReturn {
   // Try to get context (may be null if used outside provider, e.g., WebSocketTest page)
   const context = useMarketDataContextOptional()
@@ -96,7 +100,7 @@ export function useMarketData({
   }, [])
 
   // Subscribe to symbols when enabled
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-subscribe only when the symbol set (symbolsKey) or mode changes; depending on the `symbols` array identity would re-subscribe every render, and depending on connectionState would tear down/rebuild all subscriptions on each connect/pause flip. The auto-connect check intentionally reads current connectionState without re-firing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-subscribe only when the symbol set (symbolsKey) or mode changes; depending on the `symbols` array identity would re-subscribe every render, and depending on connectionState would tear down/rebuild all subscriptions on each connect/pause flip. The auto-connect check intentionally reads current connectionState without re-firing. // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- each subscribe handle is kept in unsubscribes and called by the returned cleanup
   useEffect(() => {
     if (!enabled || symbols.length === 0) {
       // Clear data when disabled
@@ -113,9 +117,15 @@ export function useMarketData({
 
     // Subscribe to each symbol
     const unsubscribes: Array<() => void> = []
+    // SUDARSHAN M11.1 (v0.26.0): one draw a frame, however many symbols ticked in it.
+    const pacer = perFrame
+      ? framePacer((lines) => setMarketData((prev) => new Map([...prev, ...lines])))
+      : null
+    if (pacer) unsubscribes.push(pacer.stop)
 
     for (const { symbol, exchange } of symbols) {
       const unsubscribe = manager.subscribe(symbol, exchange, mode, (data: SymbolData) => {
+        if (pacer) return pacer.add(`${data.exchange}:${data.symbol}`, data) // SUDARSHAN M11.1
         setMarketData((prev) => {
           const key = `${data.exchange}:${data.symbol}`
           const updated = new Map(prev)
@@ -141,6 +151,7 @@ export function useMarketData({
       // Unsubscribe from all symbols
       unsubscribes.forEach((unsub) => unsub())
     }
+    // react-doctor-disable-next-line react-doctor/exhaustive-deps -- re-subscribes only when the symbol set (symbolsKey) or mode changes; the symbols array identity changes every render, and the auto-connect check reads connectionState without re-firing
   }, [enabled, symbolsKey, mode])
 
   // Connect function (for manual connection)

@@ -244,9 +244,10 @@ function ChainPage() {
     enabled: ready,
   })
   // SUDARSHAN M11.1 N15.4: the legs held are marked on the Chain tab, from the positions book the
-  // payoff reads, read when the chain is drawn, after an order event, on a reconnect and on
-  // return; no timer of its own (no 45 s re-read here). H1: also while a strike sheet or its
-  // ticket is open over another tab (the Straddle tab's Trade the legs), for the product below.
+  // payoff reads and by its rules: read when the chain is drawn, after an order event, on a
+  // reconnect, on return and every 45 s while the market is open (v0.26.0, F6). H1: also while a
+  // strike sheet or its ticket is open over another tab (the Straddle tab's Trade the legs), for
+  // the product below.
   const ordering =
     sheets.sheet?.sheet === 'strike' ||
     sheets.sheet?.sheet === 'leg' ||

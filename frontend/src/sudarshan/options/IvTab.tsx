@@ -138,9 +138,11 @@ export function IvTab({ model, dim, vol }: { model: ChainModel; dim: boolean; vo
         </>
       ) : (
         <p data-iv-none="true" className="text-sm font-semibold text-[color:var(--text-secondary)]">
-          {stopped
-            ? 'These contracts have stopped trading, so there is no IV to work out.'
-            : 'IV is not worked out yet: the followed strikes have no prices.'}
+          {model.settled
+            ? 'What these contracts settle at was fixed at 15:30, so there is no IV to work out.'
+            : stopped
+              ? 'These contracts have stopped trading, so there is no IV to work out.'
+              : 'IV is not worked out yet: the followed strikes have no prices.'}
         </p>
       )}
     </section>

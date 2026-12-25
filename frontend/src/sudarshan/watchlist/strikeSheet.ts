@@ -7,13 +7,7 @@
  * option chain's (`CHAIN_RATE_PCT`), and a leg's price is its mid when it has a book, else its last.
  */
 import type { MarketData } from '@/lib/MarketDataManager'
-import {
-  forwardFromParity,
-  type Greeks,
-  legGreeks,
-  priceForGreeks,
-  yearsToExpiry,
-} from '@/lib/optionGreeks'
+import { type Greeks, legGreeks, priceForGreeks, yearsToExpiry } from '@/lib/optionGreeks'
 import type { Contract } from './v2/types'
 
 /**
@@ -29,7 +23,10 @@ export const NO_IV = 'IV not worked out: no price on one side yet.'
 /** How many later expiries the sheet shows. */
 export const OTHER_EXPIRIES = 4
 
-/** An expiry's session close, 15:30 IST (10:00 UTC), in epoch seconds. */
+/**
+ * When an expiry's options have no time value left, 15:30 IST (10:00 UTC), in epoch seconds: a
+ * stock's too, which trades on to 15:45 that day with its settlement price fixed (options/settled.ts).
+ */
 export function expiryTs(iso: string): number {
   const [year, month, day] = iso.split('-').map(Number)
   return Date.UTC(year, month - 1, day, 10, 0, 0) / 1000
@@ -58,7 +55,9 @@ export function pairGreeks(args: {
   const cePrice = legPrice(args.ce)
   const pePrice = legPrice(args.pe)
   if (!(cePrice > 0) || !(pePrice > 0)) return null
-  const forward = forwardFromParity(args.strike, cePrice, pePrice, args.strike)
+  // Put-call parity on this pair alone: the sheet has no strikes around it to check it against, as
+  // the chain's `forwardFromParity` does.
+  const forward = args.strike + cePrice - pePrice
   const t = yearsToExpiry(expiryTs(args.expiry))
   const rate = args.ratePct ?? CHAIN_RATE_PCT
   return {

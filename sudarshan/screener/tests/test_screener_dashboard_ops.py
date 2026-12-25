@@ -223,7 +223,8 @@ def test_a_screen_that_needs_history_says_what_it_waits_for(service):
     screen = named(service, "Needs days", **needs_days)
     card = call(service, "widget", id=screen["id"], kind="table")
     assert (
-        card["waits"] == "Waits for the history download: needs 3 day candles, and today gives 1."
+        card["waits"]
+        == "Needs past days, which are switched off: 3 day candles, and today gives 1."
     )
     assert card["line"]["kind"] == "waits" and card["day_only"] is True
     assert card["mode"] == "forming_day" and card["mode_words"].startswith("Forming day candle")
@@ -375,7 +376,6 @@ def test_a_closed_day_takes_the_regular_futures_hours_of_its_own_date(day, minut
     assert _day_span(screen, closed, day) == minutes * 60_000
     assert _day_span(screen, closed) == 385 * 60_000  # no day: the regular hours as from 3 Aug
     assert _day_span(screen, sessions_of(day, trading_day=True)) == minutes * 60_000
-
 
 
 def test_the_loop_stays_free_while_the_dashboard_works_out_its_cards(service, monkeypatch):

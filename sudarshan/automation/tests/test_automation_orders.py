@@ -549,6 +549,32 @@ def test_semi_auto_is_not_used(store, desk):
     assert got.verdict == "mode_refused" and "Action Center" in got.sentence and desk.placed == []
 
 
+def test_an_order_mode_that_cannot_be_read_sends_nothing(store, desk):
+    """The app may be set to hold every order for a tap. Not knowing is no yes (M0.2)."""
+    strategy, token = make(store)
+    desk.semi = None
+    got = send(store, desk, token, indicator_alert("long", NOW - 1))
+    assert got.verdict == "mode_refused" and "could not read" in got.sentence
+    assert "Action Center" not in got.sentence and desk.placed == []
+
+
+def test_the_desk_reads_the_order_mode_through_openalgos_own_helper(monkeypatch):
+    import services.order_router_service as router
+    from database.order_mode import OrderMode
+    from sudarshan.automation.desk import Desk
+
+    answers = {
+        "auto": (OrderMode.AUTO, False),
+        "semi": (OrderMode.SEMI_AUTO, True),
+        "unread": (OrderMode.UNKNOWN, None),
+        "no such key": (None, None),
+    }
+    monkeypatch.setattr(router, "order_mode_for_api_key", lambda key: answers[key][0])
+    assert {key: Desk().semi_auto(key) for key in answers} == {
+        key: said for key, (_mode, said) in answers.items()
+    }
+
+
 class RealSender(FakeDesk):
     """The tests' desk with the real sender (``Desk.place``): OpenAlgo's smart order service is
     called as the intake calls it. What lies behind the service is stood in by the test."""
@@ -567,6 +593,7 @@ def service(monkeypatch):
     (the sandbox or the broker, as ``analyze`` says)."""
     import services.order_router_service as router
     import services.place_smart_order_service as real
+    from database.order_mode import OrderMode
 
     seen = {"queued": [], "placed": [], "order_mode": "auto"}
 
@@ -580,7 +607,7 @@ def service(monkeypatch):
         return True, {"status": "success", "orderid": f"SB-{len(seen['placed'])}"}, 200
 
     monkeypatch.setattr(
-        router, "should_route_to_pending", lambda key, kind=None: seen["order_mode"] == "semi_auto"
+        router, "order_mode_for_api_key", lambda key: OrderMode(seen["order_mode"])
     )
     monkeypatch.setattr(router, "queue_order", queue)
     monkeypatch.setattr(real, "place_smart_order_with_auth", with_auth)
@@ -617,7 +644,7 @@ def test_h1_the_two_steps_second_order_does_not_ask_the_order_mode_either(store,
     still goes to the sandbox."""
     desk = RealSender()
     strategy, token = make(store)
-    desk.clock = at("2026-11-24 15:41:00")  # the November future has stopped: December is entered
+    desk.clock = at("2026-11-25 10:00:00")  # the November future has stopped: December is entered
     store.write_state(strategy.id, {
         "last_target": 1, "held_exchange": "NFO", "held_symbol": "NIFTY25JAN27FUT",
         "held_side": m.LONG,

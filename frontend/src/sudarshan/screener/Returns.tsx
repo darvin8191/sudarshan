@@ -6,6 +6,7 @@ import { istTime } from '@/sudarshan/books/time'
 import { directionOf, formatPercent, formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
 import { describe, isIndex, priceDecimals } from '@/sudarshan/watchlist/rows'
 import {
+  aheadLine,
   CAUTION,
   countsLine,
   EARLIER_SWITCH,
@@ -19,6 +20,7 @@ import {
   pendingLine,
   periodWords,
   ROW_LABEL,
+  SESSIONS_TITLE,
   TITLE,
 } from './returnsWords'
 import type {
@@ -37,7 +39,6 @@ const DAY = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric',
   month: 'short',
 })
-const KEYS: readonly HorizonKey[] = ['1', '3', '5', '10', 'close']
 const CARD =
   'flex flex-col gap-1.5 rounded-[1.125rem] border bg-card px-4 py-3 shadow-[var(--shadow-card)]'
 const CHIP =
@@ -79,6 +80,17 @@ function HorizonCard({ horizon }: { horizon: ReturnsHorizon }) {
           Middle half: <Move value={horizon.p25} /> to <Move value={horizon.p75} />
         </p>
       )}
+      {horizon.index && (
+        <p data-index="true" className="text-sm font-medium">
+          NIFTY 50 over the same time:{' '}
+          {horizon.index.average !== null && (
+            <>
+              <Move value={horizon.index.average} /> on average ·{' '}
+            </>
+          )}
+          {aheadLine(horizon.index)}
+        </p>
+      )}
       {horizon.note && (
         <p
           data-note="true"
@@ -101,7 +113,7 @@ function HorizonCard({ horizon }: { horizon: ReturnsHorizon }) {
   )
 }
 
-function EntryLine({ row }: { row: ReturnsRow }) {
+function EntryLine({ row, keys }: { row: ReturnsRow; keys: readonly HorizonKey[] }) {
   const when = `${DAY.format(row.at)} ${istTime(row.at).slice(0, 5)}`
   const decimals = priceDecimals(row.exchange)
   // An index is in points, as the alerts say it, never in rupees (review L6).
@@ -117,8 +129,8 @@ function EntryLine({ row }: { row: ReturnsRow }) {
         {describe(row.symbol, row.exchange).title} · {when} · {price}
       </span>
       <p className="text-[0.8125rem] font-medium text-[color:var(--text-secondary)]">
-        {KEYS.map((key, index) => {
-          const move = row.moves[key]
+        {keys.map((key, index) => {
+          const move = row.moves[key] ?? null
           return (
             <Fragment key={key}>
               {index > 0 && ' · '}
@@ -140,17 +152,36 @@ function EntryLine({ row }: { row: ReturnsRow }) {
   )
 }
 
+function Cards({ horizons }: { horizons: ReturnsHorizon[] }) {
+  return (
+    <div className="grid grid-cols-1 gap-2 min-[40rem]:grid-cols-2">
+      {horizons.map((horizon) => (
+        <HorizonCard key={horizon.key} horizon={horizon} />
+      ))}
+    </div>
+  )
+}
+
 function Figures({ data }: { data: ReturnsData }) {
-  // A day screen's entries wait for the next days, and an empty period has nothing to count:
-  // the sample line says so, and no card of zeros stands beside it.
-  if (data.tf === 'after_close' || data.entries === 0) return null
+  const later = data.horizons.filter((horizon) => horizon.sessions)
+  const day = data.horizons.filter((horizon) => !horizon.sessions)
+  // A day screen has the sessions after its entries alone (without past days, none), and an empty
+  // period has nothing to count: the sample line says so, and no card of zeros stands beside it.
+  if (data.entries === 0 || (data.tf === 'after_close' && !later.length)) return null
   return (
     <>
-      <div className="grid grid-cols-1 gap-2 min-[40rem]:grid-cols-2">
-        {data.horizons.map((horizon) => (
-          <HorizonCard key={horizon.key} horizon={horizon} />
-        ))}
-      </div>
+      {day.length > 0 && <Cards horizons={day} />}
+      {later.length > 0 && (
+        <section aria-label={SESSIONS_TITLE} className="flex flex-col gap-2 pt-1">
+          <h2 className="px-1 text-base font-bold">{SESSIONS_TITLE}</h2>
+          {data.words.sessions && (
+            <p className="px-1 text-[0.8125rem] font-medium text-[color:var(--text-secondary)]">
+              {data.words.sessions}
+            </p>
+          )}
+          <Cards horizons={later} />
+        </section>
+      )}
       {data.rows.length > 0 && (
         <section
           aria-label={ENTRIES_TITLE}
@@ -159,7 +190,11 @@ function Figures({ data }: { data: ReturnsData }) {
           <h3 className="px-4 pt-3 pb-1 text-[0.9375rem] font-bold">{ENTRIES_TITLE}</h3>
           <ul className="divide-y">
             {data.rows.map((row) => (
-              <EntryLine key={row.entry_id} row={row} />
+              <EntryLine
+                key={row.entry_id}
+                row={row}
+                keys={data.horizons.map((horizon) => horizon.key)}
+              />
             ))}
           </ul>
         </section>
@@ -170,7 +205,8 @@ function Figures({ data }: { data: ReturnsData }) {
 
 /**
  * A screen's After entry tab (M9.20, design GA7.8): how its own entries moved after they entered,
- * after 1, 3, 5 and 10 of its candles and to the day's close, over the last 10, 30 or 100
+ * after 1, 3, 5 and 10 of its candles and to the day's close, and while past days are switched on
+ * after 1, 2, 3 and 5 sessions, with NIFTY 50 over the same time, over the last 10, 30 or 100
  * sessions, with how many were measured and from which days, and the warning that this is not a
  * backtest. Read when it opens and after the screen's own run, never on a timer; it never says
  * "Real-time", since its figures are worked out, not streamed.

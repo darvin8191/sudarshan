@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GROUP_TITLES, INDICATOR_BY_ID } from './catalog'
+import { GROUP_TITLES, INDICATOR_BY_ID, OPTION_BY_ID } from './catalog'
 import {
   AGO_WORDS,
   ITEMS,
@@ -31,13 +31,14 @@ const VECTORS = JSON.parse(
 const said = (id: string) => VECTORS.cases.find((each) => each.id === id)?.error?.message
 
 describe('the operand sheet offers what the service can read', () => {
-  it('has the six tabs, each with something to pick', () => {
+  it('has the seven tabs, each with something to pick', () => {
     expect(OPERAND_TABS.map((tab) => tab.label)).toEqual([
       'Price',
       'Indicators',
       'Volume',
       'OI & options',
       'Events',
+      'Market',
       'Number',
     ])
     for (const tab of OPERAND_TABS) expect(itemsOf(tab.id).length).toBeGreaterThan(0)
@@ -57,6 +58,31 @@ describe('the operand sheet offers what the service can read', () => {
     expect(searchItems('pcr')[0].key).toBe('opt:pcr')
     expect(searchItems('  ')).toEqual([])
     expect(searchItems('qqqq')).toEqual([])
+  })
+
+  it('starts a rollover and an OI percentile with nothing to measure them from (M9.9)', () => {
+    expect(itemsOf('oi').map((item) => item.key)).toEqual(
+      expect.arrayContaining(['oi:rollover', 'oi:oi_pctile'])
+    )
+    expect(starting({ kind: 'oi', what: 'oi_pctile' }, 5)).toEqual({ oi: 'oi_pctile' })
+    const picked = starting({ kind: 'oi', what: 'rollover' }, 15)
+    expect(picked).toEqual({ oi: 'rollover' })
+    expect(tabOfPick(pickOf(picked))).toBe('oi')
+    expect(readsCandles(pickOf(picked))).toBe(false)
+  })
+
+  it('offers the breadth of the F&O stocks as one figure, with no timeframe of its own (M9.9)', () => {
+    expect(itemsOf('market').map((item) => item.key)).toEqual([
+      'breadth:above_vwap',
+      'breadth:above_close',
+      'breadth:long_buildup',
+      'breadth:short_buildup',
+    ])
+    const picked = starting({ kind: 'breadth', id: 'above_vwap' }, 15)
+    expect(picked).toEqual({ breadth: 'above_vwap' })
+    expect(pickOf(picked)).toEqual({ kind: 'breadth', id: 'above_vwap' })
+    expect(tabOfPick({ kind: 'breadth', id: 'above_vwap' })).toBe('market')
+    expect(readsCandles(pickOf(picked))).toBe(false)
   })
 
   it('starts an operand from an item on the screen own candles, parameters at their defaults', () => {
@@ -83,7 +109,7 @@ describe('the operand sheet offers what the service can read', () => {
   it('moves an indicator that cannot read the screen candles to one it can', () => {
     expect(timeframesOf({ kind: 'ind', id: 'pivot' })).toEqual(['D'])
     expect(starting({ kind: 'ind', id: 'pivot' }, 15)).toMatchObject({ tf: 'D' })
-    expect(timeframesOf({ kind: 'ind', id: 'orb_high' })).toEqual([1, 3, 5, 15, 30, 60])
+    expect(timeframesOf({ kind: 'ind', id: 'orb_high' })).toEqual([1, 2, 3, 5, 10, 15, 20, 30, 60])
   })
 
   it('knows what an operand is, which tab it is on and whether it reads candles', () => {
@@ -93,6 +119,51 @@ describe('the operand sheet offers what the service can read', () => {
     expect(tabOfPick({ kind: 'num' })).toBe('number')
     expect(readsCandles({ kind: 'field', id: 'prev_close' })).toBe(false)
     expect(readsCandles({ kind: 'ind', id: 'rsi' })).toBe(true)
+  })
+})
+
+// M9.10: an option strike's own Greeks, and the ATM call's or put's of an index.
+describe('the Greeks', () => {
+  it('starts the strike own figure with nothing more, and the ATM one with a side', () => {
+    expect(starting({ kind: 'opt', id: 'delta' }, 5)).toEqual({ opt: 'delta' })
+    expect(starting({ kind: 'opt', id: 'atm_vega' }, 5)).toEqual({
+      opt: 'atm_vega',
+      underlying: 'NIFTY',
+      side: 'CE',
+    })
+    expect(tabOfPick(pickOf({ opt: 'atm_delta', underlying: 'NIFTY', side: 'PE' }))).toBe('oi')
+    expect(searchItems('theta').map((item) => item.key)).toEqual(['opt:theta', 'opt:atm_theta'])
+    expect(readsCandles({ kind: 'opt', id: 'gamma' })).toBe(false)
+  })
+
+  it('says which sign each carries where it is picked', () => {
+    expect(OPTION_BY_ID.get('delta')?.about).toMatch(/a put's is -1 to 0/)
+    expect(OPTION_BY_ID.get('atm_theta')?.about).toMatch(/below 0 for calls and puts alike/)
+    expect(OPTION_BY_ID.get('pcr')?.about).toBeUndefined()
+    expect(said('SE68')).toMatch(/^Delta is an option strike's own figure\./)
+  })
+})
+
+// M9.9: how far open interest moved over a stretch of today.
+describe('open interest over today', () => {
+  it('offers the change as a quantity too, and the calls or puts around the ATM', () => {
+    expect(starting({ kind: 'oi', what: 'oi_change' }, 15)).toEqual({
+      oi: 'oi_change',
+      window: { kind: 'day' },
+    })
+    expect(starting({ kind: 'opt', id: 'atm_oi_change' }, 15)).toEqual({
+      opt: 'atm_oi_change',
+      underlying: 'NIFTY',
+      side: 'CE',
+      strikes: 0,
+      window: { kind: 'open' },
+    })
+    expect(searchItems('oi change').map((item) => item.key)).toEqual([
+      'oi:oi_change_pct',
+      'oi:oi_change',
+      'opt:atm_oi_change',
+      'opt:atm_oi_change_pct',
+    ])
   })
 })
 

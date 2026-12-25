@@ -49,6 +49,10 @@ logger = get_logger(__name__)
 
 RESUME_HOLD_S = 60.0  # amendment R3
 DRAIN_S = 10.0
+#: Each pass over the Live orders, and the one over the GTTs, sends cancels for this long at most:
+#: with Upstox not answering each could wait 120 s, and Exit all waits behind them. What is left is
+#: said, and the second look a moment later takes it up again.
+CANCELS_FOR_S = 20.0
 POLL_S = 0.05
 SECOND_SWEEP_AFTER_S = 2.0
 #: Exit all leaves out a position whose closing order still shows working (M6.9, order_working),
@@ -248,6 +252,7 @@ def _clear_up(
             else:
                 gtts = steps.run("live_gtts", lambda: _cancel_live_gtts(owner))
                 cancels.gtts += int((gtts.get("detail") or {}).get("cancelled") or 0)
+                cancels.unsure += int((gtts.get("detail") or {}).get("not_confirmed") or 0)
             if no_exit:
                 # The order book could not be read, so no more was cancelled (X5: a cancel
                 # without it takes the stop losses, and an exit cannot be sized without it).
@@ -387,6 +392,7 @@ def _cancel_the_rest(owner: Owner, ids: list[str], seen: dict[str, dict]):
     pending, so every other order not final (an after-market one, one being validated) is
     cancelled by its id. Returns ``(cancelled, failed, not_final)`` order ids, or ``None``
     when the order book could not be read to look."""
+    from broker.upstox.api import order_api
     from broker.upstox.mapping.order_data import normalize_order_status
     from services.cancel_order_service import cancel_order_with_auth
 
@@ -397,16 +403,22 @@ def _cancel_the_rest(owner: Owner, ids: list[str], seen: dict[str, dict]):
         return None
     for row in rows:
         seen[str(row.get("order_id"))] = row
-    not_final = {
-        str(row.get("order_id"))
+    shown = [
+        (
+            str(row.get("order_id") or ""),
+            normalize_order_status(row.get("status")) in readers.FINAL_STATUSES,
+        )
         for row in rows
-        if normalize_order_status(row.get("status")) not in readers.FINAL_STATUSES
-    }
+    ]
+    not_final = {i for i, final in shown if i and not final} - {i for i, final in shown if final}
+    left = [i for i, _final in shown if i in not_final and i not in ids]
+    left = list(dict.fromkeys(left))  # an order listed twice is cancelled once
     cancelled, failed = [], []
-    for row in rows:
-        orderid = str(row.get("order_id") or "")
-        if not orderid or orderid in ids or orderid not in not_final:
-            continue
+    order_api.cancels_to_send(len(left))
+    for at, orderid in enumerate(left):
+        if order_api.cancel_time_over():
+            failed += left[at:]
+            break
         done, _body, _code = cancel_order_with_auth(
             orderid, owner.auth_token, owner.broker, {}, force_live=True
         )
@@ -426,19 +438,21 @@ def _cancel_live_orders(
     every open order would take the stop losses and Exit all would then send nothing, leaving
     each position held with no stop and no exit. ``cancels`` carries what this and earlier passes
     did, so the words of a later pass never deny an earlier cancel."""
+    from broker.upstox.api.order_api import cancels_within
     from services.cancel_all_order_service import cancel_all_orders_with_auth
 
     cancels = cancels if cancels is not None else _Cancels()
     before_this_pass = cancels.touched
-    with readers.limited():  # the order book read inside is cut off, never the 120 s client's
-        ok, body, status = cancel_all_orders_with_auth(
-            {}, owner.auth_token, owner.broker, {}, force_live=True
-        )
-    body = body if isinstance(body, dict) else {}
-    ids = [str(orderid) for orderid in body.get("canceled_orders") or []]
+    with cancels_within(CANCELS_FOR_S):
+        with readers.limited():  # the order book read inside is cut off, never the 120 s client's
+            ok, body, status = cancel_all_orders_with_auth(
+                {}, owner.auth_token, owner.broker, {}, force_live=True
+            )
+        body = body if isinstance(body, dict) else {}
+        ids = [str(orderid) for orderid in body.get("canceled_orders") or []]
+        rest = _cancel_the_rest(owner, ids, seen)
     refused = [str(orderid) for orderid in body.get("failed_cancellations") or []]
     unsure = [str(orderid) for orderid in body.get("not_confirmed_cancellations") or []]
-    rest = _cancel_the_rest(owner, ids, seen)
     still: list[str] = []
     if rest is not None:
         ids += rest[0]
@@ -536,26 +550,33 @@ def _cancel_without_book(owner: Owner) -> dict:
 
 
 def _cancel_live_gtts(owner: Owner) -> tuple[bool, str, dict]:
+    from broker.upstox.api.order_api import cancel_time_over, cancels_to_send, cancels_within
     from services.cancel_gtt_order_service import cancel_gtt_order_with_auth
     from services.gtt_orderbook_service import get_gtt_orderbook_with_auth
 
-    ok, body, _status = get_gtt_orderbook_with_auth(owner.auth_token, owner.broker, None)
-    if not ok:
-        return False, words.KS_GTTS_NOT_READ, {}
-    triggers = [g.get("trigger_id") for g in body.get("data") or [] if g.get("trigger_id")]
-    failed = []
-    for trigger_id in triggers:
-        done, _answer, _code = cancel_gtt_order_with_auth(
-            str(trigger_id), owner.auth_token, owner.broker, {}, force_live=True
-        )
-        if not done:
-            failed.append(str(trigger_id))
+    with cancels_within(CANCELS_FOR_S):
+        with readers.limited():
+            ok, body, _status = get_gtt_orderbook_with_auth(owner.auth_token, owner.broker, None)
+        if not ok:
+            return False, words.KS_GTTS_NOT_READ, {}
+        triggers = [g.get("trigger_id") for g in body.get("data") or [] if g.get("trigger_id")]
+        cancels_to_send(len(triggers))
+        failed, unsure = [], 0
+        for at, trigger_id in enumerate(triggers):
+            if cancel_time_over():
+                failed += [str(trigger) for trigger in triggers[at:]]
+                break
+            done, _answer, code = cancel_gtt_order_with_auth(
+                str(trigger_id), owner.auth_token, owner.broker, {}, force_live=True
+            )
+            if not done:
+                failed.append(str(trigger_id))
+                unsure += int(code or 0) >= 500  # no answer from Upstox: it may have gone
     cancelled = len(triggers) - len(failed)
-    return (
-        not failed,
-        words.ks_gtts_cancelled(cancelled, len(failed)),
-        {"cancelled": cancelled, "failed": failed},
-    )
+    detail = {"cancelled": cancelled, "failed": failed}
+    if unsure:
+        detail["not_confirmed"] = unsure
+    return not failed, words.ks_gtts_cancelled(cancelled, len(failed), unsure), detail
 
 
 def _cancels_shown(owner: Owner, cancelled: list[str], seen: dict[str, dict]) -> set[str]:

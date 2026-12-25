@@ -11,9 +11,10 @@ import { Box } from '../sheets/EntryFields'
 import { PRIMARY, ProblemLine, SECONDARY } from '../sheets/TabFields'
 import { useSend } from '../sheets/useSend'
 import { dayText } from '../tab/format'
-import type { CaDecided, CaEvent, CaExpected, CaKind, TabInfo } from '../types'
+import type { CaDecided, CaEvent, CaExpected, CaJoin, CaKind, TabInfo } from '../types'
 import { entriesFor, typedRatio, UPSTOX_SCOPE, wayOf } from './confirm'
 import { KINDS } from './format'
+import { JoinOffer, offered } from './Joins'
 
 const CARD = 'rounded-[1.125rem] border bg-card px-4 py-3.5 shadow-[var(--shadow-card)]'
 
@@ -195,17 +196,24 @@ export function Choices({
 
 export function ToConfirm({
   events,
+  joins = [],
   tabs,
   onDone,
 }: {
   events: readonly CaEvent[]
+  /** Shares whose ISIN changed in a split; the ones that wait for an answer come first. */
+  joins?: readonly CaJoin[]
   tabs: readonly TabInfo[]
   onDone: () => void
 }) {
-  if (events.length === 0) return null
+  const waiting = offered(joins)
+  if (events.length === 0 && waiting.length === 0) return null
   return (
     <section aria-label="To confirm" className="flex flex-col gap-3">
       <h3 className="text-base font-bold">To confirm</h3>
+      {waiting.map((row) => (
+        <JoinOffer key={row.old_isin} row={row} onDone={onDone} />
+      ))}
       {events.map((event) => {
         const Icon = KINDS[event.kind].icon
         return (

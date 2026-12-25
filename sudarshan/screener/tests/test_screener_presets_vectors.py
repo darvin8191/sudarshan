@@ -33,6 +33,7 @@ ORDER = [
     "orb_breakout",
     "ema_cross_15",
     "vwap_reclaim",
+    "unusual_options",
     "delivery_spike",
     "volume_spike",
     # the dashboards study's six, in the order the study listed them (design 3.10)
@@ -76,7 +77,7 @@ def planned(stored: dict) -> dict:
 def test_the_vectors_are_what_the_tests_expect():
     assert keys(LIBRARY) == ORDER, "the library lists the presets in the design's order"
     assert [item.key for item in P.PRESETS] == ORDER
-    assert len(USABLE) == 14 and len(FOLLOWING) == 3
+    assert len(USABLE) == 15 and len(FOLLOWING) == 3
     assert len(VECTORS["lines"]) >= 16
     assert len({case["name"] for case in LIBRARY}) == len(LIBRARY), "two presets share a name"
     assert [case["key"] for case in LIBRARY if "reason" in case] == ["delivery_spike"]
@@ -127,10 +128,10 @@ def test_the_card_of_a_written_preset(case):
     }
 
 
-def test_six_presets_can_be_judged_before_the_history_download():
+def test_seven_presets_can_be_judged_before_the_history_download():
     usable = [card["key"] for card in P.library() if card["usable"]]
     assert usable == [
-        "orb_breakout", "vwap_reclaim",
+        "orb_breakout", "vwap_reclaim", "unusual_options",
         "orb_follow_up", "orb_follow_down", "open_at_low", "open_at_high",
     ], "the Library shows presets it cannot judge"  # fmt: skip
 
@@ -147,6 +148,43 @@ def test_the_studys_presets_say_how_they_differ_and_name_no_other_product():
     assert [item.waits for item in study[-2:]] == [P.WAITS_SUPERTREND, P.WAITS_THREE_DAYS]
     off = [line["id"] for line in P.preset("open_at_low").spec["where"]["all"] if not line["on"]]
     assert off == ["c5", "c6"], "the two lines that need history are written in, switched off"
+
+
+PAST = [  # (the past sessions kept, None: switched off), what each preset that reads them says
+    (None, P.WAITS_THREE_DAYS, P.WAITS_HISTORY_DAYS, False),
+    (0, P.PAST_COMING, P.PAST_COMING, False),
+    (1, P.PAST_COMING, P.PAST_COMING, False),
+    (2, None, P.PAST_COMING, False),
+    (20, None, P.WAITS_LIST, False),
+    (200, None, P.WAITS_LIST, False),
+    (201, None, P.WAITS_LIST, True),
+    (620, None, P.WAITS_LIST, True),
+]
+
+
+@pytest.mark.parametrize(("kept", "reversal", "volume", "lines_on"), PAST)
+def test_the_presets_that_read_past_days_come_on_with_them(kept, reversal, volume, lines_on):
+    """M9.1 D4: usable once the days they read are kept; what still lacks an input says which."""
+    recorded = {"oi_sessions": 0, "iv_sessions": 0}
+    if kept is not None:
+        recorded["past_sessions"] = kept
+    cards = {card["key"]: card for card in P.library(recorded=recorded)}
+    assert (cards["two_day_reversal"]["reason"], cards["volume_spike"]["reason"]) == (
+        reversal,
+        volume,
+    )
+    assert cards["two_day_reversal"]["usable"] is (reversal is None)
+    # the minute candles of earlier days are not kept, whatever the switch
+    assert cards["ema_cross_15"]["reason"] == P.WAITS_HISTORY_15
+    assert cards["supertrend_turn"]["reason"] == P.WAITS_SUPERTREND
+    # the lines written in switched off come on, in the card and in the screen made from it
+    made = P.use("open_at_low", past_sessions=kept or 0)
+    assert cards["open_at_low"]["spec"] == made["spec"] and cards["open_at_low"]["usable"]
+    off = [line["id"] for line in made["spec"]["where"]["all"] if not line["on"]]
+    assert off == ([] if lines_on else ["c5", "c6"])
+    assert [line["id"] for line in P.preset("open_at_low").spec["where"]["all"] if not line["on"]] == [
+        "c5", "c6",
+    ], "the preset itself is not changed"  # fmt: skip
 
 
 def test_the_card_of_the_delivery_spike_says_why_it_cannot_be_used():

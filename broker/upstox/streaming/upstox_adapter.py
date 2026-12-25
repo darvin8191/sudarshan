@@ -414,10 +414,12 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
     def get_cas_phase(self, segment: str) -> str | None:
         """Current Closing Auction Session phase for a segment (e.g. "NSE_EQ").
 
-        One of CTS_CLOSE (~15:15, continuous trading ends), CAS_LM_START (~15:20,
-        auction opens to limit + market orders), CAS_M_STOP (~15:25, limit only),
-        CAS_STOP (15:28-15:30, randomised end of order entry), or None when no
-        CAS update has been received for that segment.
+        One of CTS_CLOSE (~15:30, continuous trading ends), CAS_LM_START (~15:31,
+        auction opens to limit + market orders), CAS_M_STOP (~15:36, limit only),
+        CAS_STOP (15:38-15:40, randomised end of order entry), or None when no
+        CAS update has been received for that segment. The times are the
+        auction's from 7 December 2026 (SEBI circular
+        HO/47/11/11(3)2025-MRD-POD2/I/23843/2026); matching follows to 15:45.
         """
         return self._phase_from_map("casMarketStatus", segment)
 
@@ -797,7 +799,7 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
 
         # SUDARSHAN (M11.3): every mode reads one LTPC, this tick's or else the last
         # one seen without its quantity and iep (see sudarshan_payload.carried_ltpc),
-        # and the day's candle and volume as last known.
+        # and the day's candle and volume, the book and the other figures as last known.
         ltpc = ltpc_in_tick or sudarshan_payload.carried_ltpc(self._last_ltpc.get(instrument_key))
         with self.lock:
             day = self._day_carry.day(instrument_key, sudarshan_payload.full_feed(feed_data))
@@ -988,38 +990,16 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
 
         full_feed = feed_data["fullFeed"]
         market_ff = full_feed.get("marketFF") or full_feed.get("indexFF", {})
-        market_level = market_ff.get("marketLevel", {})
-        bid_ask = market_level.get("bidAskQuote", [])
-
         if ltpc is None:
             ltpc = market_ff.get("ltpc", {})
-        ltp = float(ltpc.get("ltp", 0))
-
-        buy_levels = []
-        sell_levels = []
-
-        for level in bid_ask:
-            bid_price = sudarshan_payload.finite(level.get("bidP"))  # SUDARSHAN: no NaN
-            bid_qty = int(float(level.get("bidQ", 0)))
-            if bid_price > 0:
-                buy_levels.append({"price": bid_price, "quantity": bid_qty, "orders": 0})
-
-            ask_price = sudarshan_payload.finite(level.get("askP"))  # SUDARSHAN: no NaN
-            ask_qty = int(float(level.get("askQ", 0)))
-            if ask_price > 0:
-                sell_levels.append({"price": ask_price, "quantity": ask_qty, "orders": 0})
-
-        buy_levels = sorted(buy_levels, key=lambda x: x["price"], reverse=True)
-        sell_levels = sorted(sell_levels, key=lambda x: x["price"])
-
-        buy_levels.extend([{"price": 0.0, "quantity": 0, "orders": 0}] * (5 - len(buy_levels)))
-        sell_levels.extend([{"price": 0.0, "quantity": 0, "orders": 0}] * (5 - len(sell_levels)))
+        # The last book Upstox sent: a frame that only reports a trade carries none.
+        book = (day or {}).get("book") or sudarshan_payload.book_levels(market_ff)
 
         depth_data = {
-            "buy": buy_levels[:5],
-            "sell": sell_levels[:5],
+            "buy": list(book["buy"]),
+            "sell": list(book["sell"]),
             "timestamp": current_ts,
-            "ltp": ltp,
+            "ltp": float(ltpc.get("ltp", 0)),
         }
         # SUDARSHAN (M11.3): every Quote field beside the levels (see docstring).
         depth_data.update(sudarshan_payload.quote_fields(market_ff, ltpc, day or {}))

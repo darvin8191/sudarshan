@@ -430,6 +430,36 @@ class Bars:
         state = self._keys.get(key)
         return () if state is None else tuple(state.sealed[start] for start in sorted(state.sealed))
 
+    def last(self, key: str, by: int, since: int) -> tuple[Bar, int] | None:
+        """The key's last sealed bar that ended by ``by`` (a minute's close) and began at or after
+        ``since`` (its session's start), with the running total through it; None when there is
+        none. Walked back from ``by``: a key that trades every minute is found at once."""
+        state = self._keys.get(key)
+        if state is None or not state.sealed:
+            return None
+        for start in range(by - MINUTE_MS, since - 1, -MINUTE_MS):
+            bar = state.sealed.get(start)
+            if bar is not None:
+                return bar, state.cums[start]
+        return None
+
+    def first(self, key: str) -> tuple[Bar, int] | None:
+        """The key's first sealed bar of the day, with the running total through it."""
+        state = self._keys.get(key)
+        if state is None or not state.sealed:
+            return None
+        start = min(state.sealed)
+        return state.sealed[start], state.cums[start]
+
+    def value(self, key: str, since: int, until: int) -> int:
+        """What the key traded in the sealed minutes that began in [``since``, ``until``), in paise:
+        each minute's volume at its own close."""
+        state = self._keys.get(key)
+        if state is None:
+            return 0
+        held = (state.sealed.get(start) for start in range(since, until, MINUTE_MS))
+        return sum(bar.c * bar.v for bar in held if bar is not None)
+
     def cums(self, key: str) -> Mapping[int, int]:
         """Bar start -> the running total accounted for through it: the exchange's volume of the
         day at the bar's latest trade, the pre-open included."""

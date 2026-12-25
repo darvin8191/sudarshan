@@ -8,11 +8,13 @@
  *
  * IV and the Greeks are worked out here from these prices (Black-76 on the forward,
  * `lib/optionGreeks.ts`, the option chain's own maths), for the followed strikes only: a far strike's
- * snapshot price is too old to invert. The broker's own IV is kept beside them (`brokerIv`) for the
- * first-session comparison and is not shown.
+ * snapshot price is too old to invert. The forward is the same file's too, so one stale price at the
+ * money that the strikes around it contradict does not set every Greek. The broker's own IV is kept
+ * beside them (`brokerIv`) for the first-session comparison and is not shown.
  */
 import type { SymbolData } from '@/lib/MarketDataManager'
-import { chainGreeks, type Greeks, priceForGreeks } from '@/lib/optionGreeks'
+import { chainGreeks, forwardFromParity, type Greeks, priceForGreeks } from '@/lib/optionGreeks'
+import { settledLeg, timeValueEnds } from './settled'
 import { atmStrike } from './window'
 
 /** One leg of the snapshot: the contract and what the broker sent of it (absent, never 0). */
@@ -110,8 +112,10 @@ export interface ChainModel {
   forward: number | null
   /** What the forward was worked out from. */
   forwardFrom: 'parity' | 'future' | 'spot' | null
-  /** Years to the expiry's stop; 0 once it has passed. */
+  /** Years of time value left (`timeValueEnds`); 0 once there is none. */
   years: number
+  /** The settlement price is fixed and the contracts still trade: a stock's, 15:30 to 15:45. */
+  settled: boolean
   atmIv: number | null
   /** Every put's open interest over every call's, the whole expiry. */
   pcr: number | null
@@ -304,35 +308,37 @@ export function chainModel({
   })
 
   const middle = rows.find((row) => row.atm) ?? null
-  const cePrice = legPrice(middle?.ce ?? null)
-  const pePrice = legPrice(middle?.pe ?? null)
+  const years = Math.max(0, timeValueEnds(snapshot.expiry_ts) - now) / YEAR_MS
+  const pairOf = (row: StrikeView) => ({
+    strike: row.strike,
+    cePrice: legPrice(row.ce),
+    pePrice: legPrice(row.pe),
+  })
+  const parity =
+    middle && spot !== null ? forwardFromParity(rows.map(pairOf), middle.strike, spot, years) : null
   const fromFuture = positive(finite(future))
   const [forward, forwardFrom]: [number | null, ChainModel['forwardFrom']] =
-    middle && cePrice > 0 && pePrice > 0
-      ? [middle.strike + cePrice - pePrice, 'parity']
+    parity && parity.source !== 'underlying'
+      ? [parity.price, 'parity']
       : fromFuture !== null
         ? [fromFuture, 'future']
         : spot !== null
           ? [spot, 'spot']
           : [null, null]
-  const years = Math.max(0, snapshot.expiry_ts - now) / YEAR_MS
 
   const priced = rows.filter((row) => row.live)
+  const settled = years === 0 && snapshot.expiry_ts > now
   if (forward !== null && years > 0) {
-    const greeks = chainGreeks(
-      priced.map((row) => ({
-        strike: row.strike,
-        cePrice: legPrice(row.ce),
-        pePrice: legPrice(row.pe),
-      })),
-      forward,
-      years,
-      ratePct
-    )
+    const greeks = chainGreeks(priced.map(pairOf), forward, years, ratePct)
     priced.forEach((row, index) => {
       if (row.ce) row.ce.greeks = greeks[index].ce
       if (row.pe) row.pe.greeks = greeks[index].pe
     })
+  } else if (forward !== null && settled) {
+    for (const row of priced) {
+      if (row.ce) row.ce.greeks = settledLeg('c', forward, row.strike)
+      if (row.pe) row.pe.greeks = settledLeg('p', forward, row.strike)
+    }
   }
 
   const oiRows: OiRow[] = rows.map((row) => ({
@@ -356,6 +362,7 @@ export function chainModel({
     forward,
     forwardFrom,
     years,
+    settled,
     atmIv: atmIvs.length ? atmIvs.reduce((a, b) => a + b, 0) / atmIvs.length : null,
     pcr: ceOi !== null && peOi !== null && ceOi > 0 ? peOi / ceOi : null,
     ceOi,

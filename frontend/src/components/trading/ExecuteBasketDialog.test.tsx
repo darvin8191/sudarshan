@@ -228,11 +228,14 @@ describe('ExecuteBasketDialog', () => {
       />
     )
 
-    expect(screen.getAllByText('B')[0]).toHaveClass('bg-emerald-700', 'text-white')
-    expect(screen.getByText('S')).toHaveClass('bg-rose-700', 'text-white')
-    expect(screen.getByText('CE')).toHaveClass('bg-emerald-700', 'text-white')
-    expect(screen.getByText('PE')).toHaveClass('bg-rose-700', 'text-white')
-    expect(screen.getByText('FUT')).toHaveClass('bg-sky-700', 'text-white')
+    // The chips take their colours from the theme tokens, whose pairs are
+    // chosen for contrast in every look: sides are solid buy and sell fills under
+    // on-fill text, and the instrument codes are neutral tags.
+    expect(screen.getAllByText('B')[0]).toHaveClass('bg-buy', 'text-on-fill')
+    expect(screen.getByText('S')).toHaveClass('bg-sell', 'text-on-fill')
+    expect(screen.getByText('CE')).toHaveClass('bg-raised', 'text-text-2')
+    expect(screen.getByText('PE')).toHaveClass('bg-raised', 'text-text-2')
+    expect(screen.getByText('FUT')).toHaveClass('bg-raised', 'text-text-2')
   })
 
   it('preserves row and global choices when live metadata refreshes the same contracts', async () => {
@@ -394,10 +397,35 @@ describe('ExecuteBasketDialog', () => {
       />
     )
 
-    expect(screen.getByText('A: price is outside the supported tick range')).toBeInTheDocument()
+    // SUDARSHAN v0.26.0: it read "A: price is outside the supported tick range".
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This leg has no limit price it can be sent with. Enter one above 0, or choose MKT.'
+    )
     const execute = screen.getByRole('button', { name: /Execute \(1\)/ })
     expect(execute).toBeDisabled()
     fireEvent.click(execute)
     expect(submitBasket).not.toHaveBeenCalled()
+  })
+
+  // SUDARSHAN v0.26.0: a leg with no price yet said its price was wrong even in a market basket.
+  it('asks for a limit price only while the basket needs one', () => {
+    render(
+      <ExecuteBasketDialog
+        open
+        onOpenChange={vi.fn()}
+        exchange="NFO"
+        strategyName="Unpriced leg"
+        apiKey="api-key"
+        legs={[leg({ contractValid: true, price: 0 })]}
+      />
+    )
+    const price = screen.getByRole('spinbutton', { name: /^Limit price for/ })
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter one above 0, or choose MKT.')
+    expect(price).toHaveAttribute('aria-invalid', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'MKT' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(price).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.getByRole('button', { name: /Execute \(1\)/ })).toBeEnabled()
   })
 })

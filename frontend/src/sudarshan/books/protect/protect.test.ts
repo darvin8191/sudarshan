@@ -232,16 +232,14 @@ describe('a GTT in words', () => {
     )
   })
 
-  it('says which GTT was cancelled by what it would have done, its id small only without it', () => {
-    expect(gttCancelledToast(gtt(), 'GTT-1', false)).toEqual({
+  it('says which GTT was cancelled by what it would have done, and never by its id', () => {
+    expect(gttCancelledToast(gtt(), false)).toEqual({
       text: 'GTT cancelled: SELL 50 RELIANCE when the price reaches 1,240.00. It will not fire.',
     })
-    expect(gttCancelledToast(gtt(), 'GTT-1', true).text).toMatch(
-      /^GTT cancelled in the sandbox: SELL 50/
-    )
-    expect(gttCancelledToast(undefined, 'GTT-9', false)).toEqual({
-      text: 'GTT cancelled',
-      detail: 'GTT ID GTT-9',
+    expect(gttCancelledToast(gtt(), true).text).toMatch(/^GTT cancelled in the sandbox: SELL 50/)
+    expect(gttCancelledToast(undefined, false)).toEqual({
+      text: 'GTT cancelled. It will not fire.',
+      detail: 'The GTT tab in Orders shows the ones still waiting.',
     })
   })
 

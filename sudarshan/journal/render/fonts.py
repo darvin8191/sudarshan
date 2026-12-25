@@ -1,8 +1,10 @@
 """The vendored fonts (JB8, Y39).
 
 Barlow carries the body, Khand the titles and the single big figures, Noto Sans the rupee sign
-(Barlow has none) and every number in a column (its figures are tabular by default). All are
-SIL OFL 1.1 with the licence file beside them, in ``fonts/``. A file that is missing, is not a
+(Barlow has none) and every number in a column (its figures are tabular by default). Noto Sans
+Gujarati and Noto Sans Devanagari draw the names the owner wrote in those scripts (``names.py``);
+they are the files of ``@fontsource``, which the app's own pages carry, unpacked to TTF
+(``tools/unpack_script_fonts.py``). All are SIL OFL 1.1 with the licence file beside them, in ``fonts/``. A file that is missing, is not a
 font, or lacks a glyph the reports print raises ``FontError``: the renderer never falls back to
 another font, because a silent fallback prints a different report than the one that was tested.
 """
@@ -22,12 +24,18 @@ FONTS = {
     "khand_semibold": "Khand-SemiBold.ttf",
     "noto": "NotoSans-Regular.ttf",
     "noto_bold": "NotoSans-Bold.ttf",
+    "noto_gujarati": "NotoSansGujarati-Regular.ttf",
+    "noto_devanagari": "NotoSansDevanagari-Regular.ttf",
 }
+#: Fonts that draw one script and nothing else (``names.py``): a letter each must have.
+SCRIPT_FONTS = {"noto_gujarati": "\u0a95", "noto_devanagari": "\u0915"}
 #: family -> licence file kept beside its fonts
 LICENCES = {
     "Barlow": "OFL-Barlow.txt",
     "Khand": "OFL-Khand.txt",
     "Noto Sans": "OFL-NotoSans.txt",
+    "Noto Sans Gujarati": "OFL-NotoSansGujarati.txt",
+    "Noto Sans Devanagari": "OFL-NotoSansDevanagari.txt",
 }
 RUPEE = "₹"
 MINUS = "−"
@@ -77,6 +85,7 @@ def verify() -> None:
     for key in FONTS:
         cmap = coverage(key)
         needed = REQUIRED if key in NEED_RUPEE else REQUIRED.replace(RUPEE, "")
+        needed = SCRIPT_FONTS.get(key, needed)
         lacking = [c for c in needed if ord(c) not in cmap]
         if lacking:
             raise FontError(f"{FONTS[key]} has no glyph for {''.join(lacking)!r}")

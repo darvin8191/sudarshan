@@ -148,7 +148,7 @@ for (const screen of [
     test('the top links and the two tabs are 48 dp targets (v0.21.0 phone review L6)', async ({ page }) => {
       await open(page, screen.larger)
       const small: string[] = []
-      for (const link of ['Brokerage Calculator', 'Sandbox Config', 'My P&L']) {
+      for (const link of ['Sandbox Config', 'My P&L', 'Charges', 'Calculator']) {
         const box = (await page.getByRole('link', { name: link }).boundingBox()) as DOMRect
         if (box.height < 47.5 || box.width < 47.5) small.push(`${link}: ${box.width} x ${box.height}`)
       }

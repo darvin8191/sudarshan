@@ -29,6 +29,7 @@ import {
   type LucideIcon,
   MessageCircle,
   MessageSquare,
+  MonitorSmartphone,
   NotebookPen,
   ScanSearch,
   Search,
@@ -48,8 +49,8 @@ import {
  * SUDARSHAN M1.11 (T1): the phone menu's sections, in this order. Every entry
  * names one; an entry without one is listed under System.
  */
-export type NavGroup = 'Trade' | 'Analyse' | 'Automate' | 'System'
-export const NAV_GROUPS: readonly NavGroup[] = ['Trade', 'Analyse', 'Automate', 'System']
+export type MenuSection = 'Trade' | 'Analyse' | 'Automate' | 'System'
+export const NAV_GROUPS: readonly MenuSection[] = ['Trade', 'Analyse', 'Automate', 'System']
 
 export interface NavItem {
   href: string
@@ -63,7 +64,7 @@ export interface NavItem {
    */
   collapseBelow?: 'lg' | 'xl'
   /** The phone menu's section for it (SUDARSHAN T1). */
-  group?: NavGroup
+  group?: MenuSection
 }
 
 // Main navigation items shown in desktop navbar
@@ -116,11 +117,11 @@ export const profileMenuItems: NavItem[] = [
   // SUDARSHAN M11.1: the option chain on the phone. Under Trade it follows Chart; it sits after
   // Market alerts here because Market alerts is pinned right after Chart.
   { href: '/options', label: 'Options', icon: Layers3, group: 'Trade' },
-  // Agent Config is NOT here. It lives under /admin with the other
-  // configuration surfaces. The chat header carries its own settings control,
-  // so a configured /agent still has a route back to its settings without this
-  // menu holding one.
+  // SUDARSHAN: upstream's bar has the Agent; here it stays in this menu, since it is left as it
+  // ships, not set up. Its settings are reached from its own page.
   { href: '/agent', label: 'Agent', icon: Bot, group: 'System' },
+  // Phones and TVs signed in with a code; opens before a broker login.
+  { href: '/devices', label: 'Connected devices', icon: MonitorSmartphone, group: 'System' },
   { href: '/master-contract', label: 'Master Contract', icon: FileStack, group: 'System' },
   // SUDARSHAN M2.20: Upstox auto-login (TOTP + PIN), shown unfiltered like the bots below.
   { href: '/autologin', label: 'Auto login', icon: KeyRound, group: 'System' },
@@ -182,7 +183,7 @@ export const externalLinks = {
 const PHONE_HREF: Readonly<Record<string, string>> = { '/trading': '/chart' }
 
 export interface MenuGroup {
-  group: NavGroup
+  group: MenuSection
   items: NavItem[]
 }
 
@@ -195,7 +196,7 @@ export interface MenuGroup {
  */
 export function menuGroups(items: NavItem[], { phone }: { phone: boolean }): MenuGroup[] {
   const seen = new Set<string>()
-  const byGroup = new Map<NavGroup, NavItem[]>()
+  const byGroup = new Map<MenuSection, NavItem[]>()
   for (const item of items) {
     const href = (phone && PHONE_HREF[item.href]) || item.href
     if (seen.has(href)) continue
@@ -236,4 +237,47 @@ export function isActiveRoute(
 ): boolean {
   if (!owns(pathname, href)) return false
   return !known.some((other) => other.length > href.length && owns(pathname, other))
+}
+
+export interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+/**
+ * Every destination of the navbar and the profile menu, grouped, for what upstream draws or
+ * works out from groups (`navSection`, the page headings). SUDARSHAN: the groups are the phone
+ * menu's own sections (`menuGroups` above), so no second list can drift from it, and Docs is not
+ * among them; upstream's side rail, which reads this too, is never drawn (AppChrome).
+ */
+export const navGroups: NavGroup[] = menuGroups([...profileMenuItems, ...navItems], {
+  phone: false,
+}).map(({ group, items }) => ({ label: group, items }))
+
+/** A link that leaves OpenAlgo for another site, opened in a new tab. */
+export function isOffsite(item: NavItem): boolean {
+  return /^https?:\/\//.test(item.href)
+}
+
+/**
+ * The entry a page belongs to, for drawing it as the current place: its own
+ * entry, else the one whose path is the longest prefix of the page's (Live
+ * Logs under Logs), else Tools for a page the Tools hub lists. Only an exact
+ * match is the current page for assistive technology (`isActiveRoute`); this
+ * is the look alone.
+ */
+export function navSection(
+  pathname: string,
+  items: NavItem[],
+  toolHrefs: readonly string[] = []
+): NavItem | undefined {
+  let best: NavItem | undefined
+  for (const item of items) {
+    if (isOffsite(item)) continue
+    const inside = pathname === item.href || pathname.startsWith(`${item.href}/`)
+    if (inside && (!best || item.href.length > best.href.length)) best = item
+  }
+  if (best) return best
+  const inTools = toolHrefs.some((href) => pathname === href || pathname.startsWith(`${href}/`))
+  return inTools ? items.find((item) => item.href === '/tools') : undefined
 }

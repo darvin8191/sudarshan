@@ -123,10 +123,14 @@ class Scanner:
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="journal-scan",
                                        initializer=_lower_priority)  # fmt: skip
 
-    async def run(self, path: Path, wants: list[Want]) -> int | None:
+    async def call(self, fn: Any, *args: Any) -> Any:
+        """``fn(*args, stopping)`` on the recording's thread."""
         return await asyncio.get_running_loop().run_in_executor(
-            self.pool, lambda: scan(path, wants, self.stopping)
+            self.pool, lambda: fn(*args, self.stopping)
         )
+
+    async def run(self, path: Path, wants: list[Want]) -> int | None:
+        return await self.call(scan, path, wants)
 
     async def aclose(self) -> None:
         self.stopping.set()
@@ -158,7 +162,8 @@ async def finish_from_recording(service: Any, today: int, now: int, late: bool) 
 
     def plan(tx):
         out = []
-        for trip in tx.rows("round_trip", status="closed", close_day=today):
+        for trip in [*tx.rows("round_trip", status="closed", close_day=today),
+                     *tx.rows("round_trip", status="expired", close_day=today)]:  # fmt: skip
             if not trip["instrument_key"] or trip["closed_ms"] is None:
                 continue
             track = tx.trip_track_get(trip["id"])

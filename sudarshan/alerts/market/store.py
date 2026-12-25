@@ -111,7 +111,8 @@ MOVES = {"pause": ("active", "paused"), "resume": ("paused", "active"),
 DELIVERY = ("pending", "sent", "not_sent", "off")
 OFF_REASON = "Off in your alert settings"
 #: How a list alert's Telegram messages go (M8.14): the first at once, then one a window; or each.
-GROUP_DELIVERY = ("first_then_digest", "each")
+FIRST_THEN_DIGEST, EACH = "first_then_digest", "each"
+GROUP_DELIVERY = (FIRST_THEN_DIGEST, EACH)
 GROUP_FIELDS = (
     "ref", "name", "kind", "params", "frequency", "candle_min", "cooldown_s", "ends_at",
     "delivery", "digest_min", "note", "covered", "left_out", "synced_version", "synced_at",
@@ -119,6 +120,9 @@ GROUP_FIELDS = (
 )  # fmt: skip
 #: What an edit of a group sets on every member as well (the instrument stays each member's own).
 GROUP_SHARED = ("params", "frequency", "candle_min", "cooldown_s", "ends_at", "note")
+#: What a member's params hold of its own instrument (a future or an option, spec.py), which the
+#: group's params never say.
+MEMBER_PARAMS = ("contract",)
 DEFINITION = (
     "kind", "symbol", "exchange", "instrument_key", "tick_size", "expiry", "params", "frequency",
     "candle_min", "cooldown_s", "ends_at", "note", "channels",
@@ -465,13 +469,18 @@ class MarketStore:
         shared = {k: v for k, v in shared.items() if k in fields}
         with self._tx() as conn:
             row = _group_for_update(conn, who, group_id, version)
-            members = conn.execute(select(alert.c.id, alert.c.status, alert.c.instrument_key).where(
+            members = conn.execute(select(alert.c.id, alert.c.status, alert.c.instrument_key,
+                alert.c.params).where(
                 alert.c.group_id == group_id, alert.c.principal == who)).all()  # fmt: skip
             if reset_state:
                 _admit(conn, who, fit, [m.instrument_key for m in members if m.status == "stopped"])
             for member in members:
+                own = {}
+                if "params" in shared:
+                    params = own_params(fields["params"], json.loads(member.params))
+                    own = {"params": _params(params)}
                 conn.execute(update(alert).where(alert.c.id == member.id).values(
-                    **shared, status=spec.status_after_edit(member.status, reset_state),
+                    **shared | own, status=spec.status_after_edit(member.status, reset_state),
                     updated_at=now, version=alert.c.version + 1))  # fmt: skip
                 if reset_state:
                     conn.execute(delete(alert_state).where(alert_state.c.alert_id == member.id))
@@ -1022,6 +1031,15 @@ WORDS = {
 }
 
 
+def _params(params: Mapping[str, Any]) -> str:
+    return json.dumps(params, sort_keys=True, separators=(",", ":"))
+
+
+def own_params(params: Mapping[str, Any], held: Mapping[str, Any]) -> dict[str, Any]:
+    """A group's params as one member keeps them: with what its own say of its instrument."""
+    return dict(params) | {name: held[name] for name in MEMBER_PARAMS if name in held}
+
+
 def _plain(fields: Mapping[str, Any]) -> dict[str, Any]:
     """An edit's shared fields as a definition for ``_definition`` (which wants every one)."""
     return {name: fields.get(name) for name in GROUP_SHARED} | {"params": fields.get("params", {})}
@@ -1035,7 +1053,7 @@ def _check_delivery(delivery: str) -> str:
 
 def _group_values(fields: Mapping[str, Any]) -> dict[str, Any]:
     values = {name: fields.get(name) for name in GROUP_FIELDS}
-    values["params"] = json.dumps(fields["params"], sort_keys=True, separators=(",", ":"))
+    values["params"] = _params(fields["params"])
     values["left_out"] = json.dumps(list(fields.get("left_out") or []))
     values["delivery"] = _check_delivery(values["delivery"] or "first_then_digest")
     values["digest_min"] = values["digest_min"] or 5
@@ -1120,7 +1138,7 @@ def _ended(row: Mapping[str, Any], now: int) -> str | None:
 
 def _definition(fields: Mapping[str, Any]) -> dict[str, Any]:
     values = {name: fields.get(name) for name in DEFINITION}
-    values["params"] = json.dumps(fields["params"], sort_keys=True, separators=(",", ":"))
+    values["params"] = _params(fields["params"])
     if values["channels"] is not None:
         values["channels"] = json.dumps(values["channels"], sort_keys=True)
     values["note"] = values["note"] or ""

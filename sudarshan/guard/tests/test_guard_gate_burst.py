@@ -8,6 +8,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from guard_world import both
 from test_guard_gate import (  # noqa: F401 - clock: the fake clock fixture
     CE,
     PE,
@@ -207,7 +208,7 @@ def test_an_order_between_a_batch_s_parts_takes_none_of_its_credits(braked):
 
 def test_a_split_counts_once_and_every_slice_goes(services, sized, clock):  # noqa: F811
     """Brake at 3 a minute: a split of 6 slices (5 of 65 and 15) is one new order."""
-    sized.store.save_settings("owner", size_on=False, burst_on=True, burst_n=3)
+    sized.store.save_settings("owner", **both(size_on=False, burst_on=True, burst_n=3))
     data = {**order("BUY", 340, symbol=PE), "splitsize": 65, "apikey": "key"}
     ok, body, status = services.split.split_order_with_auth(data, "token", "upstox", data)
     assert (ok, status) == (True, 200)
@@ -220,7 +221,7 @@ def test_a_split_counts_once_and_every_slice_goes(services, sized, clock):  # no
 
 
 def test_a_multi_leg_order_s_split_legs_count_once(services, sized, clock, monkeypatch):  # noqa: F811
-    sized.store.save_settings("owner", size_on=False, burst_on=True, burst_n=3)
+    sized.store.save_settings("owner", **both(size_on=False, burst_on=True, burst_n=3))
 
     def resolved(leg, common, api_key, ltp):
         return True, {"symbol": CE if leg["option_type"] == "CE" else PE, "exchange": "NFO"}, 200

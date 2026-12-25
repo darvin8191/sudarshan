@@ -3,7 +3,7 @@
 // Uses WebSocket for real-time data with REST API fallback (like Holdings/Positions)
 
 import { X } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { tradingApi } from '@/api/trading'
 import { Button } from '@/components/ui/button'
 import {
@@ -53,7 +53,7 @@ import { SizeByRisk } from '@/sudarshan/ticket/SizeByRisk'
 import { entryOf } from '@/sudarshan/ticket/sizeHelper'
 // SUDARSHAN M20.2 (v0.17.0 phone review L5, N17.4): a contract in words above its code, which
 // breaks only between its parts.
-import { TicketTitleSymbol } from '@/sudarshan/ticket/TicketSymbol'
+import { contractInWords, TicketTitleSymbol } from '@/sudarshan/ticket/TicketSymbol'
 // SUDARSHAN (v0.23.0 review H1, L8): a Place that may have gone reads "not confirmed". Words only.
 import {
   sayTicketFailure,
@@ -264,9 +264,11 @@ export function orderLine(order: {
         order.usualExchange !== '' &&
         order.exchange !== order.usualExchange))
   const venue = elsewhere ? ` on ${order.exchange}` : ''
+  // v0.26.0: a contract in the title's words ("NIFTY 25,900 CE · 29 Dec"), never by its code.
+  const name = contractInWords(order.symbol, order.exchange ?? '') ?? order.symbol
   return {
     side: order.action,
-    rest: `${UNITS.format(order.quantity)}${lots} ${order.symbol}${venue} · ${type.toUpperCase()}${price}${trigger} · ${order.product}`,
+    rest: `${UNITS.format(order.quantity)}${lots} ${name}${venue} · ${type.toUpperCase()}${price}${trigger} · ${order.product}`,
   }
 }
 
@@ -310,7 +312,7 @@ export function PlaceOrderDialog({
   const [formPrice, setFormPrice] = useState(0)
   const [formTriggerPrice, setFormTriggerPrice] = useState(0)
   // SUDARSHAN M5.20 (N9): once the price box is touched, the limit is the trader's own.
-  const priceTouched = useRef(false)
+  const [priceTouched, setPriceTouched] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   // SUDARSHAN (v0.13.0 verify N1): the guard against a second Place. State is read as the last
   // render left it, so presses in one task all saw "not submitting" and each sent an order.
@@ -347,8 +349,32 @@ export function PlaceOrderDialog({
     useDepthFallback: true,
   })
 
-  // Reset form when dialog opens with new values
-  useEffect(() => {
+  // Reset the form when the dialog opens, or when its values change while it
+  // is open. Done during render rather than in an effect, so the dialog never
+  // shows the previous order's figures for a frame.
+  const formInputs = {
+    open,
+    initialAction,
+    initialQuantity,
+    lotSize,
+    initialPriceType,
+    initialProduct,
+    initialPrice,
+    initialTriggerPrice,
+    exchange,
+  }
+  // Null until the first render, so a dialog mounted already open is reset too:
+  // its initial state is not checked against the exchange. Compared with
+  // Object.is, as effect dependencies are, so a NaN price counts as unchanged
+  // instead of resetting the form on every render.
+  const [seenInputs, setSeenInputs] = useState<typeof formInputs | null>(null)
+  if (
+    seenInputs === null ||
+    (Object.keys(formInputs) as Array<keyof typeof formInputs>).some(
+      (key) => !Object.is(formInputs[key], seenInputs[key])
+    )
+  ) {
+    setSeenInputs(formInputs)
     if (open) {
       setFormAction(initialAction)
       setFormQuantity(initialQuantity ?? lotSize)
@@ -364,7 +390,7 @@ export function PlaceOrderDialog({
       // A supplied price survives the LTP fill below, which only writes over 0.
       setFormPrice(initialPrice ?? 0)
       setFormTriggerPrice(initialTriggerPrice ?? 0)
-      priceTouched.current = false
+      setPriceTouched(false)
       setIsDepthExpanded(false)
       // Cash equity has no lots, so the quantity box must show the real share
       // count. Defaulting to 'lots' here displayed lotMultiplier (1) while
@@ -378,17 +404,7 @@ export function PlaceOrderDialog({
       setLotMultiplier(lotsFor(initialQuantity, lotSize))
       setFormExchange(exchange)
     }
-  }, [
-    open,
-    initialAction,
-    initialQuantity,
-    lotSize,
-    initialPriceType,
-    initialProduct,
-    initialPrice,
-    initialTriggerPrice,
-    exchange,
-  ])
+  }
 
   // Use data from centralized hook
   const mergedData = {
@@ -406,17 +422,16 @@ export function PlaceOrderDialog({
   const displayChange = mergedData.change
   const displayChangePercent = mergedData.change_percent
 
-  // Set price to LTP when switching to LIMIT and LTP is available
-  useEffect(() => {
-    if (formPriceType !== 'MARKET' && mergedData.ltp && formPrice === 0) {
-      // SUDARSHAN (v0.13.0 phone fix): decided on the price as it stands, not as this render saw
-      // it. A ticket that opens with a price ("Buy at 803.00") while the last price is already
-      // known ran this in the same pass as the reset above, and the last price replaced the
-      // price that was asked for.
-      const ltp = mergedData.ltp
-      setFormPrice((current) => (current === 0 ? roundToTick(ltp, tickSize) : current))
-    }
-  }, [formPriceType, mergedData.ltp, formPrice, tickSize])
+  // Set price to LTP when switching to LIMIT and LTP is available. During
+  // render, so the box never shows 0 first; it settles at once because the
+  // price it writes is never 0.
+  // SUDARSHAN (v0.13.0 phone fix): decided on the price as it stands after the reset above, not
+  // as this render saw it. A ticket that opens with a price ("Buy at 803.00") while the last
+  // price is already known runs both in one pass, and the last price replaced the one asked for.
+  const ltpPrice = mergedData.ltp ? roundToTick(mergedData.ltp, tickSize) : 0
+  if (formPriceType !== 'MARKET' && formPrice === 0 && ltpPrice !== 0) {
+    setFormPrice((current) => (current === 0 ? ltpPrice : current))
+  }
 
   // Validation - determine which price fields are needed:
   // LIMIT: price only
@@ -526,17 +541,12 @@ export function PlaceOrderDialog({
   // SUDARSHAN M5.20 (N9): the price box, by hand; and the trigger box, which takes a
   // position's stop-limit's limit with it until then. Neither sends anything.
   const changePrice = (next: number) => {
-    priceTouched.current = true
+    setPriceTouched(true)
     setFormPrice(next)
   }
   const changeTrigger = (next: number) => {
     setFormTriggerPrice(next)
-    if (
-      fromPosition?.limitFollowsTrigger &&
-      formPriceType === 'SL' &&
-      !priceTouched.current &&
-      next > 0
-    ) {
+    if (fromPosition?.limitFollowsTrigger && formPriceType === 'SL' && !priceTouched && next > 0) {
       setFormPrice(stopLimitFor(next, formAction, tickSize))
     }
   }

@@ -102,6 +102,7 @@ function Paper({
   sheet,
   onSheet,
   onClose,
+  onTag,
   dividends,
 }: {
   pack: TaxPack
@@ -109,6 +110,8 @@ function Paper({
   sheet: TaxSheet | null
   onSheet: (name: TaxSheet) => void
   onClose: () => void
+  /** Opens the Inputs at the tag of one ETF. */
+  onTag: (isin: string) => void
   /** The Dividends card, in its place among the heads. */
   dividends: ReactNode
 }) {
@@ -137,14 +140,18 @@ function Paper({
           </button>
         </Card>
       )}
-      <CapitalGainsCard cg={pack.capital_gains} onSchedule={() => onSheet('tax-sales')} />
+      <CapitalGainsCard
+        cg={pack.capital_gains}
+        etfs={pack.equity_etfs?.length ?? 0}
+        onSchedule={() => onSheet('tax-sales')}
+      />
       <BusinessCard business={pack.business} />
       <LossesCard pack={pack} />
       {dividends}
       <ChargesCard pack={pack}>
         <ReconcileBlock fy={pack.fy} />
       </ChargesCard>
-      <LeftOutCard pack={pack} />
+      <LeftOutCard pack={pack} onTag={onTag} />
       <Downloads pack={pack} />
       <BuildPack fy={pack.fy} />
       <ScheduleSheet
@@ -178,6 +185,11 @@ export function TaxView({
         : false,
   })
   const sheets = useTaxSheet()
+  const [etf, setEtf] = useState<string | null>(null)
+  const closeSheet = () => {
+    setEtf(null)
+    sheets.close()
+  }
   const years = Array.from({ length: REPORT_YEARS }, (_, n) => current - n)
   const problem = query.error ? problemOf(query.error) : null
   return (
@@ -225,16 +237,21 @@ export function TaxView({
           onRead={() => void query.refetch()}
           sheet={sheets.sheet}
           onSheet={sheets.open}
-          onClose={sheets.close}
+          onClose={closeSheet}
+          onTag={(isin) => {
+            setEtf(isin)
+            sheets.open('tax-inputs')
+          }}
           dividends={<DividendsCard fy={fy} member={member} on={insights} />}
         />
       )}
       <InputsSheet
         open={sheets.sheet === 'tax-inputs'}
-        onClose={sheets.close}
+        onClose={closeSheet}
         pack={query.data}
         member={member}
         fy={fy}
+        etf={etf}
       />
       <p
         role="note"

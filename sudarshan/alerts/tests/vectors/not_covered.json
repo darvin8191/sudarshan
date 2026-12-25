@@ -1,0 +1,25 @@
+{
+  "about": "MCX and currency (market/evening.py, M10.2). 'refusals' is what the owner reads for each exchange, the same from the alert service and on the phone's form (frontend words.ts). 'hours' is the segment's session that day in IST; 'group' names contracts with hours of their own; null: no session.",
+  "refusals": [
+    {"exchange": "MCX", "words": "MCX trades to 23:30, and to 23:55 from November to March, but the price feed closes at 15:55: an alert would go quiet while its market still moves. So none is set on MCX yet. Until then, an alert set on the chart in Trading works while that chart is open."},
+    {"exchange": "CDS", "words": "Currency contracts trade to 17:00, but the price feed closes at 15:55, and their prices move in steps finer than a paisa, which alerts do not count in. So none is set on them yet. Until then, an alert set on the chart in Trading works while that chart is open."},
+    {"exchange": "BCD", "words": "Currency contracts trade to 17:00, but the price feed closes at 15:55, and their prices move in steps finer than a paisa, which alerts do not count in. So none is set on them yet. Until then, an alert set on the chart in Trading works while that chart is open."},
+    {"exchange": "NCDEX", "words": "Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now."},
+    {"exchange": "GLOBAL_INDEX", "words": "Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now."}
+  ],
+  "hours": [
+    {"why": "winter time in New York", "segment": "MCX_FO", "day": "2026-12-23", "hours": ["09:00", "23:55"]},
+    {"why": "its last trading day before New York changed to winter time on Sunday 1 Nov 2026", "segment": "MCX_FO", "day": "2026-10-30", "hours": ["09:00", "23:30"]},
+    {"why": "MCX's revision of 2 Nov 2026", "segment": "MCX_FO", "day": "2026-11-02", "hours": ["09:00", "23:55"]},
+    {"why": "MCX's revision of 9 Mar 2026", "segment": "MCX_FO", "day": "2026-03-09", "hours": ["09:00", "23:30"]},
+    {"why": "the Friday before it", "segment": "MCX_FO", "day": "2026-03-06", "hours": ["09:00", "23:55"]},
+    {"why": "MCX's revision of 3 Nov 2025", "segment": "MCX_FO", "day": "2025-11-03", "hours": ["09:00", "23:55"]},
+    {"why": "a farm contract", "segment": "MCX_FO", "group": "farm", "day": "2026-12-23", "hours": ["09:00", "17:00"]},
+    {"why": "one tied to a world price", "segment": "MCX_FO", "group": "linked_farm", "day": "2026-12-23", "hours": ["09:00", "21:00"]},
+    {"why": "the evening alone, on an NSE holiday", "segment": "MCX_FO", "evening_only": true, "day": "2026-12-25", "hours": ["17:00", "23:55"]},
+    {"why": "a farm contract does not trade that evening", "segment": "MCX_FO", "group": "farm", "evening_only": true, "day": "2026-12-25", "hours": null},
+    {"why": "a rupee pair", "segment": "NCD_FO", "day": "2026-12-23", "hours": ["09:00", "17:00"]},
+    {"why": "a cross-currency pair", "segment": "NCD_FO", "group": "cross", "day": "2026-12-23", "hours": ["09:00", "19:30"]},
+    {"why": "not one of these segments", "segment": "NSE_EQ", "day": "2026-12-23", "hours": null}
+  ]
+}

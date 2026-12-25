@@ -130,13 +130,16 @@ into memory after the master contract download, and the order-update adapter run
 ZeroMQ invalidation reaches only the WebSocket proxy. A worker writing `openalgo.db` itself would
 leave gunicorn serving yesterday's dead token (`test_autologin_cache.py` reproduces it).
 
-So the worker hands the token over and OpenAlgo stores it in its own process, with the same calls
-in the same order as a manual Upstox login (`utils.auth_utils.handle_auth_success`):
-`register_session`, the `active_sessions_update` event, `log_login_attempt`,
+So the worker hands the token over and OpenAlgo stores it in its own process, with the calls a
+manual Upstox login makes (`utils.auth_utils.handle_auth_success`): `register_session`,
 `upsert_auth(user, token, "upstox", feed_token=None, user_id=None)` (Upstox's OAuth path stores no
-feed token and no user id either), then the master contract download or cached load. Only the
-browser cookie is left out. `test_autologin_parity.py` runs both against the same recorders and
-pins the list of calls in `handle_auth_success`, so an upstream change there fails a test.
+feed token and no user id either), the `active_sessions_update` event, then the master contract
+download or cached load. Only the browser cookie is left out, and two records are written earlier
+than a manual login writes them: the active-session row before the token, and the line in Login
+activity in the token's own commit. OpenAlgo dates the token by that line and, at the next sign-in,
+revokes one from before 03:00, so a token must never stand without it. `test_autologin_parity.py`
+runs both against the same recorders and pins the list of calls in `handle_auth_success`, so an
+upstream change there fails a test.
 
 The active-session row ("SUDARSHAN auto-login (Upstox TOTP)" in Security > Active sessions) is
 what keeps a phone's stale cookie from revoking the new token at its first request of the day

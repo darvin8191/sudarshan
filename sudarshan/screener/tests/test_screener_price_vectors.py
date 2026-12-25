@@ -23,6 +23,7 @@ from screener_helpers import assert_same, candle, day_key, ms, series, want
 from sudarshan.screener import catalog as cat
 from sudarshan.screener import patterns, price
 from sudarshan.screener import types as T
+from sudarshan.screener.history import figures
 from sudarshan.screener.types import Series, Why
 
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "price.json").read_text("utf-8"))
@@ -97,9 +98,11 @@ def test_every_why_a_vector_names_is_a_code_the_engine_knows():
 
 
 def test_the_functions_cover_what_the_catalogue_offers():
-    # Every level of the session the catalogue names is a level price.py can read, and no other.
+    # Every level of the session the catalogue names is a level price.py can read, and no other,
+    # but for those of the last week and month, which history/figures.py reads (M9.1 D4).
     levels = {name for name, spec in cat.FIELDS.items() if not spec.candle}
-    assert set(price.SESSION_NAMES) == levels
+    assert not set(price.SESSION_NAMES) & set(figures.LEVELS)
+    assert set(price.SESSION_NAMES) | set(figures.LEVELS) == levels
     # Every candle field is read by candle_field, change_pct by its own function.
     one = build("fields")
     for name, spec in cat.FIELDS.items():

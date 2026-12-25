@@ -6,7 +6,14 @@ import { ACTION, OUTLINED } from '@/sudarshan/books/cards/parts'
 import { readLists, WATCHLISTS_KEY } from '@/sudarshan/watchlist/useWatchlists'
 import { toast } from '@/utils/toast'
 import { screenerApi } from './api'
-import { INDEX_LISTS, NAME_MAX, RUN_TIMEFRAMES, SHIPPED_LISTS } from './catalog'
+import {
+  INDEX_LISTS,
+  NAME_MAX,
+  ONCE_A_DAY,
+  ONCE_BY_ID,
+  RUN_TIMEFRAMES,
+  SHIPPED_LISTS,
+} from './catalog'
 import { STATE_KEY, UNIVERSES_KEY } from './keys'
 import { PreviewSheet } from './PreviewSheet'
 import { RuleBuilder } from './RuleBuilder'
@@ -77,12 +84,26 @@ const FALLBACK: UniverseOption[] = [
   })),
 ]
 
+/** Minutes the exchange trades: shares and indices, and futures and options. */
+const DAYS = [375, 390]
+
+/**
+ * 'Each 15-min candle close', or the sentence of a check that comes once a day. A size that does
+ * not divide the day leaves a shorter last candle, which is said here and on that check.
+ */
 export function runWords(run: ScreenSpec['run']): string {
-  return run.on === 'after_close' ? 'After the close (16:05)' : `Each ${run.tf}-min candle close`
+  if (run.on !== 'close') return ONCE_BY_ID.get(run.on)?.says ?? ''
+  const each = `Each ${run.tf}-min candle close`
+  return DAYS.some((day) => day % run.tf !== 0)
+    ? `${each}, from 09:15; the day's last candle can be shorter, and its check says so`
+    : each
 }
 
-/** The tf a new condition starts on: the screen's own candles, or the day for an after-close screen. */
-export const startTf = (run: ScreenSpec['run']): TimeFrame => (run.on === 'close' ? run.tf : 'D')
+/** The tf a new condition starts on: the screen's own candles, the first minute, or the day. */
+export function startTf(run: ScreenSpec['run']): TimeFrame {
+  if (run.on === 'close') return run.tf
+  return run.on === 'market_open' ? 1 : 'D'
+}
 
 /**
  * The screen as it is written (design 5.2): its name, where it looks, when it checks, and its
@@ -259,18 +280,21 @@ export function ScreenEditor({
                 </button>
               )
             })}
-            <button
-              type="button"
-              aria-pressed={draft.run.on === 'after_close'}
-              onClick={() => set({ run: { on: 'after_close' } })}
-              className={cn(
-                OUTLINED,
-                draft.run.on === 'after_close' &&
-                  'border-primary bg-[color:var(--brand-tint)] font-bold text-primary'
-              )}
-            >
-              After the close
-            </button>
+            {ONCE_A_DAY.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={draft.run.on === id}
+                onClick={() => set({ run: { on: id } })}
+                className={cn(
+                  OUTLINED,
+                  draft.run.on === id &&
+                    'border-primary bg-[color:var(--brand-tint)] font-bold text-primary'
+                )}
+              >
+                {label}
+              </button>
+            ))}
           </div>
           <p className="text-[0.8125rem] font-medium text-[color:var(--text-secondary)]">
             {runWords(draft.run)}

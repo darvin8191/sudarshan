@@ -4,19 +4,20 @@ from the vault purpose, and a members route that is not there yet."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import httpx
 import pytest
 from alerts_fakes import FakeOpenAlgo, ist, wait_until
 from cryptography.fernet import Fernet
-from groups_fakes import StubMembers, key, row
+from groups_fakes import StubMembers, future, index, key, option, row
 from market_fakes import FakeFeed, ms
 from test_market_desk import closed, opened, refused, run
 from test_market_group_sync import GROUP, MOVE, REF, make_group, members_of, ready
 from test_market_runtime import Clock, record
 
-from sudarshan.alerts.market import groups
+from sudarshan.alerts.market import groups, runtime
 from sudarshan.alerts.market import members as members_mod
 from sudarshan.alerts.market.members import OpenAlgoMembers
 from sudarshan.autologin.handoff import NonceBook, open_sealed
@@ -137,6 +138,146 @@ def test_a_price_level_is_not_offered_across_a_list(alerts, quick):
             caught = await refused(add(office, kind="price",
                                        params={"op": "crosses_above", "level": "100"}))  # fmt: skip
             assert caught.field == "kind" and caught.message == groups.PRICE_LEVEL
+            await closed(rt, task)
+
+    run(scenario)
+
+
+def test_a_volume_spike_on_a_list_leaves_the_indices_out_and_says_so(alerts, quick):
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            stub = StubMembers({REF: [index(), row(1), row(2), future(9)], "list:8": [index()]})
+            office, rt, task = await ready(settings, feed, clock, stub)
+            made = await add(office, kind="volume", params={"way": "window", "times": "4"},
+                             frequency=None, cooldown_s=900)  # fmt: skip
+            group = made["group"]
+            assert (group["members"], group["covered"]) == (3, 3)
+            assert group["left_out"] == ["Indices have no traded volume and are left out: 1."]
+            assert group["words"]["title"] == "Swing list · Volume in 5 minutes 4 times the usual"
+            assert group["frequency"] == "every_time"
+            assert set(feed.keys.values()) == {"full"}  # the day's volume comes in full mode only
+            none = await refused(add(office, ref="list:8", kind="volume", params={"way": "day"},
+                                     frequency=None, cooldown_s=0))  # fmt: skip
+            assert (none.status, none.field, none.message) == (400, "ref", (
+                "This list holds only indices, which have no traded volume. Pick another alert or "
+                "another list."))  # fmt: skip
+            assert len(record(settings, "groups")) == 1
+            await closed(rt, task)
+
+    run(scenario)
+
+
+OI = {"what": "change", "direction": "up", "percent": "10"}
+
+
+def test_open_interest_on_a_list_follows_its_contracts_each_in_its_own_mode(alerts, quick):
+    """Shares have none and are left out in words; an option is claimed in its cheaper mode, and
+    an edit of the group keeps that (what a member holds of its own instrument stays)."""
+
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            stub = StubMembers({REF: [row(1), row(2), future(8), option(9)], "list:8": [row(1)]})
+            office, rt, task = await ready(settings, feed, clock, stub)
+            made = await add(office, kind="oi", params=OI, frequency=None, cooldown_s=0)
+            group = made["group"]
+            assert group["params"] == OI  # nothing of one instrument on the group
+            assert group["left_out"] == [
+                "Only futures and options have open interest; the other rows are left out: 2."]  # fmt: skip
+            modes = {"NSE_FO|8": "full", "NSE_FO|9": "option_greeks"}
+            assert feed.keys == modes
+            edited = await office.call("group_edit", OWNER | {
+                "id": group["id"], "version": group["version"],
+                "group": {"kind": "oi", "params": OI | {"percent": "5"}}})  # fmt: skip
+            assert edited["group"]["params"]["percent"] == "5"
+            held = {m["instrument_key"]: m["params"] for m in
+                    record(settings, "group_members", group["id"])}  # fmt: skip
+            assert held == {"NSE_FO|8": OI | {"percent": "5", "contract": "future"},
+                            "NSE_FO|9": OI | {"percent": "5", "contract": "option"}}  # fmt: skip
+            assert rt.book.modes() == modes
+            none = await refused(add(office, ref="list:8", kind="oi", params=OI, frequency=None,
+                                     cooldown_s=0))  # fmt: skip
+            assert none.message == (
+                "Only futures and options have open interest, and this list holds none. Pick "
+                "another alert, or a list with contracts.")  # fmt: skip
+            await closed(rt, task)
+
+    run(scenario)
+
+
+def test_the_previous_day_on_a_list_and_what_is_set_on_one_symbol_only(alerts, quick):
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            stub = StubMembers({REF: [index(), row(1)]})
+            office, rt, task = await ready(settings, feed, clock, stub)
+            made = await add(office, kind="prev_day", params={"what": "high"}, frequency=None,
+                             cooldown_s=0)  # fmt: skip
+            group = made["group"]
+            assert (group["members"], group["left_out"]) == (2, [])  # an index has a high too
+            assert group["words"] == {
+                "title": "Swing list · Breaks the previous day's high",
+                "condition": "Breaks the previous day's high",
+                "meta": "Once a day · ends 20 Dec"}  # fmt: skip
+            assert (group["frequency"], group["candle_min"]) == ("per_candle", 0)
+            for kind, params in (
+                ("indicator", {"what": "price_ema", "direction": "above", "length": 20}),
+                ("greek", {"op": "crosses", "level": "0.3"}),
+            ):
+                no = await refused(add(office, kind=kind, params=params))
+                assert (no.field, no.message) == ("kind", groups.ONE_SYMBOL)
+            await closed(rt, task)
+
+    run(scenario)
+
+
+def test_the_first_of_a_lists_alerts_goes_at_once_and_the_rest_as_one_message(
+        alerts, quick, monkeypatch):  # fmt: skip
+    """What the form promises: "Alerts that follow within 5 minutes go as one message". The same
+    list with "Each alert at once" sends each."""
+    monkeypatch.setattr(runtime, "DIGEST_MINUTE_S", 0.3)  # a window of 5 minutes: 1.5 s
+
+    async def scenario():
+        clock = Clock(ist(2026, 10, 21, 10, 0))
+        async with FakeFeed(clock) as feed, FakeOpenAlgo() as notify:
+            settings = alerts(notify)
+            stub = StubMembers(lists(4) | {"list:8": [row(n) for n in range(11, 14)]})
+            office, rt, task = await ready(settings, feed, clock, stub)
+            await add(office)
+            await add(office, ref="list:8", name="Gap", delivery="each")
+            for n in (1, 2, 3, 4, 11, 12, 13):  # until each key's subscription has joined
+                while rt.last_frame(key(n)) is None:
+                    await feed.tick(key(n), 100.0, cp=100.0)
+                    await asyncio.sleep(0.02)
+
+            async def rise(*numbers):
+                for n in numbers:
+                    clock.advance(0.05)
+                    await feed.tick(key(n), 102.5, cp=100.0)
+
+            await rise(1)
+            await wait_until(lambda: len(notify.messages) == 1)
+            assert "Alert: S1 up 2.50% on the day" in notify.messages[0]
+            await rise(2, 3, 4)
+            await wait_until(lambda: rt.stats["fires"] == 4)
+            await asyncio.sleep(0.6)
+            assert len(notify.messages) == 1  # held for the window
+            await wait_until(lambda: len(notify.messages) == 2, timeout=5)
+            lines = notify.messages[1].split("\n")
+            assert lines[1] == "Swing list · Up 2% on the day: 3 alerts, 10:00 IST"
+            assert [line.split(" up ")[0] for line in lines[2:]] == ["S2", "S3", "S4"]
+            await rise(11)
+            await wait_until(lambda: len(notify.messages) == 3)
+            await rise(12, 13)
+            await wait_until(lambda: len(notify.messages) >= 4)
+            assert "list ·" not in notify.messages[3]  # as each fires, not as a digest
+            await wait_until(lambda: all(
+                e["deliveries"]["telegram"]["status"] == "sent"
+                for e in record(settings, "events")))  # fmt: skip
             await closed(rt, task)
 
     run(scenario)

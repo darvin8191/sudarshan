@@ -38,15 +38,15 @@ import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import httpx
 from cryptography.fernet import Fernet
 
 from sudarshan.alerts.config import Settings
-from sudarshan.alerts.market import engine, sessions, spec, timed, words
-from sudarshan.alerts.market.book import Book
+from sudarshan.alerts.market import engine, past, sessions, spec, timed, words
+from sudarshan.alerts.market.book import READY, Book
 from sudarshan.alerts.market.clock import (
     ARRIVAL_GRACE_MS,
     GAP_S,
@@ -75,7 +75,9 @@ from sudarshan.alerts.market.feedlink import (
 )
 from sudarshan.alerts.market.history import Daily, Unreadable
 from sudarshan.alerts.market.history import read as read_history
-from sudarshan.alerts.market.lane import Line, MarketLane
+from sudarshan.alerts.market.history import rows as history_rows
+from sudarshan.alerts.market.kinds import MODULES
+from sudarshan.alerts.market.lane import Group, Line, MarketLane
 from sudarshan.alerts.market.members import MembersSource, OpenAlgoMembers
 from sudarshan.alerts.market.push import (
     ALERT_EVENT,
@@ -87,7 +89,20 @@ from sudarshan.alerts.market.push import (
     Pusher,
     shown,
 )
-from sudarshan.alerts.market.store import DB_FILENAME, MarketStore, NotFound, StoreError
+from sudarshan.alerts.market.splits import ADJUSTED, SplitsLink, Stopped, adjusted_line
+from sudarshan.alerts.market.splits import CODE as SPLIT_CODE
+from sudarshan.alerts.market.splits import line as split_line
+from sudarshan.alerts.market.splits import since as split_since
+from sudarshan.alerts.market.store import (
+    DB_FILENAME,
+    FIRST_THEN_DIGEST,
+    MarketStore,
+    NotFound,
+    StoreError,
+)
+from sudarshan.alerts.market.warmup import INTERVALS, Warmup
+from sudarshan.alerts.market.wording import lower
+from sudarshan.alerts.messages import instrument
 from sudarshan.alerts.outbox import OpenAlgoTelegram, Pacer, Throttle
 from sudarshan.alerts.owner import Owner, OwnerError
 from sudarshan.autologin.schedule import IST, TradingCalendar
@@ -111,9 +126,13 @@ RECORD_RETRY_S = (0.5, 1.0, 2.0)
 #: A delivery still pending this long after its event when the service starts is not sent.
 LATE_MS = 5 * 60_000
 STOP_FLUSH_S = 5.0
+#: A minute of a list alert's window (its ``digest_min``), in seconds; the tests shorten it.
+DIGEST_MINUTE_S = 60.0
 PUSH_FLUSH_S = 1.0
-#: How often the daily volumes' job looks for an instrument to read (it reads from 09:05).
+#: How often the history's job looks for an instrument to read (it reads from 09:05).
 DAILY_CHECK_S = 20.0
+#: Notes whose card follows at once: a kind of its own module starts or stops waiting.
+WAITS = frozenset(code for module in MODULES.values() for code in module.NOTES) | {READY}
 #: How long after a failed or empty read of OpenAlgo's master contract it is read again.
 MASTER_RETRY_S = 300.0
 RESTARTED = "The alert service restarted before it was sent; it is in the alert history"
@@ -141,12 +160,17 @@ class MarketRuntime:
         clock: Callable[[], datetime] | None = None,
         push_fernet: Fernet | None = None,
         members_fernet: Fernet | None = None,
+        splits_fernet: Fernet | None = None,
     ):
         self.settings, self.config = alerts, market
         #: Where list alerts read their lists' members (members.py): the sealed route when a key
         #: is given, a stub in tests, None while it is not wired (list alerts then wait).
         self.members: MembersSource | None = None
         self.members_fernet = members_fernet
+        #: The portfolio's splits and bonuses (splits.py), read once the runtime has its client;
+        #: None without a key: no price alert is stopped at one.
+        self.splits: SplitsLink | None = None
+        self.splits_fernet = splits_fernet
         #: The one list-alert sync running (desk.py), cancelled with the jobs at a stop.
         self.group_task: asyncio.Task | None = None
         #: The key that seals pushes to OpenAlgo's owner room (M10.7); None: no app channel.
@@ -224,6 +248,9 @@ class MarketRuntime:
         #: ``daily`` job: woken when an alert is set, and looked at every DAILY_CHECK_S.
         self.daily = Daily(self._read_daily, self.book.daily, self.book.set_daily)
         self._daily_wake = asyncio.Event()
+        #: The candles before now, for the kinds that need them (warmup.py), read by the same job
+        #: at the same pace: each morning, for an alert set later, and after a pause in checking.
+        self.warmup = Warmup(self._read_candles, self.book.past, pace=self.daily.pace)
         #: Held while the claims are put at the feed, and by an owner's change from its claim to
         #: its place in the Book, so a renewal never drops a key being added (desk.py).
         self._claims_lock = asyncio.Lock()
@@ -300,6 +327,8 @@ class MarketRuntime:
             if self.members is None and self.members_fernet is not None:
                 self.members = OpenAlgoMembers(self.settings.openalgo_url, client,
                                                self.members_fernet)  # fmt: skip
+            if self.splits_fernet is not None:
+                self.splits = SplitsLink(self.config.portfolio_url, client, self.splits_fernet)
             telegram = OpenAlgoTelegram(
                 self.settings.openalgo_url, client, self._owner, self._reload_owner
             )
@@ -676,10 +705,16 @@ class MarketRuntime:
                 self._rebuild()
                 if self.on_change is not None:  # the open apps' cards (M10.7)
                     self.on_change(alert.id, words.status_reason(out.reason))
+                if out.reason.code == ADJUSTED:  # stopped without having fired: the owner is told
+                    name = instrument(alert.symbol, self._today)
+                    condition = lower(words.condition(alert))
+                    self._tell_line(adjusted_line(name, condition, *out.reason.at), now)
             elif alert.cond.mode == spec.TIME and (
                 out.fire is not None or (out.note is not None and out.note.code in timed.NOTES)
             ):
                 timed_ids.append(alert.id)  # sent or not sent: its card names the next time
+            elif out.note is not None and out.note.code in WAITS:
+                timed_ids.append(alert.id)  # it waits for its earlier candles, or no longer
         self._time_moved(timed_ids)
 
     def _time_moved(self, alert_ids: list[int]) -> None:
@@ -727,10 +762,29 @@ class MarketRuntime:
             return
         self.stats["fires"] += 1
         log.info("market alert %d fired: %s", alert.id, line)
-        if channels.get("telegram"):
-            self.lane.add([Line(event_id, line, _at(fire.at))])
         if self.push is not None and channels.get("app"):
             self.push(event_id, alert, fire, options)
+        if channels.get("telegram"):
+            group = await self._digest_of(alert)
+            self.lane.add([Line(event_id, line, _at(fire.at), group)])
+
+    async def _digest_of(self, alert: spec.Alert | None) -> Group | None:
+        """The list alert a fire belongs to when its lines go as "the first at once, those that
+        follow in one message" (lane.py), read as it is now: its name, its check, its window.
+        None for one symbol's alert, for "each alert at once", and when it cannot be read: the
+        line then goes at once, never not at all."""
+        if alert is None or alert.group_id is None:
+            return None
+        try:
+            group = await self._db(self.store.group, OWNER, alert.group_id)
+        except StoreError as exc:
+            log.warning("list alert group %d could not be read (%s); its line goes by itself",
+                        alert.group_id, exc.cause)  # fmt: skip
+            return None
+        if group is None or group["delivery"] != FIRST_THEN_DIGEST:
+            return None
+        title = words.group_title(group["name"], group["kind"], group["params"])
+        return Group(group["id"], title, group["digest_min"] * DIGEST_MINUTE_S)
 
     async def _recover(self, record, options, fire) -> tuple[int, dict[str, bool]] | None:
         """After a failed write: (event id, the channels still to tell) of the claim's record if
@@ -1043,6 +1097,7 @@ class MarketRuntime:
         instrument once a session, one call a second; at once for an alert set later."""
         while True:
             self._daily_wake.clear()
+            await self._follow_splits()
             today = self._today
             if today is not None and self._sessions:
                 moment, session = self.clock().astimezone(IST), sessions.day_key(today)
@@ -1054,8 +1109,62 @@ class MarketRuntime:
                                        "wait and it is read again in 5 minutes", why)  # fmt: skip
                     if done:  # their cards stop saying "Waiting for the 20-day average"
                         self._time_moved([a.id for a in self.book.alerts() if a.key in done])
+                    await self._warm_up()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._daily_wake.wait(), DAILY_CHECK_S)
+
+    async def _follow_splits(self) -> None:
+        """Price alerts set before a split or a bonus stop on its ex-date (splits.py): the reason on
+        their cards, and one line on Telegram a share."""
+        link = self.splits
+        if link is None:
+            return
+        try:
+            await link.refresh(self._now())
+        except Exception:  # what is held stays; never the job's end
+            log.exception("the splits and bonuses could not be read")
+        if self._today is None or not link.splits:
+            return
+        now, today = self._now(), sessions.day_key(self._today)
+        stopped: dict[Stopped, list[str]] = {}
+        for alert in list(self._alerts.values()):
+            split = split_since(alert, link.splits, today)
+            if split is None:
+                continue
+            told = Stopped(instrument(alert.symbol, self._today), split)
+            out = self.book.stop(alert.id, engine.Reason(SPLIT_CODE, told))
+            if out is not None:
+                self._handle([out], now)
+                stopped.setdefault(told, []).append(lower(words.condition(alert)))
+        for told, conditions in stopped.items():
+            self._tell_line(split_line(told, conditions), now)
+
+    async def _warm_up(self) -> None:
+        """The candles before now that are due (warmup.py); the cards of the alerts that waited
+        for them follow at once."""
+        done, failed = await self.warmup.step(self.book.alerts, lambda: self.market, self._now)
+        for _key, why in failed:
+            self._throttle(logging.WARNING, "candles", "The earlier candles could not be read from "
+                           "OpenAlgo (%s); the alerts that need them wait and it is read again in "
+                           "a few minutes", why)  # fmt: skip
+        if done:
+            self._time_moved([i for key in done for i in self.book.candles_read(key)])
+
+    async def _read_candles(self, alert: spec.Alert, minutes: int, count: int,
+                            now: int) -> past.Read:  # fmt: skip
+        owner, today = self._owner(), self._today
+        if owner is None or self.client is None:
+            raise Unreadable("OpenAlgo's API key could not be read")
+        first = today - timedelta(days=past.days_back(minutes, count))
+        session = self._sessions.get(alert.segment)
+        begun = bool(minutes) and session is not None and now >= session.start
+        last = today if begun else today - timedelta(days=1)
+        found = await history_rows(self.client, self.settings.openalgo_url, owner.api_key,
+                                   alert.symbol, alert.exchange, INTERVALS[minutes], first,
+                                   last)  # fmt: skip
+        return past.read_of(found, segment=alert.segment, minutes=minutes, count=count, today=today,
+                            at=now, previous=self._previous, asked_from=first,
+                            window_of=self.days.window)  # fmt: skip
 
     async def _read_daily(self, alert: spec.Alert, today: date) -> tuple[int, ...]:
         owner = self._owner()
@@ -1161,6 +1270,7 @@ class MarketRuntime:
 
         closed = self._submit(close)
         self._pauses.append(Paused(start, end, cause))
+        self._daily_wake.set()  # the candles made across it are read again (warmup.py)
         log.info("market alerts checking again: paused %s to %s", _hms(start), _hms(end))
         if self._told_open:
             self._tell_line(words.pause_ended(start, end, cause), end)
@@ -1177,7 +1287,8 @@ class MarketRuntime:
                              "not_sent", RESTARTED, now)  # fmt: skip
                 late.append(event["id"])
             else:
-                self.lane.add([Line(event["id"], event["line"], _at(event["fired_at"]))])
+                group = await self._digest_of(self._alerts.get(event["alert_id"]))
+                self.lane.add([Line(event["id"], event["line"], _at(event["fired_at"]), group)])
         self._push_settled(late, "telegram")  # the open apps' History shows it too (review L3)
         gone = []
         for event in await self._db(self.store.pending, OWNER, "app"):

@@ -12,7 +12,9 @@ makes, with the price at its check and the screen's conditions then, and later h
 screen's "After entry" tab), and notes in `meta` when the file began keeping them. Step 7 (v0.20.0)
 readies the day's closing record (iv_daily and oi_daily, empty until the record is switched on):
 an IV figure the record could not measure is kept empty with its reason, never guessed, and
-oi_daily gains an index on its session.
+oi_daily gains an index on its session. Step 8 (v0.27.0) makes the tables of the days before today
+and of the day's option chains, empty until the feed's REST governor is switched on, and adds
+`entry.bench`, the index's level when an entry was made.
 
 Listed in migrate_all.py's MIGRATIONS but not in REQUIRED_MIGRATIONS, on purpose: the screener
 ships switched off, its file lives in the service's own state directory (not under db/), and the
@@ -29,7 +31,8 @@ one transaction, and records itself in the file. A file written by a newer relea
 untouched. The backfill of step 5 is from each row's own data: a run recorded as having raised an
 alert is marked so, and as looked at (the count never showed it); no other row is touched. Step 6
 backfills nothing: the screener kept only each instrument's current stay, so entries rebuilt from
-it would count only the survivors; its note of when counting began is written once. Step 7
+it would count only the survivors; its note of when counting began is written once. Step 8
+backfills nothing: its tables are new, and an entry made before has no index level to give. Step 7
 backfills nothing: the two daily tables were never written outside tests; iv_daily is made again
 with every row it holds, because SQLite cannot make a column nullable in place.
 
@@ -58,6 +61,8 @@ STEP_WORDS = {
     6: "the entry table (each entry with its price and conditions), nothing backfilled",
     7: "the day's closing record: iv_daily figures may be empty with a reason, oi_daily.at "
     "and an index on oi_daily's session",
+    8: "the days before today (day_candle, day_read), the day's option chains (chain_day) and "
+    "entry.bench, empty until the feed's REST governor is on",
 }
 
 

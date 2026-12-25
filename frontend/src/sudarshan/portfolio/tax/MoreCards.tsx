@@ -1,12 +1,18 @@
 // SUDARSHAN P7 F1 (M7.27): the rest of the tax working paper (design p7 9.1): the set-off as the
 // service's sentences, Upstox's own charges per segment, what the paper leaves out, the reads of
 // Upstox it rests on, and the CSV of each schedule.
-import { Download, RefreshCw } from 'lucide-react'
+import { Download, RefreshCw, Tag } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
 import { getTaxCsv, portfolioCall, saveDownload } from '../api'
 import { useSend } from '../sheets/useSend'
 import { dayText } from '../tab/format'
-import type { ReportSegment, TaxPack, TaxSchedule, TaxSource } from '../types'
+import {
+  EQUITY_ETF_LABEL,
+  type ReportSegment,
+  type TaxPack,
+  type TaxSchedule,
+  type TaxSource,
+} from '../types'
 import { rs } from './format'
 import { Card, Line, OUTLINE, RULE, Sentences } from './parts'
 
@@ -64,7 +70,17 @@ export function ChargesCard({ pack, children }: { pack: TaxPack; children?: Reac
   )
 }
 
-export function LeftOutCard({ pack }: { pack: TaxPack }) {
+export function LeftOutCard({
+  pack,
+  onTag,
+}: {
+  pack: TaxPack
+  /** Opens the tag "Equity ETF (taxed like shares)" for an ETF the paper may count (v0.26.0). */
+  onTag?: (isin: string) => void
+}) {
+  // One button an ETF, under its first sale, however many fills it was sold in.
+  const first = (isin: string, index: number) =>
+    pack.not_computed_sales.findIndex((sale) => sale.instrument === isin) === index
   return (
     <Card title="Not computed here">
       <Sentences lines={pack.not_computed} />
@@ -90,6 +106,16 @@ export function LeftOutCard({ pack }: { pack: TaxPack }) {
               {/* v0.13.0 verify N9: what the owner can do about it, or should know. */}
               {sale.why && (
                 <p className="pb-1 text-xs text-[color:var(--text-secondary)]">{sale.why}</p>
+              )}
+              {onTag && sale.etf === 'offer' && first(sale.instrument, index) && (
+                <button
+                  type="button"
+                  onClick={() => onTag(sale.instrument)}
+                  className={`${OUTLINE} mb-1 w-full`}
+                >
+                  <Tag aria-hidden="true" className="size-4 shrink-0" />
+                  {EQUITY_ETF_LABEL}
+                </button>
               )}
             </Fragment>
           ))}

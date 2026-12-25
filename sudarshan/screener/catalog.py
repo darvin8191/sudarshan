@@ -16,7 +16,11 @@ from fractions import Fraction
 
 from sudarshan.screener.types import (
     DAY,
+    DELTA,
+    GAMMA,
+    MINUTE_TFS,
     NUM,
+    ONCE_A_DAY,
     PAISE,
     PCT,
     QTY,
@@ -34,14 +38,15 @@ MAX_CLAUSES = 20
 MAX_DEPTH = 3
 MAX_INSTANCES = 12
 #: Candles the screener holds per timeframe (series length is capped at 1,600). The history it
-#: loads once is 30 days of 1-minute bars (3 to 30-minute candles are built from them), 90 days of
-#: 60-minute bars and the daily candles; 63 trading days of 7 sixty-minute candles is 441.
-KEPT: dict[TF, int] = {1: 1600, 3: 1600, 5: 1575, 15: 525, 30: 273, 60: 441, DAY: 1600, WEEK: 320}
-
-TF_WORDS: dict[TF, str] = {
-    1: "1-min", 3: "3-min", 5: "5-min", 15: "15-min", 30: "30-min", 60: "60-min",
-    DAY: "day", WEEK: "week",
+#: loads once is 30 days of 1-minute bars (2 to 30-minute candles are built from them, 21 trading
+#: days of each), 90 days of 60-minute bars (and 120 and 240-minute candles from them) and the
+#: daily candles; 63 trading days of 7 sixty-minute candles is 441.
+KEPT: dict[TF, int] = {
+    1: 1600, 2: 1600, 3: 1600, 5: 1575, 10: 798, 15: 525, 20: 399, 30: 273,
+    60: 441, 120: 252, 240: 126, DAY: 1600, WEEK: 320,
 }  # fmt: skip
+
+TF_WORDS: dict[TF, str] = {tf: f"{tf}-min" for tf in MINUTE_TFS} | {DAY: "day", WEEK: "week"}
 
 
 def candles_of(tf: TF) -> str:
@@ -75,6 +80,13 @@ FIELDS: dict[str, FieldSpec] = {
     "prev_day_high": FieldSpec(PAISE, False, "Yesterday's high"),
     "prev_day_low": FieldSpec(PAISE, False, "Yesterday's low"),
     "prev_day_close": FieldSpec(PAISE, False, "Yesterday's close"),
+    # M9.1 D4: the last week and the last calendar month before today's
+    "prev_week_high": FieldSpec(PAISE, False, "Last week's high"),
+    "prev_week_low": FieldSpec(PAISE, False, "Last week's low"),
+    "prev_week_close": FieldSpec(PAISE, False, "Last week's close"),
+    "prev_month_high": FieldSpec(PAISE, False, "Last month's high"),
+    "prev_month_low": FieldSpec(PAISE, False, "Last month's low"),
+    "prev_month_close": FieldSpec(PAISE, False, "Last month's close"),
     "year_high": FieldSpec(PAISE, False, "52-week high"),
     "year_low": FieldSpec(PAISE, False, "52-week low"),
     "gap_pct": FieldSpec(PCT, False, "Opening gap %"),
@@ -85,6 +97,14 @@ RUNNING_LEVELS = frozenset({"day_open", "day_high", "day_low"})
 DAY_LEVELS = frozenset(
     {"day_open", "day_high", "day_low", "prev_day_high", "prev_day_low", "prev_day_close", "gap_pct"}
 )  # fmt: skip
+
+#: Session levels that need days before today, and how many day candles (today's among them) hold
+#: them (M9.1 D4): yesterday; the 52 weeks; a week and a month up to the day before they began.
+PAST_LEVELS: dict[str, int] = {
+    "prev_day_high": 2, "prev_day_low": 2, "prev_day_close": 2, "year_high": 246, "year_low": 246,
+    "prev_week_high": 7, "prev_week_low": 7, "prev_week_close": 7,
+    "prev_month_high": 23, "prev_month_low": 23, "prev_month_close": 23,
+}  # fmt: skip
 
 PRICE_SOURCES = ("close", "open", "high", "low", "hl2", "hlc3", "ohlc4")
 VOLUME_SOURCES = ("volume", "oi", "obv")
@@ -178,7 +198,8 @@ def _named(label: str, *names: str) -> Callable[[Mapping], str]:
 _CLASSIC = ("P", "R1", "R2", "R3", "S1", "S2", "S3")
 _CPR = ("P", "TC", "BC")
 _PRICE_ONLY = ("close", "open", "high", "low")
-_MINUTES = (1, 3, 5, 15, 30, 60)
+#: An opening range is built from whole candles of 60 minutes at most.
+_MINUTES = tuple(tf for tf in MINUTE_TFS if tf <= 60)
 
 IND: dict[str, IndSpec] = {
     "sma": IndSpec("SMA", "library", (_length(20), _source()), ("value",),
@@ -250,6 +271,9 @@ IND: dict[str, IndSpec] = {
     "lowest": IndSpec("Lowest", "price",
                       (_length(20), _source("low", (*_PRICE_ONLY, "volume"))), ("value",),
                       {"value": "source"}, _times(1), _named("Lowest", "length")),
+    "avg_turnover": IndSpec("Average turnover", "price", (_length(20),), ("value",),
+                            {"value": RUPEES}, _times(1),
+                            _named("Average turnover", "length")),  # M9.1 D4
     "orb_high": IndSpec("Opening range high", "price",
                         (Param("minutes", "int", 15, 5, 60, words="minutes"),), ("value",),
                         {"value": PAISE}, lambda p, out: 1, _named("Opening range high", "minutes"),
@@ -270,6 +294,14 @@ IND: dict[str, IndSpec] = {
     "pattern": IndSpec("Candle pattern", "price", (), ("state",), {"state": STATE},
                        lambda p, out: 1, lambda p: "Candle pattern"),
 }  # fmt: skip
+#: Indicators that read volume whatever their source (M9.1 D4: a split's old shares).
+VOLUME_READERS = frozenset({"vwma", "mfi", "cmf", "rvol", "obv", "avg_turnover"})
+
+
+def reads_volume(name: str, params: Mapping) -> bool:
+    return name in VOLUME_READERS or params.get("source") in ("volume", "obv")
+
+
 PIVOT_OUTS = {"classic": _CLASSIC, "cpr": _CPR}
 PATTERNS = (
     "bullish_engulfing", "bearish_engulfing", "doji", "hammer", "shooting_star", "inside_bar", "nr7",
@@ -279,9 +311,63 @@ STATES = {"buildup": BUILDUP_STATES, "pattern": PATTERNS}
 #: Candles a pattern needs to exist (the current one and what it is compared with).
 PATTERN_NEEDS = dict.fromkeys(PATTERNS, 2) | {"doji": 1, "hammer": 1, "shooting_star": 1, "nr7": 7}
 
+
 # ---- open interest and options -----------------------------------------------------------------
-OI_WHATS = {"buildup": STATE, "oi_change_pct": PCT}
-OI_WINDOWS = ("day", "candles")
+@dataclass(frozen=True, slots=True)
+class OiSpec:
+    """A reading of an instrument's own open interest."""
+
+    unit: str
+    words: str
+    #: The universes whose rows have it (None: ``OI_UNIVERSES``), and what a screen on another says.
+    universes: frozenset | None = None
+    refusal: str = ""
+    #: False: one figure at the check, which no window measures.
+    windowed: bool = True
+    #: What the figure means and what it reads, said where it is picked.
+    about: str = ""
+
+
+#: Rollover is counted this many sessions before the monthly expiry, and on that day (rollover.py).
+ROLL_SESSIONS = 5
+OI: dict[str, OiSpec] = {
+    "buildup": OiSpec(STATE, "OI build-up"),
+    "oi_change_pct": OiSpec(PCT, "OI change %"),
+    "oi_change": OiSpec(QTY, "OI change"),
+    "rollover": OiSpec(
+        PCT, "Rollover",
+        frozenset({"fno_stocks", "fno_futures", "index_futures", "indices", "index_list",
+                   "watchlist"}),
+        "Rollover compares an underlying's two nearest monthly futures. Look at F&O stocks, F&O "
+        "futures, index futures, indices or a NIFTY list.",
+        False,
+        "How much of an underlying's open interest is already in next month's future: next month's, "
+        "out of this month's and next month's together, so 40 means 40 of every 100. Counted in the "
+        "last 5 sessions before the monthly expiry and on that day. The screener follows next "
+        "month's future for it, which counts toward its limit of instruments.",
+    ),
+    "oi_pctile": OiSpec(
+        PCT, "OI percentile", frozenset({"fno_futures", "index_futures"}),
+        "OI percentile ranks a future's open interest among the days the screener has recorded. "
+        "Look at F&O futures or index futures.",
+        False,
+        "Where the open interest of the nearest future stands among the days the screener has "
+        "recorded: 90 means it was lower on 90 of every 100 of them. One figure a day is kept, for "
+        "up to 120 days, and this waits for 20. In the week before the monthly expiry positions "
+        "move to next month's future, so it reads low then; and after a split or a bonus the "
+        "earlier days are not on the same footing.",
+    ),
+}  # fmt: skip
+OI_WHATS = {what: spec.unit for what, spec in OI.items()}
+#: What a change in open interest is measured from: yesterday's close, the open, some minutes ago,
+#: or some of the screen's candles ago.
+OI_WINDOWS = ("day", "open", "minutes", "candles")
+#: The minutes a "minutes" window can take, and the windows read inside today (moments.pair).
+OI_MINUTES = (15, 30, 60)
+TODAY_WINDOWS = frozenset({"open", "minutes"})
+#: How many strikes each side of the ATM a figure near the money may add up: a followed window
+#: always holds ``universe.EDGE`` (3) beyond the money before it is placed again.
+NEAR_EACH = 3
 UNDERLYINGS = ("NIFTY", "BANKNIFTY")
 
 
@@ -291,9 +377,54 @@ class OptSpec:
     words: str
     #: True: reads a timeframe (the change over one candle).
     timed: bool = False
-    #: True: names an underlying; False: the India VIX stand-in.
+    #: True: names an underlying; False: the India VIX stand-in, or the row's own figure.
     underlying: bool = True
+    #: True: the option strike's own figure, which only the option strikes have.
+    row: bool = False
+    #: True: one side's figure: names the call (CE) or the put (PE).
+    side: bool = False
+    #: True: adds up the strikes around the ATM over a stretch of today: names how many strikes
+    #: each side (0 to ``NEAR_EACH``) and the stretch ("open", or "minutes" of ``OI_MINUTES``).
+    near: bool = False
+    #: What the figure is and which sign it carries, said on the phone where it is picked
+    #: (frontend catalog.ts holds the same words; test_ui_catalog_matches.py).
+    about: str = ""
 
+
+#: The Greeks' meaning and sign convention (M9.10). Upstox works them out; a put's delta is
+#: always read below 0 and a call's above (chains.greeks_of), so the words hold.
+_DELTA = (
+    "How far the option's price moves for each point its index moves. A call's delta is 0 to 1 "
+    "and a put's is -1 to 0, so for puts type a number below 0, like -0.4."
+)
+_GAMMA = (
+    "How far the delta moves for each point the index moves. It is above 0 for calls and puts "
+    "alike, and small: 0.0008, say."
+)
+_THETA = (
+    "What one day takes off the option's price, in rupees a share. It is below 0 for calls and "
+    "puts alike: -12 means the price loses about 12 rupees a day."
+)
+_VEGA = (
+    "How far the option's price moves, in rupees a share, when implied volatility moves by one "
+    "point. It is above 0 for calls and puts alike."
+)
+_NEAR = (
+    "How far the open interest of the calls, or of the puts, moved over a stretch of today, on the "
+    "strike nearest the index and as many strikes each side as you pick, added up. Since the open "
+    "is against each strike's first minute of the day, by 09:20 at the latest."
+)
+#: The whole definition (unusual.py), so nobody has to guess what "unusual" is.
+_UNUSUAL = (
+    "How many times its usual pace the strike traded in the last 15 minutes: their volume against "
+    "an average 15 minutes of the hour before them, so 3 means three times as fast. It reads 0, "
+    "nothing unusual, unless three things hold: at least 1 crore rupees of premium changed hands "
+    "in those 15 minutes, the day's volume is above the strike's open interest, and the pace is at "
+    "least twice that of the strikes on each side of it, so a rush in the whole chain does not "
+    "count. Not checked before 10:30, nor on the day the strike expires."
+)
+_UPSTOX = " Worked out by Upstox; not read when it is over 2 minutes old."
+_AT_MONEY = " Read on the strike nearest the index, at the nearest expiry."
 
 OPT: dict[str, OptSpec] = {
     "pcr": OptSpec(NUM, "PCR"),
@@ -305,7 +436,30 @@ OPT: dict[str, OptSpec] = {
     "iv_pct": OptSpec(PCT, "IV percentile"),
     "vix_rank": OptSpec(PCT, "India VIX rank", underlying=False),
     "vix_pct": OptSpec(PCT, "India VIX percentile", underlying=False),
+    "delta": OptSpec(DELTA, "Delta", underlying=False, row=True, about=_DELTA + _UPSTOX),
+    "gamma": OptSpec(GAMMA, "Gamma", underlying=False, row=True, about=_GAMMA + _UPSTOX),
+    "theta": OptSpec(PAISE, "Theta", underlying=False, row=True, about=_THETA + _UPSTOX),
+    "vega": OptSpec(PAISE, "Vega", underlying=False, row=True, about=_VEGA + _UPSTOX),
+    "atm_delta": OptSpec(DELTA, "ATM delta", side=True, about=_DELTA + _AT_MONEY + _UPSTOX),
+    "atm_gamma": OptSpec(GAMMA, "ATM gamma", side=True, about=_GAMMA + _AT_MONEY + _UPSTOX),
+    "atm_theta": OptSpec(PAISE, "ATM theta", side=True, about=_THETA + _AT_MONEY + _UPSTOX),
+    "atm_vega": OptSpec(PAISE, "ATM vega", side=True, about=_VEGA + _AT_MONEY + _UPSTOX),
+    "atm_oi_change": OptSpec(QTY, "ATM OI change", side=True, near=True, about=_NEAR),
+    "atm_oi_change_pct": OptSpec(PCT, "ATM OI change %", side=True, near=True, about=_NEAR),
+    "unusual": OptSpec(NUM, "Unusual activity", underlying=False, row=True, about=_UNUSUAL),
 }
+#: The Greeks, in the order the phone lists them; "atm_<name>" is the ATM strike's.
+GREEKS = ("delta", "gamma", "theta", "vega")
+SIDES = ("CE", "PE")
+SIDE_WORDS = {"CE": "call", "PE": "put"}
+#: The universe whose rows are option strikes: where a strike's own figure can be read.
+STRIKE_UNIVERSES = frozenset({"options"})
+
+
+def opt_label(what: str, side: str = "") -> str:
+    """An option figure's name with its side: 'ATM call delta', 'PCR'."""
+    words = OPT[what].words
+    return f"ATM {SIDE_WORDS[side]} {words.removeprefix('ATM ')}" if side in SIDES else words
 
 
 # ---- events (M9.13, gap audit GA8.3) -----------------------------------------------------------
@@ -334,6 +488,46 @@ EVENTS: dict[str, EventSpec] = {
         "strikes or a watchlist.",
     ),
 }  # fmt: skip
+
+
+# ---- the market's breadth (M9.9) ----------------------------------------------------------------
+@dataclass(frozen=True, slots=True)
+class BreadthSpec:
+    words: str
+    #: The universe it is counted on, followed for any screen that reads it (chains.needs).
+    universe: str
+    about: str
+
+
+_SHARE = (
+    " A share of the F&O stocks in percent, the same for every row; not read when fewer than 9 in "
+    "10 of them have traded in the last 5 minutes."
+)
+_BUILDUPS = (
+    " on its nearest future since yesterday's close, by at least 0.1% and 1%, as the build-up "
+    "board counts it. Needs the day's closing record."
+)
+BREADTH: dict[str, BreadthSpec] = {
+    "above_vwap": BreadthSpec(
+        "F&O stocks above VWAP", "fno_stocks",
+        "How many of the F&O stocks trade above their own VWAP of the day." + _SHARE,
+    ),
+    "above_close": BreadthSpec(
+        "F&O stocks above yesterday's close", "fno_stocks",
+        "How many of the F&O stocks trade above yesterday's close." + _SHARE,
+    ),
+    "long_buildup": BreadthSpec(
+        "F&O stocks in long build-up", "fno_futures",
+        "How many of the F&O stocks have the price up and open interest up" + _BUILDUPS + _SHARE,
+    ),
+    "short_buildup": BreadthSpec(
+        "F&O stocks in short build-up", "fno_futures",
+        "How many of the F&O stocks have the price down and open interest up" + _BUILDUPS + _SHARE,
+    ),
+}  # fmt: skip
+#: The build-up board's own minimums (frontend options/buildup.ts, vectors/buildup.json), in
+#: percent of the previous close and of yesterday's open interest.
+BOARD_MIN_PRICE, BOARD_MIN_OI = Fraction(1, 10), Fraction(1)
 
 # ---- operators -------------------------------------------------------------------------------
 BINARY, UNARY = "binary", "unary"
@@ -378,8 +572,8 @@ INDEX_LISTS: dict[str, tuple[str, bool]] = {
 }
 #: Universes with open interest.
 OI_UNIVERSES = frozenset({"fno_futures", "index_futures", "options", "watchlist"})
-RUN_ON = ("close", "after_close")
-RUN_TFS = (1, 3, 5, 15, 30, 60)
+RUN_ON = ("close", *ONCE_A_DAY)
+RUN_TFS = MINUTE_TFS
 GRACE_MODES = ("runs", "day_end", "never")
 AFTER_TRIGGER = ("continue", "pause")
 ALERT_COLUMNS = ("ltp", "change_pct", "value")

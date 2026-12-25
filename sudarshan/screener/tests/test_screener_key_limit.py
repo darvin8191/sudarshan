@@ -207,7 +207,11 @@ def test_a_preset_past_the_limit_is_added_paused_and_says_why(make):
 def test_the_key_limit_is_counted_with_the_loop_left_free(make, monkeypatch):
     """v0.20.0 server review: ``over_keys`` read the other Active screens in one blocking store
     read on the service's loop, so a save held the bars, the runs and every other op for as long
-    as the store took. The read is awaited on the store thread now, as the other ops' are."""
+    as the store took. The read is awaited on the store thread now, as the other ops' are.
+
+    Three windows, judged on the middle one: a blocking read stands still 200 ms in every window,
+    where a stall of a shared build machine lands in one (358 ms on 23 Dec 2026, with the read off
+    the loop; M9.20 met the same)."""
     import time
 
     from sudarshan.screener import screen_ops
@@ -247,6 +251,10 @@ def test_the_key_limit_is_counted_with_the_loop_left_free(make, monkeypatch):
         finally:
             await cancel_and_wait(ticker)
 
-    got, gaps = asyncio.run(main())
-    assert got == (45, 40), "the count is the same: the held stocks, the window and its index"
-    assert max(gaps) < 0.12, f"the loop stood still for {max(gaps) * 1000:.0f} ms"
+    stood = []
+    for _ in range(3):
+        got, gaps = asyncio.run(main())
+        assert got == (45, 40), "the count is the same: the held stocks, the window and its index"
+        stood.append(max(gaps))
+    said = ", ".join(f"{gap * 1000:.0f}" for gap in stood)
+    assert sorted(stood)[1] < 0.12, f"the loop stood still for {said} ms in three windows"

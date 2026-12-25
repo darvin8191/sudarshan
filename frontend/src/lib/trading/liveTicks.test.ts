@@ -34,6 +34,7 @@ describe('readFrameExtras', () => {
         ltq: 65,
         oi: 4_100_000,
         prevClose: 108.2,
+        prevCloseTime: 1_792_470_000, // v0.26.0: whose previous close it is
         tradeTime: 1_792_470_000,
       },
     })
@@ -99,6 +100,7 @@ describe('FrameExtrasTap', () => {
       dayVolume: 1_250_000,
       oi: 4_100_000,
       prevClose: 108.2,
+      prevCloseTime: 1_792_470_000, // the frame that carried it, not this one
       tradeTime: 1_792_470_001,
     })
     tap.clear()

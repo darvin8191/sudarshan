@@ -84,6 +84,8 @@ REGIMES: tuple[Regime, ...] = (
     Regime(date(2026, 8, 3), (555, 930), (555, 915), (555, 940), 940, 5, 0, False),
     Regime(date(2026, 12, 7), (555, 930), (555, 930), (555, 945), 930, 15, 10, False),
 )
+#: The day hours that cover "every earlier day" are said to start on (``fo_history``).
+_EVERY_EARLIER_DAY = date(1970, 1, 1)
 #: Underlyings of index derivatives every reader knows without the master contract: an OpenAlgo
 #: derivative symbol is the underlying, then DDMMMYY. The master adds any other one
 #: (``index_underlyings``), BSE's Focused IT under whatever name Upstox gives it among them.
@@ -114,10 +116,12 @@ def fo_close(day: date) -> int:
     return regime_on(day).fo[1]
 
 
-def fo_changes() -> tuple[tuple[date, tuple[int, int]], ...]:
-    """Each later regime's first day and F&O hours: the days hours written for the first regime
-    (the NFO and BFO close OpenAlgo's market calendar ships, 15:40) change on by themselves."""
-    return tuple((regime.since, regime.fo) for regime in REGIMES[1:])
+def fo_history() -> tuple[tuple[date, tuple[int, int]], ...]:
+    """Each regime's F&O hours with the first day they apply to, oldest first: the first regime also
+    covers every earlier day. An NFO or BFO row of OpenAlgo's market calendar that holds a close it
+    ships reads its close of a date from here (``database.market_calendar_db.timing_changes``)."""
+    first, *later = REGIMES
+    return ((_EVERY_EARLIER_DAY, first.fo), *((regime.since, regime.fo) for regime in later))
 
 
 def underlying_of(symbol: str) -> str | None:

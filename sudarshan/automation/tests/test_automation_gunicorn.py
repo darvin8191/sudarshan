@@ -70,9 +70,10 @@ APP = textwrap.dedent(
     if REAL:
         import services.order_router_service as router
         import services.place_smart_order_service as service
+        from database.order_mode import OrderMode
         from sudarshan.automation.desk import Desk
         service.place_smart_order_with_auth = with_auth
-        router.should_route_to_pending = lambda *a, **k: (ROUTER.append(a), True)[1]
+        router.order_mode_for_api_key = lambda *a, **k: (ROUTER.append(a), OrderMode.SEMI_AUTO)[1]
     DESK = RealSender() if REAL else FakeDesk()
     DESK.now = now
     intake.DESK = lambda: DESK
@@ -131,6 +132,16 @@ APP = textwrap.dedent(
         except control.Refused as refused:
             return jsonify(status="error", message=str(refused)), refused.status
         return jsonify(status="success", state=changed.state)
+
+    @app.route("/delete", methods=["POST"])
+    def delete():
+        from sudarshan.automation import control
+        sid = request.get_json()["id"]
+        try:
+            said = control.delete(sid, STORE.strategy(sid).version, "the app", desk=DESK, store=STORE)
+        except control.Refused as refused:
+            return jsonify(status="error", message=str(refused)), refused.status
+        return jsonify(status="success", message=said)
 
     @app.route("/seen")
     def seen():
@@ -474,6 +485,29 @@ def test_a_stop_and_an_alert_under_a_real_worker(server):
     assert len(server.seen(sid)["placed"]) == 1  # nothing after the stop was answered
 
 
+def test_a_delete_and_an_alert_under_a_real_worker(server):
+    """The delete waits for the order being placed and is then refused, because the strategy holds
+    what that order opened; once it is closed the strategy goes, and its link is nobody's."""
+    sid, token = server.make()
+    server.json("/desk", {"delay": 1.0})
+    alert, out = _in_background(server.alert, token, indicator_alert("long", server.now()))
+    time.sleep(0.3)  # the alert holds the strategy's lock and its order is on its way
+    started = time.monotonic()
+    answer = server.json("/delete", {"id": sid})
+    waited = time.monotonic() - started
+    alert.join(10)
+    assert out["result"][0] == 200 and waited > 0.5
+    assert answer["status"] == "error" and "it holds NIFTY 24 Nov FUT long" in answer["message"]
+    server.json("/desk", {"delay": 0.0})
+    server.alert(token, indicator_alert("flat", server.now()))
+    assert server.json("/delete", {"id": sid})["status"] == "success"
+    status, body, _ = server.alert(token, indicator_alert("long", server.now()))
+    assert (status, body["message"]) == (404, "Not found")
+    seen = server.seen(sid)
+    assert [a["verdict"] for a in seen["alerts"]] == ["sent", "sent"] and len(seen["placed"]) == 2
+    assert seen["locks"] == 0
+
+
 def test_a_long_wait_for_the_strategys_lock(server):
     """Under gthread a wait past the limit (30 s in production, 1 s here) answers the busy
     sentence and sends nothing; under eventlet the alert waits its turn, as the smart order's own
@@ -523,12 +557,17 @@ def test_five_hundred_alerts_leave_no_descriptor_behind(worker, tmp_path):
 
 #: The moments the wall clock used to turn these tests red on, and what a "long" alert of the
 #: file's own strategy (NIFTY future, month rule, intraday, no entry in a contract's last 15
-#: minutes) does at each. The list holds 24 Nov 2026, 29 Dec 2026 and 25 Jan 2027.
+#: minutes) does at each. The list holds 24 Nov 2026, 29 Dec 2026 and 25 Jan 2027. C6 adds the
+#: session's own edges: an alert outside it is refused.
 BOUNDARIES = [
     ("2026-11-16 10:15:02", "sent", "NIFTY24NOV26FUT"),  # NOW, the base every other test uses
     ("2026-11-24 15:14:00", "sent", "NIFTY24NOV26FUT"),  # expiry day, before the last 15 minutes
     ("2026-11-24 15:30:00", "not_mapped", None),  # too close to the November stop
-    ("2026-11-24 15:41:00", "sent", "NIFTY29DEC26FUT"),  # after it: the December contract
+    ("2026-11-24 15:41:00", "market_closed", None),  # F&O closed at 15:40 until 6 Dec 2026
+    ("2026-11-25 09:14:50", "market_closed", None),  # before the next day's open
+    ("2026-11-25 09:15:00", "sent", "NIFTY29DEC26FUT"),  # at it: the December contract
+    ("2026-12-07 15:44:00", "sent", "NIFTY29DEC26FUT"),  # F&O to 15:45 from 7 Dec 2026
+    ("2026-12-07 15:45:00", "market_closed", None),
     ("2026-12-29 15:20:00", "not_mapped", None),  # too close to the December stop
     ("2027-01-25 15:14:00", "sent", "NIFTY25JAN27FUT"),
     ("2027-01-25 15:20:00", "not_mapped", None),  # too close to the last contract's stop

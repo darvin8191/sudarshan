@@ -3,6 +3,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useBrokerStore } from '@/stores/brokerStore'
 import { useSessionStore } from '@/stores/sessionStore'
 import { useThemeStore } from '@/stores/themeStore'
+import { noteOrderFeatures } from '@/sudarshan/books/orderFeatures' // SUDARSHAN M11.7, M6.9
 import { noteProtectStage } from '@/sudarshan/books/protect/stage'
 import { inFamilyScope } from '@/sudarshan/pwa/register' // SUDARSHAN P6 D2
 
@@ -82,6 +83,7 @@ export async function syncSession({ keepOnFailure = false }: SyncOptions = {}): 
       // so a screen never sees "logged in, no key" on its way to ready.
       setBrokerSession(data.broker_session_expired === true)
       noteProtectStage(data.gtt_protect) // SUDARSHAN G1 (M5.6): the Protect switch
+      noteOrderFeatures(data.order_features) // SUDARSHAN M11.7, M6.9: legs together, Convert
       // Fetch broker capabilities (exchanges, type, features)
       await fetchCapabilities()
       if (signedOutSince()) {
@@ -126,6 +128,7 @@ export function AuthSync({ children }: AuthSyncProps) {
   const onFamily = inFamilyScope(window.location.pathname)
   const [isChecking, setIsChecking] = useState(!onFamily)
 
+  // react-doctor-disable-next-line react-doctor/no-fetch-in-effect -- runs once when the app mounts (no dependencies, so no stale reply can land) and syncs the session into the stores rather than caching server data
   useEffect(() => {
     if (onFamily) return // SUDARSHAN P6 D2
     void syncSession().finally(() => setIsChecking(false))

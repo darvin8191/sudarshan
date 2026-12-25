@@ -131,6 +131,21 @@ def test_the_record_valued_is_from_before_the_read_and_from_a_day_without_a_deli
     assert upstoxbook.points([], trades) == []
 
 
+# ---- the account beside the owner's tabs, in the risk figures (vectors; M7.32) ---------------------
+@pytest.mark.parametrize("case", FILE["uncredited"], ids=lambda c: c["id"])
+def test_a_record_before_the_new_units_arrive_has_no_value_of_its_own(case):
+    trades = [upstoxbook.Trade(d, i, s == "BUY", q, p) for d, i, s, q, p in case["trades"]]
+    held = {day: {"X": units} for day, units in case["held"]}
+    got = upstoxbook.uncredited(held, trades, [tuple(e) for e in case["events"]], 7)
+    assert sorted(got) == case["expect"]
+
+
+@pytest.mark.parametrize("case", FILE["entering"], ids=lambda c: c["id"])
+def test_what_was_held_when_the_records_began_is_money_put_in(case):
+    got = upstoxbook.entering([performance.Point(*row) for row in case["points"]])
+    assert [[p.day, p.value_paise, p.in_paise, p.out_paise] for p in got] == case["expect"]
+
+
 # ---- the contract ----------------------------------------------------------------------------
 def test_the_answers_have_the_fields_the_phone_reads():
     found = interfaces(TYPES_TS.read_text(encoding="utf-8"))
@@ -140,7 +155,10 @@ def test_the_answers_have_the_fields_the_phone_reads():
     figures = [*performance.summary([], 0, 20261023), "twr", "benchmarks"]
     assert figures == members(found["UpstoxReturn"])
     assert members(found["UpstoxUncounted"]) == ["isin", "symbol", "name", "qty_u", "value_paise"]
-    assert members(found["UpstoxHoldingClass"]) == ["instrument_key", "asset_class", "sector"]
+    # ``etf`` only on an ETF while the tax paper is on (test_portfolio_tax_etf.py)
+    assert members(found["UpstoxHoldingClass"]) == [
+        "instrument_key", "asset_class", "sector", "etf"
+    ]  # fmt: skip
 
 
 def test_neither_op_is_a_family_op_and_the_masks_hide_their_figures_anyway():

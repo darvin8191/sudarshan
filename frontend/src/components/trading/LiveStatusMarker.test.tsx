@@ -36,6 +36,10 @@ describe('LiveStatusMarker', () => {
     ],
     [{ kind: 'delayed', at: NOW - 25_000, stale: true }, 'Stale · updated 25s ago', 'stale'],
     [{ kind: 'closed' }, 'Market closed', 'closed'],
+    // SUDARSHAN (v0.26.0): an index's closing value in the phone chart's words, with its day once
+    // it is not today's.
+    [{ kind: 'closed', closingAt: NOW - 60_000 }, 'Closing value · 09:59', 'closed'],
+    [{ kind: 'closed', closingAt: NOW - 66_911_000 }, 'Closing value · Mon 15:24', 'closed'],
   ] as Array<
     [FeedLine, string, string]
   >)('marks %o with a word, a glyph and the age', (line, words, feed) => {

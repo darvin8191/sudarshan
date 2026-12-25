@@ -4,7 +4,9 @@
                     ZMQ  127.0.0.1:5581  -> SUB here: ``__health__`` and the claimed keys only
 
 * **Claims.** The instrument keys of the open trips (live and sandbox), the most recently opened
-  first, at most ``max_claims`` (50: the feed's quota for this client), each in ``ltpc``. The set
+  first, at most ``max_claims`` (50: the feed's quota for this client), each in ``ltpc``; on an
+  expiry day the underlying of each contract that expires is claimed with them, so the feed
+  records the half hour its settlement value is worked out from (``settlement.py``). The set
   is put when it changes (a trip opened or closed), renewed every 10 minutes and again when the
   feed's ``started_at`` changes; with no open trip the claim is dropped. No new Upstox socket: the
   feed holds the one socket for every ring service.
@@ -42,6 +44,7 @@ from sudarshan.feed.client_auth import auth_headers
 
 from .core import kinds
 from .core.excursion import excursion
+from .core.money import ist_day
 from .store import Scope
 
 log = logging.getLogger("sudarshan.journal")
@@ -150,7 +153,7 @@ class FeedLink:
         try:
             answer = await self.client.get(
                 f"{self.http_url}/snapshot", params={"keys": ",".join(wanted)},
-                follow_redirects=False,
+                headers=auth_headers(CLIENT), follow_redirects=False,
             )  # fmt: skip
             ticks = answer.json().get("ticks") if answer.status_code == 200 else None
         except (httpx.HTTPError, ValueError, AttributeError):
@@ -273,6 +276,8 @@ class Excursions:
         self.recent: dict[str, deque[tuple[int, int]]] = {}
         self.claimed: tuple[str, ...] | None = None  # None: not put yet
         self.wanted: tuple[str, ...] = ()
+        #: Claimed for the recording alone, never followed here: today's expiring underlyings.
+        self.beside: tuple[str, ...] = ()
         self.started_at: str | None = None
         self.due = asyncio.Event()
         self._said: dict[str, float] = {}
@@ -305,12 +310,27 @@ class Excursions:
             for row in newest:
                 if row["instrument_key"] not in keys:
                     keys.append(row["instrument_key"])
-            self.wanted = tuple(keys[: self.max_claims])
+            self.beside = await self._expiring(rows)
+            self.wanted = tuple(keys[: self.max_claims - len(self.beside)])
             self.link.follow(self.wanted)
             for key in [k for k in self.recent if k not in self.wanted]:
                 del self.recent[key]
-            if self.wanted != self.claimed:
+            if self._claims() != self.claimed:
                 self.due.set()
+
+    async def _expiring(self, rows: list[Mapping[str, Any]]) -> tuple[str, ...]:
+        """Today's expiring underlyings among the open trips; none when they cannot be told."""
+        from .settlement import expiring_keys
+
+        try:
+            found = await expiring_keys(self.service, rows, ist_day(self.service.clock()))
+        except Exception:
+            log.exception("the underlyings of today's expiring contracts could not be found")
+            return self.beside
+        return tuple(found[: self.max_claims // 2])
+
+    def _claims(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*self.wanted, *self.beside)))
 
     async def _finish(self, track: Track) -> None:
         """A tracked trip that is no longer open: its excursion when it closed, nothing when it
@@ -320,7 +340,9 @@ class Excursions:
 
         def write(tx):
             trip = tx.get("round_trip", track.trip_id)
-            if trip is None or trip["status"] != "closed" or trip["closed_ms"] is None:
+            if trip is None or trip["status"] not in ("closed", "expired"):
+                return False
+            if trip["closed_ms"] is None:
                 return False
             span = span_of(track, recent, int(trip["closed_ms"]))
             tx.touch("round_trip", track.trip_id, excursion_values(trip, span), now)
@@ -404,7 +426,7 @@ class Excursions:
                     self.due.set()
 
     async def claim(self) -> bool:
-        wanted = self.wanted
+        wanted = self._claims()
         try:
             if wanted:
                 await self.link.put_claims(wanted)

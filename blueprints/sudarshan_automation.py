@@ -14,9 +14,11 @@ every write, like the risk layer's routes), all under ``/sudarshan/automation/ap
     POST /state     {"id", "version", "state", "phrase"?}: Active, exits_only or stopped
     POST /mode      {"id", "version", "mode", "phrase"?}: sandbox or live
     POST /token     {"id", "version"}: a new link; the answer carries it, once
+    POST /delete    {"id", "version"}: take a strategy away; its log is kept
     GET  /alerts    ?strategy=&before=: the log, newest first, 200 a page
     POST /check     {"id", "message"}: what one alert's text would do; nothing is sent
     GET  /others    the other automation on this server, read only
+    GET  /record    ?id=: how a strategy did in the Sandbox and what is missing before Live
 
 No answer but ``/create`` and ``/token`` ever carries a link's token, and none carries the API
 key. ``WRITE_ROUTES`` lists every route that changes anything, for the family layer's test that
@@ -296,6 +298,24 @@ def api_token():
     return _owned(change)
 
 
+@sudarshan_automation_bp.route(f"{API}/delete", methods=["POST"])
+@check_session_validity
+@_owner_only
+@limiter.limit(_WRITES)
+def api_delete():
+    control, store_, desk = _control()
+    body = _body()
+    sid, version = _whole(body.get("id")), _whole(body.get("version"))
+    if sid is None or version is None:
+        return _refusal(words.CHANGED_ELSEWHERE)
+
+    def change():
+        said = control.delete(sid, version, SURFACE, desk=desk, store=store_)
+        return jsonify({"status": "success", "message": said})
+
+    return _owned(change)
+
+
 @sudarshan_automation_bp.route(f"{API}/alerts", methods=["GET"])
 @check_session_validity
 @_owner_only
@@ -306,6 +326,7 @@ def api_alerts():
     before = request.args.get("before", type=int)
     rows = store_.alerts(sid, before=before, limit=contract.ALERTS_PAGE + 1)
     names = {strategy.id: strategy.name for strategy in store_.strategies()}
+    names |= {gone["id"]: gone["name"] for gone in store_.deleted()}
     now_ms = int(desk.now() * 1000)
     lines = [
         control.alert_line(row, names.get(row["strategy_id"], "This strategy"), now_ms)
@@ -335,3 +356,17 @@ def api_check():
 def api_others():
     _control_, _store, desk = _control()
     return jsonify({"status": "success", "others": desk.others()})
+
+
+@sudarshan_automation_bp.route(f"{API}/record", methods=["GET"])
+@check_session_validity
+@_owner_only
+@limiter.limit(_READS)
+def api_record():
+    from sudarshan.automation import readiness
+
+    _control_, store_, desk = _control()
+    found = readiness.read(request.args.get("id", type=int) or 0, desk=desk, store=store_)
+    if found is None:
+        return _refusal(words.NOT_FOUND, 404)
+    return jsonify(found)

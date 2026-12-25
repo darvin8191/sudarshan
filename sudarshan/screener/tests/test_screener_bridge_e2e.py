@@ -53,14 +53,17 @@ class RealService:
         self.service.clock = lambda: NOW
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self._run, name="screener-e2e", daemon=True)
-        self.task = None
 
     def _run(self) -> None:
+        """Until ``stop``: ``Service.run`` closes what it opened, then the loop goes with it. (It
+        ran ``run_forever`` with nothing to end it: each test waited 10 s at its end, and its
+        thread and loop stayed open for the rest of the process.)"""
         asyncio.set_event_loop(self.loop)
-        self.task = self.loop.create_task(self.service.run())
-        self.loop.run_forever()
-        self.loop.run_until_complete(self.task)
-        self.loop.close()
+        try:
+            self.loop.run_until_complete(self.service.run())
+            self.loop.run_until_complete(self.loop.shutdown_default_executor())
+        finally:
+            self.loop.close()
 
     def __enter__(self):
         self.thread.start()
@@ -72,7 +75,8 @@ class RealService:
 
     def __exit__(self, *exc) -> None:
         self.loop.call_soon_threadsafe(self.service.stop, "test")
-        self.thread.join(10)
+        self.thread.join(30)
+        assert not self.thread.is_alive() and self.loop.is_closed(), "the service did not stop"
 
 
 def free_port() -> int:

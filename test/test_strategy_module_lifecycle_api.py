@@ -25,6 +25,8 @@ from limiter import limiter  # noqa: E402
 from services.strategy_module.engine import StartResult  # noqa: E402
 from sudarshan.tests.session_clock import login_stamp  # noqa: E402  # SUDARSHAN M0.1
 
+pytestmark = pytest.mark.usefixtures("rollover_half_a_day_away")
+
 USER = "lifecycle-tester"
 OTHER = "somebody-else"
 

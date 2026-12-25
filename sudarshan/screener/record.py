@@ -13,7 +13,10 @@ feed's ticks, because Upstox keeps no IV history to read back later.
   with its last price, volume and the frame's time. It is the feed's figure, never the
   exchange's published one. Beside the index sets, the record follows the nearest future of
   every F&O underlying that does not expire that day (``futures_set``, N6.1): the build-up
-  board's yesterday, kept whether or not a screen follows them.
+  board's yesterday, kept whether or not a screen follows them. Each of those futures is kept a
+  second time under its underlying (``near:RELIANCE``, ``near_rows``): a contract lives a month
+  and its key says nothing once it has expired, and an open interest percentile ranks today
+  among months of days.
 
 The instants come from the market clock (``clock.Market.sessions``: the F&O close is 15:40 until
 6 Dec 2026 and 15:45 from 7 Dec, so the OI instant is 15:45, then 15:50; a special session's own
@@ -53,6 +56,9 @@ CLAIM_AFTER_OI_MS = 60_000
 FRESH_MS = 10 * 60_000
 #: An instant is measured when the service sees it within this long; later, it was missed.
 LATE_MS = 60_000
+#: What an ``oi_daily`` key begins with when the row is an underlying's nearest future's, not a
+#: contract's (``near_rows``).
+NEAR = "near:"
 NOT_RUNNING = "not_running"
 NO_PRICE = "no_price"
 NO_LISTING = "no_listing"
@@ -296,6 +302,13 @@ def measure_oi(
             "volume": int(volume) if volume else None, "at": heard,
         })  # fmt: skip
     return rows
+
+
+def near_rows(rows: Iterable[Mapping[str, Any]], names: Mapping[str, str]) -> list[dict[str, Any]]:
+    """The measured rows of the underlyings' nearest futures again, each under its underlying
+    (``names``: a contract's key to it, the ``futures_set`` of the day). An underlying whose
+    nearest future has no row that day has none here either, never another month's."""
+    return [{**r, "key": NEAR + names[r["key"]]} for r in rows if r["key"] in names]
 
 
 def _day(value: date | None) -> int | None:

@@ -46,8 +46,10 @@ def test_every_number_in_the_table_is_the_codes_own():
     day_ms = 86_400_000
     assert automation.KEEP_DAYS == 90 and automation.KEEP_ROWS == 20_000
     assert "90 days, and at most 20,000 lines" in _row(table, "sudarshan_automation")
-    assert guard.AUDIT_KEEP == timedelta(days=90)
-    assert "| 90 days |" in _row(table, "sudarshan_risk.db", "history")
+    assert (guard.FY_START_MONTH, guard.AUDIT_MAX_ORDER_ROWS) == (4, 50_000)
+    risk = _row(table, "sudarshan_risk.db", "history")
+    assert "the financial year and the whole year after it: 24 months at most" in risk
+    assert "the newest 50,000" in risk
     assert vault.ATTEMPT_RETENTION == timedelta(days=30)
     assert "auto-login tries 30 days" in _row(table, "sudarshan-vault")
     assert feed.SNAPSHOT_KEEP_DAYS == 30 and "30 days" in _row(table, "feed snapshot")

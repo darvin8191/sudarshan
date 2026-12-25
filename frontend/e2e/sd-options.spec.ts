@@ -179,6 +179,8 @@ interface State {
   wide?: boolean
   /** The positions book, where a test holds something else than the call spread. */
   held?: Array<Record<string, unknown>>
+  /** M11.7: the server's setting for the picked legs placed together: off as it ships. */
+  legsTogether?: 'sandbox' | 'on'
 }
 
 /**
@@ -216,6 +218,9 @@ function wideChain() {
     underlying_ltp: SPOT,
     underlying_prev_close: 25_803.9,
     expiry_date: '17-NOV-26',
+    // With the expiry's instant the page works out each leg's greeks from its price, on every tick.
+    expiry_ts: ist('2026-11-17', '15:40') / 1000,
+    server_ts: Date.parse('2026-11-16T10:42:05+05:30') / 1000,
     atm_strike: atm,
     chain: STRIKES.filter((strike) => Math.abs(strike - atm) <= 25 * 50).map((strike) => ({
       strike,
@@ -279,6 +284,7 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
         api_key: 'test-key',
         broker_session_expired: state.lapsed === true,
         active_sessions: 1,
+        order_features: { legs_together: state.legsTogether ?? 'off', convert_position: 'off' },
       }),
     '/auth/csrf-token': () => json({ csrf_token: 'test' }),
     '/auth/app-info': () => json({ status: 'success', data: {} }),
@@ -965,6 +971,18 @@ test.describe('the options screen at 360 x 800', () => {
     expect(cost.ticked, 'the rows followed the tape').toBeGreaterThan(10)
   })
 
+  // M11.1 (v0.26.0): the wide table on a phone drew every strike again for each tick of one leg.
+  test('the cost run on the wide table: 51 strikes, their greeks worked out as they tick', async ({ page, browser }, info) => {
+    test.skip(!!process.env.CI && !process.env.SD_COST_RUN, QUIET_MACHINE)
+    test.slow()
+    const { ticks, seen } = await serve(page, { ...OPEN, wide: true }, '/optionchain?exchange=NFO&underlying=NIFTY&wide=1', 'Option Chain')
+    test.skip(await isDevServer(page), 'the cost run measures a production build: vite build, then vite preview')
+    await expect(page.locator('tr[data-strike]')).toHaveCount(51)
+    await expect.poll(() => seen.subscribed.size).toBeGreaterThan(100)
+    const cost = await costRun(page, browser, info, ticks, () => page.locator('[data-tick]').count())
+    expect(cost.ticked, 'the rows followed the tape').toBeGreaterThan(50)
+  })
+
   test('the cost run on the Straddle tab: the same tape with the computed chart drawing', async ({ page, browser }, info) => {
     test.skip(!!process.env.CI && !process.env.SD_COST_RUN, QUIET_MACHINE)
     test.slow()
@@ -1031,9 +1049,20 @@ for (const viewport of [
       await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
       await expect(page.locator('[data-board-row]')).toHaveCount(BOARD.length)
       // Monday measures from Friday's close: the session is named, never called yesterday.
-      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText(
-        "OI change is since the last session's record (Fri 13 Nov, 15:50). Upstox sends OI in steps, not with every trade."
-      )
+      await expect(page.locator('[data-buildup-record="ok"]')).toHaveText('OI change since Fri 13 Nov, 15:50')
+      // v0.26.0: the rest is behind the info button, so the list starts high on the screen.
+      const meaning = page.getByRole('button', { name: 'What the states mean' })
+      if (viewport.width < viewport.height) {
+        const first = (await page.locator('[data-board-row]').first().boundingBox()) as DOMRect
+        // 274 px as drawn on 23 Dec 2026; three lines of words and a row of help made it about 410.
+        expect(first.y, 'the first row starts high on the screen').toBeLessThan(290)
+      }
+      await meaning.tap()
+      const help = page.getByRole('list', { name: 'What the states mean' })
+      await expect(help).toContainText('Upstox sends OI in steps, not with every trade.')
+      await expect(help).toContainText('never while a finger is on it')
+      await meaning.tap()
+      await expect(help).toHaveCount(0)
       for (const state of ['long_buildup', 'short_buildup', 'short_covering', 'long_unwinding']) {
         const tag = page.locator(`[data-board-row] [data-buildup="${state}"]`).first()
         await expect(tag).toBeVisible()
@@ -1235,7 +1264,7 @@ for (const { viewport, larger } of [
       const ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
       await settled(page, ticket)
       await expect(ticket.getByText('Total qty: 65', { exact: true })).toBeVisible()
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625900CE · /)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · /)
       for (const unit of ['Lots', 'Shares']) {
         const box = (await ticket.getByRole('button', { name: unit, exact: true }).boundingBox()) as DOMRect
         expect(box.width, `${unit} is a 48 dp target`).toBeGreaterThanOrEqual(47.5)
@@ -1431,6 +1460,145 @@ test.describe('the payoff of picked legs: margin, and Trade the legs (N11.3)', (
     const checks = await pageChecks(page)
     expect(checks.sideways, 'no sideways scroll').toBe(false)
     expect(checks.small, 'targets under 48 x 48').toEqual([])
+  })
+})
+
+/**
+ * M11.7: every picked leg from one confirmation. The server's route is answered here with what it
+ * says of a set (sudarshan/books/legs.py): nothing is placed anywhere.
+ */
+test.describe('the picked legs placed together (M11.7)', () => {
+  const BOUGHT = 'NIFTY17NOV2625900CE'
+  const SOLD = 'NIFTY17NOV2626000CE'
+  const told = (request: string, sold: string, more: Record<string, unknown>) => ({
+    status: 'success',
+    request,
+    book: 'live',
+    at: Date.parse(OPEN.clock) / 1000,
+    done: true,
+    stopped: '',
+    stopped_at: null,
+    legs: [
+      { exchange: 'NFO', symbol: BOUGHT, action: 'BUY', quantity: 65, product: 'MIS', pricetype: 'MARKET', price: 0, state: 'filled', orderid: '1', filled: 65, average: 102.4, over: true, said: '' },
+      { exchange: 'NFO', symbol: SOLD, action: 'SELL', quantity: 65, product: 'MIS', pricetype: 'MARKET', price: 0, state: sold, orderid: '2', filled: 0, average: 0, over: sold === 'refused', said: sold === 'refused' ? 'UDAPI1150: Margin is short by \u20b912,450.00 for this order' : '' },
+    ],
+    ...more,
+  })
+
+  test('off, as it ships, the payoff offers the tickets alone', async ({ page }) => {
+    await serve(page, OPEN, PICKS_PATH, PAYOFF_HEADING)
+    await expect(page.getByRole('button', { name: 'Trade the legs' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /together/ })).toHaveCount(0)
+  })
+
+  for (const size of [
+    { name: '360 x 800', width: 360, height: 800, larger: false },
+    { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+  ])
+    test(`${size.name}: one confirmation says it all, one tap asks once, and a set that stops offers the Exit`, async ({ page }, info) => {
+      await page.setViewportSize({ width: size.width, height: size.height })
+      if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const held: Array<Record<string, unknown>> = []
+      const { seen } = await serve(page, { ...OPEN, legsTogether: 'on', held }, PICKS_PATH, PAYOFF_HEADING)
+      const asked: Array<Record<string, unknown>> = []
+      const exits: Array<Record<string, unknown>> = []
+      let answer: (() => Promise<void>) | null = null
+      await page.route('**/sudarshan/books/api/legs', (route) => {
+        asked.push(route.request().postDataJSON() as Record<string, unknown>)
+        const request = String(asked[0].request)
+        answer = () =>
+          route.fulfill({ json: told(request, 'refused', { stopped: 'refused', stopped_at: 1 }) })
+      })
+      await page.route('**/sudarshan/books/api/legs/*', (route) =>
+        route.fulfill({ json: told(String(asked[0]?.request), 'sending', { done: false }) })
+      )
+      await page.route('**/close_position', (route) => {
+        exits.push(route.request().postDataJSON() as Record<string, unknown>)
+        return route.fulfill({ json: { status: 'success', message: 'Exit sent', orderid: '3' } })
+      })
+
+      const open = page.getByRole('button', { name: 'Place all 2 legs together' })
+      await expect(page.locator('[data-payoff-margin="read"]')).toBeVisible()
+      await open.tap()
+      const sheet = page.getByRole('dialog', { name: 'Place 2 legs together?' })
+      await settled(page, sheet)
+      // The bought leg is first, though the sold one was picked first.
+      await expect(sheet.locator('[data-set-review]').nth(0)).toContainText('1. Buy 1 x 25,900 CE')
+      await expect(sheet.locator('[data-set-review]').nth(1)).toContainText('2. Sell 1 x 26,000 CE')
+      await expect(sheet.locator('[data-set-review]').nth(0)).toContainText('At market')
+      await expect(sheet.locator('[data-payoff-margin="read"]')).toContainText('₹48,200.00')
+      await expect(sheet).toContainText('No sold leg goes until every bought one has filled.')
+      const check = async (scope: string, what: string) => {
+        const checks = await pageChecks(page, scope)
+        expect(checks.sideways, `${what}: no sideways scroll`).toBe(false)
+        expect(checks.small, `${what}: targets under 48 x 48`).toEqual([])
+        expect(await axeFindings(page, scope), what).toEqual([])
+      }
+      await check('[role="dialog"]', 'the confirmation')
+      await page.screenshot({ path: info.outputPath(`legs-confirm-${size.width}.png`) })
+      // Limit prices: a field each, 48 px tall, inside the sheet.
+      await sheet.getByRole('radio', { name: /^Limit/ }).check({ force: true })
+      for (const name of ['Limit price for Buy 1 x 25,900 CE', 'Limit price for Sell 1 x 26,000 CE']) {
+        const box = await sheet.getByLabel(name).boundingBox()
+        expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(47.5)
+        expect((box?.x ?? 0) + (box?.width ?? 0), name).toBeLessThanOrEqual(size.width)
+      }
+      await check('[role="dialog"]', 'the limit prices')
+      await page.screenshot({ path: info.outputPath(`legs-limit-${size.width}.png`) })
+      await sheet.getByRole('radio', { name: /^Market/ }).check({ force: true })
+      expect(asked, 'nothing is asked before the tap').toEqual([])
+
+      await sheet.getByRole('button', { name: 'Place 2 legs' }).tap()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page.locator('[data-legs-run="placing"]')).toBeVisible()
+      // Each leg as it goes, while the answer is on its way.
+      await expect(page.locator('[data-set-state="filled"]')).toContainText('Filled at ₹102.40')
+      await expect(page.locator('[data-set-state="sending"]')).toContainText('Sell 1 x 26,000 CE')
+      await check('main', 'placing')
+      held.push({ symbol: BOUGHT, exchange: 'NFO', product: 'MIS', quantity: 65, average_price: 102.4, ltp: 0, pnl: 0, pnlpercent: 0 })
+      await (answer as unknown as () => Promise<void>)()
+      await expect(page.locator('[data-set-end="refused"]')).toHaveText(
+        'Stopped: Sell 1 x 26,000 CE was refused, so nothing after it was sent.'
+      )
+      await expect(page.locator('[data-set-state="refused"]')).toContainText('Refused: Margin is short by ₹12,450.00 for this order')
+      await expect(page.getByText('UDAPI')).toHaveCount(0)
+      expect(asked, 'asked once').toHaveLength(1)
+      expect(asked[0]).toMatchObject({ mode: 'live', again: false })
+      expect((asked[0].legs as Array<{ symbol: string; action: string }>).map((leg) => `${leg.action} ${leg.symbol}`)).toEqual([
+        `BUY ${BOUGHT}`,
+        `SELL ${SOLD}`,
+      ])
+      // What filled is offered its Exit; nothing is sent until he says so.
+      const exit = page.getByRole('button', { name: 'Exit NIFTY 25,900 CE: sell 65' })
+      await expect(exit).toBeVisible()
+      await exit.scrollIntoViewIfNeeded()
+      await check('main', 'stopped')
+      await page.screenshot({ path: info.outputPath(`legs-stopped-${size.width}.png`), fullPage: true })
+      expect(exits).toEqual([])
+      await exit.tap()
+      const question = page.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })
+      await settled(page, question)
+      await expect(question).toContainText('Sells 65 (MIS) at market price to close this position.')
+      await check('[role="dialog"]', 'the exit question')
+      await question.getByRole('button', { name: 'Exit', exact: true }).tap()
+      await expect(page.getByRole('button', { name: 'Exit sent: NIFTY 25,900 CE' })).toBeDisabled()
+      expect(exits).toEqual([{ symbol: BOUGHT, exchange: 'NFO', product: 'MIS' }])
+      expect(seen.orders, 'no order of its own').toBe(0)
+    })
+
+  test('Back closes the confirmation, stays on the payoff and asks nothing', async ({ page }) => {
+    await serve(page, { ...OPEN, legsTogether: 'on', held: [] }, PICKS_PATH, PAYOFF_HEADING)
+    let asked = 0
+    await page.route('**/sudarshan/books/api/legs', (route) => {
+      asked += 1
+      return route.abort()
+    })
+    await page.getByRole('button', { name: 'Place all 2 legs together' }).tap()
+    await settled(page, page.getByRole('dialog', { name: 'Place 2 legs together?' }))
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1, name: PAYOFF_HEADING })).toBeVisible()
+    expect(asked).toBe(0)
   })
 })
 
@@ -1730,14 +1898,15 @@ test.describe("the chain's bar, once scrolled (N15.3)", () => {
  * N15.4: a strike held is marked in the chain, from the positions book the payoff view reads:
  * the leg's signed quantity and LONG or SHORT, in the side's ink, never the colour alone. The
  * book is read when the chain is drawn, after an order event, a reconnect or a return to the
- * page, and never on a timer: a minute on, with the market open, nothing more is read.
+ * page, and (v0.26.0, F6) by the books' slow re-read, once in 45 s, only while the market is open:
+ * a minute on, one read more with the market open and none with it closed.
  */
 test.describe('the legs held, on the Chain tab (N15.4)', () => {
   for (const size of [
     { name: '360 x 800', width: 360, height: 800, larger: false },
     { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
   ])
-    test(`${size.name}: a held leg says its signed quantity and LONG or SHORT, from one read and no timer`, async ({ page }, info) => {
+    test(`${size.name}: a held leg says its signed quantity and LONG or SHORT, from one read and the books' slow re-read`, async ({ page }, info) => {
       await page.setViewportSize({ width: size.width, height: size.height })
       if (size.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
       const { seen } = await serve(page, OPEN)
@@ -1789,8 +1958,16 @@ test.describe('the legs held, on the Chain tab (N15.4)', () => {
       expect(seen.positions, 'one read when the chain is drawn').toBe(1)
       await page.clock.fastForward(60_000)
       await page.clock.runFor(1000)
-      expect(seen.positions, 'no read on a timer').toBe(1)
+      await expect.poll(() => seen.positions, 'one slow re-read while the market is open').toBe(2)
     })
+
+  test('with the market closed the marks are read once and not again', async ({ page }) => {
+    const { seen } = await serve(page, { ...OPEN, name: 'closed', clock: '2026-11-16T16:10:00+05:30', marketOpen: false })
+    await expect(page.locator('[data-strike="25900"] [data-leg="CE"] [data-held]')).toHaveText('+65 LONG')
+    await page.clock.fastForward(60_000)
+    await page.clock.runFor(1000)
+    expect(seen.positions, 'no slow re-read while the market is closed').toBe(1)
+  })
 })
 
 /**
@@ -1860,7 +2037,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await fingerTap(page, action)
       let ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625950CE' })
       await settled(page, ticket)
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY 25,950 CE · 17 Nov · MARKET · MIS$/)
       let place = ticket.getByRole('button', { name: 'Place BUY Order' })
       await bringUp(place)
       await fingerTap(page, place)
@@ -1891,7 +2068,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await fingerTap(page, action)
       ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
       await settled(page, ticket)
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · MARKET · NRML$/)
       await page.screenshot({ path: info.outputPath(`held-ticket-${size.width}${size.larger ? 'L' : ''}.png`) })
       expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
       place = ticket.getByRole('button', { name: 'Place SELL Order' })
@@ -1914,10 +2091,10 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await expect(held).toHaveCount(0)
       await expect(page.locator('[data-strike="26000"] [data-leg="CE"] [data-held]')).toHaveText('−65 SHORT')
       await page.screenshot({ path: info.outputPath(`held-after-place-${size.width}${size.larger ? 'L' : ''}.png`) })
-      // And nothing on a timer after that.
+      // After that only the books' slow re-read (once in 45 s, the market being open).
       await page.clock.fastForward(60_000)
       await page.clock.runFor(1_000)
-      expect(reads + seen.positions, 'no read on a timer').toBe(3)
+      await expect.poll(() => reads + seen.positions, 'one slow re-read').toBe(4)
     })
 
   // v0.25.0: the leg's own sheet (the watchlist's row sheet, with a product picker) reads the
@@ -1968,7 +2145,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await fingerTap(page, sell)
       let ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625900CE' })
       await settled(page, ticket)
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · MARKET · NRML$/)
       // Starting on the held product is not a pick: nothing is remembered for the segment.
       expect(await page.evaluate(() => localStorage.getItem('sudarshan-ticket-product'))).toBeNull()
       await page.goBack()
@@ -1984,7 +2161,7 @@ test.describe("a held leg's ticket opens in its product (v0.24.0 phone review H1
       await fingerTap(page, buy)
       ticket = page.getByRole('dialog').filter({ hasText: 'NIFTY17NOV2625950CE' })
       await settled(page, ticket)
-      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+      await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY 25,950 CE · 17 Nov · MARKET · MIS$/)
     })
 })
 
@@ -2220,7 +2397,7 @@ for (const size of [
       // Upstream's hover-only buttons are not on the page at all.
       await expect(page.getByRole('button', { name: /^(Buy|Sell) NIFTY/ })).toHaveCount(0)
       const fresh = await fromStrike(page, 25_950, 'Buy NIFTY17NOV2625950CE')
-      expect(fresh.summary).toMatch(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+      expect(fresh.summary).toMatch(/^BUY 65 \(1 lot\) NIFTY 25,950 CE · 17 Nov · MARKET · MIS$/)
       expect(fresh.note).toBeNull()
       expect(await ticketCuts(fresh.dialog), 'parts of the ticket that are cut').toEqual([])
       await page.screenshot({ path: info.outputPath(`wide-sheet-fresh-${size.width}.png`) })
@@ -2228,7 +2405,7 @@ for (const size of [
       await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog')).toHaveCount(0)
       const held = await fromStrike(page, 25_900, 'Sell NIFTY17NOV2625900CE')
-      expect(held.summary).toMatch(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+      expect(held.summary).toMatch(/^SELL 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · MARKET · NRML$/)
       expect(held.note).toBe('You hold +65 (NRML): its ticket opens in NRML.')
       expect(await ticketCuts(held.dialog), 'parts of the ticket that are cut').toEqual([])
       await page.screenshot({ path: info.outputPath(`wide-sheet-held-${size.width}.png`) })
@@ -2254,14 +2431,14 @@ test.describe('the wide table on a laptop, 1366 x 900, with a mouse (phone revie
     let ticket = page.getByRole('dialog')
     await expect(ticket).toBeVisible()
     await expect(page.getByRole('dialog', { name: /^Strike / })).toHaveCount(0)
-    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY17NOV2625950CE · MARKET · MIS$/)
+    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^BUY 65 \(1 lot\) NIFTY 25,950 CE · 17 Nov · MARKET · MIS$/)
     await page.waitForTimeout(600)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.locator('tr[data-strike="25900"]').hover()
     await page.getByRole('button', { name: 'Sell NIFTY17NOV2625900CE' }).click()
     ticket = page.getByRole('dialog')
-    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY17NOV2625900CE · MARKET · NRML$/)
+    await expect(ticket.getByTestId('ticket-summary')).toHaveText(/^SELL 65 \(1 lot\) NIFTY 25,900 CE · 17 Nov · MARKET · NRML$/)
     await expect(ticket.getByTestId('ticket-held-note')).toHaveText('You hold +65 (NRML): its ticket opens in NRML.')
     await page.screenshot({ path: info.outputPath('wide-laptop-held.png') })
     await page.waitForTimeout(600)

@@ -244,7 +244,10 @@ def cancel_all_left_lines(response: dict[str, Any]) -> list[str]:
     cancels Upstox refused (Live, with SUDARSHAN_CANCEL_ALL_EVERY_OPEN on), when there are any."""
     lines = []
     left = _count(response.get("skipped_orders"))
-    if left == 1:
+    note = " ".join(str(response.get("note") or "").split())
+    if left and note:  # v0.26.0: Cancel all ran out of its time; the sentence names them
+        lines.append(markdown_safe(note))
+    elif left == 1:
         lines.append("Not included: 1 working order (cancel it on its own in Orders)")
     elif left:
         lines.append(f"Not included: {left} working orders (cancel them one by one in Orders)")

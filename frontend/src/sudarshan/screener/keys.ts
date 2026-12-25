@@ -9,6 +9,8 @@ export const UNIVERSES_KEY = ['sudarshan', 'screener', 'universes'] as const
 export const TODAY_KEY = ['sudarshan', 'screener', 'today'] as const
 export const MEMBERSHIP_KEY = ['sudarshan', 'screener', 'membership'] as const
 export const membershipKey = (listId: number) => [...MEMBERSHIP_KEY, listId] as const
+/** The F&O breadth (M9.9): the page's small line, and a dashboard card's when there is one. */
+export const BREADTH_KEY = ['sudarshan', 'screener', 'breadth'] as const
 export const DASHBOARD_KEY = ['sudarshan', 'screener', 'dashboard'] as const
 /** One card, read alone: the dashboard's `widget` op, addressed by its screen and its kind. */
 export const widgetKey = (screenId: number, kind: string) =>

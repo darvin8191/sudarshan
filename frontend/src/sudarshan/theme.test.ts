@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest'
 import { SD_TOAST_COLOURS } from '@/components/ui/sonner'
 
 const css = readFileSync(join(process.cwd(), 'src/sudarshan/theme.css'), 'utf8')
+const upstream = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8')
 
 const CANVAS = '#F4F6F8'
 const WHITE = '#FFFFFF'
@@ -86,23 +87,6 @@ function oklchToHex(l: number, c: number, h: number): string {
     .toUpperCase()}`
 }
 
-/** HSL channels, as upstream writes its trading tokens, to an sRGB hex. */
-function hslToHex(h: number, s: number, l: number): string {
-  const sat = s / 100
-  const light = l / 100
-  const k = (n: number) => (n + h / 30) % 12
-  const f = (n: number) =>
-    light - sat * Math.min(light, 1 - light) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))
-  return `#${[f(0), f(8), f(4)]
-    .map((v) =>
-      Math.round(v * 255)
-        .toString(16)
-        .padStart(2, '0')
-    )
-    .join('')
-    .toUpperCase()}`
-}
-
 interface Declared {
   name: string
   hex: string
@@ -122,15 +106,11 @@ function oklchTokens(): Declared[] {
   return found
 }
 
-function hslTokens(block: string): Declared[] {
-  const found: Declared[] = []
-  for (const m of block.matchAll(
-    /(--[\w-]+):\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%;\s*\/\*\s*(#[0-9A-F]{6})/g
-  )) {
-    const [, name, h, s, l, claimed] = m
-    found.push({ name, hex: hslToHex(Number(h), Number(s), Number(l)), claimed })
-  }
-  return found
+/** What the first :root block sets each property to, as written. */
+function rootValues(): Map<string, string> {
+  const root = css.slice(css.indexOf(':root {'), css.indexOf('\n}', css.indexOf(':root {')))
+  const plain = root.replace(/\/\*[\s\S]*?\*\//g, '')
+  return new Map([...plain.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]))
 }
 
 describe('SUDARSHAN tokens', () => {
@@ -204,18 +184,42 @@ describe('SUDARSHAN tokens', () => {
     expect(contrast(byName.get(name) as string, ground)).toBeGreaterThanOrEqual(3)
   })
 
-  it('writes the upstream trading tokens as HSL triplets of the spec colours', () => {
-    const triplets = hslTokens(css)
-    expect(triplets.map((t) => t.name)).toEqual(
-      expect.arrayContaining(['--profit', '--loss', '--buy', '--sell'])
-    )
-    for (const t of triplets) expect(t.hex, t.name).toBe(t.claimed)
+  // OpenAlgo 2.0.4.4 made these complete colours (they were HSL channel triplets), so upstream's
+  // `text-profit` and `bg-buy` paint them as they stand.
+  it.each([
+    ['--profit', '--up'],
+    ['--loss', '--down'],
+    ['--buy', '--buy-solid'],
+    ['--sell', '--sell-solid'],
+  ])('gives %s, upstream’s name, the D look’s %s', (theirs, ours) => {
+    expect(rootValues().get(theirs)).toBe(`var(${ours})`)
   })
 
-  it('keeps --buy-solid and --sell-solid the same colours as the --buy and --sell triplets', () => {
-    const triplets = new Map(hslTokens(css).map((t) => [t.name, t.hex]))
-    expect(byName.get('--buy-solid')).toBe(triplets.get('--buy'))
-    expect(byName.get('--sell-solid')).toBe(triplets.get('--sell'))
+  it('restates every property upstream’s dark Analyzer block sets, so none of it reaches a page', () => {
+    const block = /^\.analyzer \{([^}]*)\}/m.exec(upstream)?.[1] ?? ''
+    const theirs = [...block.matchAll(/(--[\w-]+):/g)].map((m) => m[1])
+    expect(theirs.length).toBeGreaterThan(60)
+    // The named series are the chart engine's own comparison colours, the same in every look.
+    const ours = rootValues()
+    const missing = theirs.filter((name) => !ours.has(name) && !/^--series-[a-z]+$/.test(name))
+    expect(missing).toEqual([])
+  })
+
+  it('keeps upstream’s accents from recolouring the app: each property they set is set back', () => {
+    const accents = [
+      ...upstream.matchAll(/^\[data-theme="\w+"\](?:\.dark)?:not\(\.analyzer\) \{([^}]*)\}/gm),
+    ]
+    expect(accents.length).toBeGreaterThan(1)
+    const theirs = new Set(
+      accents.flatMap((m) => [...m[1].matchAll(/(--[\w-]+):/g)].map((n) => n[1]))
+    )
+    const back = /:root\[data-theme\]:not\(\.analyzer\) \{([^}]*)\}/.exec(css)?.[1] ?? ''
+    for (const name of theirs) expect(back, name).toContain(`${name}:`)
+    // The brand is written out there, and must stay the brand.
+    const lch = /--brand:\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/.exec(back)
+    expect(oklchToHex(Number(lch?.[1]), Number(lch?.[2]), Number(lch?.[3]))).toBe(
+      byName.get('--brand')
+    )
   })
 
   it('gives colour-blind mode chips that read: every pair its block makes clears 4.5:1', () => {
@@ -255,11 +259,20 @@ describe('SUDARSHAN tokens', () => {
 
   it('makes the toast’s close button a 48 dp target, level with the sentence', () => {
     const rule =
-      /\[data-sonner-toaster\]\.toaster \[data-sonner-toast\]\[data-styled='true'\] \[data-close-button\] \{([^}]*)\}/.exec(
+      /\[data-sonner-toaster\]\[data-sonner-theme\]\.toaster \[data-sonner-toast\]\[data-styled='true'\] \[data-close-button\] \{([^}]*)\}/.exec(
         css
       )?.[1] ?? ''
     expect(rule).toMatch(/width:\s*3rem/)
     expect(rule).toMatch(/height:\s*3rem/)
+    expect(rule, 'OpenAlgo sets it in the row').toMatch(/position:\s*absolute/)
+    // OpenAlgo's own toast rules (index.css) lead with the same two attributes: every rule here
+    // has the class as well, so neither sheet's order decides.
+    const block = css.slice(css.indexOf('Shell toast (M1.18)'), css.indexOf('48 dp under a thumb'))
+    const selectors = [...block.matchAll(/^(\[data-[^{]*)\{/gm)].map(([, selector]) => selector)
+    expect(selectors.length).toBeGreaterThan(6)
+    for (const selector of selectors) {
+      expect(selector).toMatch(/^\[data-sonner-toaster\]\[data-sonner-theme\]\.toaster /)
+    }
     // Outside every layer: the library's sheet is unlayered, and a layered rule would lose to it.
     const before = css.slice(0, css.indexOf('Shell toast (M1.18)'))
     const opened = (before.match(/\{/g) ?? []).length
@@ -267,21 +280,27 @@ describe('SUDARSHAN tokens', () => {
     expect(opened).toBe(closed)
   })
 
-  it('keeps --profit and --loss the same colours as --up and --down', () => {
-    const triplets = new Map(
-      hslTokens(css.slice(0, css.indexOf("html[data-cvd='1']"))).map((t) => [t.name, t.hex])
-    )
-    expect(triplets.get('--profit')).toBe(byName.get('--up'))
-    expect(triplets.get('--loss')).toBe(byName.get('--down'))
+  it('draws OpenAlgo’s 44 px phone controls 48 px high', () => {
+    const block = css.slice(css.indexOf('48 dp under a thumb'))
+    for (const [name, sizes] of [
+      ['max-md\\:h-11', ['height: 3rem']],
+      ['max-md\\:min-h-11', ['min-height: 3rem']],
+      ['max-md\\:size-11', ['width: 3rem', 'height: 3rem']],
+      ['max-sm\\:h-11', ['height: 3rem']],
+    ] as const) {
+      const rule = block.slice(block.indexOf(`.${name} {`))
+      expect(block, name).toContain(`.${name} {`)
+      for (const size of sizes) expect(rule.slice(0, rule.indexOf('}')), name).toContain(size)
+    }
   })
 
   it.each([
-    ['--buy', CANVAS],
-    ['--sell', CANVAS],
-  ])('%s reads at 4.5:1 or better on the page, and white reads on it', (name, ground) => {
-    const hex = hslTokens(css).find((t) => t.name === name)?.hex as string
-    expect(contrast(hex, ground)).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(WHITE, hex)).toBeGreaterThanOrEqual(4.5)
+    ['--buy-solid', '--buy-soft'],
+    ['--sell-solid', '--sell-soft'],
+  ])('%s reads at 4.5:1 or better on its soft ground, which upstream’s tags use', (ink, soft) => {
+    expect(contrast(byName.get(ink) as string, byName.get(soft) as string)).toBeGreaterThanOrEqual(
+      4.5
+    )
   })
 
   it('stops motion for reduce-motion devices, spinners excepted (M1.21)', () => {

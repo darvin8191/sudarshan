@@ -182,6 +182,8 @@ class Runner:
         if events.reads_ex_dates(plan):
             link = getattr(self.source, "ex_dates", None)
             ex_dates = {"as_of": link.as_of_in_use(now) if link is not None else None}
+        level = getattr(self.source, "bench_level", None)  # M9.20 D4: NIFTY 50 at the check
+        bench = level(now) if callable(level) else None
         try:
             report = self.store.write(
                 OWNER,
@@ -193,6 +195,7 @@ class Runner:
                     judged,
                     self.clock(),
                     ex_dates=ex_dates,
+                    bench=bench,
                 ),
             )
         except StoreError:

@@ -89,6 +89,7 @@ def test_the_contract_names_the_writes_the_event_and_every_push_event():
     assert contract.EVENT_DASHBOARD == "sudarshan_screener_dashboard"
     assert contract.PUSH_EVENTS == (
         contract.EVENT_RUN, contract.EVENT_LISTS, contract.EVENT_STATE, contract.EVENT_DASHBOARD,
+        contract.EVENT_BREADTH,
     )  # fmt: skip
 
 

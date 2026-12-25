@@ -113,7 +113,7 @@ def test_every_op_of_the_table_has_its_route():
         "playbooks_list", "playbook_create", "playbook_update", "analytics", "reports_list",
         "report_get", "report_file", "report_build", "settings_get", "settings_set",
         "reconcile_now", "charges_reconcile", "charges_estimate", "day_curve",
-        "day_levels_get", "day_levels_set",
+        "day_levels_get", "day_levels_set", "photo_add", "photo_get", "photo_remove",
     }  # fmt: skip
 
 
@@ -753,6 +753,17 @@ def test_downloads_are_limited_to_20_a_minute(limited):
     assert client.get(PREFIX + "/reports/4", headers=JSON).status_code == 200
 
 
+def test_pictures_have_limits_of_their_own(limited):
+    """20 added a minute and 120 shown: a trade's pictures never eat the downloads or the reads."""
+    client, headers = limited
+    add = lambda: client.post(PREFIX + "/trips/7/photos", json={}, headers={**JSON, **headers})  # noqa: E731
+    assert hits(add, 21) == [200] * 20 + [429]
+    codes = hits(lambda: client.get(PREFIX + "/photos/3"), 121)
+    assert codes[:120] == [200] * 120 and codes[120] == 429
+    assert client.get(PREFIX + "/reports/4/file", headers=JSON).status_code == 200
+    assert client.get(PREFIX + "/state", headers=JSON).status_code == 200
+
+
 def test_the_reconcile_is_limited_to_2_a_minute(limited):
     client, headers = limited
     codes = hits(
@@ -767,6 +778,102 @@ def test_the_owner_is_the_admin_user():
     from database.user_db import find_user_by_username
 
     assert find_user_by_username().username == OWNER
+
+
+# ---- M14.4: the pictures on a trade -------------------------------------------------------------
+JPEG = b"\xff\xd8\xff\xe0" + bytes(range(256)) * 8 + b"\xff\xd9"
+
+
+def picture(data: bytes = JPEG, mime: str = "image/jpeg", sha: str | None = None):
+    return 200, {"status": "success", "data": {
+        "id": 3, "file_mime": mime,
+        "file_sha256": hashlib.sha256(data).hexdigest() if sha is None else sha,
+        "file_b64": base64.b64encode(data).decode(),
+    }}  # fmt: skip
+
+
+def test_the_picture_limit_is_the_contracts_and_no_other_op_has_it():
+    from sudarshan.journal.core import kinds
+
+    assert bp_module.PHOTO_MAX_BYTES == kinds.PHOTO_SEAL_BYTES
+    assert bp_module.API_MAX_BYTES == kinds.SEAL_LIMITS["api"]
+    assert (
+        {s.name for s in OPS if bp_module._most(s) != bp_module.API_MAX_BYTES}
+        == {"photo_add"}
+        == set(kinds.OP_SEAL_LIMITS)
+    )
+
+
+def test_the_largest_picture_reaches_the_service_and_one_past_the_limit_does_not(bridge, journal):
+    from sudarshan.journal.core import kinds
+
+    headers = as_owner(bridge)
+    largest = base64.b64encode(b"\xff" * kinds.LIMITS["photo_bytes"]).decode()
+    body = {"kind": "photo", "image_b64": largest, "request_id": "r-1"}
+    sent = bridge.post(PREFIX + "/trips/7/photos", json=body, headers={**JSON, **headers})
+    assert sent.status_code == 200
+    assert journal.calls == [("photo_add", {**body, "id": 7})]
+    over = {**body, "image_b64": "x" * bp_module.PHOTO_MAX_BYTES}
+    refused = bridge.post(PREFIX + "/trips/7/photos", json=over, headers={**JSON, **headers})
+    assert error_of(refused) == {"code": "bad_request", "message": WORDS["too_big"]}
+    assert len(journal.calls) == 1
+
+
+def test_a_picture_is_shown_in_place_with_headers_that_leave_nothing_else_to_do(bridge, journal):
+    journal.answers["photo_get"] = picture()
+    as_owner(bridge)
+    response = bridge.get(PREFIX + "/photos/3")
+    assert response.status_code == 200 and response.data == JPEG
+    assert {name: response.headers[name] for name in (
+        "Content-Type", "Content-Disposition", "X-Content-Type-Options",
+        "Content-Security-Policy", "Cross-Origin-Resource-Policy", "Cache-Control",
+    )} == {
+        "Content-Type": "image/jpeg",
+        "Content-Disposition": 'inline; filename="SUDARSHAN_trade.jpg"',
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Cache-Control": "private, no-store",
+    }  # fmt: skip
+    assert journal.calls == [("photo_get", {"id": 3})]
+
+
+@pytest.mark.parametrize("answer", [
+    picture(sha="0" * 64),  # not what was stored
+    picture(b"<svg onload='x()'></svg>"),  # its record agrees, but it is no JPEG
+    picture(mime="image/svg+xml"),
+    (200, {"status": "success", "data": None}),
+    (200, {"status": "success", "data": {"file_mime": "image/jpeg", "file_b64": 7}}),
+])  # fmt: skip
+def test_what_is_not_the_stored_picture_is_never_sent(bridge, journal, answer):
+    journal.answers["photo_get"] = answer
+    as_owner(bridge)
+    response = bridge.get(PREFIX + "/photos/3")
+    assert response.status_code == 503
+    assert error_of(response) == {"code": "unavailable", "message": WORDS["bad_picture"]}
+
+
+def test_a_picture_while_switched_off_is_refused_in_words(bridge, journal):
+    journal.answers["photo_get"] = (200, {"status": "success", "data": {
+        "enabled": False, "message": "The journal is switched off on the server."}})  # fmt: skip
+    as_owner(bridge)
+    response = bridge.get(PREFIX + "/photos/3")
+    assert response.status_code == 503
+    assert error_of(response)["message"] == "The journal is switched off on the server."
+
+
+def test_a_picture_sent_and_not_answered_is_not_confirmed(bridge, journal, monkeypatch):
+    monkeypatch.setitem(bp_module.TIMEOUTS_S, "upload", 0.2)
+
+    def slow(message):
+        time.sleep(0.6)
+        return 200, {"status": "success", "data": {}}
+
+    journal.answers["photo_add"] = slow
+    headers = as_owner(bridge)
+    response = bridge.post(PREFIX + "/trips/7/photos", json={"kind": "photo", "image_b64": "eA=="},
+                           headers={**JSON, **headers})  # fmt: skip
+    assert error_of(response) == {"code": "not_confirmed", "message": WORDS["not_confirmed"]}
 
 
 # ---- N12: the day's recorded P&L and its levels -------------------------------------------------

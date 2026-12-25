@@ -18,6 +18,9 @@ const IST_DAY = new Intl.DateTimeFormat('en-IN', {
   month: 'short',
 })
 
+/** "12 Nov", by India's clock. */
+export const dayText = (at: number): string => IST_DAY.format(at)
+
 /** "10:15:02" today, "12 Nov, 10:15:02" on another day, by India's clock. */
 export function whenText(at: number, now: number = Date.now()): string {
   const day = IST_DAY.format(at)

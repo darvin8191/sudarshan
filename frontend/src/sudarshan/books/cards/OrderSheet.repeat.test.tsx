@@ -110,8 +110,10 @@ describe.each(vectors.cases)('Repeat of $name', (vector) => {
     const trigger = within(ticket).queryByRole('spinbutton', { name: 'Trigger Price' })
     if (vector.ticket.trigger === null) expect(trigger).toBeNull()
     else expect(trigger).toHaveValue(vector.ticket.trigger)
-    // The line beside Place says the order copied, whatever the body has scrolled to.
-    expect(within(ticket).getByTestId('ticket-summary')).toHaveTextContent(vector.ticket.line)
+    // The line beside Place says the order copied, whatever the body has scrolled to, a contract in
+    // words since v0.26.0. The words add its year once that is not this year's (from 1 Jan 2027).
+    const line = within(ticket).getByTestId('ticket-summary').textContent
+    expect(line?.replace('24 Nov 2026', '24 Nov').trim()).toBe(vector.ticket.line)
     expect(placeOrder).not.toHaveBeenCalled()
 
     await userEvent.click(within(ticket).getByRole('button', { name: /^Place (BUY|SELL) Order$/ }))

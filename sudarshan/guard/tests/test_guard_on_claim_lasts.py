@@ -19,6 +19,7 @@ import time
 
 import pytest
 import test_guard_gate as gate_tests
+from guard_world import both
 from test_guard_gate import CE, ON, broker, order, refused_message, row
 from v041_world import ON as SWITCH_ON
 from v041_world import _order, _world
@@ -206,7 +207,7 @@ def judged(risk_store, monkeypatch, book):
     fresh.set_state(KillSwitchState())
     monkeypatch.setattr(gate, "GATE", fresh)
     monkeypatch.setenv(flag.ENV, "on")
-    risk_store.save_settings("owner", daily_loss_limit=LIMIT)
+    risk_store.save_settings("owner", **both(daily_loss_limit=LIMIT))
     monkeypatch.setattr(fresh, "_in_session", lambda exchange, at: True)
     monkeypatch.setattr(killswitch, "_tell", lambda owner, text: None)
     monkeypatch.setattr(user_db, "find_user_by_username", lambda: SimpleNamespace(username="o"))

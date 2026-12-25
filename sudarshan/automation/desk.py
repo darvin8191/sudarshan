@@ -18,6 +18,8 @@ from typing import Any
 
 from utils.logging import get_logger
 
+from . import hours
+
 logger = get_logger(__name__)
 
 SENDERS_ENV = "SUDARSHAN_AUTOMATION_SENDERS"
@@ -139,14 +141,31 @@ class Desk:
     def known(self, exchange: str, symbol: str) -> bool:
         return self._master().known(exchange, symbol)
 
-    def future_expiries(self, underlying: str) -> list[str]:
-        return self._master().expiries(underlying, kind="futures")
+    def _book(self):
+        """The master's futures and options by underlying and exchange, or ``None`` while it is not
+        loaded. One exchange at a time: a stock has futures and options on NSE and on BSE with
+        different expiry days, and in the two lists read as one the last day of a month is the
+        other exchange's, on which no contract of ours expires."""
+        from sudarshan.watchlists.resolver import Book
 
-    def option_expiries(self, underlying: str) -> list[str]:
-        return self._master().expiries(underlying, kind="options")
+        index = self._master().index()
+        return None if index is None else Book(index)
 
-    def strikes(self, underlying: str, expiry: str) -> list[float]:
-        return self._master().strikes(underlying, expiry)
+    def future_expiries(self, underlying: str, exchange: str) -> list[str]:
+        """The ISO expiry dates of an underlying's futures on NFO or BFO, soonest first."""
+        book = self._book()
+        return sorted(book.futures(underlying, exchange)) if book else []
+
+    def option_expiries(self, underlying: str, exchange: str) -> list[str]:
+        """The ISO expiry dates of an underlying's options on NFO or BFO, soonest first."""
+        book = self._book()
+        return sorted(book.options(underlying, exchange)) if book else []
+
+    def strikes(self, underlying: str, expiry: str, exchange: str) -> list[float]:
+        """The strikes listed for an underlying's options of one expiry on NFO or BFO."""
+        book = self._book()
+        rows = book.options(underlying, exchange).get(expiry, []) if book else []
+        return sorted({row.strike for row in rows if row.strike is not None})
 
     def underlying_price(self, underlying: str, exchange: str) -> float | None:
         """The underlying's last price, for an option strategy's strike: the index's own for an
@@ -186,6 +205,39 @@ class Desk:
 
         return sessions.closes(dates, exchange)
 
+    def session(self, exchange: str, at_ms: int) -> hours.Session:
+        """Whether an exchange trades at a moment, by OpenAlgo's market calendar: the hours the
+        sandbox, the risk guard and the charts read, holidays and special sessions included. A
+        calendar that cannot be read, or that has no dates for the year, is said so (``is_open``
+        None), never taken as closed or as open."""
+        from database import market_calendar_db as calendar
+
+        def window_on(day):
+            found = calendar.get_effective_session_window(day, exchange)
+            return (int(found["start_ms"]), int(found["end_ms"])) if found else None
+
+        def holiday_on(day):
+            for row in calendar.get_holidays_by_year(day.year):
+                if row["date"] == day.isoformat() and row["holiday_type"] == "TRADING_HOLIDAY":
+                    return str(row.get("description") or "a holiday")
+            return None
+
+        try:
+            year = hours.india(at_ms).year
+            if not calendar.get_holidays_by_year(year):
+                # Every year the calendar knows has its holidays. A year with no row at all is one
+                # nobody entered (or one the calendar failed to read, which it answers the same
+                # way): its default hours would make every holiday a trading day. Not read:
+                # entries wait and an exit still goes, as for any calendar that cannot be read.
+                logger.warning(f"Automation: the market calendar has no dates for {year}")
+                return hours.Session(exchange, None, at_ms)
+            return hours.session_at(exchange, at_ms, window_on, holiday_on)
+        except Exception:
+            logger.exception("Automation: the market calendar could not be read")
+            return hours.Session(exchange, None, at_ms)
+        finally:
+            calendar.db_session.remove()
+
     def freeze_qty(self, underlying: str, exchange: str) -> int:
         from database.qty_freeze_db import get_freeze_qty
 
@@ -218,13 +270,17 @@ class Desk:
         owner = self.owner()
         return get_api_key_for_tradingview(owner) if owner else None
 
-    def semi_auto(self, api_key: str) -> bool:
-        """Whether the app holds orders in the Action Center for a tap. An order queued there is
-        later sent wherever the app's mode then points, so a Sandbox strategy's order could reach
-        Upstox: the intake does not use it."""
-        from services.order_router_service import should_route_to_pending
+    def semi_auto(self, api_key: str) -> bool | None:
+        """Whether the app holds orders in the Action Center for a tap, or None when that could
+        not be read. An order queued there is later sent wherever the app's mode then points, so
+        a Sandbox strategy's order could reach Upstox: the intake does not use it."""
+        from database.order_mode import OrderMode
+        from services.order_router_service import order_mode_for_api_key
 
-        return bool(should_route_to_pending(api_key, "smartorder"))
+        mode = order_mode_for_api_key(api_key)
+        if mode is OrderMode.AUTO:
+            return False
+        return True if mode is OrderMode.SEMI_AUTO else None
 
     def sender_banned(self) -> bool:
         """Whether an address alerts come from is on the app's ban list (put there by hand, or
@@ -402,6 +458,74 @@ class Desk:
             return None if found is None else int(found)
         except Exception:
             logger.exception("Automation: the position could not be read")
+            return None
+
+    def orders_working(self, order_ids: list[str], api_key: str, analyze: bool) -> list[str] | None:
+        """Which of these orders of today can still fill, in the book they went to: those not yet
+        complete, rejected or cancelled. ``None`` when the book could not be read or does not list
+        one of them. Only reads, once for all of them; asked when a strategy is deleted."""
+        from sudarshan.books import exit_guard
+
+        try:
+            if analyze:
+                from database.sandbox_db import SandboxOrders
+
+                rows = SandboxOrders.query.filter(SandboxOrders.orderid.in_(order_ids)).all()
+                statuses = {row.orderid: row.order_status for row in rows}
+            else:
+                token, broker = self.broker_session(api_key)
+                if token is None or broker != "upstox":
+                    return None
+                import broker.upstox.api.order_api as upstox
+
+                book = upstox._read_order_rows(token, exit_guard.EXIT_ORDERS_READ_S)
+                statuses = upstox._order_statuses(book) or {}
+            if not all(statuses.get(each) for each in order_ids):
+                return None
+            return [each for each in order_ids if statuses[each] not in exit_guard.FINAL_STATUSES]
+        except Exception:
+            logger.exception("Automation: the status of an order could not be read")
+            return None
+
+    def holdings(self, api_key: str, analyze: bool) -> dict[tuple[str, str], int] | None:
+        """The shares the account holds in delivery, by (exchange, symbol), in one pipe; or ``None``
+        when they cannot be read. A Delivery (CNC) share is a position only on the day it is
+        bought: from the next day it is a holding, which ``held_quantity`` does not see. Only
+        reads: the sandbox's own holdings rows, or Upstox's through OpenAlgo's holdings service
+        with the owner's session, cut off after ``exit_guard.EXIT_ORDERS_READ_S`` and never
+        retried. Asked when a Delivery strategy is deleted, and when its exit finds no position."""
+        try:
+            if analyze:
+                from database.sandbox_db import SandboxHoldings
+                from services.sandbox_service import get_user_id_from_apikey
+
+                user_id = get_user_id_from_apikey(api_key)
+                if not user_id:
+                    return None
+                rows = SandboxHoldings.query.filter_by(user_id=user_id).all()
+                return {(row.exchange, row.symbol): int(row.quantity or 0) for row in rows}
+            token, broker = self.broker_session(api_key)
+            if token is None or broker != "upstox":
+                return None
+            import broker.upstox.api.order_api as upstox
+            from services.holdings_service import get_holdings
+            from sudarshan.books import exit_guard
+
+            limit = upstox._READ_LIMIT.set(exit_guard.EXIT_ORDERS_READ_S)
+            try:
+                ok, answer, _status = get_holdings(auth_token=token, broker=broker)
+            finally:
+                upstox._READ_LIMIT.reset(limit)
+            listed = (answer.get("data") or {}).get("holdings") if ok else None
+            if not isinstance(listed, list):
+                return None
+            found: dict[tuple[str, str], int] = {}
+            for row in listed:
+                key = (str(row.get("exchange") or ""), str(row.get("symbol") or ""))
+                found[key] = found.get(key, 0) + int(_figure(row.get("quantity")) or 0)
+            return found
+        except Exception:
+            logger.exception("Automation: the holdings could not be read")
             return None
 
     def held_book(

@@ -49,7 +49,7 @@ class FakeTime:
 def world(monkeypatch):
     monkeypatch.setenv("DISABLE_SESSION_EXPIRY", "false")
     monkeypatch.delenv("SESSION_EXPIRY_TIME", raising=False)
-    monkeypatch.setattr(session_utils, "session_ended_elsewhere", lambda: False)
+    monkeypatch.setattr(session_utils, "sign_in_revoked", lambda: False)
     app = Flask(__name__)
     app.config.update(SECRET_KEY="test only", TESTING=True)
 

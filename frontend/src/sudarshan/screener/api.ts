@@ -4,6 +4,7 @@
 import axios from 'axios'
 import { webClient } from '@/api/client'
 import {
+  type Breadth,
   type Dashboard,
   type DashboardWritten,
   type PresetCard,
@@ -338,6 +339,9 @@ export const screenerApi = {
   universes: () =>
     call<{ universes: UniverseOption[] }>(webClient.get(`${BASE}/universes`, { timeout: READ_MS })),
   today: () => call<Today>(webClient.get(`${BASE}/today`, { timeout: READ_MS })),
+  /** How many F&O stocks are above VWAP, above yesterday's close or in a build-up, last minute. */
+  breadth: (signal?: AbortSignal) =>
+    call<Breadth>(webClient.get(`${BASE}/breadth`, { timeout: READ_MS, signal })),
   /** How the screen's own entries moved after they entered, in the last 10, 30 or 100 sessions. */
   returns: async (
     id: number,

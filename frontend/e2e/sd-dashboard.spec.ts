@@ -71,6 +71,16 @@ const INDICES: Record<string, { ltp: number; prev_close: number }> = {
 }
 const POSITION = 'NIFTY17NOV2625900CE'
 
+/** The `count` weekdays before a day, the newest first (no holiday falls in these fixtures). */
+function weekdaysBefore(day: string, count: number): string[] {
+  const found: string[] = []
+  for (let at = Date.parse(`${day}T12:00:00Z`) - 86_400_000; found.length < count; at -= 86_400_000) {
+    const each = new Date(at)
+    if (each.getUTCDay() % 6 !== 0) found.push(each.toISOString().slice(0, 10))
+  }
+  return found
+}
+
 interface State {
   name: string
   clock: string
@@ -82,6 +92,8 @@ interface State {
   analyze?: boolean
   /** The kill switch is on: the app bar carries its chip as well (v0.16.0 phone review H1). */
   kill?: boolean
+  /** The quote read gives no previous close, as Upstox's does in the evening (v0.26.0). */
+  noPrevClose?: boolean
 }
 
 /** Display settings kept on the phone before the page loads: Larger text and Compact rows. */
@@ -106,7 +118,7 @@ async function serve(page: Page, state: State) {
     const facts = dayFacts(day, state.next).exchanges[exchange]
     return { exchange, start_time: facts.open, end_time: facts.close }
   })
-  const answers: Record<string, () => ReturnType<typeof json>> = {
+  const answers: Record<string, (body: unknown) => ReturnType<typeof json>> = {
     '/auth/session-status': () =>
       json({
         status: 'success',
@@ -154,6 +166,31 @@ async function serve(page: Page, state: State) {
           },
         ],
       }),
+    // v0.26.0: read only once a position's own sheet is open: the order book and the lot size.
+    '/api/v1/orderbook': () =>
+      json({
+        status: 'success',
+        data: {
+          orders: [
+            {
+              symbol: POSITION,
+              exchange: 'NFO',
+              action: 'BUY',
+              quantity: 65,
+              price: 0,
+              trigger_price: 0,
+              pricetype: 'MARKET',
+              product: 'NRML',
+              orderid: 'B1',
+              order_status: 'complete',
+              timestamp: `${day} 09:20:00`,
+            },
+          ],
+          statistics: {},
+        },
+      }),
+    '/api/v1/symbol': () =>
+      json({ status: 'success', data: { name: 'NIFTY', lotsize: 65, tick_size: 0.05 } }),
     '/api/v1/holdings': () => json({ status: 'success', data: { holdings: [], statistics: {} } }),
     '/api/v1/multiquotes': () =>
       json({
@@ -161,9 +198,20 @@ async function serve(page: Page, state: State) {
         results: Object.entries(INDICES).map(([symbol, quote]) => ({
           symbol,
           exchange: 'NSE_INDEX',
-          data: quote,
+          data: state.noPrevClose ? { ...quote, prev_close: 0 } : quote,
         })),
       }),
+    // v0.26.0: an index's daily candles to the day before, read when the market is shut and this
+    // phone did not see the session: the last of them is the close the day's change is from.
+    '/api/v1/history': (body) => {
+      const { symbol, interval } = body as { symbol: string; interval: string }
+      const close = INDICES[symbol]?.prev_close
+      const rows = weekdaysBefore(day, 2).map((each, index) => {
+        const at = index === 0 ? close : close * 0.99
+        return { timestamp: ist(each, '00:00') / 1000, open: at, high: at, low: at, close: at, volume: 0, oi: 0 }
+      })
+      return json({ status: 'success', data: interval === 'D' && close ? rows.reverse() : [] })
+    },
     '/api/master-contract/status': () => json({ status: 'success', total_symbols: 120345 }),
     '/admin/api/timings': () => json({ status: 'success', data: [], market_status: timings }),
     '/admin/api/holidays': () => json({ status: 'success', data: [] }),
@@ -236,26 +284,33 @@ async function serve(page: Page, state: State) {
       if (path.startsWith('/socket.io/')) return route.abort()
       asked.set(path, (asked.get(path) ?? 0) + 1)
       const answer = answers[path]
-      answerOrHold(() => void (answer ? route.fulfill(answer()) : routes.refuse(route)))
+      const sent = () => (route.request().method() === 'POST' ? route.request().postDataJSON() : null)
+      answerOrHold(() => void (answer ? route.fulfill(answer(sent())) : routes.refuse(route)))
     }
   )
 
   const open = new Set<import('@playwright/test').WebSocketRoute>()
-  const tick = (symbol: string, exchange: string, ltp: number, prevClose?: number) => {
+  const tick = (symbol: string, exchange: string, ltp: number, prevClose?: number, tradedAt?: number) => {
     for (const socket of open) {
       socket.send(
         JSON.stringify({
           type: 'market_data',
           symbol,
           exchange,
-          data: { ltp, ...(prevClose ? { prev_close: prevClose } : {}) },
+          data: {
+            ltp,
+            ...(prevClose ? { prev_close: prevClose } : {}),
+            ...(tradedAt ? { last_trade_time: tradedAt } : {}),
+          },
         })
       )
     }
   }
   const ticks = () => {
     for (const [symbol, quote] of Object.entries(INDICES)) {
-      tick(symbol, 'NSE_INDEX', quote.ltp, quote.prev_close)
+      // In the evening the feed's one frame: the closing value, its previous close moved on to it.
+      if (state.noPrevClose) tick(symbol, 'NSE_INDEX', quote.ltp, quote.ltp, ist(day, '15:44'))
+      else tick(symbol, 'NSE_INDEX', quote.ltp, quote.prev_close)
     }
     tick(POSITION, 'NFO', 145)
   }
@@ -615,6 +670,41 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
     await page.screenshot({ path: info.outputPath('pre-open-pnl.png') })
   })
 
+  // v0.26.0: opened in the evening, when the feed's previous close has moved on to the index's own
+  // last value and the quote carries none: every tile shows the day's change (INDIA VIX had no line
+  // on 14 Dec), and the line under them says whose change it is, whole on a narrow phone too.
+  for (const width of [360, 320])
+    test(`market closed, ${width} px: every index keeps the day's change, and the line names the day`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 800 })
+      const served = await serve(page, {
+        name: 'evening',
+        clock: '2026-11-16T18:30:00+05:30',
+        feed: 'ticks',
+        next: '2026-11-17',
+        noPrevClose: true,
+      })
+      await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
+      const tiles = page.getByTestId('index-strip').getByRole('listitem')
+      await expect(tiles.nth(0)).toContainText('+0.42%')
+      await expect(tiles.nth(1)).toContainText('−0.10%')
+      await expect(tiles.nth(2)).toContainText('+1.97%')
+      const indices = page.getByRole('region', { name: 'Indices' })
+      await expect(indices.locator('[data-feed]')).toHaveText('Market closed')
+      const whose = indices.getByTestId('index-change-of')
+      await expect(whose).toHaveText('· change on Mon 16 Nov')
+      const box = (await whose.boundingBox()) as DOMRect
+      expect(box.x + box.width, 'the words end inside the screen').toBeLessThanOrEqual(width - 16)
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(checks.colourOnly, 'figures told by colour alone').toEqual([])
+      expect(await axeFindings(page)).toEqual([])
+      const reads = () => served.asked.get('/api/v1/history')
+      expect(reads(), 'one read an index').toBe(3)
+      await page.waitForTimeout(1000) // four a second: another would have gone out by now
+      expect(reads(), 'and no other').toBe(3)
+      await page.screenshot({ path: info.outputPath(`evening-${width}.png`) })
+    })
+
   // N16.1 (decision O3): a price socket refused from the start says "Connecting" for 10 s only;
   // then the P&L card and the index strip say they are not connected to prices, with the time
   // their figures were read, and the total is greyed, keeping its sign and arrow.
@@ -747,6 +837,149 @@ test.describe('the P&L card at 320 x 640 with Larger text (N16.1)', () => {
     await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
   })
 })
+
+// v0.26.0 (M3.3): a position's row opened only its chart. It opens that position's own sheet, the
+// Positions page's, over the dashboard: its actions whole and in reach, its chart one tap away,
+// and the phone's Back closes it (or the step taken from it) before it leaves the dashboard. No
+// test here presses Place or the question's Exit; an order address is refused and fails the test.
+for (const screen of [
+  { name: '360 x 800', width: 360, height: 800, larger: false },
+  { name: '320 x 640 with Larger text', width: 320, height: 640, larger: true },
+]) {
+  test.describe(`a position's own sheet over the dashboard, ${screen.name} (M3.3)`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      deviceScaleFactor: 3,
+      hasTouch: true,
+      isMobile: true,
+    })
+    let sent: string[] = []
+    test.beforeEach(() => {
+      sent = []
+    })
+    test.afterEach(() => {
+      expect(sent, 'an order call: no test here sends one').toEqual([])
+    })
+
+    const openDashboard = async (page: Page) => {
+      if (screen.larger) await keep(page, LARGER)
+      await page.route(
+        (url) =>
+          /(order|position|positions|orders)$/.test(url.pathname) &&
+          !url.pathname.startsWith('/api/') &&
+          !url.pathname.startsWith('/sudarshan/'),
+        (route) => {
+          if (route.request().method() === 'GET') return route.fallback()
+          sent.push(new URL(route.request().url()).pathname)
+          return route.fulfill({ status: 400, body: '{"status":"error","message":"This is a test."}' })
+        }
+      )
+      const served = await serve(page, STATES[0])
+      await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
+      if (screen.larger) await expect(page.locator('html')).toHaveAttribute('data-text', 'large')
+      return served
+    }
+    const row = (page: Page) => page.getByRole('button', { name: /^NIFTY 25,900 CE/ })
+    const sheet = (page: Page) => page.getByRole('dialog', { name: 'NIFTY 25,900 CE' })
+    /** A finger on the row's middle, which must be the row, on screen. */
+    const tapRow = async (page: Page) => {
+      await row(page).scrollIntoViewIfNeeded()
+      const box = (await row(page).boundingBox()) as { x: number; y: number; width: number; height: number }
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      await page.touchscreen.tap(at.x, at.y)
+      return at
+    }
+    /** Every control of an open dialog: a 48 dp target, whole and inside it, and it inside the screen. */
+    const whole = async (page: Page, dialog: ReturnType<typeof sheet>) => {
+      await expect.poll(() => dialog.evaluate((node) => node.getAnimations({ subtree: true }).filter((each) => each.effect?.getComputedTiming().iterations !== Infinity).length)).toBe(0)
+      const seen = await dialog.evaluate((node) => {
+        const edge = node.getBoundingClientRect()
+        const body = node.querySelector('.overflow-y-auto') ?? node
+        return {
+          edge: { left: edge.left, right: edge.right, top: edge.top, bottom: edge.bottom },
+          sideways: body.scrollWidth > body.clientWidth + 1,
+          controls: [...node.querySelectorAll<HTMLElement>('button, a[href]')].map((el) => {
+            const box = el.getBoundingClientRect()
+            return {
+              name: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim(),
+              small: box.width < 47.5 || box.height < 47.5,
+              outside: box.left < edge.left - 0.5 || box.right > edge.right + 0.5,
+              cut: el.scrollWidth > el.clientWidth + 1,
+            }
+          }),
+        }
+      })
+      expect(seen.edge.left).toBeGreaterThanOrEqual(-0.5)
+      expect(seen.edge.right).toBeLessThanOrEqual(screen.width + 0.5)
+      expect(seen.edge.top).toBeGreaterThanOrEqual(0)
+      expect(seen.edge.bottom).toBeLessThanOrEqual(screen.height + 0.5)
+      expect(seen.sideways, 'the dialog does not scroll sideways').toBe(false)
+      expect(seen.controls.filter((each) => each.small || each.outside || each.cut)).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      return seen.controls.map((each) => each.name)
+    }
+
+    test('the row opens it whole, its chart one tap away, and Back closes it first', async ({ page }, info) => {
+      const { asked } = await openDashboard(page)
+      expect(asked.get('/api/v1/orderbook'), 'nothing read for a sheet nobody opened').toBeUndefined()
+      // The row is one target, 48 dp, its P&L in it.
+      const target = (await row(page).boundingBox()) as { width: number; height: number }
+      expect(target.height).toBeGreaterThanOrEqual(48)
+      await expect(row(page)).toContainText(/₹/)
+      await tapRow(page)
+      await expect(sheet(page)).toBeVisible()
+      await expect(sheet(page)).not.toHaveAttribute('data-settling', 'true')
+      await expect(sheet(page).getByRole('button', { name: 'Stop', exact: true })).toBeEnabled()
+      const names = await whole(page, sheet(page))
+      expect(names.map((name) => name.replace(/^(Exit|Add)(?! part).*/, '$1'))).toEqual([
+        'Close',
+        'Exit',
+        'Add',
+        'Stop',
+        'Target',
+        'Exit part',
+        `Open the chart for ${POSITION} on NFO`,
+      ])
+      await expect(sheet(page).getByRole('link', { name: /^Open the chart/ })).toHaveAttribute(
+        'href',
+        `/chart/NFO/${POSITION}`
+      )
+      await page.screenshot({ path: info.outputPath(`position-sheet-${screen.width}.png`) })
+      expect(new URL(page.url()).search).toBe(`?row=${encodeURIComponent(`NFO:${POSITION}:NRML`)}`)
+      await page.goBack()
+      await expect(sheet(page)).toHaveCount(0)
+      await expect(page).toHaveURL(/\/dashboard$/)
+      await expect(page.getByTestId('pnl-total')).toBeVisible()
+    })
+
+    test('the second tap of a double tap on the row presses nothing in the sheet under the finger', async ({ page }) => {
+      await openDashboard(page)
+      const at = await tapRow(page)
+      await expect(sheet(page)).toBeVisible()
+      await page.touchscreen.tap(at.x, at.y)
+      await expect(sheet(page)).not.toHaveAttribute('data-settling', 'true')
+      await expect(sheet(page)).toBeVisible()
+      await expect(page.getByRole('dialog')).toHaveCount(1)
+      await expect(page).toHaveURL(/\/dashboard\?row=/)
+    })
+
+    test('Exit from it asks first, whole on screen, and Back closes the question and sends nothing', async ({ page }, info) => {
+      await openDashboard(page)
+      await tapRow(page)
+      await expect(sheet(page)).not.toHaveAttribute('data-settling', 'true')
+      await sheet(page).getByRole('button', { name: /^Exit(?! part)/ }).tap()
+      const asks = page.getByRole('dialog', { name: 'Exit NIFTY 25,900 CE?' })
+      await expect(asks).toContainText('Sells 65 (NRML) at market price to close this position. This cannot be undone.')
+      await expect(asks).not.toHaveAttribute('data-settling', 'true')
+      expect(await whole(page, asks)).toEqual(['Keep it', 'Exit'])
+      await page.screenshot({ path: info.outputPath(`position-exit-${screen.width}.png`) })
+      await page.goBack()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page).toHaveURL(/\/dashboard$/)
+      await expect(page.getByTestId('pnl-total')).toBeVisible()
+    })
+  })
+}
 
 // v0.13.0 review L3: the phone on its side is 800 px wide, past the width at which the app bar's
 // buttons used to shrink to 40 px for a mouse. A finger is asked of the pointer, not of the width.

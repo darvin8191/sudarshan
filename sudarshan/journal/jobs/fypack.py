@@ -437,7 +437,7 @@ def _trips(span: Span):
         trips = [
             t
             for t in tx.trips_page(
-                "live", status="closed", from_day=span.start, to_day=span.end, limit=1_000_000
+                "live", finished=True, from_day=span.start, to_day=span.end, limit=1_000_000
             )
             if t["net_paise"] is not None
         ]

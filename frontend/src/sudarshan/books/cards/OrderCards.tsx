@@ -24,11 +24,12 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import type { FeedLine, MarketOpen } from '@/sudarshan/dashboard/live'
 import { PRODUCT_MEANING, type Product } from '@/sudarshan/ticket/productPref'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
-import { describe, priceDecimals } from '@/sudarshan/watchlist/rows'
+import { priceDecimals } from '@/sudarshan/watchlist/rows'
 import type { Order } from '@/types/trading'
 import { showToast } from '@/utils/toast'
 import {
   clockOf,
+  describe,
   distanceText,
   figure,
   momentOf,

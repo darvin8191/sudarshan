@@ -103,6 +103,19 @@ def test_a_positions_row_one_fill_late_is_corrected_by_the_fills():
     assert [text for *_x, text in lines(judged, TODAY)] == [STOP_LEFT]
 
 
+def test_a_missing_positions_row_is_never_read_as_flat():
+    """v0.27.0 review 1: 65 carried, 65 bought and sold today, and Upstox's positions answer
+    without the row. The fills alone net to nothing; 65 are still held, so no stop is called
+    left and no "Position closed" is said. A new position not listed yet is still read."""
+    day = [ENTRY, stop(), target()]
+    for rows in ([], [position(product="NRML", quantity=0, day_buy=0, day_sell=0)]):
+        judged = judge(KEY, books(rows, day), {}, TODAY)
+        assert not judged.answer["checked"] and lines(judged, TODAY) == []
+        assert held_tail(judged, {"e1": 65, "t1": 65}, {"MIS": -65}, TODAY)[0] is None
+    fresh = judge(KEY, books([], [ENTRY, stop()]), {}, TODAY)
+    assert fresh.answer["checked"] and fresh.answer["held"] == 65
+
+
 def test_closing_orders_for_more_than_is_held():
     rows = [position(quantity=65, day_buy=130, day_sell=65)]
     entry = order("e1", "complete", "BUY", "10:00:00", quantity=130)

@@ -13,8 +13,11 @@ from __future__ import annotations
 import json
 import threading
 import time
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
+
+from sudarshan import regimes
+from sudarshan.automation import hours
 
 IST = timezone(timedelta(hours=5, minutes=30))
 TV = "52.89.214.238"
@@ -58,6 +61,7 @@ class FakeDesk:
             "NIFTY": ["2026-11-24", "2026-12-29", "2027-01-25"],
             "BANKNIFTY": ["2026-11-24", "2026-12-29"],
         }
+        self.bse_futures: dict[str, list[str]] = {}
         # NIFTY's weekly option expiries (Tuesdays; 24 Nov and 29 Dec are the monthly ones), every
         # strike from 24800 to 25200 in steps of 50, a call and a put each.
         self.options = {
@@ -73,6 +77,9 @@ class FakeDesk:
         self.freeze = {"NIFTY": 1800, "BANKNIFTY": 600}
         self.loaded = True
         self.holidays: set[str] = set()
+        #: a day's own hours by (ISO date, exchange): ("14:20", "15:40"), or None for closed
+        self.special: dict[tuple[str, str], tuple[str, str] | None] = {}
+        self.calendar_unread = False
         self.analyze_app = False
         self.guard = "sandbox"
         self.key: str | None = API_KEY
@@ -85,6 +92,11 @@ class FakeDesk:
         self.book_reads: list[tuple] = []  # every read of what the account holds (M2)
         self.held_book_reads: list[tuple] = []  # every read of a card's book row (GA10.4)
         self.books_unreadable = False
+        #: delivered shares by (analyze, exchange, symbol); None: the holdings cannot be read
+        self.shares: dict[tuple, int] | None = {}
+        self.holdings_reads: list[bool] = []
+        self.working: dict[str, bool | None] = {}  # an order that can still fill; ended otherwise
+        self.order_reads: list[tuple[bool, list[str]]] = []  # every read of the order book
         self.placed: list[dict[str, Any]] = []
         self.script: list[Any] = []  # answers to give next, before the book is asked
         self.delay = 0.0
@@ -110,13 +122,15 @@ class FakeDesk:
     def known(self, exchange: str, symbol: str) -> bool:
         return (exchange, symbol) in self.listed
 
-    def future_expiries(self, underlying: str) -> list[str]:
-        return list(self.futures.get(underlying, []))
+    def future_expiries(self, underlying: str, exchange: str) -> list[str]:
+        listed = {"NFO": self.futures, "BFO": self.bse_futures}[exchange]
+        return list(listed.get(underlying, []))
 
-    def option_expiries(self, underlying: str) -> list[str]:
-        return sorted(self.options.get(underlying, {}))
+    def option_expiries(self, underlying: str, exchange: str) -> list[str]:
+        return sorted(self.options.get(underlying, {})) if exchange == "NFO" else []
 
-    def strikes(self, underlying: str, expiry: str) -> list[float]:
+    def strikes(self, underlying: str, expiry: str, exchange: str) -> list[float]:
+        assert exchange == "NFO"
         return list(self.options.get(underlying, {}).get(expiry, []))
 
     def underlying_price(self, underlying: str, exchange: str) -> float | None:
@@ -135,6 +149,29 @@ class FakeDesk:
     def closes(self, dates, exchange) -> dict[str, int]:
         return {}
 
+    def session(self, exchange: str, at_ms: int) -> hours.Session:
+        """OpenAlgo's calendar, stood in for: the regime's hours on every weekday that is not one
+        of the test's holidays, and the hours a test gives a day of its own."""
+
+        def window_on(day: date):
+            own = self.special.get((day.isoformat(), exchange), ())
+            if own is None or (own == () and not self.trading_day(day)):
+                return None
+            if own:
+                spans = [int(text[:2]) * 60 + int(text[3:]) for text in own]
+            else:
+                regime = regimes.regime_on(day)
+                spans = regime.fo if exchange in ("NFO", "BFO") else regime.cash
+            midnight = int(datetime(day.year, day.month, day.day, tzinfo=IST).timestamp())
+            return tuple((midnight + minute * 60) * 1000 for minute in spans)
+
+        def holiday_on(day: date):
+            return "Test holiday" if day.isoformat() in self.holidays else None
+
+        if self.calendar_unread:
+            return hours.Session(exchange, None, at_ms)
+        return hours.session_at(exchange, at_ms, window_on, holiday_on)
+
     def freeze_qty(self, underlying: str, exchange: str) -> int:
         return self.freeze.get(underlying, 0)
 
@@ -151,7 +188,7 @@ class FakeDesk:
     def api_key(self) -> str | None:
         return self.key
 
-    def semi_auto(self, api_key: str) -> bool:
+    def semi_auto(self, api_key: str) -> bool | None:
         return self.semi
 
     def broker_session(self, api_key: str):
@@ -207,6 +244,21 @@ class FakeDesk:
         if self.books_unreadable:
             return None
         return self.positions.get((analyze, exchange, symbol, product), 0)
+
+    def orders_working(self, order_ids, api_key, analyze) -> list[str] | None:
+        assert api_key == self.key
+        self.order_reads.append((analyze, list(order_ids)))
+        found = {each: self.working.get(each, False) for each in order_ids if each}
+        if self.books_unreadable or None in found.values() or len(found) != len(order_ids):
+            return None
+        return [each for each, working in found.items() if working]
+
+    def holdings(self, api_key, analyze) -> dict[tuple[str, str], int] | None:
+        assert api_key == self.key
+        self.holdings_reads.append(analyze)
+        if self.shares is None:
+            return None
+        return {key[1:]: held for key, held in self.shares.items() if key[0] == analyze}
 
     def held_book(self, mode, exchange, symbol, product) -> dict[str, Any] | None:
         """The card's book row (GA10.4): what ``positions`` holds, at an average of 25,000."""

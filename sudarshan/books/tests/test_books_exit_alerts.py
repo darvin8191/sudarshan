@@ -812,6 +812,7 @@ def test_the_owner_s_analyze_mode_exit_from_the_route_to_the_alert(alert, monkey
     import services.place_smart_order_service as smart_service
     import services.sandbox_service as sandbox_service
     from database.latency_db import init_latency_db
+    from database.order_mode import OrderMode
     from utils.event_bus import bus
 
     init_latency_db()
@@ -821,7 +822,7 @@ def test_the_owner_s_analyze_mode_exit_from_the_route_to_the_alert(alert, monkey
     monkeypatch.setattr(settings_db, "get_analyze_mode", lambda: True)
     monkeypatch.setattr(smart_service, "get_analyze_mode", lambda: True)
     monkeypatch.setattr(orders, "get_api_key_for_tradingview", lambda user: "key")
-    monkeypatch.setattr(order_router, "should_route_to_pending", lambda key, kind: False)
+    monkeypatch.setattr(order_router, "order_mode_for_api_key", lambda key: OrderMode.AUTO)
     monkeypatch.setattr(smart_service, "get_auth_token_broker", lambda key: ("token", "upstox"))
     asked = []
 
@@ -887,7 +888,9 @@ def test_the_telegram_subscriber_tells_only_a_failure_marked_as_sending_nothing(
     router = _router_with_channels_on(monkeypatch)
     told = []
     monkeypatch.setattr(
-        alert_module.telegram_alert_service, "send_order_alert", lambda *args: told.append(args)
+        alert_module.telegram_alert_service,
+        "send_order_alert",
+        lambda *args, username=None: told.append(args),
     )
 
     def failed(response):

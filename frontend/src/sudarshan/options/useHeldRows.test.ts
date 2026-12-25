@@ -1,8 +1,7 @@
 /**
  * The positions as the Chain tab marks them (N15.4): each open product's signed quantity by
- * contract, and the read's own rule: the payoff re-reads every 45 s while a market is open, the
- * chain does not (no timer of its own; it reads on opening, after order events, a reconnect and
- * a return).
+ * contract, and the read's own rule: every 45 s while a market is open, on top of opening, order
+ * events, a reconnect and a return, except for a sheet's own read, which says so.
  */
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -76,16 +75,16 @@ describe('heldMarks', () => {
 })
 
 describe('useHeldRows', () => {
-  it('lets the payoff re-read every 45 s, and the chain read without a timer', () => {
+  it('re-reads every 45 s by default, and a sheet that reads as it opens has no timer', () => {
     sync.calls = []
     renderHook(() => useHeldRows({ apiKey: 'k', enabled: true, marketOpen: () => true }))
     renderHook(() =>
       useHeldRows({ apiKey: 'k', enabled: true, marketOpen: () => true, resync: false })
     )
-    const [payoff, chain] = sync.calls as Array<Record<string, unknown>>
+    const [payoff, sheet] = sync.calls as Array<Record<string, unknown>>
     expect(payoff).not.toHaveProperty('resyncMs')
-    expect(chain).toHaveProperty('resyncMs', null)
-    expect(chain).toHaveProperty('enabled', true)
+    expect(sheet).toHaveProperty('resyncMs', null)
+    expect(sheet).toHaveProperty('enabled', true)
   })
 
   // v0.25.0 held review F1: switched off and on again (a sheet closed and opened again), it kept

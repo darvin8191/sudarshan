@@ -31,8 +31,19 @@ import types
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sudarshan.alerts.market import book, clock, conditions, engine, figures, spec, timed, volume
+from sudarshan.alerts.market import (
+    book,
+    clock,
+    conditions,
+    engine,
+    figures,
+    spec,
+    splits,
+    timed,
+    volume,
+)
 from sudarshan.alerts.market.grain import edge_up, rupees, to_decimal
+from sudarshan.alerts.market.kinds import MODULES
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
 from sudarshan.alerts.market.spec import (
     AT_CLOSE,
@@ -45,6 +56,15 @@ from sudarshan.alerts.market.spec import (
     UP,
     Alert,
 )
+from sudarshan.alerts.market.wording import amount, auction_close, session_before
+from sudarshan.alerts.market.wording import close_detail as _close_detail
+from sudarshan.alerts.market.wording import close_lead as _close_lead
+from sudarshan.alerts.market.wording import closing as _closing
+from sudarshan.alerts.market.wording import day_month as _day
+from sudarshan.alerts.market.wording import hm as _hm
+from sudarshan.alerts.market.wording import hms as _hms
+from sudarshan.alerts.market.wording import lower as _lower
+from sudarshan.alerts.market.wording import number as _number
 from sudarshan.alerts.messages import SAME_MOMENT, clean, instrument, quantity
 from sudarshan.autologin.messages import BRAND
 from sudarshan.autologin.schedule import IST
@@ -68,30 +88,6 @@ _PAST = {"feed": "the price feed was reconnecting", "service": "market alerts we
 _NOW = {"feed": "the price feed is reconnecting", "service": "market alerts are not running"}
 
 
-def amount(alert: Alert, paise: int) -> str:
-    """'₹1,428.25' for a traded instrument, '25,903.15' (points) for an index."""
-    return _number(rupees(paise), "" if alert.segment in INDEX_SEGMENTS else "₹")
-
-
-def _number(value: Decimal, sign: str = "") -> str:
-    whole, _, frac = str(abs(value)).partition(".")
-    text = quantity(int(whole)) + (f".{frac}" if frac else "")
-    return f"{'-' if value < 0 else ''}{sign}{text}"
-
-
-def _hm(at: int) -> str:
-    return datetime.fromtimestamp(at / 1000, IST).strftime("%H:%M")
-
-
-def _hms(at: int) -> str:
-    return datetime.fromtimestamp(at / 1000, IST).strftime("%H:%M:%S")
-
-
-def _day(at: int) -> str:
-    moment = datetime.fromtimestamp(at / 1000, IST)
-    return f"{moment.day} {moment:%b}"
-
-
 def describe(
     alert: Alert, fire: engine.Fire, today: date, feed: clock.Feed | None = None
 ) -> tuple[str, str]:
@@ -105,6 +101,8 @@ def describe(
         return _figure(alert, fire, name, today)
     if alert.kind == "volume":
         return f"{name} volume spike", _spike(alert, fire)
+    if alert.kind in MODULES:
+        return MODULES[alert.kind].describe(alert, fire, name, today)
     way = "above" if fire.direction == UP else "below"
     level, value = amount(alert, fire.level), amount(alert, fire.value)
     closed = alert.frequency == AT_CLOSE
@@ -191,6 +189,8 @@ def amounts(alert: Alert, fire: engine.Fire) -> tuple[str, str]:
         return figure_text(alert, fire.value), figure_text(alert, fire.level)
     if alert.kind == "volume":
         return quantity(fire.value), quantity(fire.level)
+    if alert.kind in MODULES:
+        return MODULES[alert.kind].amounts(alert, fire)
     return amount(alert, fire.value), amount(alert, fire.level)
 
 
@@ -199,12 +199,7 @@ _ORIGIN = {figures.FIRST: "today's first figure"}
 
 
 def _session_before(seen: int, today: date) -> str:
-    """Whose figure the session before's is: "yesterday's" only when that session was the
-    calendar day before, else its day ("Fri 4 Dec's"), as the build-up board names it."""
-    day = datetime.fromtimestamp(seen / 1000, IST).date()
-    if day == today - timedelta(days=1):
-        return "yesterday's"
-    return f"{day:%a} {day.day} {day:%b}'s"
+    return session_before(datetime.fromtimestamp(seen / 1000, IST).date(), today)
 
 
 BUILDUP_WORDS = {
@@ -310,14 +305,8 @@ def _auction(alert: Alert, fire: engine.Fire, name: str, way: str, level: str, v
 
     At candle close the print is the last candle's close: 'SBIN 15-min candle closed above
     ₹100.00 in the closing auction', and for the day 'SBIN auction close above ₹100.00'."""
-    detail, where = f"closing auction price {value}", " in the closing auction"
     closed = alert.frequency == AT_CLOSE
-    if closed and alert.candle_min == DAY:
-        name, where = f"{name} auction close", ""
-    elif closed:
-        name = f"{name} {alert.candle_min}-min candle closed"
-        if fire.span is not None:
-            detail += f" ({_hm(fire.span[0])} to {_hm(fire.span[1])})"
+    name, where, detail = auction_close(alert, fire, name, value)
     if alert.kind == "move":
         rise = "up" if fire.direction == UP else "down"
         on, base = ("on the day", "previous close")
@@ -332,25 +321,6 @@ def _auction(alert: Alert, fire: engine.Fire, name: str, way: str, level: str, v
     else:
         verb = f"crossed {way}" if alert.cond.mode == CROSS else f"closed at or {way}"
     return f"{name} {verb} {level}{where}", detail
-
-
-def _close_lead(alert: Alert, name: str) -> str:
-    """The Day candle judges the session's last trade, which is not the exchange's closing
-    price (the last half hour's weighted average) and can be on the other side of the level."""
-    if alert.candle_min == DAY:
-        return f"{name} ended the day's trading"
-    return f"{name} {alert.candle_min}-min candle closed"
-
-
-def _closing(alert: Alert) -> str:
-    return "last trade " if alert.candle_min == DAY else "close "
-
-
-def _close_detail(alert: Alert, fire: engine.Fire, value: str) -> str:
-    if fire.span is None:
-        return f"{_closing(alert)}{value}"
-    start, end = fire.span
-    return f"{_closing(alert)}{value} ({_hm(start)} to {_hm(end)})"
 
 
 def _share(alert: Alert, fire: engine.Fire) -> str:
@@ -449,6 +419,10 @@ def status_reason(reason: engine.Reason) -> str:
         return f"Ended at {_hm(reason.at)} on {_day(reason.at)}"
     if reason.code == "expired":
         return f"Contract expired on {_day(reason.at)}"
+    if reason.code == splits.CODE:
+        return splits.reason(reason.at)
+    if reason.code == splits.ADJUSTED:
+        return splits.adjusted_reason(*reason.at)
     if reason.code == "fire_limit":
         return f"Fired {engine.FIRE_LIMIT} times today; paused so Telegram is not flooded"
     raise ValueError(f"not a stop reason: {reason.code!r}")
@@ -470,6 +444,7 @@ _NOTES = {
     volume.SHORT_HISTORY: "Fewer than 5 earlier sessions with volume, so there is no average to "
     "compare with yet",
     book.BASE_CHANGED: "The previous close changed, so the level was worked out again",
+    **{code: said for module in MODULES.values() for code, said in module.NOTES.items()},
 }
 
 
@@ -522,7 +497,8 @@ def note_words(reason: engine.Reason) -> str:
         return f"Warming up until {_hm(reason.at)}"
     if reason.code == volume.WAITING_AVERAGE:
         return f"Waiting for the {reason.at}-day average"
-    return _NOTES[reason.code]
+    said = _NOTES[reason.code]
+    return said if isinstance(said, str) else said(reason.at)
 
 
 #: Why the feed is down, by the state its last health message gave, with what to check.
@@ -610,6 +586,8 @@ def condition(alert: Alert) -> str:
     """The alert's check, for its card: 'Crosses above ₹1,428.25', 'Bid crosses below ₹99.50',
     'Up 2% on the day', "Breaks today's high after 09:30", 'Crosses above VWAP'."""
     p = alert.params
+    if alert.kind in MODULES:
+        return MODULES[alert.kind].condition(alert)
     if alert.kind == "price":
         check = OP_WORDS[p["op"]]
         source = p.get("source", "ltp")
@@ -645,10 +623,6 @@ def condition(alert: Alert) -> str:
     )
 
 
-def _lower(text: str) -> str:
-    return f"{text[0].lower()}{text[1:]}"
-
-
 def level(alert: Alert) -> str:
     """The level as the owner set it, grouped: '₹25,900.00', or '25,900.00' points for an index
     (a level finer than a paisa keeps its digits; the "Checks at" hint says where it checks)."""
@@ -670,7 +644,9 @@ def meta(alert: Alert, today: date) -> str:
 def _how_often(alert: Alert) -> str:
     candle = alert.candle_min
     if alert.frequency == ONCE:
-        return "Once"
+        if not alert.at_close:
+            return "Once"
+        return f"Once, at {'the day' if candle == DAY else f'a {candle}-min candle'}'s close"
     if alert.frequency == PER_CANDLE:
         return "Once a day" if candle == DAY else f"Once per {candle}-min candle"
     if alert.frequency == AT_CLOSE:

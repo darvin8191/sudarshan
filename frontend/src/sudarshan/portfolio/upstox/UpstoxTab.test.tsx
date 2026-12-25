@@ -151,6 +151,23 @@ describe('Holdings', () => {
     expect(within(sheet).queryByRole('button', { name: /buy|sell/i })).toBeNull()
   })
 
+  it('says a holding has no buying price, and leaves it out of the P&L', async () => {
+    const allotted = holding({ symbol: 'NEWCO', instrument_key: 'NSE_EQ|NEW', avg_price_u: 0 })
+    serve({ holdings: part([holding(), allotted]) })
+    show()
+    const card = await screen.findByRole('button', { name: /NEWCO, details/ })
+    expect(card).toHaveTextContent('10 shares · no buying price')
+    expect(card).toHaveTextContent('P&LNot known')
+    expect(screen.getByLabelText('Holdings summary')).toHaveTextContent(
+      'Without 1 holding Upstox gives no buying price for'
+    )
+    expect(screen.getAllByText('+₹1,000.00').length).toBe(2) // INFY's own, and the summary's
+    await userEvent.click(card)
+    const sheet = await screen.findByRole('dialog')
+    expect(sheet).toHaveTextContent('Average priceNot given by Upstox')
+    expect(sheet).toHaveTextContent('an IPO allotment, a bonus or a transfer')
+  })
+
   it('shows Today as not known yet, never zero, for a holding with no previous close', async () => {
     serve({ holdings: part([holding({ close_price_u: null })]) })
     show()

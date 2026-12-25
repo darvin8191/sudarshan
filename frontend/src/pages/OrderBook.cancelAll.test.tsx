@@ -148,8 +148,12 @@ const LIMIT = {
   timestamp: '2026-11-23 11:33:00',
 } as Order
 const ID = 'sudarshan-cancel-all-result'
-/** Phone review 2, M1: a warning or a refusal stays long enough to read (`CANCEL_ALL_READ_MS`). */
-const LONG = { id: ID, duration: 12_000 }
+/**
+ * Phone review 2, M1: a warning or a refusal stays long enough to read (`CANCEL_ALL_READ_MS`), at
+ * the foot of the screen, clear of the Cancel all button: on the wide book too from v0.26.0, whose
+ * tools lie in the toaster's corner.
+ */
+const LONG = { id: ID, duration: 12_000, position: 'bottom-center' }
 type Style = keyof typeof toast
 
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -464,9 +468,7 @@ describe('Live Cancel all marks only the orders it sent a cancel for (v0.25.0)',
     expect(card('2003')).not.toHaveTextContent('Cancel sent')
     expect(screen.getByRole('button', { name: 'Cancel all (1)' })).toBeInTheDocument()
     // Phone review 2, M1: on a phone it rises from the foot, clear of the Cancel all button.
-    expect(asked()).toEqual([
-      ['warning', `2 orders cancelled. ${ONE_LEFT}`, { ...LONG, position: 'bottom-center' }],
-    ])
+    expect(asked()).toEqual([['warning', `2 orders cancelled. ${ONE_LEFT}`, LONG]])
   })
 })
 
@@ -506,10 +508,9 @@ describe('Cancel all that left orders working stays long enough to read (phone r
     await tap.click(within(question).getByRole('button', { name: 'Cancel all' }))
     await settle()
     expect(api.cancelAllOrders).toHaveBeenCalledTimes(1)
-    const options = { ...LONG, position: 'bottom-center' }
     expect(asked()).toEqual([
-      ['error', SAID, options],
-      ['error', SAID, options],
+      ['error', SAID, LONG],
+      ['error', SAID, LONG],
     ])
     expect(shown()).toHaveLength(1)
   })
@@ -524,7 +525,7 @@ describe('Cancel all that left orders working stays long enough to read (phone r
       [
         'warning',
         'No answer came for Cancel all: its cancels may still be going through. Wait for the orders’ status to change before cancelling again.',
-        { duration: 12_000 },
+        { duration: 12_000, position: 'bottom-center' },
       ],
     ])
   })

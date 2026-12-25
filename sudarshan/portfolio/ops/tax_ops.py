@@ -10,9 +10,11 @@ The view starts no read of Upstox: it works on what the reader keeps and says wh
 ``tax_inputs``, ``tax_input_set`` and ``tax_input_delete`` keep what the reports cannot say: the
 31 Jan 2018 prices, purchases from before the records, losses brought forward, days of delivery,
 buyback tenders and the readings of the open rules, and how an account of the owner's own counts
-(``account_mode``: from its entries, or "not for tax"; owner decision 9). A dry run of a save says
-what it would change in the year's figures and writes nothing. Every op waits for ``SUDARSHAN_TAX``
-(``ops.switched``).
+(``account_mode``: from its entries, or "not for tax"; owner decision 9). ``equity_etf`` is his tag
+on an ETF, "Equity ETF (taxed like shares)" (v0.26.0, ``etfs.py``): one whose name or class says
+gold, silver, liquid, bond or overseas is refused, and so is an ISIN nothing names. A dry run of a
+save says what it would change in the year's figures and writes nothing. Every op waits for
+``SUDARSHAN_TAX`` (``ops.switched``).
 
 ``tax_csv`` writes one schedule of the paper for the CA, under the working-paper sentence;
 ``report_csv`` writes Upstox's report rows as the reader kept them. A number is written plain and
@@ -21,6 +23,7 @@ any text that a spreadsheet would read as a formula gets an apostrophe (``csvuti
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import logging
@@ -32,8 +35,9 @@ from typing import Any
 from sudarshan.tax.model import Carry
 from sudarshan.tax.pack import build_pack
 from sudarshan.tax.units import day_text, fy_label, rupees
+from sudarshan.tax.words import ETF_NOUNS, equity_etfs, etf_not_equity
 
-from .. import corpactions, dividends, lotcheck, reports, tax_adapter
+from .. import corpactions, dividends, etfs, joins, lotcheck, reports, tax_adapter
 from ..config import switch_on
 from ..core.days import day_of_instant, financial_year, is_day
 from ..core.kinds import (
@@ -52,6 +56,7 @@ from ..core.kinds import (
 from ..errors import ApiError
 from ..imports.csvutil import guard
 from ..migrations import tax_mode_of
+from ..resolver import SEGMENT, ResolverUnavailable
 from ..store import Invalid, NotFound, Refused, VersionConflict
 from . import op
 from .common import OWNER, answer, maybe_whole, need, whole
@@ -86,6 +91,7 @@ INPUTS: dict[str, tuple[str | None, tuple[str, ...]]] = {
     "settings": (None, ("member_id", "turnover_method", "exempt_order", "lt_boundary",
                         "allocate_expenses")),
     "account_mode": ("account", ("member_id", "account_id", "tax_mode")),
+    "equity_etf": (etfs.TABLE, ("isin",)),
 }  # fmt: skip
 #: The kinds that change a row that is always there: saved from the version it was read at, and
 #: never deleted here (deleting ``account_mode`` would be deleting the account).
@@ -93,7 +99,7 @@ STANDING = frozenset({"settings", "account_mode"})
 #: What an entry of the owner's always says; rows of another source are not his to write.
 FIXED = {"opening_lot": {"source": "owner"}, "fmv": {"source": "owner"},
          "carry": {"source": "owner"}, "day_override": {"treat": "delivery"},
-         "trade_mark": {"mark": "buyback"}}  # fmt: skip
+         "trade_mark": {"mark": "buyback"}, "equity_etf": {"treat": etfs.EQUITY_ETF}}  # fmt: skip
 #: One row per key in these tables, and the sentence when a new one would make two.
 UNIQUE = {
     "tax_fmv": (("isin",), "A 31 Jan 2018 price for this share is already entered. Edit that one."),
@@ -101,6 +107,7 @@ UNIQUE = {
                   "A loss of this year and kind is already entered. Edit that one."),
     "tax_day_override": (("member_id", "account_id", "isin", "day"),
                          "This day is already marked as delivery for this share."),
+    etfs.TABLE: (("isin",), "This ETF is already tagged as an equity ETF."),
 }  # fmt: skip
 
 
@@ -160,6 +167,8 @@ HEADLINES: tuple[tuple[str, Callable[[dict], int], bool], ...] = (
      lambda p: len(p["capital_gains"]["unknown_cost"]), False),
     ("the number of sales that need the 31 Jan 2018 price",
      lambda p: len(p["capital_gains"]["needs_fmv"]), False),
+    ("the number of sales listed and not computed",
+     lambda p: len(p["not_computed_sales"]), False),
 )  # fmt: skip
 
 
@@ -292,14 +301,20 @@ def _share_names(tx) -> dict[str, str]:
     return corpactions.share_names(tx)
 
 
-def _named(pack: dict, names: dict[str, str]) -> dict:
+def _named(pack: dict, names: dict[str, str], kinds: dict[str, str | None] | None = None) -> dict:
     """Each sale of the pack with its share's name beside the ISIN (None where no record names
     it; the ISIN is always kept). The core knows a share by its ISIN only, so its notes ("A
     bonus of <ISIN> on ...") name the share too, where a record names it (v0.14.0 verification
-    L4)."""
+    L4). ``kinds`` (``etfs.states``) says of each ETF whether the tag "Equity ETF (taxed like
+    shares)" may be offered on it (None) or which other kind it is: a sale of one the paper does
+    not compute carries it as ``etf``, "offer" or the kind, and a kind says why in words."""
+    tagged = {row["isin"] for row in pack.get("equity_etfs") or ()}
+    for row in pack.get("equity_etfs") or ():
+        row["name"] = names.get(row["isin"])
     for key in SALE_LISTS:
         for row in pack["capital_gains"][key]:
             row["name"] = names.get(row["isin"])
+            row["equity_etf"] = row["isin"] in tagged
     if "notes" in pack:
         pack["notes"] = [
             ISIN_WORD.sub(lambda found: names.get(found.group(0), found.group(0)), note)
@@ -310,6 +325,10 @@ def _named(pack: dict, names: dict[str, str]) -> dict:
     for row in pack.get("not_computed_sales") or ():
         if isinstance(row.get("instrument"), str):
             row["name"] = names.get(row["instrument"])
+            if row["instrument"] in (kinds or {}):
+                row["etf"] = kinds[row["instrument"]] or "offer"
+                if row["etf"] in ETF_NOUNS:
+                    row["why"] = etf_not_equity(row["etf"])
     return pack
 
 
@@ -317,10 +336,15 @@ def _paper(store, member: int | None, fy: int, today: int, now: int, reading: bo
            insights: bool, file: bool = False) -> dict:  # fmt: skip
     def run(tx):
         years, names = _gather(tx, member, fy, today, now), _share_names(tx)
-        return years, names, _lot_check(tx, years, names, today, now, insights)
+        check = _lot_check(tx, years, names, today, now, insights)
+        return years, names, etfs.states(tx, names), check, joins.read(tx)
 
-    years, names, check = store.read(OWNER, run)
-    pack = _checked(_named(_chain(years, reading), names), check, file)
+    years, names, kinds, check, joined = store.read(OWNER, run)
+    pack = _checked(_named(_chain(years, reading), names, kinds), check, file)
+    if check["account_id"] is not None:  # only the paper of the Upstox account's member
+        sales = [row for key in SALE_LISTS for row in pack["capital_gains"][key]
+                 if row["account"] == check["account_id"]]  # fmt: skip
+        pack["notes"] += joins.paper_notes(joined, sales, names)
     return _with_dividends(store, pack, today, insights)
 
 
@@ -368,7 +392,29 @@ def _account_mode(tx, values: dict, version, now: int, changed: list | None = No
     return {**{k: account[k] for k in ACCOUNT_SHOWN if k != "tax_mode"}, "tax_mode": mode}
 
 
-def _inputs(tx, member: int | None) -> dict:
+def _held_now(ctx) -> list[dict]:
+    """The Upstox holdings the reader last read, for an ETF held there and never sold; nothing
+    is read for it."""
+    memory = getattr(getattr(ctx, "upstox", None), "_memory", {}).get("holdings")
+    return list(getattr(memory, "data", None) or [])
+
+
+async def _listed_names(ctx, isin: Any) -> list[str]:
+    """What today's list of shares and the Upstox holdings last read call an ISIN."""
+    held = [row for row in _held_now(ctx) if row.get("isin") == isin]
+    names = [str(row[key]) for row in held for key in ("name", "symbol") if row.get(key)]
+    resolver = ctx.ensure_resolver() if hasattr(ctx, "ensure_resolver") else None
+    if resolver is None or not isinstance(isin, str):
+        return names
+    keys = [f"{segment}|{isin}" for segment in SEGMENT.values()]
+    try:
+        found = await asyncio.get_running_loop().run_in_executor(None, resolver.by_keys, keys)
+    except ResolverUnavailable:  # the records may name it all the same
+        return names
+    return names + [text for row in found.values() for text in (row.name, row.symbol)]
+
+
+def _inputs(tx, member: int | None, held_now=()) -> dict:
     taxpayer = _taxpayer(tx, member)
     own = tx.tax_inputs(taxpayer)
     return {
@@ -379,6 +425,7 @@ def _inputs(tx, member: int | None) -> dict:
         "carries": [_shown(r) for r in own["tax_carry"]],
         "day_overrides": [_shown(r) for r in own["tax_day_override"]],
         "trade_marks": [_shown(r) for r in own["tax_trade_mark"]],
+        "etfs": etfs.listing(tx, held_now),
         "settings": _settings(tx, taxpayer),
     }
 
@@ -397,8 +444,10 @@ def _read_row(kind: str, row: dict, today: int) -> dict:
     return {**values, **FIXED.get(kind, {})}
 
 
-def _save(tx, kind: str, values: dict, row_id, version, request_id, now: int, changed=None):
-    """Write one input: a new row, or an existing one from the version it was read at."""
+def _save(tx, kind: str, values: dict, row_id, version, request_id, now: int, changed=None,
+          listed=()):  # fmt: skip
+    """Write one input: a new row, or an existing one from the version it was read at.
+    ``listed``: an ETF's names outside the store (``_listed_names``), for its tag's check."""
     table = INPUTS[kind][0]
     if "member_id" in values:
         _taxpayer(tx, values["member_id"])
@@ -415,6 +464,8 @@ def _save(tx, kind: str, values: dict, row_id, version, request_id, now: int, ch
     earlier = tx.by_request(table, request_id) if request_id and row_id is None else None
     if earlier is not None:  # the same save sent again: the row the first one made
         return _shown(earlier)
+    if table == etfs.TABLE and (why := etfs.refusal(tx, values["isin"], listed)) is not None:
+        raise Refused(why)
     keys, sentence = UNIQUE.get(table, ((), ""))
     if keys and any(r["id"] != row_id for r in tx.rows(table, **{k: values[k] for k in keys})):
         raise Refused(sentence)
@@ -434,12 +485,13 @@ def _effect(before: dict, after: dict) -> list[str]:
     return said or [f"This changes no figure of {after['fy_label']}."]
 
 
-def _dry(store, kind, values, row_id, version, fy: int, today: int, now: int) -> dict:
-    member = values.get("member_id")
+def _dry(store, kind, values, row_id, version, fy: int, today: int, now: int, member=None,
+         listed=()) -> dict:  # fmt: skip
+    member = values.get("member_id", member)
 
     def run(tx):
         before = _gather(tx, member, fy, today, now)
-        _save(tx, kind, values, row_id, version, None, now)
+        _save(tx, kind, values, row_id, version, None, now, listed=listed)
         raise _Undone(before, _gather(tx, member, fy, today, now))
 
     try:
@@ -482,8 +534,8 @@ async def _get(ctx, message, file: bool):
 
 @op("tax_inputs")
 async def tax_inputs(ctx, message):
-    store, member = need(ctx), maybe_whole(message, "member")
-    return await answer(lambda: store.read(OWNER, lambda tx: _inputs(tx, member)))
+    store, member, held = need(ctx), maybe_whole(message, "member"), _held_now(ctx)
+    return await answer(lambda: store.read(OWNER, lambda tx: _inputs(tx, member, held)))
 
 
 @op("tax_input_set")
@@ -501,15 +553,18 @@ async def tax_input_set(ctx, message):
     request_id = message.get("request_id")
     if request_id is not None and not (isinstance(request_id, str) and 0 < len(request_id) <= 64):
         raise _bad("request_id")
+    listed = await _listed_names(ctx, values["isin"]) if kind == "equity_etf" else ()
     if message.get("dry_run") is True:
-        fy = _year(message, today)
-        return await answer(lambda: _dry(store, kind, values, row_id, version, fy, today, now))
+        fy, member = _year(message, today), maybe_whole(message, "member")
+        return await answer(
+            lambda: _dry(store, kind, values, row_id, version, fy, today, now, member, listed)
+        )
 
     changed: list = []
 
     def save(tx):
         changed.clear()
-        saved = _save(tx, kind, values, row_id, version, request_id, now, changed)
+        saved = _save(tx, kind, values, row_id, version, request_id, now, changed, listed)
         return {"kind": kind, "row": saved, "effect": []}
 
     return await answer(lambda: _logged(store.write(OWNER, save), changed))
@@ -588,9 +643,10 @@ def _iso(day: int | None) -> str:
 
 def _gains(pack: dict, names: dict, accounts: dict) -> list[list[Any]]:
     capital = pack["capital_gains"]
+    tagged = [row["isin"] for row in pack["equity_etfs"]]
     rows = [["Sale day", "ISIN", "Name", "Account", "Bought", "Quantity", "Received", "Sale value",
              "Cost", "Expenses", "Gain", "Term", "Rate %", "Status", "31 Jan 2018 price used",
-             "Expenses shared from the year's charges", "Buyback",
+             "Expenses shared from the year's charges", "Buyback", "Equity ETF by your own tag",
              "To check: lots and holdings differ"]]  # fmt: skip
     every = (*capital["schedule"], *capital["needs_fmv"], *capital["unknown_cost"],
              *capital["exempt_buybacks"])  # fmt: skip
@@ -602,9 +658,12 @@ def _gains(pack: dict, names: dict, accounts: dict) -> list[list[Any]]:
             _money(g["expenses_paise"]), _money(g["gain_paise"]), TERMS.get(g["term"], ""),
             _num(g["rate_bp"], 2), STATUS[g["status"]], "Yes" if g["fmv_used"] else "No",
             "Yes" if g["allocated"] else "No", BUYBACK.get(g["buyback"], ""),
-            "To check" if g.get("to_check") else "",
+            "Yes" if g["isin"] in tagged else "", "To check" if g.get("to_check") else "",
         ])  # fmt: skip
     tax = capital["indicative_tax"]
+    if tagged:  # how many, for the CA to confirm, before the totals they are in
+        said = [names.get(isin) or isin for isin in tagged]
+        rows += [[], [equity_etfs(said)]]
     return rows + [[]] + [[label, _money(paise)] for label, paise in (
         ("Short-term gains", capital["st_gain_paise"]),
         ("Short-term losses", capital["st_loss_paise"]),

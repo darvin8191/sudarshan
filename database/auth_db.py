@@ -22,11 +22,13 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
 )
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import scoped_session, sessionmaker
 from sqlalchemy.pool import NullPool
 from sqlalchemy.sql import func
 
+from database.order_mode import OrderMode
 from utils.logging import get_logger
 from utils.thread_safe_cache import MISSING, LockedTTLCache
 
@@ -172,7 +174,8 @@ verified_api_key_cache = LockedTTLCache(maxsize=1024, ttl=36000)  # 10 hours
 invalid_api_key_cache = LockedTTLCache(maxsize=512, ttl=300)  # 5 minutes
 # Order mode (auto/semi_auto) is checked on every order request; cache it to
 # avoid a DB query per order. Invalidated by update_order_mode via
-# invalidate_user_cache, so the TTL is only a backstop.
+# invalidate_user_cache, so the TTL is only a backstop. It holds only a mode
+# that was read: an unreadable one is never stored, so the next order reads again.
 order_mode_cache = LockedTTLCache(maxsize=128, ttl=60)
 
 
@@ -331,21 +334,6 @@ class ActiveSession(Base):
     __table_args__ = (
         Index("idx_active_sessions_username", "username"),
     )
-
-
-class SessionCutoff(Base):
-    """SUDARSHAN (review HIGH-2): when every session of a user was last ended at once.
-
-    A logout (which signs the broker out too) and a password change or reset end the session of
-    every device. Flask's session is a signed cookie the server cannot reach, so the server keeps
-    this moment instead, and a cookie that logged in before it is refused on its next request
-    (utils.session.session_ended_elsewhere). A later login is untouched, so a second device's
-    login never ends the first. One row per user, written over by each such ending.
-    """
-
-    __tablename__ = "session_cutoffs"
-    username = Column(String(255), primary_key=True)
-    valid_after = Column(DateTime(timezone=True), nullable=False)  # IST, as active_sessions
 
 
 class LoginAttempt(Base):
@@ -625,57 +613,11 @@ def clear_browser_sessions(username):
         logger.exception("Could not clear the browser session rows")
 
 
-#: SUDARSHAN (review HIGH-2): each user's SessionCutoff time (None for none), asked by every
-#: signed-in request. set_sessions_valid_after drops the entry after its commit, so a read that
-#: overlapped the write cannot store the old answer; the TTL bounds a write made elsewhere.
-session_cutoff_cache = LockedTTLCache(maxsize=64, ttl=60)
+#: SUDARSHAN (review HIGH-2): a failed read of the logout record is logged in full at most once
+#: every 10 minutes; every signed-in request asks, and would log it again.
+_revocation_read_warned = LockedTTLCache(maxsize=1, ttl=600)
 
 
-def _as_ist(value):
-    """A stored time as an aware IST datetime: SQLite keeps the IST wall-clock time without its
-    zone, as it does for active_sessions; other databases keep the zone."""
-    import pytz
-
-    ist = pytz.timezone("Asia/Kolkata")
-    return ist.localize(value) if value.tzinfo is None else value.astimezone(ist)
-
-
-def _load_sessions_valid_after(username):
-    try:
-        row = SessionCutoff.query.filter_by(username=username).first()
-    except Exception:
-        db_session.rollback()  # or the request's later reads fail on an aborted transaction
-        raise
-    return _as_ist(row.valid_after) if row is not None else None
-
-
-def get_sessions_valid_after(username):
-    """SUDARSHAN (review HIGH-2): when every session of ``username`` was last ended at once, as an
-    aware IST datetime, or None. Cached. Raises when it cannot be read; that is not cached, so the
-    next request reads again."""
-    return session_cutoff_cache.get_or_load(username, lambda: _load_sessions_valid_after(username))
-
-
-def set_sessions_valid_after(username, when):
-    """SUDARSHAN (review HIGH-2): record that every session of ``username`` that logged in before
-    ``when`` (an aware datetime) has ended. Returns False, logged, when it could not be stored."""
-    import pytz
-
-    when = when.astimezone(pytz.timezone("Asia/Kolkata"))
-    try:
-        row = SessionCutoff.query.filter_by(username=username).first()
-        if row is None:
-            db_session.add(SessionCutoff(username=username, valid_after=when))
-        else:
-            row.valid_after = when
-        db_session.commit()
-        return True
-    except Exception:
-        db_session.rollback()
-        logger.exception("Could not record the end of every session")
-        return False
-    finally:
-        session_cutoff_cache.invalidate(username)  # after the commit, never before
 def _revocations(username):
     """(revoked_at, pre_broker_revoked_at) of ``username``, each aware UTC or None.
 
@@ -694,7 +636,12 @@ def _revocations(username):
                 return (None, None)
             return (_aware(row.revoked_at), _aware(row.pre_broker_revoked_at))
         except Exception:
-            logger.exception("Could not read when sessions were last ended")
+            # SUDARSHAN (review HIGH-2): the request's later reads must not fail on an aborted
+            # transaction, and one line in full in 10 minutes says enough.
+            db_session.rollback()
+            if _revocation_read_warned.get("warned", MISSING) is MISSING:
+                _revocation_read_warned["warned"] = True
+                logger.exception("Could not read when sessions were last ended")
             return MISSING
 
     return _session_revocation_cache.get_or_load(
@@ -1661,6 +1608,26 @@ def get_broker_name(provided_api_key):
     return None
 
 
+def get_broker_name_for_user(username):
+    """The broker of the user's stored broker session, or None when it is revoked or absent.
+
+    What ``get_broker_name`` answers for the user's API key, for a caller that
+    knows the user and holds no key: the WebSocket proxy for a device signed
+    in with an access token. Not cached; the caller releases the session.
+    """
+    if not username:
+        return None
+    try:
+        auth_obj = Auth.query.filter_by(name=username).first()
+        if auth_obj and not auth_obj.is_revoked:
+            return auth_obj.broker
+        logger.warning(f"No valid broker found for user_id '{username}'.")
+        return None
+    except Exception as e:
+        logger.exception(f"Error while querying the database for broker name: {e}")
+        return None
+
+
 def get_auth_token_broker(provided_api_key, include_feed_token=False):
     """Auth token, feed token (optional) and broker for an API key, its broker's keys pinned.
 
@@ -1791,15 +1758,19 @@ def get_session_identity(provided_api_key):
     return _read_coherently(read, (None, None, None))
 
 
-def get_order_mode(user_id):
-    """
-    Get the order mode for a user (auto or semi_auto)
+def get_order_mode(user_id: str) -> OrderMode:
+    """The order mode of a user's API key.
+
+    Order paths read it through ``services.order_router_service``, which
+    refuses an order whose mode is UNKNOWN.
 
     Args:
-        user_id: User identifier
+        user_id: The account the API key belongs to.
 
     Returns:
-        str: 'auto' or 'semi_auto', defaults to 'auto' if not set
+        AUTO or SEMI_AUTO as stored, or UNKNOWN when the database read
+        failed, the user has no API key row, or the row holds neither mode.
+        UNKNOWN is never cached.
     """
     cached_mode = order_mode_cache.get(user_id)
     if cached_mode is not None:
@@ -1812,12 +1783,21 @@ def get_order_mode(user_id):
     generation = _generation(order_mode_cache)
     try:
         api_key_obj = ApiKeys.query.filter_by(user_id=user_id).first()
-        mode = api_key_obj.order_mode if api_key_obj and api_key_obj.order_mode else "auto"
-        _fill(order_mode_cache, user_id, mode, generation)
+    except SQLAlchemyError:
+        logger.exception(f"Could not read the order mode for user {user_id}")
+        return OrderMode.UNKNOWN
+    if api_key_obj is None:
+        logger.error(f"User {user_id} has no API key row, so their order mode is unknown")
+        return OrderMode.UNKNOWN
+    mode = OrderMode.from_stored(api_key_obj.order_mode)
+    if mode is OrderMode.UNKNOWN:
+        logger.error(
+            f"The stored order mode for user {user_id} is neither auto nor semi_auto: "
+            f"{api_key_obj.order_mode!r}"
+        )
         return mode
-    except Exception as e:
-        logger.exception(f"Error getting order mode for user {user_id}: {e}")
-        return "auto"  # Default to auto on error
+    _fill(order_mode_cache, user_id, mode, generation)
+    return mode
 
 
 def update_order_mode(user_id, mode):

@@ -131,10 +131,14 @@ def main(argv: list[str]) -> int:
             base_url=g5_probe.BASE_URL,
         )
         report[name] = {
+            # /oauth/device/ is upstream's device sign-in, not remote MCP: always registered, and
+            # answered only while the admin has it on.
             "mcp_rules": sorted(
                 rule.rule
                 for rule in app.url_map.iter_rules()
-                if rule.rule == "/mcp" or rule.rule.startswith(("/oauth/", "/.well-known/oauth"))
+                if rule.rule == "/mcp"
+                or rule.rule.startswith(("/oauth/", "/.well-known/oauth"))
+                and not rule.rule.startswith("/oauth/device/")
             ),
             "mcp_status": call.status_code,
             "mcp_challenge": call.headers.get("WWW-Authenticate", ""),

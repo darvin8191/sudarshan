@@ -16,33 +16,35 @@ import { cn } from '@/lib/utils'
 import { ACTION, OUTLINED } from '@/sudarshan/books/cards/parts'
 import { formatNumber } from '@/sudarshan/dashboard/format'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
+import { NO_ANSWER_SAVE } from './AlertForm'
+import { NO_ANSWER_HOLD_MS } from './actions'
+import { BOX, Choices, Field, FieldError } from './fields'
 import {
-  BOX,
-  CANDLES,
-  Choices,
   endWords,
-  Field,
-  FieldError,
   type Form,
-  FREQUENCIES,
+  formProblem,
+  hasCandle,
   initialForm,
   istToday,
+  KINDS,
   kindDefaults,
-  NO_ANSWER_SAVE,
+  onceADay,
   paramsOf,
-  SELECT,
-  WAITS,
-  waitWords,
-} from './AlertForm'
-import { NO_ANSWER_HOLD_MS } from './actions'
+  shownFields,
+  withOwn,
+} from './form'
+import { type FormParts, HowOften, KindSection } from './KindSection'
 import { BusyIcon, HELD } from './lines'
 import { dropGroup, putGroup, STATE_KEY } from './stateCache'
-import { NOT_FOR, NOT_PLAIN, plainNumber } from './words'
+import { WAY_DEFAULTS } from './volume'
 
 /**
  * The form for an alert over a list or a section (M8.14), in a sheet: "Every symbol of Swing
- * (24)". A price level is per symbol, so only a % move, a Day high or low break and a VWAP cross
- * are offered. Delivery on Telegram is one of two: the first alert at once and those that follow
+ * (24)". A price level is per symbol, so it offers what holds each symbol to its own day: a % move,
+ * a break of the day's or the previous day's high or low, a VWAP cross, a volume spike and an open
+ * interest change, with the same fields one symbol's form has (KindSection.tsx). Which rows have no
+ * such figure (an index's volume, a share's open interest) is the service's to say, after Save, in
+ * its words. Delivery on Telegram is one of two: the first alert at once and those that follow
  * within 5 minutes as one message (the default), or each alert at once. The name and the count in
  * the heading come from whoever opened the form and are only the heading: after Save the form says
  * what the service answered, as it came (whether it fits, both numbers, what is left out). A
@@ -57,11 +59,17 @@ export interface ListTarget {
   fed: boolean
 }
 
-const KIND_OPTIONS: Array<{ value: AlertKind; label: string }> = [
-  { value: 'move', label: '% move' },
-  { value: 'day_break', label: 'Day high/low' },
-  { value: 'vwap', label: 'VWAP' },
-]
+/** The kinds set on a list (groups.py KINDS), named as one symbol's form names them. */
+const ON_A_LIST: readonly AlertKind[] = ['move', 'day_break', 'vwap', 'volume', 'oi', 'prev_day']
+const KIND_OPTIONS = ON_A_LIST.map((value) => ({
+  value,
+  label: KINDS.find((kind) => kind.value === value)?.label ?? value,
+}))
+/** Said under a volume or open interest alert on a list: not every row has the figure. */
+const LEFT_OUT: Partial<Record<AlertKind, string>> = {
+  volume: 'Indices in the list have no traded volume, so they are left out.',
+  oi: 'Only futures and options have open interest. The list’s other rows are left out.',
+}
 
 const DELIVERIES: Array<{ value: GroupDelivery; label: string }> = [
   { value: 'first_then_digest', label: 'Alerts that follow within 5 minutes go as one message' },
@@ -78,7 +86,9 @@ export function everySymbol(name: string, count: number | null): string {
 }
 
 function startForm(group: GroupRow | null): Form {
-  if (!group) return { ...initialForm(null, null), ...kindDefaults('move'), percent: '2' }
+  if (!group) {
+    return { ...initialForm(null, null), ...kindDefaults('move'), percent: '2', oiPercent: '10' }
+  }
   const stand = { ...group, symbol: '', exchange: 'NSE', tick_size: '', channels: null }
   return initialForm(stand as never, null)
 }
@@ -114,25 +124,35 @@ export function ListAlertFormSheet({
   const ids = useId()
   const inputId = (field: string) => `${ids}-input-${field}`
 
-  const set = (patch: Partial<Form>) => {
-    setForm((now) => ({ ...now, ...patch }))
+  const change = (next: (now: Form) => Form) => {
+    setForm(next)
     setProblem(null)
   }
-  const mark = (field: string) => (problem?.field === field ? problem : null)
+  const set = (patch: Partial<Form>) => change((now) => ({ ...now, ...patch }))
+  // A refusal marks its field where the field is on screen, and shows above Save otherwise.
+  const marked = problem?.field && shownFields(form).has(problem.field) ? problem.field : null
   const invalid = (field: string) =>
-    mark(field) ? { 'aria-invalid': true, 'aria-describedby': `${ids}-${field}` } : {}
-  const errorOf = (field: string) => {
-    const found = mark(field)
-    return found ? <FieldError id={`${ids}-${field}`} text={found.text} /> : null
+    marked === field ? { 'aria-invalid': true, 'aria-describedby': `${ids}-${field}` } : {}
+  const errorOf = (field: string) =>
+    marked === field && problem ? <FieldError id={`${ids}-${field}`} text={problem.text} /> : null
+  const parts: FormParts = {
+    form,
+    set,
+    setOwn: (patch) => change((now) => withOwn(now, patch)),
+    refuse: (field, text) => setProblem({ field, text }),
+    errorOf,
+    invalid,
+    inputId,
+  }
+  const pickKind = (kind: AlertKind) => {
+    if (kind === form.kind) return
+    // a volume alert keeps the way last picked, with that way's own frequency
+    set({ ...kindDefaults(kind), ...(kind === 'volume' ? WAY_DEFAULTS[form.volWay] : {}) })
   }
   const named = group ? group.name : (target?.name ?? '')
   const heading = group
     ? everySymbol(named, group.members)
     : everySymbol(named, target?.count ?? null)
-  const atClose = form.kind === 'day_break' ? NOT_FOR.breakAtClose : undefined
-  const waits = WAITS.includes(form.cooldown)
-    ? WAITS
-    : [...WAITS, form.cooldown].sort((a, b) => a - b)
 
   const draft = (): GroupDraft => {
     const out: GroupDraft = {
@@ -146,7 +166,7 @@ export function ListAlertFormSheet({
       digest_min: group?.digest_min ?? 5,
     }
     if (!group && target) out.ref = target.ref
-    if (form.frequency === 'per_candle' || form.frequency === 'at_close') out.candle = form.candle
+    if (hasCandle(form)) out.candle = onceADay(form) ? 'day' : form.candle
     if (form.ends === 'date') out.ends = form.endDate
     if (form.ends === 'none') out.ends = null
     return out
@@ -154,8 +174,9 @@ export function ListAlertFormSheet({
 
   const save = async () => {
     if (once.current) return
-    if (form.kind === 'move' && !plainNumber(form.percent)) {
-      setProblem({ field: 'percent', text: NOT_PLAIN.percent })
+    const typed = formProblem(form)
+    if (typed) {
+      setProblem(typed)
       return
     }
     once.current = true
@@ -207,7 +228,7 @@ export function ListAlertFormSheet({
     }
   }
 
-  const general = problem && problem.field !== 'percent' ? problem.text : null
+  const general = problem && !marked ? problem.text : null
 
   return (
     <BottomSheet
@@ -227,7 +248,7 @@ export function ListAlertFormSheet({
             event.preventDefault()
             void save()
           }}
-          className="flex flex-col gap-4"
+          className="@container flex flex-col gap-4"
         >
           {target?.fed && (
             <p className="flex items-start gap-1.5 text-sm font-medium text-[color:var(--info)]">
@@ -243,117 +264,18 @@ export function ListAlertFormSheet({
               ...kind,
               off: group && kind.value !== group.kind ? KEPT_KIND : undefined,
             }))}
-            onPick={(kind) => kind !== form.kind && set(kindDefaults(kind))}
+            onPick={pickKind}
+            error={errorOf('kind')}
+            oneRow
           />
-
-          {form.kind === 'move' && (
-            <>
-              <Choices
-                legend="Way"
-                value={form.move}
-                options={[
-                  { value: 'up' as const, label: 'Up' },
-                  { value: 'down' as const, label: 'Down' },
-                  { value: 'either' as const, label: 'Either way' },
-                ]}
-                onPick={(move) => set({ move })}
-              />
-              <Field id={inputId('percent')} label="Move, in %" after={errorOf('percent')}>
-                <Input
-                  id={inputId('percent')}
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={form.percent}
-                  onChange={(event) => {
-                    set({ percent: event.target.value })
-                    if (!plainNumber(event.target.value)) {
-                      setProblem({ field: 'percent', text: NOT_PLAIN.percent })
-                    }
-                  }}
-                  className={BOX}
-                  {...invalid('percent')}
-                />
-              </Field>
-              <Choices
-                legend="From"
-                value={form.base}
-                options={[
-                  { value: 'close' as const, label: 'Previous close' },
-                  { value: 'open' as const, label: 'Today’s open' },
-                ]}
-                onPick={(base) => set({ base })}
-              />
-            </>
+          <KindSection {...parts} />
+          {LEFT_OUT[form.kind] && (
+            <p className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
+              <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+              {LEFT_OUT[form.kind]}
+            </p>
           )}
-
-          {form.kind === 'day_break' && (
-            <>
-              <Choices
-                legend="Breaks"
-                value={form.side}
-                options={[
-                  { value: 'high' as const, label: 'Day high' },
-                  { value: 'low' as const, label: 'Day low' },
-                ]}
-                onPick={(side) => set({ side })}
-              />
-              <Field id={inputId('after')} label="From">
-                <Input
-                  id={inputId('after')}
-                  type="time"
-                  value={form.after}
-                  onChange={(event) => set({ after: event.target.value })}
-                  className={BOX}
-                />
-              </Field>
-            </>
-          )}
-
-          {form.kind === 'vwap' && (
-            <Choices
-              legend="Crosses VWAP"
-              value={form.vwap}
-              options={[
-                { value: 'above' as const, label: 'Above' },
-                { value: 'below' as const, label: 'Below' },
-                { value: 'either' as const, label: 'Either way' },
-              ]}
-              onPick={(vwap) => set({ vwap })}
-            />
-          )}
-
-          <Choices
-            legend="How often"
-            value={form.frequency}
-            options={FREQUENCIES.map((each) => ({
-              ...each,
-              off: each.value === 'at_close' ? atClose : undefined,
-            }))}
-            onPick={(frequency) => set({ frequency })}
-          />
-          {(form.frequency === 'per_candle' || form.frequency === 'at_close') && (
-            <Choices
-              legend="Candle"
-              value={form.candle}
-              options={CANDLES}
-              onPick={(candle) => set({ candle })}
-            />
-          )}
-
-          <Field id={inputId('cooldown_s')} label="Wait between alerts">
-            <select
-              id={inputId('cooldown_s')}
-              value={form.cooldown}
-              onChange={(event) => set({ cooldown: Number(event.target.value) })}
-              className={SELECT}
-            >
-              {waits.map((seconds) => (
-                <option key={seconds} value={seconds}>
-                  {waitWords(seconds)}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <HowOften {...parts} />
 
           <Choices
             legend="Ends"
@@ -366,6 +288,7 @@ export function ListAlertFormSheet({
               { value: 'none' as const, label: 'No end' },
             ]}
             onPick={(ends) => set({ ends })}
+            error={form.ends === 'date' ? null : errorOf('ends')}
           />
           {group && form.ends === 'keep' && (
             <p className="-mt-2 text-sm font-medium text-[color:var(--text-secondary)]">
@@ -396,13 +319,14 @@ export function ListAlertFormSheet({
             }}
           />
 
-          <Field id={inputId('note')} label="Note (optional)">
+          <Field id={inputId('note')} label="Note (optional)" after={errorOf('note')}>
             <Input
               id={inputId('note')}
               maxLength={120}
               value={form.note}
               onChange={(event) => set({ note: event.target.value })}
               className={BOX}
+              {...invalid('note')}
             />
           </Field>
 

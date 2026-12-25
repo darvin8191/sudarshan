@@ -29,6 +29,7 @@ from sandbox.fund_manager import FundManager
 from sandbox.holdings_manager import HoldingsManager
 from sandbox.position_locks import holds_position_lock, position_lock  # noqa: F401 (re-exported)
 from sandbox.session_boundary import IST, last_session_expiry_utc
+from services.contract_session import EXPIRY_DAY_RULE_EXCHANGES, contract_session_window
 from services.market_data_service import get_market_data_service
 from services.quotes_service import get_multiquotes, get_quotes
 from sudarshan import index_contracts, regimes  # SUDARSHAN: expiry-day stops by date
@@ -172,14 +173,15 @@ def get_contract_expiry(symbol, exchange):
     return get_expiry_from_database(symbol, exchange)
 
 
-# Exchange close times (IST) used for expiry-day settlement. Distinct from the
-# MIS square-off times in sandbox config (15:15 etc.), which are deliberately
-# BEFORE close -- an expiring contract trades right up to the closing bell.
-# SUDARSHAN: NFO and BFO are not listed here. Their expiry-day stop comes from
-# the exchange's timing table (sudarshan/regimes.py, through
-# expiry_close_time): 15:40 for every contract until 6 Dec 2026; from 7 Dec
-# 2026 an expiring index contract stops at 15:30 and a stock contract trades
-# to 15:45.
+# Expiry-day settlement times (IST) for the exchanges outside
+# EXPIRY_DAY_RULE_EXCHANGES. Distinct from the MIS square-off times in sandbox
+# config (15:15 etc.), which are deliberately BEFORE close -- an expiring
+# contract trades right up to the closing bell. NFO and BFO settle when the
+# contract's own session ends, which depends on the contract.
+# SUDARSHAN: and never after its stop in the exchange's timing table
+# (sudarshan/regimes.py, through expiry_close_time): 15:40 for every contract
+# until 6 Dec 2026; from 7 Dec 2026 an expiring index contract stops at 15:30
+# and a stock contract trades to 15:45.
 EXCHANGE_CLOSE_TIMES = {
     "CDS": dt_time(17, 0),
     "BCD": dt_time(17, 0),
@@ -269,26 +271,28 @@ def _notify_position_feed_closed(user_id, symbol, exchange):
         logger.debug("Position feed release failed (non-fatal)", exc_info=True)
 
 
-def is_contract_expired_now(expiry_date, exchange, now=None, symbol=None):
+def is_contract_expired_now(symbol, exchange, expiry_date, now=None):
     """Return True when an F&O contract should be treated as expired right now.
 
     Timing is governed by the ``expiry_settlement_timing`` sandbox config:
 
-      - ``expiry_day_close`` (default): expired from the exchange's closing
-        time on expiry day onward -- matching when the real exchange stops
-        trading the contract. During live market hours ON expiry day the
-        position stays open and marked-to-market.
+      - ``expiry_day_close`` (default): expired from the moment the contract
+        stops trading on its expiry day -- matching the real exchange. On NFO
+        and BFO that is the end of the contract's own session in the market
+        calendar (15:30 for an index future or option, the exchange close for
+        a stock one); elsewhere it is EXCHANGE_CLOSE_TIMES. During live market
+        hours ON expiry day the position stays open and marked-to-market.
       - ``next_day``: legacy behaviour -- expired only from the day after.
 
     Any date strictly past expiry is expired under both modes, which is what
-    makes the app-was-down-for-days catch-up work unchanged.
+    makes the app-was-down-for-days catch-up work unchanged. A contract with no
+    session on its expiry day settles from the day after.
 
     Args:
+        symbol: OpenAlgo symbol, which names the contract in the symbol master
+        exchange: Exchange code
         expiry_date: datetime.date of contract expiry (None returns False)
-        exchange: Exchange code, used to pick the closing time
         now: Optional aware datetime for testing; defaults to IST now
-        symbol: The contract's symbol: an index contract on NFO or BFO stops
-            at 15:30 on its expiry day from 7 Dec 2026 (expiry_close_time)
     """
     if expiry_date is None:
         return False
@@ -306,6 +310,14 @@ def is_contract_expired_now(expiry_date, exchange, now=None, symbol=None):
     if get_config("expiry_settlement_timing", "expiry_day_close") != "expiry_day_close":
         return False
     close_time = expiry_close_time(expiry_date, exchange, symbol)  # SUDARSHAN: by the day
+    if exchange in EXPIRY_DAY_RULE_EXCHANGES:
+        window = contract_session_window(symbol, exchange, today)
+        if window is None:
+            return False
+        # SUDARSHAN: the earlier of the calendar's end for the contract and its stop in the
+        # exchange's timing table, which also knows an index only the master lists and a contract
+        # the master no longer holds (index_contracts.is_index_contract reads the symbol).
+        return now.timestamp() * 1000 >= window["end_ms"] or now.time() >= close_time
     return now.time() >= close_time
 
 
@@ -430,9 +442,7 @@ class PositionManager:
                 continue
 
             # Check if contract has expired (timing per expiry_settlement_timing config)
-            is_expired = is_contract_expired_now(
-                expiry_date, position.exchange, symbol=position.symbol
-            )
+            is_expired = is_contract_expired_now(position.symbol, position.exchange, expiry_date)
 
             # For already closed positions (qty=0), just keep them
             # These are today's closed trades - show them regardless of expiry
@@ -1477,7 +1487,7 @@ def cleanup_expired_contracts():
             expiry_date = get_contract_expiry(position.symbol, position.exchange)
 
             if expiry_date and is_contract_expired_now(
-                expiry_date, position.exchange, symbol=position.symbol
+                position.symbol, position.exchange, expiry_date
             ):
                 expired_positions.append(position)
                 logger.debug(

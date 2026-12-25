@@ -14,6 +14,7 @@ from typing import Any
 from sudarshan.alerts.market import sessions
 
 from .. import serialize
+from ..config import switch_on
 from ..core.days import day_of_instant, to_date
 from ..core.kinds import REPORT_SEGMENTS, UPSTOX_HISTORY_DAYS, UPSTOX_PAGE_PARTS, UPSTOX_PARTS
 from ..errors import ApiError
@@ -235,8 +236,10 @@ async def upstox_allocation(ctx, message):
 
     store = need(ctx)
     book = await ctx.ensure_upstox().book(["holdings"], _max_age(message))
-    part = book["holdings"]
-    return await answer(lambda: store.read(OWNER, lambda tx: upstox_views.allocation(tx, part)))
+    part, tax = book["holdings"], switch_on(ctx, "tax")
+    return await answer(
+        lambda: store.read(OWNER, lambda tx: upstox_views.allocation(tx, part, tax=tax))
+    )
 
 
 @op("upstox_classify")

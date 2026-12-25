@@ -1,0 +1,71 @@
+{
+  "about": "Golden vectors for conditions on the days before today (M9.1 D4), worked out by hand. The share closed at 99.00 on Friday 30 October 2026 and one rupee higher each weekday after it, 135.00 on Monday 21 December: open 0.50 under the close, high a rupee over it, low a rupee under it, 1,000 shares on the first day and 1,000 more each day. Today, Tuesday the 22nd, is open 136.00, high 138.00, low 135.50, last 137.00, 9,000 shares, judged at 10:15. 'values' is what each operand reads, as the page shows it; 'reasons' what the instrument says when it cannot be judged, with what is changed in 'given' (off: the switch; unread: nothing held; until: the last day held; the rest are the read's own fields); 'unmoved' reads the same beside a split. 'ema' and 'rsi' are the market alerts' own cases (sudarshan/alerts/tests/vectors/indicators.json; test_screener_past_conditions.py holds the two files to each other): closes of day candles, oldest first, and the figure after each from the first that has one.",
+  "values": [
+    {"id": "V1", "why": "today's close", "operand": {"field": "close", "tf": "D"}, "shown": "137.00"},
+    {"id": "V2", "why": "yesterday's close, one day ago", "operand": {"field": "close", "tf": "D", "at": {"ago": 1}}, "shown": "135.00"},
+    {"id": "V3", "why": "two days ago is Friday the 18th", "operand": {"field": "low", "tf": "D", "at": {"ago": 2}}, "shown": "133.00"},
+    {"id": "V4", "why": "yesterday's high", "operand": {"field": "prev_day_high"}, "shown": "136.00"},
+    {"id": "V5", "why": "yesterday's low", "operand": {"field": "prev_day_low"}, "shown": "134.00"},
+    {"id": "V6", "why": "yesterday's close, the stored one", "operand": {"field": "prev_day_close"}, "shown": "135.00"},
+    {"id": "V7", "why": "last week, 14 to 18 December: Friday's 134 and a rupee", "operand": {"field": "prev_week_high"}, "shown": "135.00"},
+    {"id": "V8", "why": "Monday's 130 less a rupee", "operand": {"field": "prev_week_low"}, "shown": "129.00"},
+    {"id": "V9", "why": "Friday's close", "operand": {"field": "prev_week_close"}, "shown": "134.00"},
+    {"id": "V10", "why": "November: the 30th closed at 120", "operand": {"field": "prev_month_high"}, "shown": "121.00"},
+    {"id": "V11", "why": "the 2nd at 100", "operand": {"field": "prev_month_low"}, "shown": "99.00"},
+    {"id": "V12", "why": "the 30th", "operand": {"field": "prev_month_close"}, "shown": "120.00"},
+    {"id": "V13", "why": "opened at 136 against yesterday's 135: 1 / 135", "operand": {"field": "gap_pct"}, "shown": "0.7407"},
+    {"id": "V14", "why": "137 against 135", "operand": {"field": "change_pct", "tf": "D"}, "shown": "1.4815"},
+    {"id": "V15", "why": "yesterday's own change, 135 against 134", "operand": {"field": "change_pct", "tf": "D", "at": {"ago": 1}}, "shown": "0.7463"},
+    {"id": "V16", "why": "(132 + 133 + 134 + 135 + 137) / 5, today's forming candle among them", "operand": {"ind": "sma", "p": {"length": 5}, "tf": "D"}, "shown": "134.20"},
+    {"id": "V17", "why": "(131 + 132 + 133 + 134 + 135) / 5, up to yesterday", "operand": {"ind": "sma", "p": {"length": 5}, "tf": "D", "at": {"ago": 1}}, "shown": "133.00"},
+    {"id": "V18", "why": "the average of 33, 34, 35, 36 and 37 thousand shares", "operand": {"ind": "sma", "p": {"length": 5, "source": "volume"}, "tf": "D", "at": {"ago": 1}}, "shown": "35000"},
+    {"id": "V19", "why": "134 x 36,000 is 48,24,000 and 135 x 37,000 is 49,95,000 rupees", "operand": {"ind": "avg_turnover", "p": {"length": 2}, "tf": "D", "at": {"ago": 1}}, "shown": "4909500.00"},
+    {"id": "V20", "why": "the highest high of 20 days up to yesterday", "operand": {"ind": "highest", "p": {"length": 20}, "tf": "D", "at": {"ago": 1}}, "shown": "136.00"},
+    {"id": "V21", "why": "20 days back from 135 is 116, less a rupee", "operand": {"ind": "lowest", "p": {"length": 20}, "tf": "D", "at": {"ago": 1}}, "shown": "115.00"},
+    {"id": "V22", "why": "the most shares in a day of the last 10, yesterday's", "operand": {"ind": "highest", "p": {"length": 10, "source": "volume"}, "tf": "D", "at": {"ago": 1}}, "shown": "37000"},
+    {"id": "V23", "why": "this week so far opened on Monday at 134.50", "operand": {"field": "open", "tf": "W"}, "shown": "134.50"},
+    {"id": "V24", "why": "its high is today's", "operand": {"field": "high", "tf": "W"}, "shown": "138.00"},
+    {"id": "V25", "why": "its volume, Monday's 37,000 and today's 9,000", "operand": {"field": "volume", "tf": "W"}, "shown": "46000"},
+    {"id": "V26", "why": "last week's candle: Monday the 14th opened at 129.50", "operand": {"field": "open", "tf": "W", "at": {"ago": 1}}, "shown": "129.50"},
+    {"id": "V27", "why": "last week's volume: 32 to 36 thousand", "operand": {"field": "volume", "tf": "W", "at": {"ago": 1}}, "shown": "170000"},
+    {"id": "V28", "why": "137, 134 and 129, the closes of three weeks", "operand": {"ind": "sma", "p": {"length": 3}, "tf": "W"}, "shown": "133.33"},
+    {"id": "V29", "why": "this week against last Friday's close: 137 against 134", "operand": {"field": "change_pct", "tf": "W"}, "shown": "2.2388"},
+    {"id": "V30", "why": "the classic pivot of yesterday: (136 + 134 + 135) / 3", "operand": {"ind": "pivot", "p": {"kind": "classic"}, "out": "P", "tf": "D"}, "shown": "135.00"}
+  ],
+  "reasons": [
+    {"id": "N1", "why": "37 days before today and today: too few for 200", "operand": {"ind": "sma", "p": {"length": 200}, "tf": "D"}, "given": {}, "reason": "Not checked: warming up (38 of 200 candles so far)"},
+    {"id": "N2", "why": "the days begin on 30 October: no 52 weeks", "operand": {"field": "year_high"}, "given": {}, "reason": "Not checked: no 52-week high yet"},
+    {"id": "N3", "why": "switched off, as shipped", "operand": {"field": "prev_day_high"}, "given": {"off": true}, "reason": "Not checked: needs past days, which are switched off: 2 day candles, and today gives 1"},
+    {"id": "N4", "why": "weeks, switched off", "operand": {"field": "close", "tf": "W"}, "given": {"off": true}, "reason": "Not checked: needs past days, which are switched off: 1 week candle, and today gives none"},
+    {"id": "N5", "why": "not read since the share joined", "operand": {"field": "prev_day_high"}, "given": {"unread": true}, "reason": "Not checked: its past days are not read yet; they are read after the close and before 08:30"},
+    {"id": "N6", "why": "Monday's candle is missing", "operand": {"field": "prev_day_high"}, "given": {"complete_to": 20261218, "until": 20261218}, "reason": "Not checked: its past days end on 18 Dec 2026; they are read after the close and before 08:30"},
+    {"id": "N7", "why": "a one for one bonus this morning: the exchange's previous close is half of ours", "operand": {"field": "prev_day_high"}, "given": {"cp": 6750}, "reason": "Not checked: a split, a bonus or rights changed its price today; earlier days are used again once Upstox has adjusted them"},
+    {"id": "N8", "why": "a split on the 14th Upstox has not adjusted: last week is whole, its month is not", "operand": {"field": "prev_month_high"}, "given": {"usable_from": 20261211}, "reason": "Not checked: no whole last month among its past days yet"},
+    {"id": "N9", "why": "and the week before the split is not among the days", "operand": {"field": "prev_week_high"}, "given": {"usable_from": 20261214}, "reason": "Not checked: no whole last week among its past days yet"},
+    {"id": "N10", "why": "the volumes up to the 18th count the old shares: an average that reads them", "operand": {"ind": "sma", "p": {"length": 5, "source": "volume"}, "tf": "D"}, "given": {"old_shares_to": 20261218}, "reason": "Not checked: its earlier volumes count the shares of before a split, and Upstox has not adjusted them"},
+    {"id": "N11", "why": "so does a turnover", "operand": {"ind": "avg_turnover", "p": {"length": 3}, "tf": "D"}, "given": {"old_shares_to": 20261218}, "reason": "Not checked: its earlier volumes count the shares of before a split, and Upstox has not adjusted them"},
+    {"id": "N12", "why": "so does the highest volume", "operand": {"ind": "highest", "p": {"length": 3, "source": "volume"}, "tf": "D"}, "given": {"old_shares_to": 20261218}, "reason": "Not checked: its earlier volumes count the shares of before a split, and Upstox has not adjusted them"},
+    {"id": "N13", "why": "and one day's own", "operand": {"field": "volume", "tf": "D", "at": {"ago": 2}}, "given": {"old_shares_to": 20261218}, "reason": "Not checked: its earlier volumes count the shares of before a split, and Upstox has not adjusted them"},
+    {"id": "N14", "why": "and a week that holds one", "operand": {"field": "volume", "tf": "W", "at": {"ago": 1}}, "given": {"old_shares_to": 20261214}, "reason": "Not checked: its earlier volumes count the shares of before a split, and Upstox has not adjusted them"}
+  ],
+  "unmoved": [
+    {"id": "U1", "why": "prices are adjusted: only volumes are not", "operand": {"ind": "sma", "p": {"length": 5}, "tf": "D"}, "given": {"old_shares_to": 20261218}, "shown": "134.20"},
+    {"id": "U2", "why": "an average of the two days after the split's shares", "operand": {"ind": "sma", "p": {"length": 2, "source": "volume"}, "tf": "D"}, "given": {"old_shares_to": 20261218}, "shown": "23000"},
+    {"id": "U3", "why": "last week, and the Friday before it to show where it began", "operand": {"field": "prev_week_high"}, "given": {"usable_from": 20261211}, "shown": "135.00"}
+  ],
+  "ema": [
+    {"id": "E1", "why": "n = 3, so a = 1/2: the seed is (1 + 2 + 3) / 3 = 2, then (4 + 2) / 2 = 3, (5 + 3) / 2 = 4", "length": 3, "places": 6, "closes": [1, 2, 3, 4, 5], "values": [2, 3, 4]},
+    {"id": "E2", "why": "a = 2/3: the seed is the simple average (10 + 2) / 2 = 6, then 6 + (5 - 6) x 2/3 = 5.3333. Seeded with the first close, as the screener's library is, it would be 4.6667 and 4.8889", "length": 2, "places": 4, "closes": [10, 2, 5], "values": [6, 5.3333]},
+    {"id": "E3", "why": "a flat run stays on the price exactly", "length": 5, "places": 9, "closes": [250.05, 250.05, 250.05, 250.05, 250.05, 250.05, 250.05], "values": [250.05, 250.05, 250.05]},
+    {"id": "E4", "why": "one close short of the length has no value", "length": 5, "places": 2, "closes": [1, 2, 3, 4], "values": []},
+    {"id": "S1", "why": "StockCharts' 10-day EMA example", "length": 10, "places": 2, "closes": [22.27, 22.19, 22.08, 22.17, 22.18, 22.13, 22.23, 22.43, 22.24, 22.29, 22.15, 22.39, 22.38, 22.61, 23.36, 24.05, 23.75, 23.83, 23.95, 23.63, 23.82, 23.87, 23.65, 23.19, 23.1, 23.33, 22.68, 23.1, 22.4, 22.17], "values": [22.22, 22.21, 22.24, 22.27, 22.33, 22.52, 22.8, 22.97, 23.13, 23.28, 23.34, 23.43, 23.51, 23.53, 23.47, 23.4, 23.39, 23.26, 23.23, 23.08, 22.92]}
+  ],
+  "rsi": [
+    {"id": "R1", "why": "n = 2: moves +1 -1 +2 +1. Averages of the first two: rise 0.5, fall 0.5, RSI 50; then rise (0.5 + 2) / 2 = 1.25, fall 0.25: 100 - 100 / 6 = 83.3333; then rise 1.125, fall 0.125: 90", "length": 2, "places": 4, "closes": [10, 11, 10, 12, 13], "values": [50, 83.3333, 90]},
+    {"id": "R2", "why": "nothing fell: 100", "length": 3, "places": 2, "closes": [1, 2, 3, 4, 5], "values": [100, 100]},
+    {"id": "R3", "why": "nothing rose: 0", "length": 3, "places": 2, "closes": [5, 4, 3, 2, 1], "values": [0, 0]},
+    {"id": "R4", "why": "the price never moved: nothing fell, so 100, as TradingView's own indicator says", "length": 2, "places": 2, "closes": [7, 7, 7, 7], "values": [100, 100]},
+    {"id": "R5", "why": "n closes give only n - 1 moves: no value yet", "length": 3, "places": 2, "closes": [1, 2, 3], "values": []},
+    {"id": "S2", "why": "StockCharts' 14-day RSI example (Wilder's smoothing)", "length": 14, "places": 2, "closes": [44.3389, 44.0902, 44.1497, 43.6124, 44.3278, 44.8264, 45.0955, 45.4245, 45.8433, 46.0826, 45.8931, 46.0328, 45.614, 46.282, 46.282, 46.0028, 46.0328, 46.4116, 46.2222, 45.6439, 46.2122, 46.2521, 45.7137, 46.4515, 45.7835, 45.3548, 44.0288, 44.1783, 44.2181, 44.5672, 43.4205, 42.6628, 43.1314], "values": [70.53, 66.32, 66.55, 69.41, 66.36, 57.97, 62.93, 63.26, 56.06, 62.38, 54.71, 50.42, 39.99, 41.46, 41.87, 45.46, 37.3, 33.08, 37.77]}
+  ]
+}

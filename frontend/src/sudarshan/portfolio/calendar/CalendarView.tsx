@@ -21,7 +21,7 @@ import {
 import { dayOfInstant } from '../days'
 import { PORTFOLIO_KEY } from '../tab/ActivityTab'
 import { dayText, monthOf } from '../tab/format'
-import type { CaConfirmed, CalendarRow, TabInfo, WatchlistsRead } from '../types'
+import type { CaConfirmed, CaJoin, CalendarRow, TabInfo, WatchlistsRead } from '../types'
 import { Decided } from './Decided'
 import {
   type CalendarShow,
@@ -34,6 +34,7 @@ import {
   shownIn,
   watchlistsAsOf,
 } from './format'
+import { answered, JoinAnswer } from './Joins'
 import { LotCheckCard } from './LotCheckCard'
 import { ToConfirm } from './ToConfirm'
 
@@ -74,16 +75,26 @@ async function need<T>(call: Promise<PortfolioResult<T>>): Promise<T> {
 
 /**
  * Every bonus and split confirmed for the Upstox account, whatever its day and whether or not
- * Upstox still lists it (v0.14.0 verification N1), each with "Change what I confirmed".
+ * Upstox still lists it (v0.14.0 verification N1), each with "Change what I confirmed"; then what
+ * he said of each share whose ISIN changed in a split (v0.26.0), to be changed the same way.
  */
-function Confirmed({ rows, onDone }: { rows: readonly CaConfirmed[]; onDone: () => void }) {
-  if (rows.length === 0) return null
+function Confirmed({
+  rows,
+  joins,
+  onDone,
+}: {
+  rows: readonly CaConfirmed[]
+  joins: readonly CaJoin[]
+  onDone: () => void
+}) {
+  if (rows.length === 0 && joins.length === 0) return null
   return (
     <section aria-label="Confirmed" className={cn(CARD, 'flex flex-col gap-1')}>
       <h3 className="text-base font-bold">Confirmed</h3>
       <p className="text-xs text-[color:var(--text-tertiary)]">
-        Each bonus and split you confirmed for the Upstox account. A change reaches the tax lots at
-        once.
+        Each bonus and split you confirmed for the Upstox account
+        {joins.length > 0 && ', and what you said of a share with a new ISIN'}. A change reaches the
+        tax lots at once.
       </p>
       <ul className="flex flex-col divide-y divide-[color:var(--divider)]">
         {rows.map((row) => {
@@ -109,6 +120,9 @@ function Confirmed({ rows, onDone }: { rows: readonly CaConfirmed[]; onDone: () 
             </li>
           )
         })}
+        {joins.map((row) => (
+          <JoinAnswer key={row.old_isin} row={row} onDone={onDone} />
+        ))}
       </ul>
     </section>
   )
@@ -264,8 +278,17 @@ export function CalendarView({ tabs }: { tabs: readonly TabInfo[] }) {
             onDone={refresh}
             confirmed={actions.data.confirmed ?? []}
           />
-          <ToConfirm events={actions.data.to_confirm} tabs={tabs} onDone={refresh} />
-          <Confirmed rows={actions.data.confirmed ?? []} onDone={refresh} />
+          <ToConfirm
+            events={actions.data.to_confirm}
+            joins={actions.data.joins ?? []}
+            tabs={tabs}
+            onDone={refresh}
+          />
+          <Confirmed
+            rows={actions.data.confirmed ?? []}
+            joins={answered(actions.data.joins ?? [])}
+            onDone={refresh}
+          />
           {actions.data.left_out_count > 0 && (
             <p className="text-sm text-[color:var(--text-secondary)]">
               {leftOutWords(actions.data.left_out_count)}

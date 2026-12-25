@@ -122,6 +122,96 @@
    "out": "not_computed"
   },
   {
+   "id": "H-ETF-OWNERS-TAG",
+   "note": "the owner tagged the ETF as an equity one: a listed unit of an equity oriented fund takes a listed share's rules",
+   "in": {
+    "taxpayer": 1,
+    "account": 1,
+    "day": 20260803,
+    "seq": 1,
+    "side": "BUY",
+    "qty_u": 1000000,
+    "segment": "EQ",
+    "instrument": "INF000D01015",
+    "price_u": 1000000,
+    "amount_paise": 10000,
+    "asset_class": "equity_etf"
+   },
+   "out": "delivery_equity"
+  },
+  {
+   "id": "H-TAG-ON-A-REIT",
+   "note": "the tag says nothing of what is no fund's unit",
+   "in": {
+    "taxpayer": 1,
+    "account": 1,
+    "day": 20260803,
+    "seq": 1,
+    "side": "BUY",
+    "qty_u": 1000000,
+    "segment": "EQ",
+    "instrument": "INE000R25014",
+    "price_u": 1000000,
+    "amount_paise": 10000,
+    "asset_class": "equity_etf"
+   },
+   "out": "not_computed"
+  },
+  {
+   "id": "H-TAG-ON-A-NAME",
+   "note": "nor of a thing with no ISIN: a name can be anything",
+   "in": {
+    "taxpayer": 1,
+    "account": 1,
+    "day": 20260803,
+    "seq": 1,
+    "side": "BUY",
+    "qty_u": 1000000,
+    "segment": "EQ",
+    "instrument": "Nifty ETF",
+    "price_u": 1000000,
+    "amount_paise": 10000,
+    "asset_class": "equity_etf"
+   },
+   "out": "not_computed"
+  },
+  {
+   "id": "H-TAG-OFF-THE-EXCHANGE",
+   "note": "nor of a fund's unit bought from the fund itself: that is the fund class's to say",
+   "in": {
+    "taxpayer": 1,
+    "account": 1,
+    "day": 20260803,
+    "seq": 1,
+    "side": "BUY",
+    "qty_u": 1000000,
+    "segment": "MF",
+    "instrument": "INF000D01015",
+    "price_u": 1000000,
+    "amount_paise": 10000,
+    "asset_class": "equity_etf"
+   },
+   "out": "not_computed"
+  },
+  {
+   "id": "H-TAG-ON-A-SHARE",
+   "note": "a share is a share with or without it",
+   "in": {
+    "taxpayer": 1,
+    "account": 1,
+    "day": 20260803,
+    "seq": 1,
+    "side": "BUY",
+    "qty_u": 1000000,
+    "segment": "EQ",
+    "instrument": "INE000A01010",
+    "price_u": 1000000,
+    "amount_paise": 10000,
+    "asset_class": "equity_etf"
+   },
+   "out": "delivery_equity"
+  },
+  {
    "id": "H-REIT",
    "note": "a REIT's unit: a company's ISIN (INE) of another kind (25)",
    "in": {
@@ -726,6 +816,290 @@
     "isin": "INE000A01010"
    },
    "out": "not_computed"
+  }
+ ],
+ "etf_kind": [
+  {
+   "id": "K-NIFTY",
+   "note": "an ETF of the NIFTY 50: no word of the five kinds, so the owner may be asked",
+   "in": {
+    "names": [
+     "NIFTYBEES",
+     "NIP IND ETF NIFTY BEES"
+    ]
+   },
+   "out": null
+  },
+  {
+   "id": "K-BANK",
+   "note": "a bank index's ETF; BANKING SECTOR has G and SEC side by side and is no G-Sec",
+   "in": {
+    "names": [
+     "BANKBEES",
+     "NIFTY BANKING SECTOR ETF"
+    ]
+   },
+   "out": null
+  },
+  {
+   "id": "K-CPSE",
+   "note": "public-sector shares are shares",
+   "in": {
+    "names": [
+     "CPSEETF",
+     "CPSE ETF"
+    ]
+   },
+   "out": null
+  },
+  {
+   "id": "K-BHARAT22",
+   "note": "BHARAT 22 holds shares; only BHARAT BOND is debt",
+   "in": {
+    "names": [
+     "ICICIB22",
+     "BHARAT 22 ETF"
+    ]
+   },
+   "out": null
+  },
+  {
+   "id": "K-SENSEX",
+   "note": "S&P BSE is the Indian index's name, not the American one",
+   "in": {
+    "names": [
+     "SENSEXIETF",
+     "S&P BSE 500 ETF"
+    ]
+   },
+   "out": null
+  },
+  {
+   "id": "K-GS",
+   "note": "a fund house once called Goldman is no gold",
+   "in": {
+    "names": [
+     "GOLDMAN SACHS NIFTY ETS"
+    ]
+   },
+   "out": null
+  },
+  {
+   "id": "K-NO-NAME",
+   "note": "with no name at all nothing is said",
+   "in": {
+    "names": [
+     "",
+     null
+    ]
+   },
+   "out": null
+  },
+  {
+   "id": "K-GOLD",
+   "note": "gold: the word inside a symbol",
+   "in": {
+    "names": [
+     "GOLDBEES"
+    ]
+   },
+   "out": "gold"
+  },
+  {
+   "id": "K-GOLD-NAME",
+   "note": "gold in the name alone",
+   "in": {
+    "names": [
+     "BSLGLD",
+     "BIRLA SL GOLD ETF"
+    ]
+   },
+   "out": "gold"
+  },
+  {
+   "id": "K-SILVER",
+   "note": "silver, also as TATSILV writes it",
+   "in": {
+    "names": [
+     "TATSILV"
+    ]
+   },
+   "out": "silver"
+  },
+  {
+   "id": "K-SILVER-SHORT",
+   "note": "and as SLVR",
+   "in": {
+    "names": [
+     "GROWWSLVR"
+    ]
+   },
+   "out": "silver"
+  },
+  {
+   "id": "K-LIQUID",
+   "note": "liquid, often held as F&O margin",
+   "in": {
+    "names": [
+     "LIQUIDBEES"
+    ]
+   },
+   "out": "liquid"
+  },
+  {
+   "id": "K-LIQUID-INSIDE",
+   "note": "the word run into the fund house's",
+   "in": {
+    "names": [
+     "HDFCLIQUID"
+    ]
+   },
+   "out": "liquid"
+  },
+  {
+   "id": "K-LIQUID-RATE",
+   "note": "the overnight rate's index",
+   "in": {
+    "names": [
+     "LQ1",
+     "NIFTY 1D RATE LIQ ETF"
+    ]
+   },
+   "out": "liquid"
+  },
+  {
+   "id": "K-CASH",
+   "note": "a money-market ETF by its symbol",
+   "in": {
+    "names": [
+     "CASHIETF"
+    ]
+   },
+   "out": "liquid"
+  },
+  {
+   "id": "K-BOND",
+   "note": "Bharat Bond by its symbol",
+   "in": {
+    "names": [
+     "EBBETF0430"
+    ]
+   },
+   "out": "bond"
+  },
+  {
+   "id": "K-GILT",
+   "note": "gilts, by the symbol",
+   "in": {
+    "names": [
+     "GILT5YBEES"
+    ]
+   },
+   "out": "bond"
+  },
+  {
+   "id": "K-GSEC",
+   "note": "G-Sec with its dash",
+   "in": {
+    "names": [
+     "LICNETFGSC",
+     "LIC MF G-SEC LONG TERM ETF"
+    ]
+   },
+   "out": "bond"
+  },
+  {
+   "id": "K-SDL",
+   "note": "loans to the states",
+   "in": {
+    "names": [
+     "SDL26BEES"
+    ]
+   },
+   "out": "bond"
+  },
+  {
+   "id": "K-TBILL",
+   "note": "treasury bills, spaced",
+   "in": {
+    "names": [
+     "TB1",
+     "T BILL ETF"
+    ]
+   },
+   "out": "bond"
+  },
+  {
+   "id": "K-BILLION",
+   "note": "BILLION is no bill",
+   "in": {
+    "names": [
+     "NIFTY NEXT BILLION ETF"
+    ]
+   },
+   "out": null
+  },
+  {
+   "id": "K-NASDAQ",
+   "note": "an American index: shares, but not of Indian companies",
+   "in": {
+    "names": [
+     "MON100",
+     "MOTILAL OS NASDAQ100 ETF"
+    ]
+   },
+   "out": "overseas"
+  },
+  {
+   "id": "K-FANG",
+   "note": "by its symbol alone",
+   "in": {
+    "names": [
+     "MAFANG"
+    ]
+   },
+   "out": "overseas"
+  },
+  {
+   "id": "K-SP500",
+   "note": "the American S&P 500",
+   "in": {
+    "names": [
+     "MASPTOP50",
+     "S&P 500 TOP 50 ETF"
+    ]
+   },
+   "out": "overseas"
+  },
+  {
+   "id": "K-HANG-SENG",
+   "note": "Hong Kong, as HNGSNG",
+   "in": {
+    "names": [
+     "HNGSNGBEES"
+    ]
+   },
+   "out": "overseas"
+  },
+  {
+   "id": "K-GOLD-SILVER",
+   "note": "both words: told as the first kind",
+   "in": {
+    "names": [
+     "GOLD SILVER ETF"
+    ]
+   },
+   "out": "gold"
+  },
+  {
+   "id": "K-LOWER",
+   "note": "small letters and wide spaces are the same words",
+   "in": {
+    "names": [
+     "nippon india  etf   gold bees"
+    ]
+   },
+   "out": "gold"
   }
  ]
 }

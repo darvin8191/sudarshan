@@ -15,6 +15,7 @@ A value here the service cannot use keeps market alerts off and never stops orde
 | ``SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS`` | ``200`` (at most 300, the feed's quota) |
 | ``SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE`` | ``500`` |
 | ``SUDARSHAN_MARKET_ALERTS_KEEP_DAYS`` | ``100`` (never under 90) |
+| ``SUDARSHAN_ALERTS_PORTFOLIO_URL`` | ``http://127.0.0.1:5583`` (loopback only): splits and bonuses (splits.py) |
 | ``SUDARSHAN_MARKET_ALERTS_REPLAY`` | ``0`` (tests only: trust a replay's health) |
 | ``SUDARSHAN_FEED_IV_UNIT`` | not set: IV alerts are refused when saved. ``fraction`` when the feed sends an option's IV as 0.185, ``percent`` when it sends 18.5; set it after reading one option's IV on a trading day |
 """
@@ -32,6 +33,7 @@ from sudarshan.alerts.market.figures import IV_UNITS
 FEED_URL = "http://127.0.0.1:5580"
 FEED_ZMQ = "tcp://127.0.0.1:5581"
 HTTP_PORT = 5582
+PORTFOLIO_URL = "http://127.0.0.1:5583"
 #: The feed's quota for this client (cross-design R1); the service keeps under its own ceiling.
 FEED_QUOTA = 300
 
@@ -91,6 +93,7 @@ class MarketSettings:
     replay: bool = False
     #: The feed's IV unit ("fraction" or "percent"); None: not set, IV alerts are refused.
     iv_unit: str | None = None
+    portfolio_url: str = PORTFOLIO_URL
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> MarketSettings:
@@ -99,6 +102,11 @@ class MarketSettings:
         if not (feed_url.startswith("http://") and is_loopback_url(feed_url)):
             raise ConfigError(
                 "SUDARSHAN_ALERTS_FEED_URL must be http:// on this server (127.0.0.1)"
+            )
+        portfolio_url = (env.get("SUDARSHAN_ALERTS_PORTFOLIO_URL") or PORTFOLIO_URL).rstrip("/")
+        if not (portfolio_url.startswith("http://") and is_loopback_url(portfolio_url)):
+            raise ConfigError(
+                "SUDARSHAN_ALERTS_PORTFOLIO_URL must be http:// on this server (127.0.0.1)"
             )
         feed_zmq = (env.get("SUDARSHAN_ALERTS_FEED_ZMQ") or FEED_ZMQ).strip()
         zmq = urlsplit(feed_zmq)
@@ -116,4 +124,5 @@ class MarketSettings:
             keep_days=_number(env, "SUDARSHAN_MARKET_ALERTS_KEEP_DAYS", 100, 90, 3650),
             replay=_switch(env, "SUDARSHAN_MARKET_ALERTS_REPLAY", False),
             iv_unit=iv_unit_of(env),
+            portfolio_url=portfolio_url,
         )

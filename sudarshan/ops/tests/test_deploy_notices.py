@@ -500,6 +500,73 @@ def test_the_file_is_created_readable_whatever_the_umask(tmp_path):
     assert stat.S_IMODE((tmp_path / EVENTS).stat().st_mode) == 0o644
 
 
+def noted(bin_dir: Path, log: Path) -> None:
+    """``sync`` and ``mv`` that note what they were called on, with the file's last line's id (what
+    a power cut from here on would keep), then do their work."""
+    bin_dir.mkdir()
+    real_sync = shutil.which("sync") or "sync"
+    _shim(
+        bin_dir,
+        "sync",
+        'f="${@: -1}"; last=""\n'
+        '[[ -f "$f" ]] && last="$(tail -n 1 -- "$f" | grep -o \'"id":"[^"]*"\' | cut -d\'"\' -f4)"\n'
+        f'echo "sync $(basename -- "$f") $last" >> "{log}"\nexec {real_sync} "$@"',
+    )
+    _shim(bin_dir, "mv", f'echo "mv $(basename -- "${{@: -1}}")" >> "{log}"\nexec {MV} "$@"')
+
+
+@whole_tool
+def test_a_line_is_on_the_disk_before_the_tool_goes_on(tmp_path):
+    """v0.25.0 left open: the tool appended without a sync, so a power cut could take back a line
+    whose fact is told once (an install, a rollback). The file is synced after each append, its
+    folder too when the file was made. Fails on the old code (no sync at all)."""
+    log, state = tmp_path / "log", tmp_path / "state"
+    noted(tmp_path / "bin", log)
+    state.mkdir()
+    calls = "notice installed first tag=v1.0.0\nnotice waiting second tag=v1.0.1"
+    done = run_notice(state, calls, path=tmp_path / "bin")
+    assert done.stdout == "finished\n", done.stdout + done.stderr
+    assert log.read_text().splitlines() == [
+        f"sync {EVENTS} first",
+        "sync state ",  # the new file's name
+        f"sync {EVENTS} second",
+    ]
+
+
+@whole_tool
+def test_a_shortened_file_is_on_the_disk_before_it_takes_the_old_ones_place(tmp_path):
+    log, state = tmp_path / "log", tmp_path / "state"
+    noted(tmp_path / "bin", log)
+    state.mkdir()
+    rows = [
+        json.dumps(
+            {"v": "1", "id": f"old-{n}", "src": "deploy", "kind": "waiting", "at": "1700000000"}
+        )
+        for n in range(400)
+    ]
+    (state / EVENTS).write_text("\n".join(rows) + "\n")
+    done = run_notice(state, "notice installed newest tag=v1.0.0", path=tmp_path / "bin")
+    assert done.stdout == "finished\n", done.stdout + done.stderr
+    assert log.read_text().splitlines() == [
+        f"sync {EVENTS} newest",  # the record, before anything else
+        f"sync {EVENTS}.new newest",  # the shorter file, before it takes the place of the old one
+        f"mv {EVENTS}",
+        "sync state ",
+    ]
+    assert len(read_events(state / EVENTS)) == 200
+
+
+@whole_tool
+def test_a_disk_that_refuses_a_sync_costs_no_install(tmp_path):
+    """The line is written, the sync fails: the script goes on without its error trap."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _shim(bin_dir, "sync", "exit 1")
+    done = run_notice(tmp_path, "notice installed some-id tag=v1.0.0", path=bin_dir)
+    assert (done.returncode, done.stdout) == (0, "finished\n"), done.stdout + done.stderr
+    assert [e.id for e in read_events(tmp_path / EVENTS)] == ["some-id"]
+
+
 def test_the_recorder_holds_no_secret_and_makes_no_call():
     """The tool is root: what it records is facts, and nothing in the recording reads a settings file
     of the ring, an API key or a token, or talks to the network (sudarshan-alerts does the sending)."""

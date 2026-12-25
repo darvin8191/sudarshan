@@ -10,7 +10,8 @@ Upstox Portfolio Stream Feed -> OpenAlgo's order adapter (in gunicorn) -> event 
   -> sudarshan-alerts: authenticate (the owner's API key), subscribe_orders
        after every subscription: the day's order book and trade book, once (resync.py)
        after a fill: positions, then the order book, once (leftover.py, M5.20): a closing
-       order left working with no position behind it is told once, Live only; nothing is cancelled;
+       order left working with no position behind it is told once, Live only; it is cancelled only
+       while SUDARSHAN_LEFTOVER_CANCEL is on, by OpenAlgo (leftover_cancel.py, N10.4: books/LEGS.md);
        the same look says what the fill left ("Position closed: ...", N17.1), Live only
   -> orders.py: is this change worth a message? claimed once in /var/lib/sudarshan-alerts/alerts.db
   -> outbox.py: merged and paced -> POST 127.0.0.1:5000/api/v1/telegram/notify
@@ -504,6 +505,8 @@ and one per alert (`order <id>: filled`); repeated problems at most once per 5 o
 
 Price, % move, day high or low, VWAP and time alerts the owner sets on the Alerts page, judged
 tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
+Two more kinds compare with the candles before now: an indicator (EMA, RSI) at a candle's close, and
+the previous day's high, low and close (their own sections below).
 On a futures or option contract there are three more kinds, judged on the feed's own figures
 (`market/figures.py`, vectors in `tests/vectors/figures.json`): open interest up or down by a
 percent, or one of the four build-up states (the price against the previous close with open
@@ -511,7 +514,7 @@ interest's move); an option's IV against a level; an option's delta against a le
 its sign. Open interest change counts from the last figure this service saw near the close of the
 day before, else from the first figure of today, and every message says which, with its time. An
 IV alert needs `SUDARSHAN_FEED_IV_UNIT` (below). None of the three is judged at candle close, and
-none is offered for a list alert.
+IV and delta are not offered for a list alert.
 A volume spike (`market/volume.py`, vectors in `tests/vectors/volume.json`) is judged on the
 feed's day volume on a stock or a contract, never an index, in one of two ways. The last 1, 5,
 15 or 30 minutes against the mean of the six windows before them: it needs seven windows of this
@@ -522,9 +525,8 @@ this service reads from OpenAlgo's own `/api/v1/history` on 127.0.0.1 (`market/h
 says "Waiting for the 20-day average" and nothing fires. A read that fails (no answer, no
 earlier session in the answer, a row that cannot be read) is that instrument's alone and is
 tried again after 5 minutes; when OpenAlgo does not answer at all the round ends there and every
-instrument still due waits the same 5 minutes. Neither is judged at candle close or
-offered for a list alert, and the evening replay check has no history, so it never tells a
-day's-volume alert.
+instrument still due waits the same 5 minutes. Neither is judged at candle close, and the evening
+replay check has no history, so it never tells a day's-volume alert.
 Off until `SUDARSHAN_MARKET_ALERTS=on`; with it on, `SUDARSHAN_ORDER_ALERTS=off` stops only order
 alerts, and the service exits only when both are off. A market setting it cannot use (a mistyped
 switch, a limit out of range) keeps market alerts off with the reason on the Alerts page, and
@@ -595,6 +597,7 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_ALERTS_API_URL` | `http://127.0.0.1:` + the port above | OpenAlgo's `.env`: where the bridge calls the service; read only when it is plain http on this server. Leave it out unless the port above was changed in the service's file and OpenAlgo's `.env` cannot carry the same `SUDARSHAN_ALERTS_HTTP_PORT` |
 | `SUDARSHAN_ALERTS_FEED_URL` | `http://127.0.0.1:5580` | the feed's HTTP API, loopback only |
 | `SUDARSHAN_ALERTS_FEED_ZMQ` | `tcp://127.0.0.1:5581` | the feed's ZMQ, loopback only |
+| `SUDARSHAN_ALERTS_PORTFOLIO_URL` | `http://127.0.0.1:5583` | the portfolio's API, loopback only: splits and bonuses, so a price alert set before one stops (below) |
 | `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300) |
 | `SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE` | `500` | Active alerts at once |
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
@@ -638,7 +641,7 @@ on any option does), then read the IV the feed holds for each option it follows,
 hours or after the close the same evening:
 
 ```bash
-curl -s http://127.0.0.1:5580/snapshot/all | python3 -c 'import json, sys; [print(k, t["iv"]) for k, t in json.load(sys.stdin)["ticks"].items() if k.startswith(("NSE_FO|", "BSE_FO|")) and (t or {}).get("iv")]'
+sudo sed 's/^/Authorization: Bearer /' /etc/sudarshan/feed-clients/sudarshan-app | curl -s -H @- http://127.0.0.1:5580/snapshot/all | python3 -c 'import json, sys; [print(k, t["iv"]) for k, t in json.load(sys.stdin)["ticks"].items() if k.startswith(("NSE_FO|", "BSE_FO|")) and (t or {}).get("iv")]'
 ```
 
 Each line is an option's key and its raw IV. A figure under 1 (such as `0.1852`) is `fraction`; one
@@ -678,7 +681,8 @@ cd /opt/sudarshan/apps/openalgo && sudo -u sudarshan .venv/bin/python -m sudarsh
 once today and so stopped is left out, and its fire with it. With it, an alert that was already
 Paused or Stopped this morning can print a fire History does not have: leave those out when you
 compare. A day's-volume alert never appears there: the check reads no history, so it has no
-20-day average to judge against.
+20-day average to judge against. Nor does an indicator, or a break of the previous day's high or
+low: the last line says how many alerts it could not judge for that reason.
 
 A record that cannot be opened turns market alerts off with a line in the journal; order alerts
 carry on. A record from a newer release (after a rollback) does the same until that release is
@@ -705,6 +709,136 @@ has no price condition and reads no positions (`market/timed.py`).
   stock's closing auction or a segment the exchange closed (its last trade only, with its time).
 - A time alert is set on one instrument only, never on a list. An older release skips a time
   alert's row (it cannot read the kind), so a rollback is safe.
+
+### Indicator alerts (M10.2 type 3)
+
+The price crossing an EMA, an EMA crossing a longer one, or the RSI crossing a level, above, below
+or either way, on 5, 15 or 60-minute candles or the day's (`market/kinds/indicator.py`, the figures in
+`market/indicators.py`, vectors in `tests/vectors/indicators.json`). It is judged only when the
+candle closes, never inside it, and a crossing is a chart's: this close strictly past the line, the
+close before it not. "Alert: NIFTY EMA 9 crossed above EMA 21 on the 15-min candle: EMA 9 25,903.15,
+EMA 21 25,899.40, close 25,910.00 (10:15 to 10:30) (index)".
+
+- **Its candles** are made from the ticks the alert already gets, counted from 09:15 (the last
+  60-minute candle is 15:15 to 15:30). A stock's closing-auction price closes its last candle, as an
+  index's closing value does, so that candle is told when the price comes, up to 15:45.
+- **The candles before** come from OpenAlgo's own `/api/v1/history` on 127.0.0.1
+  (`market/warmup.py`, `market/past.py`): five times an EMA's length, ten times an RSI's. One read
+  an instrument and candle size: each trading day from 09:05, at once for an alert set later or a
+  service that started again, and after a pause in checking, since what traded inside it was not
+  seen. One call a second, in turn with the daily volumes, and never on a timer. A read that fails
+  is tried again after 1, 2, then 5 minutes and more.
+- **Waiting.** Until enough closed candles are there (three times an EMA's length, five times an
+  RSI's; one more than the length for an instrument listed since) the card says "Waiting for enough
+  candles", with how many it has, and nothing fires. A stock whose last close in the history is
+  more than 5% from today's previous close (a split or a bonus the history was not adjusted for) is
+  not checked that day, and its card says so.
+- **A pause.** A candle a pause touched is not judged, and the card names it; the next candle is
+  compared with the last one judged, and its message says it was seen after the pause.
+
+To compare one with a TradingView chart: open the same symbol on the same exchange, at 5 minutes,
+15 minutes, 1 hour or 1 day, in the regular session. Add EMA with the alert's length and source
+"close", or RSI with its length and source "close" (its smoothing line is another figure). Read the
+value on the candle the message names ("10:15 to 10:30"), after it has closed. Both work the same
+way: an EMA's first value is a simple average and RSI smooths Wilder's way. These differences are
+normal: a few hundredths of a percent on a long EMA, since the chart starts from an older candle; a
+day's last candle, where a chart may leave out the closing auction's price; and the days after a
+split, when the chart is adjusted before the history is. For any other, keep the symbol, the
+candle's time and both figures: the check above, given that day's recording, shows what was judged.
+
+### The previous day's high, low and close (M10.2 type 2b)
+
+The price breaking the previous session's high or low, or crossing its close
+(`market/kinds/prev_day.py`, vectors in `tests/vectors/prev_day.json`), once a day unless another
+frequency is picked. The previous session is the one the calendar gives: Friday on a Monday, the day
+before a holiday after it, and a Muhurat evening too, which is a day candle on a chart.
+
+- **The high and the low** are that day candle's, read from the same history from 09:05, once a day
+  for each instrument. Until it is read the card says "Waiting for the previous day's candle" and
+  nothing fires; then the alert's own page says "Today's level: ₹812.40, yesterday's high". A
+  contract that did not trade in that session has no such candle, so its alert waits all day.
+- **The close** is the feed's previous close, the figure behind every "change on the day" in the
+  app. It comes with each tick and needs no reading.
+- **What is a break.** Equal is not one. An open beyond the high or the low is told ("SBIN opened
+  above yesterday's high ₹812.40"). One broken before the alert was set, changed or resumed that
+  day is not told until the price has been back inside. For the close, the day's first trade only
+  says which side the price starts on.
+- **Late.** When the candle could be read only after the open, or market alerts were not running
+  then, the message says from when it was checked, or names the pause.
+- A stock more than 5% away from its last close in the history (a split, a bonus) is not checked
+  that day, and its card says so.
+
+### A price alert after a split or a bonus (M10.2)
+
+A price level set before a split or a bonus is another price's: after a 1:2 split a share that closed
+at ₹2,900 opens near ₹1,450, and "crosses below 2,800" would fire on nothing. So a price alert on an
+NSE or BSE share (`market/splits.py`) stops itself, Active or Paused, and its card says why: "RELIANCE
+was split 1:2 on 5 Jan; this alert was set before it. Set its level again, or restart it to keep this
+one". The owner gets one line on Telegram a share. There are two checks:
+
+- **In the morning, from the portfolio.** It reads Upstox's corporate actions each night for the
+  shares the owner holds, has traded, keeps in a tab or on a watchlist. This service asks it on
+  127.0.0.1:5583, sealed under a purpose of its own that opens nothing else
+  (`PORTFOLIO_ALERTS_API_INFO`, the op `splits`), at start and each day from 08:05, and again every 10
+  minutes while it cannot be had. An alert last set, changed or resumed before the ex-date stops on
+  that morning, before the open. This needs `SUDARSHAN_PORTFOLIO_INSIGHTS=on`, which is what makes the
+  portfolio read them; without it only the second check works. No new call leaves this server.
+- **At the first trade, from the feed.** When today's previous close is more than 9% from the last
+  price the alert saw in the last half hour of the session before, the exchange has adjusted it. The
+  alert stops before it is judged, and its words give both prices: "It last saw ₹2,900.00 and today's
+  previous close is ₹1,450.00, as after a split or a bonus. ...".
+
+A % move counts from the adjusted close by itself, and an indicator or a break of the previous day's
+high is not judged on a day its history does not match. A future's or an option's own contract is
+adjusted by the exchange and is not covered: look at its alerts on the ex-date.
+
+### MCX and currency (refused for now)
+
+An alert on an MCX or currency contract is refused when it is set, on the page and by the service in
+the same words (`market/evening.py`, `tests/vectors/not_covered.json`): "MCX trades to 23:30, and to
+23:55 from November to March, but the price feed closes at 15:55: an alert would go quiet while its
+market still moves. ..." A list alert leaves such rows out and counts them.
+
+Their sessions are built and tested, not used: MCX from 09:00 to 23:30, and to 23:55 while New York
+is on winter time, with the shorter hours of farm contracts and an evening-only day; currency from
+09:00 to 17:00, and to 19:30 for cross-currency pairs. The times are the exchanges' as brokers
+publish them; check them against MCX's and NSE's own circulars before they are used.
+
+What the feed can carry today: it takes `MCX_FO|...`, `NCD_FO|...` and `BCD_FO|...` keys in any mode,
+and its health passes on those segments' status from Upstox. What it cannot do is stay open: one
+socket, on NSE's trading days only, 08:58 to 15:55. `SUDARSHAN_FEED_ALWAYS_ON=1` or a longer
+`SUDARSHAN_FEED_WINDOW` would hold the socket, but would not make it safe to rely on. It needs:
+
+1. **Hours for each segment** (`sudarshan/feed/window.py`): the evening held only while a key of that
+   segment is claimed, on MCX's own calendar (it opens in the evening on some of NSE's holidays, and
+   closes on some of its own).
+2. **A watchdog in the evening**: it runs only in NSE's continuous session, so a socket that went
+   silent at 19:00 would look healthy. It has to count the segments that are trading, and not call a
+   thin contract's silence a stall.
+3. **The server's evening kept free**: releases install from 16:00 and the backups run at 16:30 and
+   22:30; each would fall inside MCX's session.
+4. **The recorder's day**: `SUDARSHAN_FEED_RECORD_MAX_MB` (1024) is sized for a day that ends at
+   15:55.
+
+Then, here: the two segments in `sessions.SEGMENTS` with `evening.session`; the trading day before
+today by segment, since the calendars differ; candles counted from 09:00; and for currency a price
+unit finer than a paisa (`grain.py`), since those prices move in 0.0025.
+
+### Adding a kind of alert
+
+Each new kind is one small module on each side, so two can be built without touching the same lines:
+
+1. `market/kinds/<name>.py` with the names `kindbase.KindModule` lists (its check and defaults, its
+   edges, its words, what it reads first), and one line in `MODULES` (`market/kinds/__init__.py`).
+   It takes nothing from the engine but the state and the frame, and does no I/O.
+2. Its golden vectors in `tests/vectors/<name>.json`, run on the engine and as a recording
+   (`check.judge_day`), and its own test file.
+3. On the phone: the kind and its params in `frontend/src/api/marketAlerts.ts`, its part in a module
+   with one line in `kinds.ts`, and its fields in a component with one line in `KindFields.tsx`. The
+   type check fails until all are there.
+
+A release that does not know a kind skips its rows and leaves them as they are, so a rollback is
+safe.
 
 ### List alerts follow their list (M8.14)
 
@@ -735,8 +869,10 @@ The group ops (A5) are the owner's way to make and change one, all through the A
 channel: `group_add`, `group_edit`, `group_pause`, `group_resume`, `group_delete`, beside
 `group_sync`. `group_add` takes a ref (an own list, a section of one, a built-in list or a flag
 list; a ranked list is refused with "A ranked list changes with every read. Set the alert on a list
-or a built-in list instead."), the kind (a % move, a day high or low break or a VWAP cross: a price
-level is per symbol), the usual condition fields, a name and the delivery. It reads the list first,
+or a built-in list instead."), the kind (`groups.KINDS`: a % move, a day high or low break, a VWAP
+cross, a volume spike, an open interest change or build-up, a break of the previous day's high or low
+or a crossing of its close; a price level is per symbol, and an indicator, IV or delta is set on one
+symbol), the usual condition fields, a name and the delivery. It reads the list first,
 claims the keys at the feed, then writes the group and its members in one transaction that checks
 both limits, so two groups made at once cannot both take the last room. It answers both numbers
 either way: "This alert needs 24 instruments and 24 alerts. In use now: 150 of 200 instruments and
@@ -750,6 +886,19 @@ makes nothing, in words. The state answer carries `groups` (each group's card: i
 words and its member count) and `groups_by_ref` (`{ref: [group ids]}`, which the watchlist page
 reads to call `group_sync` for a pushed ref); each alert row carries its `group_id`; a push carries
 changed group cards and `removed_groups`.
+
+A row the kind has no figure for is left out before the limits are looked at, so it takes no room of
+one that can be followed, and the card counts it with its reason: "Indices have no traded volume and
+are left out: 2." (volume, VWAP), "Only futures and options have open interest; the other rows are left
+out: 10.". A list that gives no alert at all is refused in the same words. The previous day's high or
+low and the day's volume read each symbol's history once in the morning, one call a second, so on a
+list of 180 they are ready within about 3 minutes of 09:05 (6 for both).
+
+On Telegram a list alert goes as its form says. `first_then_digest`: the first symbol's alert at once,
+and those that follow within `digest_min` (5 minutes) of it as one message under the list's name and
+check; `each`: every one as it fires. The runtime reads the group when it tells a fire
+(`_digest_of`), so an edit counts from the next one, and `market/lane.py` keeps the window. The app
+shows each at once either way.
 
 Until the members route is built the client meets a 404 and says nothing to anyone: the sync
 changes nothing, the log gets one INFO line in five minutes, and the group's card carries `follow`:
@@ -776,8 +925,9 @@ names how many alerts go and sends once (their history stays). A push's changed 
 `removed_groups` are applied in place (`stateCache.applyStatePush`); a card the page does not hold,
 or a newer version, is read again.
 
-The form in list mode (`ListAlertForm.tsx`) offers a % move (from the previous close or the open),
-a Day high or low break and a VWAP cross; a price level is per symbol and is not offered. Telegram
+The form in list mode (`ListAlertForm.tsx`) offers a % move, a Day high or low break, a VWAP cross, a
+volume spike, open interest and the previous day, each with the fields one symbol's form has
+(`KindSection.tsx`, on the model in `form.ts`); a price level is per symbol and is not offered. Telegram
 is "Alerts that follow within 5 minutes go as one message" (`first_then_digest`, the default) or
 "Each alert at once" (`each`). After Save the form shows what the service answered, as it came: the
 fit sentence with both numbers, the card's words and what is left out; a refusal (409 `limit`, a

@@ -2932,9 +2932,9 @@ def get_schedule_status(config):
 
 #: Display order and descriptive names for the /python exchange selector. Only
 #: the *name* lives here. The session window shown beside it is read from the
-#: market calendar DB as it stands today, so a timing change (SEBI's F&O close
-#: moving to 15:40, then to 15:45 from 7 Dec 2026, an admin edit under
-#: /admin/timings) reaches this dropdown without a code change.
+#: market calendar DB as it stands today, so a timing change (the F&O close
+#: moving to 15:45 on 7 December 2026, an admin edit under /admin/timings)
+#: reaches this dropdown without a code change.
 STRATEGY_EXCHANGE_NAMES = [
     ("NSE", "Equity"),
     ("BSE", "Equity"),

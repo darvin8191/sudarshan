@@ -10,6 +10,8 @@ import type { UpstoxHolding } from '../types'
 import type { HoldingNow } from './live'
 import { LINK, ReadStamp } from './parts'
 
+const NOT_GIVEN = 'Not given by Upstox'
+
 export function HoldingSheet({
   row,
   figures,
@@ -27,14 +29,14 @@ export function HoldingSheet({
           ['Quantity', quantityText(row.qty_u)],
           ['Bought, arriving (T1)', quantityText(row.t1_qty_u)],
           ['Pledged', quantityText(row.collateral_qty_u)],
-          ['Average price', priceText(row.avg_price_u)],
+          ['Average price', figures.costed ? priceText(row.avg_price_u) : NOT_GIVEN],
           [
             figures.moved
               ? 'Price now'
               : `Price at ${readAt === null ? 'the last read' : clockOfInstant(readAt)}`,
             priceText(figures.priceU),
           ],
-          ['Invested', rupeesText(figures.investedPaise)],
+          ['Invested', figures.costed ? rupeesText(figures.investedPaise) : NOT_GIVEN],
           ['Value', rupeesText(figures.valuePaise)],
           ['Product', row.product],
           ...(row.isin ? ([['ISIN', row.isin]] as Array<[string, string]>) : []),
@@ -52,7 +54,14 @@ export function HoldingSheet({
           <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
             <span className="flex flex-col">
               <span className="text-xs font-semibold text-muted-foreground">P&amp;L</span>
-              <Signed paise={figures.pnlPaise} pct={figures.pnlPct} />
+              {figures.costed ? (
+                <Signed paise={figures.pnlPaise} pct={figures.pnlPct} />
+              ) : (
+                <span className="text-sm font-medium text-[color:var(--text-secondary)]">
+                  Not known. Upstox gives no buying price for shares you received and did not buy:
+                  an IPO allotment, a bonus or a transfer.
+                </span>
+              )}
             </span>
             <ReadStamp at={readAt} />
           </div>

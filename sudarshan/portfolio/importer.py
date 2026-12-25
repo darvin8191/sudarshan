@@ -1,6 +1,7 @@
 """Importing a file of entries into a tab, and exporting a tab (M7.22, design 4.11 steps 1-4).
 
-* **Preview.** The file is parsed in memory (imports/generic.py or imports/zerodha.py), checked
+* **Preview.** The file is parsed in memory (a module of imports/ for each format; an Excel
+  workbook is first read into the CSV text of its sheet, imports/xlsx.py), checked
   against the tab as it is now, and stored as an ``import_batch`` with status ``preview``: the
   normalised rows (the entry each row means, its words, its duplicate key) and never the file. A
   preview older than 24 h is dropped the next time anyone previews or commits.
@@ -23,16 +24,18 @@ guards see the same rows. No clock: ``now`` arrives by name, in epoch millisecon
 
 from __future__ import annotations
 
+import base64
+import binascii
 import dataclasses
 from typing import Any
 
 from sudarshan.portfolio.book import _entry_fields, _names, _writable_tab
 from sudarshan.portfolio.core import words
 from sudarshan.portfolio.core.days import day_of_instant
-from sudarshan.portfolio.core.kinds import HOLDING_KINDS, IMPORT_FORMATS
+from sudarshan.portfolio.core.kinds import HOLDING_KINDS, IMPORT_BASE64, IMPORT_FORMATS
 from sudarshan.portfolio.core.ledger import replay
 from sudarshan.portfolio.core.model import BadEntry, Entry, Refusal
-from sudarshan.portfolio.imports import generic, zerodha
+from sudarshan.portfolio.imports import exports, generic, xlsx, zerodha
 from sudarshan.portfolio.imports.csvutil import BadFile
 from sudarshan.portfolio.imports.preview import Context, Preview, RowProblem
 from sudarshan.portfolio.store import (
@@ -46,11 +49,16 @@ from sudarshan.portfolio.store import (
 )
 
 PREVIEW_TTL_MS = 24 * 3600 * 1000
-FORMATS = {"generic": generic.preview, "zerodha": zerodha.preview}
+FORMATS = {
+    "generic": generic.preview,
+    "zerodha": zerodha.preview,
+    "trendlyne": exports.trendlyne,
+    "tradingview": exports.tradingview,
+}
 WORDS = {
     "gone": "This import is no longer available. Choose the file again.",
     "changed": "This portfolio changed after the file was checked. Choose the file again.",
-    "format": "Choose the kind of file: a SUDARSHAN CSV or a Zerodha tradebook.",
+    "format": "Choose the kind of file from the list.",
     "account": "Choose the account the entries belong to from the list.",
     "name": "Give the file a name.",
     "nothing": "There is nothing new in this file to add.",
@@ -90,11 +98,18 @@ class Importer:
         account_id: int | None,
         *,
         now: int,
+        encoding: str | None = None,
     ) -> dict[str, Any]:
+        """``text`` is the file: as it is, or an Excel workbook as base64 (``encoding``), which is
+        read into the same CSV text here, before the store's one thread is asked for."""
         if fmt not in FORMATS:
             raise Invalid(WORDS["format"])
         if not isinstance(text, str) or not isinstance(filename, str) or not filename.strip():
             raise Invalid(WORDS["name"])
+        sheet = None
+        if encoding == IMPORT_BASE64:
+            sheet = _workbook(text)
+            text = sheet.text
 
         def run(tx: Tx):
             _drop_old(tx, now)
@@ -103,7 +118,10 @@ class Importer:
                 raise NotFound()
             _writable_tab(tx, tab_id, tab["version"])
             result = _read(tx, tab_id, fmt, text, account_id, now, self.resolver)
-            return self._store(tx, tab, fmt, filename.strip()[:200], result, now)
+            made = self._store(tx, tab, fmt, filename.strip()[:200], result, now)
+            if sheet is not None:
+                made["words"] = f"{_stopped(made['words'])} {words.import_sheet(sheet.name)}"
+            return made
 
         return self._guard(self.store.write, scope, run)
 
@@ -241,6 +259,19 @@ class Importer:
 
 
 # ---- helpers ---------------------------------------------------------------------------------
+def _workbook(text: str) -> xlsx.Sheet:
+    try:
+        return xlsx.sheet_of(base64.b64decode(text, validate=True))
+    except binascii.Error:
+        raise Invalid(words.XLSX_UNREADABLE) from None
+    except BadFile as bad:
+        raise Invalid(str(bad)) from None
+
+
+def _stopped(line: str) -> str:
+    return line if line.endswith(".") else f"{line}."
+
+
 def _drop_old(tx: Tx, now: int) -> None:
     """Previews older than 24 h are dropped; committed batches keep their row (the undo needs it)."""
     for batch in tx.rows("import_batch", status="preview"):
