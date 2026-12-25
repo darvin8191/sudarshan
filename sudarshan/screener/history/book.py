@@ -13,8 +13,13 @@ What a run is refused, each for this instrument alone:
     kind      a future or an option: no past days are kept for one
     limit     past the instruments past days are kept for
     behind    the last sessions are missing: the days end before yesterday
-    moved     today's price is on another footing than the last stored close (a split, a bonus or
-              rights today): nothing before today is compared with it
+    moved     the exchange's previous close today and the last stored close do not match:
+              nothing before today is compared with it. Why they differ is not known here (a
+              split, a bonus, rights, or only two closes of one day that differ); it ends with
+              the day, and settle.py says what the evening's answer makes of it
+    opened    today's open is far from the last stored close (under 72% or over 140% of it)
+    listed    a split, a bonus or rights is listed for today, and today's prices do not show yet
+              that the stored days were read after it
     apart     nothing on today's footing is left before today
     long_ago  its last day is weeks ago
     volume    (figures.other_shares, for one line) a volume it reads counts the shares of before
@@ -52,6 +57,7 @@ OPEN_NEAR = 4
 
 UNREAD, NONE, KIND, LIMIT = "unread", "none", "kind", "limit"
 BEHIND, MOVED, APART, LONG_AGO, VOLUME = "behind", "moved", "apart", "long_ago", "volume"
+OPENED, LISTED = "opened", "listed"
 
 
 class Joined(NamedTuple):
@@ -146,8 +152,9 @@ class Book:
         self._over: frozenset[str] = frozenset()
         self._limit = 0
         self._clock = Clock()
-        #: The session each instrument's price was last seen on another footing in.
-        self._moved: dict[str, int] = {}
+        #: The session each instrument's price was last seen on another footing in, and how
+        #: (MOVED, OPENED, LISTED).
+        self._moved: dict[str, tuple[int, str]] = {}
         #: ... with the exchange's previous close that day (None: not seen), for the reader to
         #: keep: it takes each note once.
         self.notes: dict[str, tuple[int, int | None]] = {}
@@ -229,19 +236,27 @@ class Book:
         last = int(held.session[after - 1])
         if (key_day(now.session) - key_day(last)).days > basis.HOLE_DAYS:
             return Why(PAST_DAYS, (LONG_AGO, last))
-        if self._on_other_footing(key, int(held.c[after - 1]), now):
-            return Why(PAST_DAYS, (MOVED,))
-        return held
+        how = self._on_other_footing(key, int(held.c[after - 1]), now)
+        return held if how is None else Why(PAST_DAYS, (how,))
 
-    def _on_other_footing(self, key: str, close: int, now: Today) -> bool:
+    def _on_other_footing(self, key: str, close: int, now: Today) -> str | None:
+        """MOVED, OPENED or LISTED when today's price cannot be held against the stored days; it stays so
+        for the rest of the session, and is over with it."""
         if key.partition("|")[0].endswith("_INDEX"):
-            return False
-        if self._moved.get(key) == now.session:
-            return True
-        if basis.moved_today(close, now.cp, now.opened) or self._changed(close, now):
-            self._moved[key], self.notes[key] = now.session, (now.session, now.cp)
-            return True
-        return False
+            return None
+        session, how = self._moved.get(key, (0, None))
+        if session == now.session:
+            return how
+        if basis.moved_today(close, now.cp, None):
+            how = MOVED
+        elif basis.moved_today(close, None, now.opened):
+            how = OPENED
+        elif self._changed(close, now):
+            how = LISTED
+        else:
+            return None
+        self._moved[key], self.notes[key] = (now.session, how), (now.session, now.cp)
+        return how
 
     @staticmethod
     def _changed(close: int, now: Today) -> bool:
@@ -288,6 +303,7 @@ def facts(reads: Mapping[str, Read], wanted: Sequence[Any], target: int) -> dict
 
 
 __all__ = [
-    "APART", "BEHIND", "KEEP_SESSIONS", "KIND", "LIMIT", "LONG_AGO", "MOVED", "NONE", "UNREAD", "VOLUME",
+    "APART", "BEHIND", "KEEP_SESSIONS", "KIND", "LIMIT", "LISTED", "LONG_AGO", "MOVED", "NONE", "OPENED",
+    "UNREAD", "VOLUME",
     "Book", "Joined", "Today", "facts",
 ]  # fmt: skip

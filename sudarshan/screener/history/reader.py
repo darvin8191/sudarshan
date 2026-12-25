@@ -363,7 +363,11 @@ class Reader:
             key, (session, close) = self.book.notes.popitem()
             read = self.book.reads().get(key)
             if read is not None:
-                log.info("%s trades on another footing today (a split or a bonus)", read.symbol)
+                log.info(
+                    "%s: today's previous close and the stored close do not match, or a split, a "
+                    "bonus or rights is listed for today; its earlier days are not used today",
+                    read.symbol,
+                )
                 await self._keep(
                     read.with_(seen_session=session, seen_close=close, updated_at=now), None
                 )

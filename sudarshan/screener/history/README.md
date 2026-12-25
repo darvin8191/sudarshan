@@ -72,12 +72,24 @@ is then false. A day before today is used only while it is known to be on today'
    corporate actions list a split, a bonus or rights for today, unless both agree with the stored
    close.
 2. **That evening**: the new answer must agree with the previous close seen that day; until one does,
-   only the days from the ex-date on are used.
+   only the days from the ex-date on are used. Unless the answer's own days run on across that
+   day, its open within 2% of the close before it: then the exchange's previous close and
+   Upstox's close of one day only differed (an official close against a last trade, in a thin
+   share), no split or bonus moved the price (the smallest bonus moves it 4.8%), and every day
+   is used again from the next morning.
 3. **In any answer**: a jump that size between one session's close and the next one's open, a hole of
    more than 14 days, or three of the index's sessions missing in a row for an F&O stock: only the
    days after it are used.
 4. **Volumes**: when an answer's prices were adjusted and its volumes were not, the volumes before
    the ex-date are not read; the prices are.
+
+Why the two closes differ is not known on the day, so the page names no cause: "Not checked:
+today's previous close and the stored close do not match; earlier days are used again once they
+agree". An open under 72% or over 140% of the stored close reads "today's open is far from the last
+stored close", and a listed action "a split, a bonus or rights is listed for it today". Each ends
+with the day. One case stays until Upstox's history agrees: the closes differed and the share
+also opened more than 2% from its close that day, which a small bonus not yet adjusted looks like
+too. Its days from that day on are used; the earlier ones are not.
 
 What it cannot see: a bonus smaller than about one for three (the price falls less than 28%) in a
 share no screen followed on that day and the portfolio does not read, if Upstox does not adjust its

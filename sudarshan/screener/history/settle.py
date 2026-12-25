@@ -92,7 +92,12 @@ def answered(
     if seen is not None:
         # with no close seen (the ex-date known from the portfolio alone), only a history that
         # moved under the days held shows that it was adjusted
-        fine = moved.prices if close is None else basis.footing_of(got, seen, close) is None
+        if close is None:
+            fine = moved.prices
+        else:
+            # the answer agrees with the close seen that day, or runs on across the day unbroken:
+            # the two closes only differed, and nothing is held against the earlier days for it
+            fine = basis.footing_of(got, seen, close) is None or basis.unbroken(got, seen)
         if fine:
             seen = close = None
         elif start is None or start < seen:
