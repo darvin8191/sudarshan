@@ -141,7 +141,7 @@ describe('Trade book on a phone', () => {
     const fetch = vi.fn(async () => ({ ok: false, status: 0, headers: { get: () => null } }))
     vi.stubGlobal('fetch', fetch)
     await renderPhone(SOLD)
-    await tap.click(screen.getByRole('button', { name: 'Export trade book' }))
+    await tap.click(screen.getByRole('button', { name: 'Export trades' }))
     expect(fetch).toHaveBeenCalledWith(
       '/tradebook/export',
       expect.objectContaining({ redirect: 'manual' })

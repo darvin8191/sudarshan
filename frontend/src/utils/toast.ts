@@ -22,6 +22,7 @@
 
 import { toast } from 'sonner'
 import { type AlertCategories, useAlertStore } from '@/stores/alertStore'
+import { plainWords } from '@/sudarshan/plainWords' // SUDARSHAN M1.11
 
 type ToastType = 'success' | 'error' | 'warning' | 'info'
 
@@ -54,7 +55,7 @@ const show = (
     return
   }
 
-  toast[type](message, options)
+  toast[type](plainWords(message), options) // SUDARSHAN M1.11: in a trader's words
 }
 
 /**

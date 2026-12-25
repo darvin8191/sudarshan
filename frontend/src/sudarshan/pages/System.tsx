@@ -6,23 +6,23 @@
 // None of this is market data: the watch looks every 2 minutes, so the page reads once, again
 // when it comes back into view, and every 2 minutes while it is open.
 import { useQuery } from '@tanstack/react-query'
-import {
-  HeartPulse,
-  Loader2,
-  MonitorSmartphone,
-  RefreshCw,
-  ServerCog,
-  TriangleAlert,
-} from 'lucide-react'
+import { HeartPulse, MonitorSmartphone, RefreshCw, ServerCog, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { type CheckLevel, type SystemStatus, systemApi, type WatchCheck } from '@/api/system'
 import { Button } from '@/components/ui/button'
+import { type Heading, PAGE, PageHead, PageNotRead, PageReading } from '@/sudarshan/layout/PageHead'
 import { AssistantCard, SYSTEM_STATUS_KEY } from '@/sudarshan/system/AssistantCard'
 import { Card, LevelMark } from '@/sudarshan/system/parts'
 import { GROUPS, type Group, lineOf, whenOf } from '@/sudarshan/system/words'
 
 const LOOK_EVERY_MS = 120_000
+const HEADING: Heading = {
+  icon: ServerCog,
+  title: 'System',
+  // SUDARSHAN M5.20: "server check", because "the server watch" keeps stops on positions
+  lead: 'What the server check last saw. It looks every 2 minutes and tells you on Telegram when something changes.',
+}
 
 function Row({
   label,
@@ -95,17 +95,7 @@ function Header({
   ).length
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h1 className="flex items-center gap-2 text-[1.75rem] leading-none font-bold md:text-[2rem]">
-          <ServerCog aria-hidden="true" className="size-7" />
-          System
-        </h1>
-        <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
-          {/* SUDARSHAN M5.20: "server check", because "the server watch" keeps stops on positions */}
-          What the server check last saw. It looks every 2 minutes and tells you on Telegram when
-          something changes.
-        </p>
-      </div>
+      <PageHead page={HEADING} />
       {!watch && (
         <p role="alert" className="sd-risk-note sd-risk-note--day">
           <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
@@ -146,33 +136,20 @@ export default function System() {
     refetchOnWindowFocus: true,
   })
 
-  if (status.isPending) {
-    return (
-      <output className="flex items-center justify-center py-16">
-        <Loader2 className="size-8 animate-spin text-muted-foreground" aria-hidden="true" />
-        <span className="sr-only">Reading the server's state</span>
-      </output>
-    )
-  }
+  if (status.isPending) return <PageReading page={HEADING} words="Reading the server's state" />
   if (status.isError || !status.data) {
     return (
-      <div className="flex flex-col gap-4 py-6">
-        <p role="alert" className="sd-risk-note">
-          <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          The server's state could not be read. Only the owner's account can open this page. Try
-          again in a few seconds.
-        </p>
-        <Button className="h-12" onClick={() => status.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <PageNotRead page={HEADING} onRetry={() => status.refetch()}>
+        The server's state could not be read. Only the owner's account can open this page. Try again
+        in a few seconds.
+      </PageNotRead>
     )
   }
 
   const data = status.data
   const heartbeat = data.watch?.heartbeat
   return (
-    <div className="flex flex-col gap-4 md:mx-auto md:max-w-2xl">
+    <div className={PAGE}>
       <Header status={data} onLook={() => status.refetch()} looking={status.isFetching} />
       {GROUPS.filter((group) => group.id !== 'connections').map((group) => (
         <ChecksCard

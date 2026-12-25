@@ -183,11 +183,11 @@ def test_an_order_that_ended_says_why_in_words_with_the_same_fields_and_codes(ma
     assert _status(filled) == "complete"
     # It said "Cannot modify order in complete status".
     assert manager.modify_order(filled, {"quantity": 20}) == _refused(
-        "This order has already filled, so nothing was changed. The fill is in the Trade Book.",
+        "This order has already filled, so nothing was changed. The fill is in Trades.",
         400,
     )
     assert manager.cancel_order(filled) == _refused(
-        "This order has already filled, so it was not cancelled. The fill is in the Trade Book.",
+        "This order has already filled, so it was not cancelled. The fill is in Trades.",
         400,
     )
 

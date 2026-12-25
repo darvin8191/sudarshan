@@ -488,7 +488,7 @@ export function ExportIcon({
   what,
   run,
 }: {
-  /** The book, as a sentence names it: "order book", "positions". */
+  /** The book, as a sentence names it: "orders", "positions". */
   what: string
   run: () => Promise<string | null> | string | null
 }) {

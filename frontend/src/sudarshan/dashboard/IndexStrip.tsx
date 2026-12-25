@@ -10,7 +10,7 @@ import { baseShown } from '@/sudarshan/live/sessionBase'
 import { useBaseReads } from '@/sudarshan/live/useBaseReads'
 import { directionOf, formatPercent, formatPrice } from './format'
 import { useNow } from './hooks'
-import { INDEX_CHOICES, useDashboardIndices } from './indexChoice'
+import { INDEX_CHOICES, tileName, useDashboardIndices } from './indexChoice'
 import { LiveLine } from './LiveLine'
 import {
   feedLine,
@@ -173,9 +173,12 @@ function IndexTile({
   return (
     <li
       data-stale={stale || undefined}
-      className="relative flex min-w-0 snap-start flex-col gap-px rounded-[0.875rem] border bg-card px-2 pt-2.5 pb-2 min-[360px]:px-2.5"
+      className="@container relative flex min-w-0 snap-start flex-col gap-px rounded-[0.875rem] border bg-card px-2 pt-2.5 pb-2 min-[360px]:px-2.5"
     >
-      <span className="truncate text-[0.6875rem] font-semibold tracking-[0.05em] text-muted-foreground">
+      {/* Whole on a 320 px phone, with Larger text too (phone review of v0.26.0: "NIFTY BA..."):
+          in a narrow tile the letters lose their extra spacing, and then shrink to what the
+          widest name needs (5.6 em, `tileName`). The line keeps its height: nothing under it moves. */}
+      <span className="truncate text-[min(0.6875rem,calc(100cqw/5.7))] leading-[1.03125rem] font-semibold tracking-[0.05em] text-muted-foreground @max-[4.25rem]:tracking-normal">
         {/* The whole tile opens the index's phone chart (M4.15); the figures
             stay plain text, read as they are rather than as a link's name. */}
         <SymbolChartLink
@@ -303,6 +306,7 @@ export function IndexStrip({
     const tick = priceOf(line)
     return {
       ...index,
+      label: tileName(index),
       open,
       base,
       view: { ...indexView(quote, snapshot.at, line), prevClose: base.close },

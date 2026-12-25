@@ -5,10 +5,10 @@
 // guards one is shown with its state and changed on the server. Server: sudarshan/switches,
 // blueprints/sudarshan_switches.py.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, Clock, Loader2, ToggleRight, TriangleAlert } from 'lucide-react'
+import { CircleCheck, Clock, ToggleRight, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { type FeatureSwitch, type FeaturesState, switchesApi, type Way } from '@/api/switches'
-import { Button } from '@/components/ui/button'
+import { type Heading, PAGE, PageHead, PageNotRead, PageReading } from '@/sudarshan/layout/PageHead'
 import { whenOf } from '@/sudarshan/system/words'
 import { ChangeSheet } from './ChangeSheet'
 import { InstallCard } from './InstallCard'
@@ -20,6 +20,11 @@ export const FEATURES_KEY = ['sudarshan-features'] as const
 /** While a change runs; otherwise what the page shows changes only from this page. */
 const ASK_MS = 2_000
 const LOOK_MS = 60_000
+const HEADING: Heading = {
+  icon: ToggleRight,
+  title: 'Features',
+  lead: 'Turn on and off what only reads or tells. Your password is asked every time, and every change comes on Telegram.',
+}
 
 function Groups({
   state,
@@ -127,42 +132,24 @@ export default function Features() {
     setTrack((now) => follow(now, { state: isError ? null : (data ?? null), at }))
   }, [data, isError, dataUpdatedAt, errorUpdatedAt])
 
-  if (query.isPending) {
-    return (
-      <output className="flex items-center justify-center py-16">
-        <Loader2 className="size-8 animate-spin text-muted-foreground" aria-hidden="true" />
-        <span className="sr-only">Reading which features are on</span>
-      </output>
-    )
-  }
+  if (query.isPending) return <PageReading page={HEADING} words="Reading which features are on" />
   if (!data) {
     return (
-      <div className="flex flex-col gap-4 py-6">
-        <p role="alert" className="sd-risk-note">
-          <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          Which features are on could not be read. Only the owner's account can open this page. Try
-          again in a few seconds.
-        </p>
-        <Button className="h-12" onClick={() => query.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <PageNotRead
+        page={HEADING}
+        onRetry={() => query.refetch()}
+        back={{ to: '/system', name: 'System' }}
+      >
+        Which features are on could not be read. Only the owner's account can open this page. Try
+        again in a few seconds.
+      </PageNotRead>
     )
   }
 
   const waiting = data.switches.filter((one) => one.waits !== '')
   return (
-    <div className="flex flex-col gap-4 md:mx-auto md:max-w-2xl">
-      <div className="flex flex-col gap-1">
-        <h1 className="flex items-center gap-2 text-[1.75rem] leading-none font-bold md:text-[2rem]">
-          <ToggleRight aria-hidden="true" className="size-7" />
-          Features
-        </h1>
-        <p className="text-[0.9375rem] text-[color:var(--text-secondary)]">
-          Turn on and off what only reads or tells. Your password is asked every time, and every
-          change comes on Telegram.
-        </p>
-      </div>
+    <div className={PAGE}>
+      <PageHead page={HEADING} />
       {!data.ready && <InstallCard installed={data.installed} guide={data.guide} />}
       {data.ready && data.market_until && (
         <p className="sd-risk-note sd-risk-note--day">

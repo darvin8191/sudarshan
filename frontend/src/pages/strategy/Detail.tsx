@@ -51,6 +51,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/breakpoints'
 import { cn } from '@/lib/utils'
+import { STRATEGY_NOT_READ } from '@/sudarshan/plainWords' // SUDARSHAN M1.11
 import { formatIst, type RunMode, type Strategy, universeTabLabel } from '@/types/strategy_module'
 import { showToast } from '@/utils/toast'
 import { ConfirmDialog } from './detail/detailParts'
@@ -321,7 +322,15 @@ export default function StrategyDetail() {
     return (
       <PageState>
         <CircleAlert aria-hidden="true" className="text-loss size-6" />
-        <p className="text-foreground text-sm font-medium">Failed to load strategy.</p>
+        {/* SUDARSHAN M1.11: what to do next, and the way back the form's page has */}
+        <p className="text-foreground text-sm font-medium">{STRATEGY_NOT_READ}</p>
+        <Button
+          variant="outline"
+          className="max-md:h-11 max-md:w-full"
+          onClick={() => navigate('/strategy')}
+        >
+          Back to list
+        </Button>
       </PageState>
     )
   }

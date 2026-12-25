@@ -198,8 +198,7 @@ describe('a change in Analyze mode', () => {
   it('refused by the sandbox is one toast, its sentence with the contract under it', async () => {
     const refused = {
       status: 'error',
-      message:
-        'This order has already filled, so nothing was changed. The fill is in the Trade Book.',
+      message: 'This order has already filled, so nothing was changed. The fill is in Trades.',
       mode: 'analyze',
     }
     api.modifyOrder.mockRejectedValue(answered(400, refused))

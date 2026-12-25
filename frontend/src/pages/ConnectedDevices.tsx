@@ -206,17 +206,24 @@ function EndedDevice({ row }: { row: EndedDeviceRow }) {
   )
 }
 
+/** SUDARSHAN M1.11: what a failed read says: OpenAlgo's own reason, else that the read failed. */
+function notReadWords(error: Error): string {
+  const told = error instanceof DevicesApiError && (error.status === 0 || error.reason !== '')
+  return told ? error.message : 'Your devices could not be read just now. Try again in a moment.'
+}
+
 /** The notices strip under the band; it collapses when none applies. */
 function Notices({
   offReason,
   catalogue,
-  catalogueError,
-  listError,
+  readError,
+  onRetry,
 }: {
   offReason: SignInUnavailable | null
   catalogue: Catalogue | undefined
-  catalogueError: Error | null
-  listError: Error | null
+  /** SUDARSHAN M1.11: the read that failed (one waits for the other), and reading it again. */
+  readError: Error | null
+  onRetry: () => void
 }) {
   return (
     <div className={cn('space-y-2 border-b p-3 empty:hidden xl:p-4', RULE)}>
@@ -252,14 +259,15 @@ function Notices({
           </AlertDescription>
         </Alert>
       )}
-      {catalogueError && (
+      {/* SUDARSHAN M1.11: with Try again, which upstream's two notices had not */}
+      {readError && (
         <Alert variant="destructive">
-          <AlertDescription>{catalogueError.message}</AlertDescription>
-        </Alert>
-      )}
-      {listError && (
-        <Alert variant="destructive">
-          <AlertDescription>{listError.message}</AlertDescription>
+          <AlertDescription className="flex flex-col items-start gap-3">
+            {notReadWords(readError)}
+            <Button variant="outline" className={TOUCH} onClick={onRetry}>
+              Try again
+            </Button>
+          </AlertDescription>
         </Alert>
       )}
     </div>
@@ -337,6 +345,8 @@ export default function ConnectedDevices() {
   }, [off.data, catalogue.data, missing, unavailable.data])
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['devices', 'list'] })
+  // SUDARSHAN M1.11: the read that failed; the list is read only once the catalogue is there.
+  const failedRead = catalogue.isError && !missing ? catalogue : list.isError ? list : null
 
   const signOut = async (row: DeviceRow) => {
     setBusy(true)
@@ -413,8 +423,8 @@ export default function ConnectedDevices() {
       <Notices
         offReason={offReason}
         catalogue={catalogue.data}
-        catalogueError={catalogue.isError && !missing ? (catalogue.error as Error) : null}
-        listError={list.isError ? (list.error as Error) : null}
+        readError={failedRead ? (failedRead.error as Error) : null}
+        onRetry={() => void failedRead?.refetch()}
       />
 
       {catalogue.isSuccess && (

@@ -8,6 +8,7 @@ import { getStrategy, strategyQueryKeys } from '@/api/strategy_module'
 import { PageState } from '@/components/strategy-module/StrategyParts'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/page-loader'
+import { STRATEGY_NOT_READ } from '@/sudarshan/plainWords' // SUDARSHAN M1.11
 import StrategyWizard from './Wizard'
 
 export default function StrategyEdit() {
@@ -43,7 +44,7 @@ export default function StrategyEdit() {
     return (
       <PageState>
         <CircleAlert aria-hidden="true" className="text-loss size-6" />
-        <p className="text-foreground text-sm font-medium">Failed to load strategy.</p>
+        <p className="text-foreground text-sm font-medium">{STRATEGY_NOT_READ}</p>
         <Button
           variant="outline"
           className="max-md:h-11 max-md:w-full"

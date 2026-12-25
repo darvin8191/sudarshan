@@ -37,10 +37,10 @@ CANCEL_ALL_NOT_CONFIRMED = (
 #: Why an order that no longer rests was not changed or cancelled, by its status.
 _ENDED = {
     ("changed", "complete"): (
-        "This order has already filled, so nothing was changed. The fill is in the Trade Book."
+        "This order has already filled, so nothing was changed. The fill is in Trades."
     ),
     ("cancelled", "complete"): (
-        "This order has already filled, so it was not cancelled. The fill is in the Trade Book."
+        "This order has already filled, so it was not cancelled. The fill is in Trades."
     ),
     ("changed", "cancelled"): (
         "This order was already cancelled, so nothing was changed. Place a new order if you "

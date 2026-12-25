@@ -14,8 +14,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/dashboard': 'Dashboard',
   '/watchlist': 'Watchlist', // SUDARSHAN M8.2
   '/positions': 'Positions',
-  '/orderbook': 'Order Book',
-  '/tradebook': 'Trade Book',
+  '/orderbook': 'Orders', // SUDARSHAN M1.11: as the menu and every message name it
+  '/tradebook': 'Trades', // SUDARSHAN M1.11
   '/holdings': 'Holdings',
   '/search': 'Search',
   '/search/token': 'Token Search',

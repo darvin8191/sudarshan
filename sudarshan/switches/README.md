@@ -182,7 +182,9 @@ folder, which the app's account can change.
    cd /opt/sudarshan/apps/openalgo && sudo -u sudarshan .venv/bin/python -m sudarshan.switches.check
    ```
 
-   You should see `PASS` on each of the eight lines. A `FAIL` line says which step to do again.
+   You should see `PASS` on each of the eight lines. A `FAIL` line says which step to do again, or
+   which file in `/etc/sudarshan` root would refuse: each of its own files there must be a plain
+   file that belongs to root. A change refused for one of them has changed nothing.
 
 Then open Features on the phone and turn one small thing on, "Analyze mode orders on Telegram" for
 example, and off again. Both come on Telegram within a minute or two.

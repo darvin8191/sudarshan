@@ -60,7 +60,8 @@ describe('downloadTearsheet', () => {
       500,
       jsonBlob({ status: 'error', message: 'Tearsheet generation failed.' })
     )
-    await expect(downloadTearsheet(REQUEST)).rejects.toThrow('Request failed with status code 500')
+    // SUDARSHAN M1.11: the client's own words for it, never the status code.
+    await expect(downloadTearsheet(REQUEST)).rejects.toThrow('OpenAlgo could not do this just now.')
   })
 
   it('still downloads the file when the server answers', async () => {

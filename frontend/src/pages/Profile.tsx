@@ -1498,8 +1498,9 @@ export default function ProfilePage() {
                     to reduce spam
                   </li>
                   <li>
+                    {/* SUDARSHAN M1.11: the page's one name */}
                     Disable <strong className={HELP_LEAD}>Orders</strong> if you prefer checking the
-                    order book manually
+                    Orders page yourself
                   </li>
                   <li>
                     Disable <strong className={HELP_LEAD}>Historify</strong> during large data

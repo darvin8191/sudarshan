@@ -231,11 +231,11 @@ const exportOrders = () => exportBook('/orderbook/export', 'orderbook')
 /** Why Cancel all sends nothing with no order open. */
 export const NOTHING_TO_CANCEL = 'Nothing is open to cancel.'
 
-/** Why Cancel all waits, before the order book has been read once. */
-export const READING_ORDERS = 'Reading the order book.'
+/** Why Cancel all waits, before the orders have been read once. */
+export const READING_ORDERS = 'Reading your orders.'
 
-/** Why Cancel all sends nothing when the order book could not be read. */
-export const ORDERS_NOT_READ = 'The order book could not be read just now.'
+/** Why Cancel all sends nothing when the orders could not be read, and what the page says then. */
+export const ORDERS_NOT_READ = 'Your orders could not be read just now.'
 
 /** Why Cancel all sends nothing while every open order's cancel is still held. */
 export const EVERY_CANCEL_SENT =
@@ -440,7 +440,7 @@ const OrderBoard = memo(function OrderBoard({
   } else if (orders.length === 0 && loading) {
     content = <LoadingCards />
   } else if (orders.length === 0 && error) {
-    content = <ProblemCard message="The order book could not be read just now." onRetry={refresh} />
+    content = <ProblemCard message={ORDERS_NOT_READ} onRetry={refresh} />
   } else {
     content = (
       <>
@@ -510,7 +510,7 @@ const OrderBoard = memo(function OrderBoard({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-end gap-2" data-testid="order-actions">
-        <ExportIcon what="order book" run={exportOrders} />
+        <ExportIcon what="orders" run={exportOrders} />
         <RefreshIcon refreshing={refreshing} onRefresh={refresh} />
         <button
           type="button"

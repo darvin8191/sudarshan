@@ -481,7 +481,7 @@ describe('Order book on a phone: the cards', () => {
     const done = screen.getByRole('region', { name: 'Done today (4)' })
     expect(within(done).getByRole('list', { name: 'Orders done today' }).children).toHaveLength(4)
     // The page's sentence under its title is gone on a phone.
-    expect(screen.getByRole('heading', { name: 'Order Book' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Orders' })).toBeInTheDocument()
     expect(screen.queryByText('View and manage your orders')).toBeNull()
   })
 
@@ -666,7 +666,7 @@ describe('Order book on a phone: the cards', () => {
     vi.stubGlobal('fetch', fetch)
     await renderPhone(WORKING)
     const actions = screen.getByTestId('order-actions')
-    await tap.click(within(actions).getByRole('button', { name: 'Export order book' }))
+    await tap.click(within(actions).getByRole('button', { name: 'Export orders' }))
     expect(fetch).toHaveBeenCalledWith(
       '/orderbook/export',
       expect.objectContaining({ redirect: 'manual' })

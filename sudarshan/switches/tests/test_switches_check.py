@@ -63,6 +63,23 @@ def failing(server) -> list[str]:
 needs_root = pytest.mark.skipif(os.geteuid() != 0, reason="needs root to give a file away")
 
 
+def _as_a_link(path: Path) -> None:
+    """The file kept elsewhere and linked to: it reads the same, and root refuses it."""
+    kept = path.with_name(f"kept-{path.name}")
+    if path.exists():
+        path.rename(kept)
+    else:
+        kept.write_text("")
+    path.symlink_to(kept)
+
+
+def test_the_check_looks_at_every_file_root_reads_for_a_switch():
+    """The four the first change needs, and the settings file of every other switch on the list."""
+    named = set(check.ROOTS_FILES)
+    assert {"deploy.env", "alerts.env", "nse_holidays.txt", "nse_extra_trading_days.txt"} <= named
+    assert {"screener.env", "push.env", "feed.env"} <= named and "app.env" not in named
+
+
 def test_a_whole_install_passes_every_line(installed):
     lines = report(installed)
     assert all(lines.values()) and len(lines) == 8, lines
@@ -92,6 +109,15 @@ def test_a_program_that_is_not_roots_fails(installed):
         (lambda s: (s.root / "units" / f"{WATCHER}.wants" / check.TIMER).unlink(),
          "sudarshan-switches.timer does not start with the server."),
         (lambda s: s.etc.chmod(0o775), "Somebody other than root could change a settings folder"),
+        *(
+            (lambda s, name=name: _as_a_link(s.etc / name),
+             f"{name} in the settings folder is not a plain file that belongs to root")
+            for name in ("deploy.env", "alerts.env", "nse_holidays.txt", "nse_extra_trading_days.txt")
+        ),
+        (lambda s: os.link(s.etc / "alerts.env", s.root / "a second name"),
+         "alerts.env in the settings folder is not a plain file"),
+        pytest.param(lambda s: os.chown(s.etc / "deploy.env", 12345, 0),
+                     "deploy.env in the settings folder is not a plain file", marks=needs_root),
         (lambda s: (s.state / "state.json").unlink(), "The program has not run yet."),
         (lambda s: (s.state / "state.json").write_text('{"switches": {"tax": ["off", "on"]}}'),
          "The program last ran as another release's."),
