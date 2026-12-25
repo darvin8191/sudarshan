@@ -21,7 +21,8 @@ def test_every_type_resolves():
     for name, spec in c.RECORDS.items():
         for f in c.parse_fields(spec):
             assert c.known_type(f.type), (name, f)
-    for op in (*c.VIEWER_OPS, *c.ADMIN_OPS, *c.NUDGE_OPS, *c.INTERNAL_OPS):
+    sealed = (*c.ADMIN_OPS, *c.NUDGE_OPS, *c.INTERNAL_OPS, *c.INTERNAL_PARTS)
+    for op in (*c.VIEWER_OPS, *sealed):
         assert c.base_type(op.res) in c.RECORDS, op
         for f in c.parse_fields(op.req):
             assert c.known_type(f.type), (op.name, f)
@@ -102,6 +103,36 @@ def test_the_one_call_out_is_the_internal_watchlist_route():
     assert [f.name for f in c.record("InternalRow")] == [
         "symbol", "exchange", "instrument_key", "name", "tick_size", "lot_size",
     ]  # fmt: skip
+
+
+def test_the_parts_use_the_same_door_and_each_names_the_member_it_is_for():
+    """v0.26.0: a part adds a route, never an address, a key or a principal of its own."""
+    assert c.INTERNAL_PREFIX == "/sudarshan/family/internal/"
+    assert c.INTERNAL_PATH == c.INTERNAL_PREFIX + c.INTERNAL_OPS[0].name
+    names = [op.name for op in (*c.INTERNAL_OPS, *c.INTERNAL_PARTS)]
+    assert len(set(names)) == len(names)
+    for op in c.INTERNAL_PARTS:
+        fields = {f.name: f for f in c.parse_fields(op.req)}
+        assert fields["member_id"] == c.Field("member_id", "int")
+        assert fields["role"] == c.Field("role", "Role")
+        assert not fields.keys() & {"op", "nonce", "principal", "now"}, op.name
+        assert op.res.startswith("Internal") and op.res in c.RECORDS
+
+
+def test_a_members_switch_names_its_refs_and_levels():
+    """Each part the owner can switch on is a kind of share with a fixed set of refs (or the ids of
+    something the owner keeps) and of levels, and none is a list or a part of the books (those have
+    rules of their own)."""
+    assert c.SHARE_KINDS == ("watchlist", "book", *c.MEMBER_KINDS)
+    assert set(c.MEMBER_KINDS) > c.ID_KINDS
+    for kind, (refs, levels) in c.MEMBER_KINDS.items():
+        assert kind not in ("watchlist", "book")
+        assert bool(refs) is (kind not in c.ID_KINDS), kind
+        assert all(isinstance(r, str) and 0 < len(r) <= 40 for r in refs)
+        assert all(c.switch_ref_ok(kind, ref) for ref in refs)
+        assert not c.switch_ref_ok(kind, "everything") and not c.switch_ref_ok(kind, "")
+        assert len(set(refs)) == len(refs)
+        assert levels and set(levels) <= set(c.SHARE_LEVELS)
 
 
 def test_the_bridges_two_codes():

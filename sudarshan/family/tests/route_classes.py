@@ -349,6 +349,14 @@ webhook       /sudarshan/tv/<token>           sudarshan_automation_bp.alert     
 internal      /sudarshan/alerts/internal/push          sudarshan_alerts.internal_push                  # sudarshan-alerts pushes events: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/preflight  sudarshan_autologin.internal_preflight          # the auto-login worker asks before a login: sealed, 404 through nginx
 internal      /sudarshan/autologin/internal/report     sudarshan_autologin.internal_report             # the auto-login worker hands over the token: sealed, 404 through nginx
+internal      /sudarshan/books/internal/leftover         sudarshan_books.internal_leftover              # sudarshan-alerts asks about an order left when its position closed: sealed, 404 through nginx (M5.20)
+internal      /sudarshan/family/internal/chain         sudarshan_family.internal_chain                 # the contracts of an index's option chain, where the owner switched it on: sealed, 404 through nginx (M11.12)
+internal      /sudarshan/family/internal/goals         sudarshan_family.internal_goals                 # the goals the owner shares with a member: sealed, 404 through nginx (M7.34)
+internal      /sudarshan/family/internal/journal       sudarshan_family.internal_journal               # how many trades closed, won and lost, where the owner shares it: sealed, 404 through nginx (M14.9)
+internal      /sudarshan/family/internal/regime        sudarshan_family.internal_regime                # what TRINETRA reads in the market, where the owner shares it: sealed, 404 through nginx (M13.7)
+internal      /sudarshan/family/internal/scan          sudarshan_family.internal_scan                  # what one saved scan found, where the owner shares it: sealed, 404 through nginx (M9.27)
+internal      /sudarshan/family/internal/scans         sudarshan_family.internal_scans                 # the saved scans the owner shares with a member: sealed, 404 through nginx (M9.27)
+internal      /sudarshan/family/internal/symbols       sudarshan_family.internal_symbols               # a member's own list finds a share or an index, where the owner switched it on: sealed, 404 through nginx (M8.15)
 internal      /sudarshan/family/internal/watchlists    sudarshan_family.internal_watchlists            # sudarshan-family reads the lists the owner shares: sealed, 404 through nginx (P6 B1)
 internal      /sudarshan/screener/internal/push        sudarshan_screener_internal.internal_push       # sudarshan-screener pushes results: sealed, 404 through nginx
 internal      /sudarshan/screener/internal/watchlist   sudarshan_screener_internal.internal_watchlist  # sudarshan-screener reads and fills a watchlist: sealed, 404 through nginx
@@ -927,6 +935,9 @@ protected     /sudarshan/autologin/status                                       
 protected     /sudarshan/autologin/test                                                 sudarshan_autologin.test_now
 protected     /sudarshan/autologin/totp-secret                                          sudarshan_autologin.clear_totp_secret
 protected     /sudarshan/autologin/totp-secret                                          sudarshan_autologin.set_totp_secret
+protected     /sudarshan/books/api/convert                                              sudarshan_books.convert_position
+protected     /sudarshan/books/api/legs                                                 sudarshan_books.place_legs
+protected     /sudarshan/books/api/legs/<request_id>                                    sudarshan_books.legs_so_far
 protected     /sudarshan/charts/api/doc                                                 sudarshan_charts.doc_get
 protected     /sudarshan/charts/api/doc                                                 sudarshan_charts.doc_put
 protected     /sudarshan/charts/api/state                                               sudarshan_charts.state

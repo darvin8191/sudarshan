@@ -146,6 +146,7 @@ they are.
 | figures inside them (P&L, quantities) | the member's P&L and Quantities switches | the portfolio service, and again here |
 | watchlists | the list's share, on the Family page | OpenAlgo's own note of shared lists |
 | your other portfolio tabs | each tab's share, in the same "Portfolio tabs" section | the portfolio service |
+| everything under "Also show them" on the member's card | that switch, for that member alone (next section) | OpenAlgo's own note of the switch, and again here |
 
 - There is no separate share for a single book: a "book share" decided nothing, so the service
   refuses one ("Which books a member can open is set by sharing the Upstox tab under Portfolio
@@ -175,6 +176,77 @@ they are.
   many tries" for as long as they keep at it. A member already signed in is not affected (a
   session lasts 30 days), and nginx's error log names the addresses.
 
+### What you switch on for one member ("Also show them", v0.26.0)
+
+Every part below is **off for every member** until you turn it on: Family page, tap the member,
+"Also show them". A switch works at once (there is no Save), is for that member alone (never a role,
+never everyone), and takes the part off their phone within seconds when you turn it off.
+
+| part | what the member gets | what it never carries |
+|---|---|---|
+| A list of their own | up to 10 shares or indices they choose, on their Watchlist screen: names and prices | futures, options, quantities, alerts; anything of yours |
+| Price charts | a line or candles of today, or of the last six months, for a symbol they already see: an index, a row of the books, of a shared list, of their own list | your orders, positions, levels, drawings or indicators; any other symbol ("Not shared with you", whether it exists or not) |
+| Scans (one switch a saved scan, up to 10) | the scan's name, where it looks, what its last check found and when, the price then and now, what was not checked and why | its conditions, the figures they worked out, its target list, its alerts; edit or run |
+| Option chains (one switch an index: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX) | the 15 strikes nearest the index for each expiry still trading: price and its change, open interest and its change, the put-call ratio of those strikes | Buy, Sell, a basket, greeks; any other index or stock; your positions |
+| Journal and day report | how many trades you closed today, this week, this month or since 1 April, how many won, lost or came out even, the share that won, and the same for one day; with a second switch, "With the money", your net and charges and each day's net | a symbol, a price, a quantity, a note, a tag, a playbook, a strategy, an open trade, the text of your own day report |
+| Goals (one switch a goal, up to 10) | the goal's name, how far it has come, by when and the months left, whether it is on track; with a second switch, "With the amounts", what it holds now, its target and what to add every month | which tabs it counts, the assumed return, an archived goal, a goal you add later |
+| TRINETRA's market reading | one card on their Dashboard: TRINETRA's own short words for NIFTY and BANKNIFTY, which way it leans, since when, and when it was read | its score, confidence, levels, inputs, reasons, alerts and its other readings; anything at all while the TRINETRA view is switched off |
+
+**Funds** is not in this list: it is the Funds switch on the member's card, off for everyone by
+default. For a member who is shown funds the Dashboard now has a Funds card: what is free to trade,
+the cash and the pledge behind it, and the margin in use. Its amounts are hidden while their profit
+and loss is, because the balance moves with it.
+
+How it is kept safe, the same for every part:
+
+- **A scan is a list made at a time.** The phone says when on every one ("Made today at 10:30"),
+  shows each symbol's price then beside its price now, and keeps "Not checked" with its reason:
+  a scan that could not judge a stock says so, it never counts as a miss. OpenAlgo asks the
+  screener for it as your own Screener page does (`publish/ring.py`, reads only, each named one
+  by one) and cuts the answer down; the family process has no key to the screener. With the
+  screener switched off the phone says that in words.
+- **The journal starts without money.** Its switch gives counts only; "With the money" under it is a
+  second tap, and works only while that member's profit and loss is shown. The member's own switches
+  come on top (`journal.py`): with their profit and loss hidden there is no money and no won, lost
+  or share, and with their orders hidden no number of trades. Each is said in words and never drawn
+  as 0. OpenAlgo asks the journal (op `analytics`, live trades only) and leaves the money out of the
+  answer unless its own note says it may go; this service checks its own row and drops it again.
+- **A goal moves with the portfolio, so it is hidden with the profit and loss.** A member whose
+  profit and loss is hidden sees a shared goal's name, date and months left, and in words that the
+  rest is not shown (`goals.py`). How far a goal is leaves the portfolio to one decimal place: more
+  would tell a day's move. A goal you add later is shared with nobody by itself.
+- **TRINETRA's reading says when it was read and that it is not advice.** Once TRINETRA has stopped
+  publishing the card says so and loses its colour; with nothing to say there is no card
+  (`regime.py`). SUDARSHAN reads it from its own TRINETRA view (`publish/regime.py`), never from
+  TRINETRA.
+- **The option chain never uses your daily token.** Your own chain page reads Upstox on your
+  sign-in; the family's names come from today's contract list (OpenAlgo's part `chain`) and its
+  figures from the price feed, on the read-only Analytics Token (`chain.py`). A chain on a phone
+  takes 30 of the family's 100 symbols on the feed while it is open. The change in open interest
+  counts from yesterday's close where the request governor is on, and otherwise from the first
+  open interest seen that day, and the phone says which.
+- **Two halves must agree.** OpenAlgo's bridge notes the switch when the service confirms it, in your
+  vault, and answers a part only on that note; the family service asks its own row again before
+  anything leaves for the phone. A row in only one of them shows nothing (tests hold both ways).
+- **Named fields only.** A part's answer is built field by field from the contract's record on both
+  sides (`publish/` in OpenAlgo's process, then the part's own module here), so a field added at the
+  source reaches nobody by itself.
+- **No new way out.** The family process has the same keys, the same ports and the same addresses as
+  before. What a part needs from another service on this server, OpenAlgo asks for it
+  (`sudarshan/family/publish/`, run by the bridge and never imported here).
+- **The chart's history** comes through the price feed's request governor on this server, on the
+  read-only Analytics Token, with the token this service already claims prices with (`chart.py`).
+  The governor ships **off** (`SUDARSHAN_FEED_REST` in `/etc/sudarshan/feed.env`): until you turn it
+  on, the chart is made of the prices this service has seen since it began following the symbol
+  that day, and the phone says so: "Older prices are switched off on the server. This chart starts
+  at 10:42, when the family view began following this price." Six months are then not shown, in
+  words. Nothing polls: one read as a chart opens (30 s shared by every phone), then the ticks.
+- **The own list comes last.** The service follows at most its share of the price feed's symbols. When
+  that is full, the account's positions and the lists you share keep their places and the member's
+  own symbols say "Not real-time · too many symbols open".
+- **Language.** The menu, the Watchlist screen and every newer screen are in English or Gujarati by
+  the language on the member's card; the screens of the first release stay in English.
+
 ## For the pages
 
 - Read `GET /family/api/me` once when a page opens: it answers the member (or 401 in words) and sets
@@ -196,6 +268,8 @@ they are.
 | `accounts.py`, `sessions.py`, `invites.py`, `lockout.py`, `members.py` | passwords, codes, sign-ins, sessions, invites, lockout, the owner's members | F3 |
 | `service.py`, `listener.py`, `ws.py`, `admin_api.py`, `health.py`, `config.py`, `__main__.py` | the process, its one listener and its doors | F2 |
 | `viewer_api.py` | the viewer API: cookies, CSRF, sign-in, the member's own account | F4 |
+| `switches.py`, `parts.py`, `ownlist.py`, `chart.py`, `chain.py`, `scans.py`, `journal.py`, `goals.py`, `regime.py`, `partread.py`, `fields.py` | what the owner switched on for one member: the switches, where each part is seated, the member's own small list, the view-only chart, the read-only option chain, the shared scans, the journal and a day's report, the shared goals, TRINETRA's reading; and what they share: a part's answer kept a few seconds, one field read by its type | v0.26.0 |
+| `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.26.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
 | `derive.py`, `check.py` | the one-time set-up's pieces (the deploy runs them) | O2' |
 | `bot.py`, `bot_words.py`, `telegram_client.py`, `quiet.py` (market hours) | the family bot: link codes, the read-only command table, two languages, its own pacer per chat | F8 |

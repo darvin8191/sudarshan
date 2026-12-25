@@ -17,6 +17,9 @@ written. ``viewer_session.area_hash`` (review L3): the keyed hash of the network
 signed in from, which the "new phone" notice compares; rows from before it have none.
 ``invite.opened_at`` (review L8): when the link was first opened, which the owner's card shows.
 
+V3 (v0.26.0, M8.15): ``own_symbol``, the small list a member keeps for themselves where the owner
+switched it on: names and an instrument key (market data), no price and nothing of the owner's.
+
 V1 holds every table of the design (4.2), with three additions: ``audit.member_id`` (the member a
 line is about, so the owner's filter by member is exact whoever acted), ``viewer_session.
 revoke_reason``, and ``request_id`` on the rows a create may be retried for. Two rules are in the
@@ -193,6 +196,19 @@ V2 = (
 )
 
 
+V3 = (
+    """CREATE TABLE IF NOT EXISTS own_symbol (
+        member_id INTEGER NOT NULL,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL,
+        instrument_key TEXT NOT NULL,
+        name TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (member_id, symbol, exchange)
+    )""",
+)
+
+
 def step_1(conn: Connection) -> None:
     for sql in V1:
         conn.exec_driver_sql(sql)
@@ -212,8 +228,13 @@ def step_2(conn: Connection) -> None:
     add_column(conn, "invite", "opened_at", "INTEGER")
 
 
+def step_3(conn: Connection) -> None:
+    for sql in V3:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
-STEPS: tuple[Step, ...] = ((1, step_1), (2, step_2))
+STEPS: tuple[Step, ...] = ((1, step_1), (2, step_2), (3, step_3))
 LATEST = STEPS[-1][0]
 
 

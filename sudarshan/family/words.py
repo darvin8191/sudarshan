@@ -5,6 +5,10 @@ names what happened and what to do, never a status code, an exception or a proto
 sentence answers a wrong sign-in name, a wrong password and a wrong code alike, on purpose: an
 answer that told them apart would say which part an attacker already has right. A member is never
 named in a sentence.
+
+``GU`` (v0.26.0): the same sentences in Gujarati, for a signed-in member whose language it is, on
+the screens that speak both (``frontend/src/sudarshan/family/lang.ts``). A key without one is
+answered in English, as the older screens and the owner's page always are.
 """
 
 from __future__ import annotations
@@ -98,6 +102,53 @@ WORDS: dict[str, str] = {
         "This phone is not signed in to the family view. Sign in, or open the invite link the "
         "account owner sent you."
     ),
+    # ---- the parts switched on for one member (v0.26.0) ----
+    "one_member": "This is switched on for one member at a time. Choose the member first.",
+    "own_full": f"Your list holds up to {_LIM['own_symbols']} symbols. Take one off first.",
+    "own_unknown": "That symbol could not be found. Search again and pick it from the results.",
+    "search_short": f"Type at least {_LIM['search_min']} letters of the name or the symbol.",
+    "search_down": "Symbols cannot be searched just now. Try again in a minute.",
+    "search_busy": "That was many searches in a minute. Wait a little, then search again.",
+    "chart_busy": "That was many charts in a minute. Wait a little, then open it again.",
+    "chain_down": "The option chain cannot be read just now. Try again in a minute.",
+    "chain_expiry": "That expiry is not trading any more. Pick another one.",
+    "scan_full": (
+        f"One member can be given {_LIM['member_scans']} scans. Switch another one off first."
+    ),
+    "scans_down": "The scans cannot be read just now. Try again in a minute.",
+    "journal_down": "The journal cannot be read just now. Try again in a minute.",
+    "goal_full": (
+        f"One member can be given {_LIM['member_goals']} goals. Switch another one off first."
+    ),
+    "goals_down": "The goals cannot be read just now. Try again in a minute.",
+    "regime_down": "TRINETRA's reading cannot be read just now. Try again in a minute.",
+}
+
+GU: dict[str, str] = {
+    "invalid": "આ સ્વીકારી શકાયું નહીં. જે લખ્યું છે તે તપાસીને ફરી પ્રયાસ કરો.",
+    "signed_out": "આ ફોન પર તમે સાઇન આઉટ થયા છો.",
+    "csrf": "આ પેજ જૂનું થઈ ગયું છે. તેને ફરી લોડ કરીને પ્રયાસ કરો.",
+    "not_shared": "તમારી સાથે શેર કરેલું નથી.",
+    "not_found": "આ હવે અહીં નથી; કદાચ બીજી સ્ક્રીન પરથી દૂર થયું હશે.",
+    "conflict": "આ બીજી સ્ક્રીન પર બદલાયું છે. ફરી લોડ કરીને પ્રયાસ કરો.",
+    "limit": "ફેમિલી વ્યૂમાં આટલું સમાઈ શકતું નથી.",
+    "failed": "સર્વર પર કંઈક ખોટું થયું. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "not_ready": "ફેમિલી વ્યૂનો આ ભાગ હજી તૈયાર નથી.",
+    "off": "સર્વર પર ફેમિલી વ્યૂ બંધ છે.",
+    "busy": "ફેમિલી વ્યૂ અત્યારે વ્યસ્ત છે. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "viewer_unavailable": "ફેમિલી વ્યૂ અત્યારે ઉપલબ્ધ નથી. એકાઉન્ટ માલિકને પૂછો.",
+    "own_full": (f"તમારી યાદીમાં {_LIM['own_symbols']} સુધી સિમ્બોલ રહી શકે છે. પહેલાં એક કાઢી નાખો."),
+    "own_unknown": "આ સિમ્બોલ મળ્યો નહીં. ફરી શોધો અને પરિણામમાંથી પસંદ કરો.",
+    "search_short": f"નામ કે સિમ્બોલના ઓછામાં ઓછા {_LIM['search_min']} અક્ષર લખો.",
+    "search_down": "અત્યારે સિમ્બોલ શોધી શકાતા નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "search_busy": "એક મિનિટમાં ઘણી વાર શોધ્યું. થોડી વાર રહીને ફરી શોધો.",
+    "chart_busy": "એક મિનિટમાં ઘણા ચાર્ટ ખોલ્યા. થોડી વાર રહીને ફરી ખોલો.",
+    "chain_down": "ઓપ્શન ચેઇન અત્યારે વાંચી શકાતી નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "chain_expiry": "આ એક્સપાયરીનું ટ્રેડિંગ પૂરું થઈ ગયું છે. બીજી પસંદ કરો.",
+    "scans_down": "સ્કેન અત્યારે વાંચી શકાતા નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "journal_down": "જર્નલ અત્યારે વાંચી શકાતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "goals_down": "લક્ષ્ય અત્યારે વાંચી શકાતાં નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
+    "regime_down": "TRINETRA નું રીડિંગ અત્યારે વાંચી શકાતું નથી. એક મિનિટ પછી ફરી પ્રયાસ કરો.",
 }
 
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family
@@ -108,4 +159,12 @@ BOOK_SHARE_REFUSED = WORDS["book_share"]
 def say(key: str, **facts: str) -> str:
     """The sentence ``key``, with ``facts`` put in (``locked`` takes ``time``, as 19:05)."""
     text = WORDS[key]
+    return text.format(**facts) if facts else text
+
+
+def in_language(key: str, language: str | None, **facts: str) -> str:
+    """``say`` in the member's language where there is one (``GU``), else in English."""
+    text = GU.get(key) if language == "gu" else None
+    if text is None:
+        return say(key, **facts)
     return text.format(**facts) if facts else text

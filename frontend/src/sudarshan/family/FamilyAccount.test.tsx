@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetFamilyManagerForTests } from './familyManager'
 import FamilyJoin, { KEY_COPIED, KEY_NOT_COPIED, keyInGroups, strengthOf } from './pages/FamilyJoin'
 import FamilyLogin from './pages/FamilyLogin'
-import FamilySettings from './pages/FamilySettings'
+import FamilySettings, { LANGUAGE_LINE } from './pages/FamilySettings'
 import { FakeSocket, fail, meOf, ok, routeFetch } from './testing/fixtures'
 import { mountFamily, stubCookies, where } from './testing/harness'
 
@@ -585,9 +585,7 @@ describe('Settings', () => {
       version: 4,
       language: 'gu',
     })
-    expect(
-      screen.getByText('For Telegram and notifications; the app stays in English.')
-    ).toBeTruthy()
+    expect(screen.getByText(LANGUAGE_LINE)).toBeTruthy()
   })
 
   it('changes the password, says it signs out the others, and shows the service words', async () => {

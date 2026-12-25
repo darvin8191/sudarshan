@@ -21,7 +21,7 @@ from cryptography.fernet import Fernet
 from sudarshan.autologin.handoff import HandoffRejected, NonceBook, open_sealed
 from sudarshan.autologin.schedule import IST
 from sudarshan.family import sessions
-from sudarshan.family.contract import COOKIE, INTERNAL_PATH
+from sudarshan.family.contract import COOKIE, INTERNAL_PATH, INTERNAL_PREFIX
 
 #: The portfolio's family ops and principal (a test holds them to sudarshan/portfolio/core/kinds).
 FAMILY_OPS = ("state", "summary", "tab_get", "performance", "upstox_book", "upstox_history",
@@ -200,7 +200,11 @@ CHILD = {"pnl": False, "qty": False, "funds": False, "orders": False}
 class FakeFeed:
     """sudarshan-feed as the family service sees it, on ephemeral ports (never 5580 or 5581):
     PUT/DELETE /claims/<client> (recorded with the Authorization header), GET /health, GET
-    /snapshot over HTTP, and a ZMQ PUB the test publishes ticks and health on."""
+    /snapshot over HTTP, and a ZMQ PUB the test publishes ticks and health on.
+
+    ``GET /upstox/...`` is the request governor (v0.26.0): each is kept in ``asked`` (path,
+    headers) and answered by ``upstox`` (path -> status, body, X-Sudarshan-Reason or None), after
+    ``delay`` seconds; off until a test gives one, as the governor ships."""
 
     def __init__(self):
         self.calls: list[tuple[str, str, dict | None, str | None]] = []
@@ -209,6 +213,10 @@ class FakeFeed:
                                        "subscribed": {"ltpc": 60, "full": 40, "total": 100}}  # fmt: skip
         self.snapshots: dict[str, dict] = {}
         self.status: dict[str, int] = {"PUT": 200, "DELETE": 200}
+        self.asked: list[tuple[str, dict[str, str]]] = []
+        self.upstox: Callable[[str], tuple[int, Any, str | None]] = lambda path: (
+            503, {"error": "Upstox requests through the price feed are switched off."}, "off")  # fmt: skip
+        self.delay = 0.0
         self.server: asyncio.Server | None = None
         self.ctx: Any = None
         self.pub: Any = None
@@ -260,8 +268,13 @@ class FakeFeed:
             url = urlsplit(target)
             body = json.loads(raw) if raw else None
             self.calls.append((method, url.path, body, headers.get("authorization")))
-            status, payload = 200, {"ok": True}
-            if url.path.startswith("/claims/"):
+            status, payload, reason = 200, {"ok": True}, None
+            if url.path.startswith("/upstox/"):
+                self.asked.append((target, headers))
+                if self.delay:
+                    await asyncio.sleep(self.delay)
+                status, payload, reason = self.upstox(target.removeprefix("/upstox"))
+            elif url.path.startswith("/claims/"):
                 status = self.status.get(method, 200)
                 payload = {"ok": True} if status == 200 else {"error": "over the quota"}
             elif url.path == "/health":
@@ -269,8 +282,9 @@ class FakeFeed:
             elif url.path == "/snapshot":
                 keys = ",".join(parse_qs(url.query).get("keys", [])).split(",")
                 payload = {"ticks": {k: self.snapshots.get(k) for k in keys if k}}
-            data = json.dumps(payload).encode()
-            writer.write(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n"
+            data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+            why = f"X-Sudarshan-Reason: {reason}\r\n" if reason else ""
+            writer.write(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{why}"
                          f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode() + data)  # fmt: skip
             await writer.drain()
         finally:
@@ -295,7 +309,18 @@ class FakeOpenAlgo:
     for named. Like the real one (review M3), it answers only the lists its own note (``shared``:
     ``("member", id, list)`` or ``("role", role, list)``) gives that member or role, and every
     other id as gone (``("all", None, list)``: every member's). ``down``: each request is answered
-    500. ``calls`` holds what each asked."""
+    500. ``calls`` holds what each asked.
+
+    The parts (v0.26.0) answer the same way: a part whose kind ``switched`` does not give the
+    member is 403 ``not_shared``, whatever was asked, unless ``trusting`` (a publisher that forgot
+    to look: the service must still refuse). ``parts`` gives each part its data, from the message;
+    ``part_calls`` holds what each asked."""
+
+    #: part -> the kind of switch that opens it (``sudarshan/family/publish``)
+    KIND_OF = {"symbols": "own_list", "chain": "chain", "scans": "scan", "scan": "scan",
+               "journal": "journal", "goals": "goal", "regime": "regime"}  # fmt: skip
+    #: part -> the field of the request that names the switch's ref, where a kind has several
+    REF_IN = {"chain": "index", "scan": "id"}
 
     def __init__(self, fernet: Fernet):
         self.fernet = fernet
@@ -304,6 +329,10 @@ class FakeOpenAlgo:
         self.calls: list[dict[str, Any]] = []
         self.refused: list[str] = []
         self.down = False
+        self.switched: dict[tuple[int, str, str], str] = {}  # (member, kind, ref) -> level
+        self.trusting = False
+        self.parts: dict[str, Callable[[dict[str, Any]], Any]] = {}
+        self.part_calls: list[tuple[str, dict[str, Any]]] = []
         self.nonces = NonceBook(4096)
         self.server: asyncio.Server | None = None
 
@@ -328,13 +357,36 @@ class FakeOpenAlgo:
             length = next(int(v) for k, _, v in (line.partition(":") for line in lines[1:])
                           if k.strip().lower() == "content-length")  # fmt: skip
             body = await reader.readexactly(length)
-            status, payload = self._judge(body) if path == INTERNAL_PATH else (404, {})
+            if path == INTERNAL_PATH:
+                status, payload = self._judge(body)
+            elif path.startswith(INTERNAL_PREFIX):
+                status, payload = self._judge_part(path[len(INTERNAL_PREFIX) :], body)
+            else:
+                status, payload = 404, {}
             data = json.dumps(payload).encode()
             writer.write(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n"
                          f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode() + data)  # fmt: skip
             await writer.drain()
         finally:
             writer.close()
+
+    def _judge_part(self, op: str, body: bytes) -> tuple[int, Any]:
+        try:
+            message = open_sealed(self.fernet, body, op=op, seen=self.nonces)
+        except HandoffRejected as exc:
+            self.refused.append(str(exc))
+            return 403, {"status": "error", "code": "forbidden", "message": "refused"}
+        asked = {k: v for k, v in message.items() if k not in ("op", "nonce", "principal")}
+        self.part_calls.append((op, asked))
+        if self.down:
+            return 500, {"status": "error", "code": "failed", "message": "Not now."}
+        kind, ref = self.KIND_OF[op], asked.get(self.REF_IN.get(op, ""))
+        ref = str(ref) if type(ref) is int else ref
+        mine = [1 for member, k, r in self.switched
+                if (member, k) == (asked["member_id"], kind) and ref in (None, r)]  # fmt: skip
+        if not mine and not self.trusting:
+            return 403, {"status": "error", "code": "not_shared", "message": "Not switched on."}
+        return ok(self.parts[op](asked))
 
     def _judge(self, body: bytes) -> tuple[int, Any]:
         refused = {"status": "error", "code": "forbidden", "message": "refused"}

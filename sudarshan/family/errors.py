@@ -30,7 +30,13 @@ class FamilyError(Exception):
             raise ValueError(f"not an error code of the contract: {code}")
         super().__init__(words.say(key or code, **facts))
         self.code, self.field, self.cause = code, field, cause
+        self.key, self.facts = key or code, facts
         self.status = ERROR_STATUS[code]
+
+    def spoken(self, language: str | None) -> FamilyError:
+        """The same refusal, its sentence in the member's language where there is one."""
+        self.args = (words.in_language(self.key, language, **self.facts),)
+        return self
 
     @property
     def message(self) -> str:

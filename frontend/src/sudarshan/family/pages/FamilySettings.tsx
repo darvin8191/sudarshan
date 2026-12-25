@@ -17,13 +17,14 @@ import { getFamilyManager } from '../familyManager'
 import { DANGER, Field, OUTLINE, PRIMARY, Problem, Saved, Section } from '../forms'
 import { DEVICES_KEY, FAILING_WORDS, SETTINGS_KEY } from '../keys'
 import { Notifications } from '../Notifications'
-import { clearSignedIn, forgetMember } from '../session'
+import { clearSignedIn, forgetMember, ME_KEY } from '../session'
 import type { Device, Language } from '../types'
 import { LIMITS } from '../types'
 import { deviceWhen } from '../when'
 
 export const PASSWORD_LINE = 'Changing your password signs out your other devices.'
-export const LANGUAGE_LINE = 'For Telegram and notifications; the app stays in English.'
+export const LANGUAGE_LINE =
+  'For Telegram, notifications, the menu, the watchlist and the newer screens. The other screens stay in English.'
 export const ABOUT_LINE =
   'You see what the account owner shares. Hidden figures are hidden on purpose.'
 
@@ -357,6 +358,7 @@ function LanguageCard({
   version: number
   onChanged: () => void
 }) {
+  const client = useQueryClient()
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const choose = async (next: Language) => {
@@ -368,8 +370,9 @@ function LanguageCard({
     } catch (error) {
       setProblem(wordsOf(error))
     } finally {
-      // Changed or refused, the screen shows what the service now holds.
+      // Changed or refused, the screen shows what the service now holds; the menu speaks it too.
       onChanged()
+      void client.invalidateQueries({ queryKey: ME_KEY })
       setBusy(false)
     }
   }
