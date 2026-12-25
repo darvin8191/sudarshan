@@ -60,6 +60,7 @@ const Screener = lazy(() => import('@/sudarshan/pages/Screener')) // SUDARSHAN M
 const Risk = lazy(() => import('@/sudarshan/pages/Risk')) // SUDARSHAN M20.7
 const Automation = lazy(() => import('@/sudarshan/pages/Automation')) // SUDARSHAN M12.1
 const System = lazy(() => import('@/sudarshan/pages/System')) // SUDARSHAN M20.8
+const Features = lazy(() => import('@/sudarshan/system/switches/Features')) // SUDARSHAN D25
 const Journal = lazy(() => import('@/sudarshan/pages/Journal')) // SUDARSHAN M14
 const Reports = lazy(() => import('@/sudarshan/pages/Reports')) // SUDARSHAN M15.10
 const Trinetra = lazy(() => import('@/sudarshan/pages/Trinetra')) // SUDARSHAN M13.7
@@ -406,6 +407,8 @@ function App() {
                 <Route path="/automation" element={<Automation />} />
                 {/* SUDARSHAN M20.8: the server's state, and Disconnect the assistant */}
                 <Route path="/system" element={<System />} />
+                {/* SUDARSHAN M20.8 D25: features on and off from the phone */}
+                <Route path="/system/switches" element={<Features />} />
                 {/* SUDARSHAN M10.6 (D13): notifications on the owner's own phone */}
                 <Route path="/phone-notifications" element={<PhoneNotifications />} />
                 {/* SUDARSHAN M14: the trade journal */}

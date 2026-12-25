@@ -163,7 +163,7 @@ def test_the_log_writer_does_not_hold_the_deploy_lock(tmp_path):
 KILL_THE_TOOL = """
 pid=$PPID
 while [[ ${pid} -gt 1 ]]; do
-    if tr '\\0' ' ' < "/proc/${pid}/cmdline" | grep -q 'bring the live OpenAlgo'; then
+    if tr '\\0' ' ' < "/proc/${pid}/cmdline" | grep -q '/sudarshan-deploy[.]sh'; then
         kill -TERM "${pid}"; break
     fi
     pid="$(awk '{print $4}' "/proc/${pid}/stat")"

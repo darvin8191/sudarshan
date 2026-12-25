@@ -1,9 +1,14 @@
 """Everything v0.27.0 adds ships switched off.
 
 With its own setting absent, empty or a word it does not know, each part reads off, and the lists a
-release writes into the settings files say off. Two parts have no setting on the server: Quick order
-is turned on phone by phone (``frontend/src/sudarshan/scalp/setting.test.ts``), and what the family
-view may show is turned on member by member (``test_family_ownlist.py``).
+release writes into the settings files say off. Three parts have no setting on the server: Quick
+order is turned on phone by phone (``frontend/src/sudarshan/scalp/setting.test.ts``), what the family
+view may show is turned on member by member (``test_family_ownlist.py``), and the Features page
+changes nothing until the owner has installed root's part of it by hand.
+
+Two small things are there without a switch: a page opened signed out opens again after the login,
+and a Telegram message carries a button that opens the app, on a server that knows its own public
+address.
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from sudarshan.alerts import app_link
 from sudarshan.assistant import locks
 from sudarshan.books import order_flags
 from sudarshan.bracket import flag as server_watch
@@ -21,6 +27,8 @@ from sudarshan.bracket.config import Settings as BracketSettings
 from sudarshan.family.config import Settings as FamilySettings
 from sudarshan.feed.config import Settings as FeedSettings
 from sudarshan.push.owner.config import Settings as PushSettings
+from sudarshan.switches import state as switches
+from sudarshan.switches.root import helper
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "sudarshan" / "ops" / "deploy"
@@ -94,3 +102,26 @@ def test_the_assistants_connection_stays_closed():
     assert not any(
         locks.ENABLED in path.read_text("utf-8").split() for path in DEPLOY.glob("*.conf")
     )
+
+
+def test_the_features_page_changes_nothing_until_the_owner_installs_roots_part(tmp_path):
+    seen = switches.Seen(app=tmp_path, etc=tmp_path, state=tmp_path, units=tmp_path)
+    assert seen.ready is False  # its one changing route answers 409 and leaves no note
+    # and no unit of it comes with a release: the deploy tool installs what is in ops/systemd
+    assert not list((ROOT / "sudarshan" / "ops" / "systemd").glob("*switches*"))
+
+
+def test_the_features_page_never_turns_an_order_feature_on():
+    order_features = {name for name in PARTS if name not in ON}
+    listed = {name for switch in helper.SWITCHES.values() for name in _settings_of(switch)}
+    assert "SUDARSHAN_PUSH" in listed and not order_features & listed
+
+
+def _settings_of(switch) -> set[str]:
+    """Every setting's name inside one entry of root's list, however it is held."""
+    return set(re.findall(r"SUDARSHAN_[A-Z0-9_]+", repr(switch)))
+
+
+def test_no_telegram_button_without_the_servers_own_public_address():
+    for env in ({}, {"HOST_SERVER": ""}, {"HOST_SERVER": "http://127.0.0.1:5000"}):
+        assert app_link.markup("orders", env) is None

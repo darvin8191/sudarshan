@@ -105,6 +105,29 @@ restart knows its pause; the first start of a day counts from the window's openi
 - While OpenAlgo is in Analyze mode, its REST books answer from the sandbox, so the live book
   cannot be checked from here; the pause line then says so and points to the Upstox app.
 
+### The button that opens the app (M16.1, D25)
+
+Each message carries one button that opens SUDARSHAN on the page it is about: Orders for a fill,
+Positions, Market alerts, Screener, Reports, TRINETRA, System, Features, Family. The automation's
+notices, auto-login's and the server watch's have one too.
+
+- **The address is the server's own**: `HOST_SERVER` in OpenAlgo's `.env`, the address you open the
+  app at. Without one a phone could open (none, not https, this machine itself or a private
+  network) there is no button, and the message is what it always was.
+- **The link says the page and nothing more**: no token, no order, no symbol, no figure.
+- **Signed out, the login comes first and then that page**, also through a login code and an Upstox
+  login (`frontend/src/sudarshan/openAfterLogin.tsx`: kept in that tab for a quarter of an hour).
+- A button Telegram does not take never costs the message: it is sent again without the button.
+
+This service only names the page by a word (`"open": "orders"` in its request to `/notify`); OpenAlgo
+makes the button from the list in `sudarshan/alerts/app_link.py`.
+
+**If the button opens a small browser inside Telegram** and asks you to log in although the app is
+signed in: Telegram for Android opens links in a browser of its own, which does not share the
+app's sign-in. Turn that off in Telegram's Settings, Chat Settings, In-App Browser (the names can
+differ between versions); the button then opens your phone's own browser, or SUDARSHAN itself when
+it is installed on the phone.
+
 ## When it runs
 
 Connected on trading days from 08:45 to 16:00 IST (to 16:05 from 7 Dec 2026, when F&O trades to

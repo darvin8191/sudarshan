@@ -208,6 +208,7 @@ def _queue(text: str) -> None:
     from database.telegram_db import get_telegram_user_by_username
     from database.user_db import find_user_by_username
     from services.telegram_alert_service import alert_executor, telegram_alert_service
+    from sudarshan.alerts import app_link
     from sudarshan.autologin.messages import BRAND
     from sudarshan.books.telegram_words import markdown_safe
 
@@ -217,10 +218,12 @@ def _queue(text: str) -> None:
     user = get_telegram_user_by_username(admin.username) if admin else None
     if not user:
         return
+    markup = app_link.markup("automation")  # D25: a button that opens the Automation page
     alert_executor.submit(
         telegram_alert_service.send_alert_sync,
         user["telegram_id"],
         markdown_safe(f"{BRAND}\nAutomation: {text}"),
+        *((markup,) if markup else ()),
     )
 
 

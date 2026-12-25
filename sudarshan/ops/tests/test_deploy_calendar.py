@@ -1220,8 +1220,11 @@ class Box:
             .replace('NGINX_ETC="/etc/nginx"', f'NGINX_ETC="{self.root / "nginx"}"')
         )
         (self.web / "later").unlink(missing_ok=True)
+        # From a file: Linux takes at most 128 KiB in one argument, and the tool has grown to that.
+        whole = self.web / "sudarshan-deploy.sh"
+        whole.write_text(script)
         return subprocess.run(
-            [*prefix, "bash", "-c", script, "sudarshan-deploy", *args],
+            [*prefix, "bash", "-c", f'. "{whole}"', "sudarshan-deploy", *args],
             capture_output=True,
             text=True,
             errors="replace",

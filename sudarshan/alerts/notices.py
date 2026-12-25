@@ -60,7 +60,7 @@ from sudarshan.autologin.schedule import IST
 from sudarshan.ops.events import Event, read_events
 from sudarshan.ops.release import TAG
 
-from . import outbox
+from . import app_link, outbox
 from .outbox import DROP, RETRY, SENT, UNCONFIRMED
 from .store import Store
 
@@ -94,6 +94,10 @@ AT_ONCE = FAILURES | FAMILY_AT_ONCE | {"watch_failing", "watch_new"}
 #: market hours, and its return are told at once (a market reading the owner may be acting on); a
 #: newer format waits for the close.
 AT_ONCE = AT_ONCE | {"signals_quiet", "signals_stale", "signals_back"}
+#: A change made from the Features page (src switches, D25) is told at once at any hour: it may not
+#: have been the owner who made it.
+SWITCH_KINDS = ("switch_done", "switch_put_back", "switch_failed", "switch_odd")
+AT_ONCE = AT_ONCE | frozenset(SWITCH_KINDS)
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 UNIT = re.compile(r"sudarshan-[a-z0-9-]+\.(?:service|timer)")
 #: The order the facts of one run are told in.
@@ -124,6 +128,7 @@ KIND_ORDER = (
     "signals_stale",
     "signals_back",
     "signals_format",
+    *SWITCH_KINDS,
 )
 
 #: Why an install was undone, in the owner's words (the cause only; ``rolled_back`` adds the rest).
@@ -859,6 +864,14 @@ def _signals(event: Event, now: datetime) -> list[str]:
     }.get(event.kind, [])
 
 
+def _switches(event: Event, now: datetime) -> list[str]:
+    """A change from the Features page, in the page's own words (sudarshan/switches/words.py, D25)."""
+    from sudarshan.switches import words as switch_words
+
+    said = (event.fact("switch"), event.fact("to"), event.fact("why"))
+    return switch_words.notice(event.kind, *said, _when(event.at, now))
+
+
 def _at_once(event: Event) -> bool:
     """Whether a notice goes out in market hours too."""
     if event.kind == "watch_fine":
@@ -888,7 +901,22 @@ _FAMILY_WORDS = {
     "signals_stale": _signals,
     "signals_back": _signals,
     "signals_format": _signals,
+    **dict.fromkeys(SWITCH_KINDS, _switches),
 }
+
+
+def page_of(events: Sequence[Event]) -> str:
+    """D25: the page a message's button opens (app_link.PAGES): theirs, or System for several."""
+    sources = {"family": "family", "switches": "features", "signals": "trinetra"}
+    return app_link.one_page(
+        (
+            "autologin"
+            if event.kind.startswith("watch_") and event.fact("check") == "login"
+            else sources.get(event.src, "system")
+            for event in events
+        ),
+        "system",
+    )
 
 
 def run_lines(events: list[Event], now: datetime) -> list[str]:
@@ -1030,6 +1058,8 @@ class NoticeDesk:
             market hours only the failures go out. None: no quiet hours.
         pace: When the next message may start (NoticePace; LanePace once the Pacer is merged).
         phone: D13: the channel "On this phone" (phone.PhoneOutlet), or None.
+        opening: D25: gives the sender whose messages open the app on a page
+            (OpenAlgoTelegram.opening), or None: no button.
     """
 
     def __init__(
@@ -1043,8 +1073,10 @@ class NoticeDesk:
         market_open: Callable[[datetime], bool] | None = None,
         pace: Pace | None = None,
         phone=None,
+        opening=None,
     ):
         self.phone = phone
+        self.opening = opening
         self.spools = tuple(spools)
         self.store = store
         self.send = send
@@ -1114,7 +1146,8 @@ class NoticeDesk:
             text = compose(batch, self.clock())
             self.pace.took(now)
             self._sending = True
-            outcome = await self.send(text)
+            send = self.opening(page_of(batch)).send if self.opening else self.send  # D25
+            outcome = await send(text)
         except asyncio.CancelledError:
             self.store.release_notices(ids)  # it may or may not have gone out: told again
             raise

@@ -32,6 +32,7 @@ pause for up to MAX_AGE, then dropped with a line in the journal.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import time
 from collections import OrderedDict
@@ -223,6 +224,14 @@ class OpenAlgoTelegram:
         self.owner = owner
         self.reload_owner = reload_owner
         self.throttle = Throttle()
+        self.page = ""  # D25: the page its messages' button opens (app_link.PAGES); "" for none
+
+    def opening(self, page: str) -> OpenAlgoTelegram:
+        """This same sender, with a button under each message that opens the app on ``page`` (D25).
+        OpenAlgo makes it, and only where the server's own address is set."""
+        other = copy.copy(self)
+        other.page = page
+        return other
 
     async def send(self, text: str) -> str:
         return (await self.send_with_reason(text))[0]
@@ -255,6 +264,8 @@ class OpenAlgoTelegram:
             "message": text,
             "wait_for_delivery": True,
         }
+        if self.page:
+            body["open"] = self.page
         try:
             answer = await self.client.post(self.url, json=body, timeout=NOTIFY_TIMEOUT_S)
         except httpx.HTTPError:
