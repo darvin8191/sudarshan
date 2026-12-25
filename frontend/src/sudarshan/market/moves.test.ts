@@ -18,9 +18,12 @@ describe('the parts of an index in its move', () => {
         { symbol: 'RELIANCE', weight: 7.65 },
       ],
       [
-        share('HDFCBANK', 0.92), share('ICICIBANK', 0.61), share('RELIANCE', -0.74),
-        share('INFY', -1.25), share('TCS', 2),
-      ], // biome-ignore format: a row of changes
+        share('HDFCBANK', 0.92),
+        share('ICICIBANK', 0.61),
+        share('RELIANCE', -0.74),
+        share('INFY', -1.25),
+        share('TCS', 2),
+      ],
       INDEX
     )
     // 11.09% x 0.92% x 25,803.9 = 26.33 points, and so on
@@ -54,10 +57,14 @@ describe('the parts of an index in its move', () => {
 
   it('leaves a share without a price, or with no part to show, among the others', () => {
     const parts = indexParts(
-      [{ symbol: 'A', weight: 10 }, { symbol: 'B', weight: 9 }, { symbol: 'C', weight: 8 }],
+      [
+        { symbol: 'A', weight: 10 },
+        { symbol: 'B', weight: 9 },
+        { symbol: 'C', weight: 8 },
+      ],
       [share('A', null), share('B', 0), share('C', 0.0001), share('D', 1)],
       INDEX
-    ) // biome-ignore format: three weights
+    )
     expect([parts.up, parts.down]).toEqual([[], []])
     expect(parts.others).toEqual({ count: 4, points: 108.4 })
   })

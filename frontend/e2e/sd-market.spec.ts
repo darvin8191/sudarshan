@@ -29,7 +29,7 @@ function ist(day: string, hhmm: string): number {
 const WEIGHTS: Array<[string, number]> = [
   ['HDFCBANK', 11.09], ['ICICIBANK', 9.99], ['RELIANCE', 7.65], ['BHARTIARTL', 5.4], ['LT', 4.07],
   ['SBIN', 3.98], ['INFY', 3.46], ['AXISBANK', 3.31], ['KOTAKBANK', 3.12], ['M&M', 2.59],
-] // biome-ignore format: one row of weights reads better
+]
 const OTHERS =
   'ADANIENT ADANIPORTS APOLLOHOSP ASIANPAINT BAJAJ-AUTO BAJFINANCE BAJAJFINSV BEL BSE CIPLA COALINDIA DRREDDY EICHERMOT ETERNAL GRASIM HCLTECH HDFCLIFE HINDALCO HINDUNILVR INDIGO ITC JIOFIN JSWSTEEL MARUTI MAXHEALTH NESTLEIND NTPC ONGC POWERGRID SBILIFE SHRIRAMFIN SUNPHARMA TATACONSUM TATASTEEL TCS TECHM TITAN TMPV TRENT ULTRACEMCO'.split(
     ' '
@@ -54,7 +54,7 @@ const BANKS = {
 const CHANGES: Record<string, number> = {
   HDFCBANK: 0.92, ICICIBANK: 0.61, RELIANCE: -0.74, BHARTIARTL: 1.1, LT: 0.35, SBIN: 0.8,
   INFY: -1.25, AXISBANK: 0.4, KOTAKBANK: -0.3, 'M&M': -0.55, TCS: 0, ITC: 0,
-} // biome-ignore format: a table of changes
+}
 const LEVELS: Record<string, { ltp: number; prev: number }> = {
   NIFTY: { ltp: 25912.35, prev: 25803.9 },
   BANKNIFTY: { ltp: 58404.2, prev: 58162.4 },
@@ -75,7 +75,7 @@ const DAYS: Array<[string, number, number, number, number]> = [
   ['2026-12-15', 16772.64, 15704.44, 11557.6, 14033.55],
   ['2026-12-14', 15806.22, 14064.23, 14303.37, 13491.04], ['2026-12-11', 12000, 14000, 13000, 11500],
   ['2026-12-10', 11000, 11900, 12500, 12100], ['2026-12-09', 10000, 12500, 13500, 12000],
-] // biome-ignore format: a table of days
+]
 
 const two = (value: number) => Math.round(value * 100) / 100
 
@@ -99,7 +99,7 @@ function cashFigures(upto: string) {
 
 const side = (name: string, long: number, short: number) => ({
   name, long, short, share: two((100 * long) / (long + short)),
-}) // biome-ignore format: one line of a table
+})
 function foFigures(upto: string) {
   const [now, before] = DAYS.filter(([day]) => day <= upto).map(([day]) => day)
   return [
@@ -112,7 +112,7 @@ function foFigures(upto: string) {
       before: { day: before, sides: [side('all', 4000000, 3240000)] } },
     { kind: 'stock_options', day: now, now: [side('calls', 210000, 260000), side('puts', 180000, 150000)],
       before: null },
-  ] // biome-ignore format: a table of positions
+  ]
 }
 const MONTHS = [
   { month: '2026-11', fii: -18234.5, dii: 32110.4 },
@@ -132,7 +132,11 @@ interface State {
   lapsed?: boolean
   /** What the phone kept from an earlier visit. */
   kept?: string
+  /** The server cannot read the index's list, this many times. */
+  noList?: number
 }
+
+const NO_LIST = "The list of the index's shares could not be read on the server."
 
 const STATES: State[] = [
   { name: 'evening, the figures are out', clock: '2026-12-22T19:30:00+05:30', held: '2026-12-22' },
@@ -187,12 +191,13 @@ async function serve(page: Page, state: State, larger = false) {
   const trades = !state.holiday
   const nse = { pre_open: ist(day, '09:00'), open: ist(day, '09:15'), close: ist(day, '15:30'), auction_until: null }
   await routes.catchUnrouted(page)
+  let noList = state.noList ?? 0
   const answers: Record<string, (url: URL, body: unknown) => ReturnType<typeof json>> = {
     '/auth/session-status': () =>
       json({
         status: 'success', authenticated: true, logged_in: true, broker: 'upstox', user: 'owner',
         api_key: 'test-key', broker_session_expired: state.lapsed === true, active_sessions: 1,
-      }), // biome-ignore format: a session's fields
+      }),
     '/auth/csrf-token': () => json({ csrf_token: 'test' }),
     '/auth/app-info': () => json({ status: 'success', data: {} }),
     '/auth/analyzer-mode': () => json({ status: 'success', data: { analyze_mode: false } }),
@@ -223,8 +228,13 @@ async function serve(page: Page, state: State, larger = false) {
           next_open: ist(state.holiday ? '2026-12-28' : '2026-12-24', '09:15'),
         },
       }),
-    '/sudarshan/market/api/index': (url) =>
-      json({ status: 'success', data: url.searchParams.get('name') === 'NIFTY' ? NIFTY : BANKS }),
+    '/sudarshan/market/api/index': (url) => {
+      if (noList > 0) {
+        noList -= 1
+        return json({ status: 'error', message: NO_LIST }, 503)
+      }
+      return json({ status: 'success', data: url.searchParams.get('name') === 'NIFTY' ? NIFTY : BANKS })
+    },
     '/sudarshan/market/api/flows': (url) => {
       const part = url.searchParams.get('part') as 'cash' | 'fo' | 'months'
       const awaited = part === 'months' ? (state.held ? null : '2026-11') : (state.awaited ?? null)
@@ -259,7 +269,7 @@ async function serve(page: Page, state: State, larger = false) {
       const before = state.holiday ? '2026-12-23' : '2026-12-21'
       const bar = (each: string, close: number) => ({
         timestamp: ist(each, '00:00') / 1000, open: close, high: close, low: close, close, volume: 0, oi: 0,
-      }) // biome-ignore format: one candle
+      })
       const { end_date } = body as { end_date: string }
       return json({
         status: 'success',
@@ -286,7 +296,7 @@ async function serve(page: Page, state: State, larger = false) {
   const followed = new Set<string>()
   /** Where each price stands now, so a page that subscribes again is sent it, not the first one. */
   const stands = new Map(Object.entries(LEVELS).map(([symbol, { ltp }]) => [symbol, ltp]))
-  const tick = (symbol: string, ltp = stands.get(symbol) as number) => {
+  const tick = (symbol: string, ltp = stands.get(symbol) as number, tradedAt?: number) => {
     stands.set(symbol, ltp)
     for (const socket of sockets)
       socket.send(
@@ -294,7 +304,9 @@ async function serve(page: Page, state: State, larger = false) {
           type: 'market_data',
           symbol,
           exchange: symbol.endsWith('NIFTY') ? 'NSE_INDEX' : 'NSE',
-          data: { ltp, prev_close: LEVELS[symbol].prev },
+          data: tradedAt
+            ? { ltp, prev_close: ltp, last_trade_time: tradedAt }
+            : { ltp, prev_close: LEVELS[symbol].prev },
         })
       )
   }
@@ -310,6 +322,9 @@ async function serve(page: Page, state: State, larger = false) {
         if (message.action === 'subscribe') {
           for (const { symbol } of symbols) followed.add(symbol)
           if (state.open) for (const { symbol } of symbols) tick(symbol)
+          // Out of hours the feed sends each instrument once: its last trade, with its time, and the
+          // previous close already moved on to that session's own.
+          if (state.holiday) for (const { symbol } of symbols) tick(symbol, undefined, ist('2026-12-24', '15:29'))
         }
         if (message.action === 'unsubscribe') for (const { symbol } of symbols) followed.delete(symbol)
       })
@@ -398,7 +413,8 @@ for (const screen of SCREENS) {
         expect(await inFirstScreen(page, '[data-who="DII"]')).toBe(true)
         if (state.answer) {
           await expect(cash).toContainText(state.answer.words)
-          await expect(cash.getByRole('button', { name: 'Try again' })).toBeVisible()
+          // Asked again where that can help; with no login the notice above has the way in.
+          await expect(cash.getByRole('button', { name: 'Try again' })).toHaveCount(state.lapsed ? 0 : 1)
         } else if (state.awaited) await expect(cash).toContainText('is not out yet')
 
         const moves = page.getByRole('region', { name: 'What moves NIFTY 50' })
@@ -417,6 +433,10 @@ for (const screen of SCREENS) {
           expect(parts).toHaveLength(9) // six of the ten pull up: the sixth is among the others
           expect(Math.round((parts.reduce((a, b) => a + b, 0) + others) * 10) / 10).toBe(total)
           await expect(moves).toContainText('Weights of 30 Nov 2026')
+          if (!state.open)
+            await expect(moves).toContainText(
+              `Market closed\u00b7 ${state.holiday ? 'Thu 24 Dec' : state.clock.startsWith('2026-12-22') ? 'Tue 22 Dec' : 'Wed 23 Dec'}`
+            )
           await expect(moves.locator('[data-feed]')).toHaveAttribute('data-feed', state.open ? 'live' : 'closed')
           expect(followed.size).toBe(51)
         }
@@ -456,6 +476,28 @@ test.describe('Market today, what a visit does', () => {
     await expect.poll(() => followed.size).toBe(6)
     await page.getByRole('link', { name: 'Watchlist' }).first().tap()
     await expect.poll(() => followed.has('ICICIBANK')).toBe(false)
+  })
+
+  test('prices that stop are called stale and lose their colour, on the whole card', async ({ page }) => {
+    await serve(page, session)
+    const moves = page.getByRole('region', { name: 'What moves NIFTY 50' })
+    const colour = (what: import('@playwright/test').Locator) => what.evaluate((el) => getComputedStyle(el).color)
+    const part = moves.locator('li', { hasText: 'HDFCBANK' }).locator('.font-bold')
+    await expect(part).toContainText('+26.3')
+    const [before, grey] = [await colour(part), 'oklch(0.507 0.029 257.7)']
+    expect(before).not.toBe(grey)
+    await page.clock.fastForward(20_000)
+    await expect(moves.locator('[data-feed]')).toHaveAttribute('data-feed', 'stale')
+    for (const figure of [part, moves.getByTestId('move'), moves.getByTestId('others')])
+      expect(await colour(figure)).toBe(grey)
+  })
+
+  test('a list the server cannot read is said, and Try again brings it', async ({ page }) => {
+    await serve(page, { ...session, noList: 1 })
+    const moves = page.getByRole('region', { name: 'What moves NIFTY 50' })
+    await expect(moves.getByRole('alert')).toHaveText(NO_LIST)
+    await moves.getByRole('button', { name: 'Try again' }).tap()
+    await expect(moves.getByTestId('breadth')).toContainText('32 up')
   })
 
   test('axe finds no contrast or colour-only fault', async ({ page }) => {

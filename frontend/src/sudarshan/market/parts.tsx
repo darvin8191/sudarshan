@@ -30,7 +30,7 @@ export function Signed({
   )
 }
 
-/** Why a card is not up to date, with what can be done about it. */
+/** Why a card is not up to date; `onRetry` is null where asking again cannot help (no login). */
 export function StateNote({
   words,
   busy,

@@ -40,7 +40,7 @@ describe('the words Market today uses', () => {
 
   it.each([
     ['"Live" for the feed: it says "Real-time"', /['"`>][^'"`<>\n]*\bLive\b/],
-    ['a forecast', /\b(bullish|bearish|will (rise|fall)|signal)\b/i],
+    ['a forecast', /\b(bullish|bearish|will (rise|fall)|expected to)\b/i],
     ['a dark style or hsl(var())', /\bdark:|hsl\(var\(/],
   ])('never shows %s', (_what, word) => {
     const code = (name: string) => read(dir, name).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ' ')

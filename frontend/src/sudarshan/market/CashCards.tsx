@@ -72,7 +72,11 @@ export function CashCard({ answer, now, busy, onRetry }: CashProps) {
         !answer && <p className={NOTE}>Reading the figures</p>
       )}
       {answer?.words ? (
-        <StateNote words={answer.words} busy={busy} onRetry={onRetry} />
+        <StateNote
+          words={answer.words}
+          busy={busy}
+          onRetry={answer.state === 'signin' ? null : onRetry}
+        />
       ) : (
         answer?.awaited && <p className={NOTE}>{awaitedWords(answer.awaited, now)}</p>
       )}
@@ -156,7 +160,7 @@ export function CashHistory({
   /** Why the months before could not be read. */
   monthsNote: string | null
   busy: boolean
-  onRetry: () => void
+  onRetry: (() => void) | null
 }) {
   const { days, month } = cash
   const sessions = month ? Math.max(month.fii_sessions, month.dii_sessions) : 0

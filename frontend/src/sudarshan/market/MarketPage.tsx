@@ -110,7 +110,7 @@ export default function MarketPage() {
                 (months.data?.awaited ? monthAwaitedWords(months.data.awaited) : null)
               }
               busy={months.isFetching}
-              onRetry={() => void months.refetch()}
+              onRetry={months.data?.state === 'signin' ? null : () => void months.refetch()}
             />
           )}
         </div>

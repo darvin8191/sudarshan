@@ -6,8 +6,9 @@ futures and options at each day's end) and ``months`` (the cash months before th
 them are four reads of Upstox (``READS``): FII's days, which hold cash and futures and options
 together, DII's days, and the months of each.
 
-A session's figures do not change once they are out, so an answer is kept by its own day and Upstox
-is asked again only when a newer session's figures are due (``days.due_day``) and not held:
+A session's figures are taken as they come out, so an answer is kept by its own day and Upstox is
+asked again only when a newer session's figures are due (``days.due_day``) and not held. That read
+brings the days before it once more, so a figure Upstox corrects later is right from the next day:
 
 * everything due is held: served with no call, also while today's Upstox login is missing;
 * a read that brought nothing newer, or was refused, is not made again at once (``AGAIN_S``), so
@@ -109,14 +110,17 @@ def _due_key(name: str, due: date) -> str:
     return days.month_before(days.month_of(due)) if READS[name].monthly else due.isoformat()
 
 
+def _lacks(name: str, kind: str, due: date) -> bool:
+    """Whether what is due is not held (never so for a time before the API's first day)."""
+    key = _due_key(name, due)
+    if key < mapping.FIRST_DAY.isoformat()[: len(key)]:
+        return False
+    return max(_rows(name, kind), default="") < key
+
+
 def _missing(part: str, due: date) -> list[str]:
     """The reads of a part that lack what is due, in the part's order."""
-    first = mapping.FIRST_DAY.isoformat()
-    lacking = [
-        name for name, kind in PARTS[part]
-        if first[: len(key := _due_key(name, due))] <= key > max(_rows(name, kind), default="")
-    ]  # fmt: skip
-    return list(dict.fromkeys(lacking))
+    return list(dict.fromkeys(name for name, kind in PARTS[part] if _lacks(name, kind, due)))
 
 
 def _start(name: str, due: date) -> date:
@@ -239,13 +243,10 @@ _BODY = {"cash": _cash, "fo": _fo, "months": _months}
 def _awaited(part: str, due: date) -> str | None:
     """The due session (or for the months, the month that ended) when the part lacks it. A kind of
     contract that never came is not on the page, so nothing is awaited for it."""
-    late = [
-        key for name, kind in PARTS[part]
-        if ((rows := _rows(name, kind)) or part != "fo")
-        and max(rows, default="") < (key := _due_key(name, due))
-    ]  # fmt: skip
-    first = mapping.FIRST_DAY.isoformat()
-    return late[0] if late and late[0] >= first[: len(late[0])] else None
+    for name, kind in PARTS[part]:
+        if _lacks(name, kind, due) and (part != "fo" or _rows(name, kind)):
+            return _due_key(name, due)
+    return None
 
 
 def answer(part: str, user: str, broker: str | None) -> dict:

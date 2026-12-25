@@ -174,14 +174,16 @@ export function MovesCard({
           </button>
         </div>
       ) : (
-        <>
+        // Ticks due and not coming: every figure in here loses its colour with the index's own.
+        <div
+          data-stale={stale || undefined}
+          className={cn(
+            'flex flex-col gap-2',
+            stale && 'text-[color:var(--stale)] [--down:var(--stale)] [--up:var(--stale)]'
+          )}
+        >
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <p
-              className={cn(
-                'flex flex-wrap items-baseline gap-x-2 font-bold',
-                stale && 'text-[color:var(--text-tertiary)]'
-              )}
-            >
+            <p className="flex flex-wrap items-baseline gap-x-2 font-bold">
               <span className="sd-display text-[1.5rem] leading-tight font-semibold">
                 {level === null ? '\u2014' : formatPrice(level)}
               </span>
@@ -190,7 +192,7 @@ export function MovesCard({
                   data-testid="move"
                   className={cn(
                     'inline-flex items-center gap-1 text-[0.9375rem]',
-                    !stale && TREND_TEXT[direction]
+                    TREND_TEXT[direction]
                   )}
                 >
                   <TrendArrow direction={direction} className="size-2.5" />
@@ -200,8 +202,9 @@ export function MovesCard({
             </p>
             <p className="flex flex-wrap items-center gap-x-1.5 text-xs font-semibold text-muted-foreground">
               <LiveLine now={now.now} line={line} />
-              {line.kind === 'closed' && now.session !== null && level !== null && (
-                <span>{`\u00b7 ${dayWords(now.session)}`}</span>
+              {/* Whose move it is: the session's day, or in words where no trade has named it yet. */}
+              {line.kind === 'closed' && level !== null && (
+                <span>{`· ${now.session ? dayWords(now.session) : 'last session'}`}</span>
               )}
             </p>
           </div>
@@ -228,7 +231,7 @@ export function MovesCard({
             </>
           )}
           {index !== null && <p className={NOTE}>{weightsWords(index)}</p>}
-        </>
+        </div>
       )}
     </section>
   )

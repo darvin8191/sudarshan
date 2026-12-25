@@ -128,7 +128,11 @@ export function FoCard({
         !answer && <p className={NOTE}>Reading the figures</p>
       )}
       {answer?.words ? (
-        <StateNote words={answer.words} busy={busy} onRetry={onRetry} />
+        <StateNote
+          words={answer.words}
+          busy={busy}
+          onRetry={answer.state === 'signin' ? null : onRetry}
+        />
       ) : (
         answer?.awaited && <p className={NOTE}>{awaitedWords(answer.awaited, now)}</p>
       )}

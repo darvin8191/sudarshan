@@ -1,5 +1,6 @@
 /** The figures and sentences of Market today (D24), as plain functions. */
 import { formatAmount, formatNumber, formatRupees } from '@/sudarshan/dashboard/format'
+import { istDay } from '@/sudarshan/dashboard/live'
 import { dayWords } from '@/sudarshan/dashboard/marketPhase'
 import type { FoKind, IndexShares } from './api'
 
@@ -27,21 +28,12 @@ export const KIND_WORDS: Record<FoKind, string> = {
   stock_options: 'Stock options',
 }
 
-const HOUR = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Kolkata',
-  day: '2-digit',
-  hour: '2-digit',
-  hourCycle: 'h23',
-})
-
 /**
  * Why the newest session is not on the page yet: its figures come in the evening, and until its
  * midnight that is all there is to say; later, that they have not come.
  */
 export function awaitedWords(day: string, now: number): string {
-  const evening =
-    HOUR.formatToParts(now).find((part) => part.type === 'day')?.value === day.slice(8)
-  return evening
+  return istDay(now) === day
     ? `${dayWords(day)} is not out yet. The figures usually come in the evening.`
     : `The figures of ${dayWords(day)} have not come yet.`
 }
