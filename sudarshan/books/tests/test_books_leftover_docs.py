@@ -58,6 +58,10 @@ def test_what_is_to_be_confirmed_is_what_the_code_assumes():
     done = '{"status": "success", "data": {"status": "complete"}}'
     assert done in listed and call.is_done(json.loads(done))
     assert "until then use `off` or `sandbox`" in " ".join(listed.split())
+    # v0.27.0 review 2: the address is the documentation's own, and is no longer in doubt
+    confirmed = listed.split("Still taken for granted")[0]
+    assert f"`{call.method} {call.url}`" in confirmed and "(singular)" in confirmed
+    assert all(f"`{name}`" in confirmed for name in call.body)
 
 
 def test_the_waits_the_document_names_are_the_code_s():

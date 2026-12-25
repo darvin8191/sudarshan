@@ -18,8 +18,15 @@ Nothing the screen says is taken on trust. This module
    nothing held the other way in the product asked for;
 4. asks Upstox once;
 5. says what is true now, from the positions: converted when they show it; taken but not shown yet;
-   refused, in Upstox's words; or not confirmed. While they do not show one that may have gone, no
-   exit of the position is sent for a minute.
+   refused, in Upstox's words; or not confirmed;
+6. keeps exits of the contract held, in MIS and in the product it took, until the books add up
+   (v0.27.0 review 3). Every exit is sized from the positions rows corrected by the order book's
+   fills (``fills.held_by_product``), and that correction reads a converted row whose day's
+   figures did not move with it as a second position: 65 in MIS and 65 in NRML. Whether Upstox
+   writes its rows that way is not documented. So "converted" is said only when the rows show
+   the conversion and the corrected figures say the same as the rows; while they do not, the
+   answer says so, no exit or order on the contract is sized by this app, and the same look is
+   made again when an exit asks (``exit_guard.Conversion.check``).
 
 It places, changes and cancels no order. A stop or a target resting in MIS stays in MIS and does not
 follow: the answer names each one, so the screen can say so.
@@ -37,6 +44,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sudarshan.books import exit_guard, leftover_books, order_flags
+from sudarshan.books import fills as filled_book
 from sudarshan.books import leftover_rule as rule
 from sudarshan.books.legs import Refused
 from utils import real_threading
@@ -50,8 +58,8 @@ KEPT = {"NFO": "NRML", "BFO": "NRML", "NSE": "CNC", "BSE": "CNC"}
 MEANING = {"NRML": "NRML, carried forward", "CNC": "Delivery (CNC)"}
 
 #: What became of a conversion.
-CONVERTED = "converted"  # the positions show it
-ACCEPTED = "accepted"  # Upstox took it and the positions do not show it yet
+CONVERTED = "converted"  # the positions show it, and the figures add up
+ACCEPTED = "accepted"  # taken; the positions do not show it yet, or their figures do not add up
 REFUSED = "refused"
 UNCONFIRMED = "unconfirmed"
 
@@ -156,21 +164,31 @@ class _Live:
         upstox._invalidate_position_cache(self.token)
         return outcome, said
 
-    def listed(self, asked: Position) -> dict[str, int] | None:
-        """The quantity Upstox's positions list now, by product; None when they did not answer."""
+    def figures(self, asked: Position) -> tuple[dict[str, int], dict[str, int] | None] | None:
+        """What the positions rows list now, by product, and what is held as every exit sizes it
+        (the rows corrected by the order book, read after them); None when the positions did not
+        answer, and no second figure when it cannot be worked out."""
         upstox = leftover_books._upstox()
         token = str(upstox.get_token(asked.symbol, asked.exchange) or "").strip()
         try:
-            rows = leftover_books._read(upstox.get_positions, self.token)
-            return {
+            positions = leftover_books._read(upstox.get_positions, self.token)
+            rows = {
                 leftover_books._product(upstox, asked.exchange, row.get("product")): int(
                     float(row.get("quantity") or 0)
                 )
-                for row in rows
+                for row in positions
                 if leftover_books._token(row) == token
             }
         except (leftover_books.Unreadable, TypeError, ValueError):
             return None
+        try:
+            orders = leftover_books._read(upstox.get_order_book, self.token)
+            held = leftover_books._app_products(
+                upstox, asked.exchange, filled_book.held_by_product(positions, orders, token)
+            )
+        except (leftover_books.Unreadable, OverflowError):
+            held = None
+        return rows, held
 
 
 class _Sandbox:
@@ -191,11 +209,13 @@ class _Sandbox:
             self.user_id, asked.exchange, asked.symbol, INTRADAY, asked.kept, asked.signed
         )
 
-    def listed(self, asked: Position) -> dict[str, int] | None:
+    def figures(self, asked: Position) -> tuple[dict[str, int], dict[str, int] | None] | None:
+        """The sandbox's rows are its own tables: what they list is what is held."""
         try:
-            return self.read(asked).held
+            held = self.read(asked).held
         except leftover_books.Unreadable:
             return None
+        return (dict(held), held) if held is not None else None
 
 
 def _in_analyze_mode() -> bool:
@@ -342,29 +362,86 @@ def _left(asked: Position, books: leftover_books.Books) -> list[dict[str, Any]]:
 _clock, _sleep = time.monotonic, time.sleep
 
 
-def _shown(pipe: _Live | _Sandbox, asked: Position, held: dict[str, int]) -> bool:
-    """Whether the positions come to show the conversion, looked at for ``SHOWS_FOR_S``."""
-    wanted = {
+#: What a look at the books after a conversion found.
+SHOWN, UNMATCHED, NOT_SHOWN = "shown", "unmatched", "not shown"
+
+
+def _wanted(asked: Position, held: dict[str, int]) -> dict[str, int]:
+    """What each of the two products holds once the conversion is through."""
+    return {
         INTRADAY: held.get(INTRADAY, 0) - asked.signed,
         asked.kept: held.get(asked.kept, 0) + asked.signed,
     }
-    ends, pause = _clock() + SHOWS_FOR_S, LOOK_AGAIN_S
+
+
+def _add_up(rows: dict[str, int], held: dict[str, int] | None) -> bool:
+    """Whether the rows and the figures every exit is sized from say the same of the contract."""
+    return held is not None and all(
+        held.get(product, 0) == rows.get(product, 0) for product in {*rows, *held}
+    )
+
+
+def _looked(pipe: _Live | _Sandbox, asked: Position, wanted: dict[str, int] | None) -> str | None:
+    """One look: ``SHOWN`` when the rows show ``wanted`` (any rows when it is None) and add up
+    with the corrected figures, ``UNMATCHED`` when they show it and do not add up, ``NOT_SHOWN``
+    when the rows are not there yet; None when the positions did not answer."""
+    now = pipe.figures(asked)
+    if now is None:
+        return None
+    rows, held = now
+    if wanted is not None and any(rows.get(each, 0) != wanted[each] for each in wanted):
+        return NOT_SHOWN
+    return SHOWN if _add_up(rows, held) else UNMATCHED
+
+
+def _shown(pipe: _Live | _Sandbox, asked: Position, held: dict[str, int]) -> str:
+    """Whether the books come to show the conversion, looked at for ``SHOWS_FOR_S``: ``SHOWN``
+    at once when they do and add up; else what the last look that answered found."""
+    wanted = _wanted(asked, held)
+    ends, pause, last = _clock() + SHOWS_FOR_S, LOOK_AGAIN_S, NOT_SHOWN
     while True:
-        now = pipe.listed(asked)
-        if now is not None and all(now.get(each, 0) == wanted[each] for each in wanted):
-            return True
-        if _clock() + pause > ends:
-            return False
+        last = _looked(pipe, asked, wanted) or last
+        if last == SHOWN or _clock() + pause > ends:
+            return last
         _sleep(pause)
         pause = min(pause * 2, LOOK_AT_MOST_S)
 
 
-def _said(outcome: str, asked: Position, why: str, sandbox: bool) -> str:
+def _matched(
+    pipe: _Live | _Sandbox, asked: Position, wanted: dict[str, int] | None, believed_at: float
+):
+    """The look an exit makes again later (``exit_guard.Conversion.check``): True when the rows
+    and the corrected figures add up, False when they do not, None when it cannot be said. Until ``believed_at`` the rows must also show ``wanted``:
+    Upstox took the conversion, so rows that still show the old position are only late. After
+    it, and for a conversion whose answer never came, the rows are taken as they stand."""
+
+    def check() -> bool | None:
+        found = _looked(pipe, asked, wanted if _clock() < believed_at else None)
+        if found is None or found == NOT_SHOWN:
+            return None  # not read, or the rows are only late: as it was
+        if found == UNMATCHED:
+            logger.warning(
+                f"After the conversion of {asked.name}, Upstox's positions rows and the day's "
+                "fills do not add up: exits of it stay held"
+            )
+        return found == SHOWN
+
+    return check
+
+
+def _said(outcome: str, asked: Position, why: str, sandbox: bool, unmatched: bool = False) -> str:
     where = "the sandbox" if sandbox else "Upstox"
     what = f"{asked.quantity} {asked.name}"
     if outcome == CONVERTED:
         until = "until you sell them" if asked.kept == "CNC" else "until you exit it or it expires"
         return f"Converted {what} to {MEANING[asked.kept]}. It stays open {until}."
+    if outcome == ACCEPTED and unmatched:
+        return (
+            f"Upstox's positions show {what} as {asked.kept} now, but they do not add up with "
+            "today's orders for it yet. Until they do, SUDARSHAN sends no exit and sizes no order "
+            "on it. Look at Positions in a minute; if an Exit is still refused then, exit it in "
+            "the Upstox app."
+        )
     if outcome == ACCEPTED:
         return (
             f"{where.capitalize() if sandbox else where} took the conversion of {what} to "
@@ -425,6 +502,7 @@ def _convert(user: str, raw: dict[str, Any]) -> tuple[dict[str, Any], int]:
     pipe = _pipe_for(user, book)
     asked = _asked(raw)
     guard = exit_guard.EXITS
+    unmatched = False
     with guard.converting(book, asked.place) as busy:
         if busy is not None:
             raise Refused(409, f"{_NOTHING} {busy}")
@@ -436,17 +514,41 @@ def _convert(user: str, raw: dict[str, Any]) -> tuple[dict[str, Any], int]:
                 409, f"Your books could not be read just now. {_NOTHING} Try again in a minute."
             ) from exc
         _checked(asked, books)
-        guard.conversion_unseen(book, asked.place)  # from here on it may go, whatever breaks
+        kept = exit_guard.position_of(asked.exchange, asked.symbol, asked.kept)
+        wanted, wait = _wanted(asked, books.held), exit_guard.CONVERSION_SHOWS_WITHIN_S
+        # From here on it may go, whatever breaks: the contract is held in both products until
+        # a look finds its rows and its corrected figures adding up, the first after a minute.
+        guard.conversion_unseen(
+            book, asked.place, _matched(pipe, asked, None, 0.0), also=kept, wait=wait
+        )
         outcome, why = pipe.send(asked)
         if outcome == REFUSED:
             guard.conversion_settled(book, asked.place)
         else:
             shown = _shown(pipe, asked, books.held)
-            if shown:
+            unmatched = shown == UNMATCHED
+            if shown == SHOWN:
                 guard.conversion_settled(book, asked.place)
-            outcome = CONVERTED if shown else ACCEPTED if outcome == "done" else UNCONFIRMED
+            elif unmatched or outcome == "done":
+                # Upstox took it: looked at again as soon as an exit asks, and until a minute
+                # has passed only rows that show the conversion count.
+                guard.conversion_unseen(
+                    book, asked.place, _matched(pipe, asked, wanted, _clock() + wait),
+                    also=kept, wait=0.0, unmatched=unmatched, looked=True,
+                )  # fmt: skip
+            if shown == SHOWN:
+                outcome = CONVERTED
+            elif unmatched or outcome == "done":
+                outcome = ACCEPTED
+            else:
+                outcome = UNCONFIRMED
     logger.info(f"Conversion of {asked.name} from {INTRADAY} to {asked.kept}: {outcome}")
-    said = _said(outcome, asked, why, book == order_flags.SANDBOX_BOOK)
+    if unmatched:
+        logger.warning(
+            f"The conversion of {asked.name} shows in Upstox's positions, and they do not add up "
+            "with the order book's fills: no exit of it is sized here until they do"
+        )
+    said = _said(outcome, asked, why, book == order_flags.SANDBOX_BOOK, unmatched)
     body: dict[str, Any] = {
         "status": "success" if outcome in (CONVERTED, ACCEPTED) else "error",
         "outcome": outcome,
@@ -455,4 +557,6 @@ def _convert(user: str, raw: dict[str, Any]) -> tuple[dict[str, Any], int]:
     }
     if outcome == UNCONFIRMED:
         body["not_confirmed"] = True
+    if unmatched:
+        body["unmatched"] = True
     return body, _STATUS[outcome]

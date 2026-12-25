@@ -31,10 +31,14 @@ a fill -> sudarshan-alerts: LeftoverDesk names the orders left (alerts/leftover.
        -> one line on Telegram: cancelled, refused, not confirmed, filled first, or left and why
 ```
 
-It cancels only when all of this is true: nothing of the contract is held in any product; the
-order that closed it was the owner's own stop or target (or the exit of the server's watch on that
+It cancels only when all of this is true: nothing of the contract is held in any product, and
+Upstox's positions themselves list the contract in the product of the order that closed it (a row
+at 0 counts; a row that is missing never reads as "nothing held", and the question is asked again
+in a minute); the order that closed it was the owner's own stop or target (or the exit of the server's watch on that
 position), filled no more than three minutes before; the order left is his own too, on the same
-side and in the same product, at rest at the exchange, not changed since, no leg of a GTT; it was
+side and in the same product, at rest at the exchange (open, waiting for its trigger, or resting
+after a change: Upstox's `modified`, `not modified`, `not cancelled`), not changed since the
+close, no leg of a GTT; it was
 placed while that position was open; and it is for no more than was held, counted together with
 every other order of its kind that worked beside it. Everything else is told, never touched.
 
@@ -84,6 +88,16 @@ positions lag the last fill) and, where the sandbox can hold it, against the san
 | shares sold from what is held for delivery: never judged here | nothing | the stop |
 | a plain entry with a stop: nothing has closed | nothing | |
 
+### Whose order it is
+
+"His own" is read from the name an order was placed under: the app's ticket names the screen it
+was opened on (Positions, Orders, Holdings, Options, OptionChain, Payoff, Build-up, Watchlist,
+Screener, chart-trading). Those names, and the server watch's, are kept for the app
+(`own_names.py`): an order sent to the API under one of them without the owner's own logged-in
+session is recorded as "Options (outside sender)", and is a strategy's or an alert's from then on.
+The order itself goes exactly as it was asked; nothing is refused over a name. A sender inside
+the app (Flow, the strategy module) keeps the name it gives itself.
+
 ### Defaults the owner can change
 
 | Decision | Default |
@@ -97,6 +111,8 @@ positions lag the last fill) and, where the sandbox can hold it, against the san
 ### What it does not do
 
 - It never places, changes or closes anything, and never touches a GTT.
+- While Upstox's positions do not list the contract in the closing order's product, nothing is
+  cancelled: after the second look a minute later the order is only told, as with the setting off.
 - A new entry in the same contract sent in the second between its read and its cancel is not seen:
   the stop is cancelled and Telegram says so, and the new position has no stop until one is placed.
 - An order whose cancel Upstox refused is not tried again by itself: Telegram says to cancel it.
@@ -181,6 +197,9 @@ holds this table to it).
 - It never cancels, exits or retries anything by itself.
 - It does not go through the basket service, which sends every leg at once: that cannot stop at a
   refusal or wait for a hedge.
+- A leg claims its position while its order is sent, as an exit does, and the next exit or order on
+  that contract waits until the order book shows the leg's order ended: an Exit tapped in the same
+  instant is refused with a sentence, or the leg is not sent and the set stops, never both sent.
 - A restart of the server in the middle sends no further leg. The screen then says the set is not
   confirmed; Orders has every leg that went.
 - The Exit it offers is the Positions page's: it closes all that is held of the contract in that
@@ -225,7 +244,10 @@ one tap -> POST /sudarshan/books/api/convert (books/convert/ConvertEntry.tsx, bl
            is held, whole lots, no market order at work on it, not held the other way in NRML
         -> Upstox asked once, never again (broker/upstox/api/convert_api.py); in Analyze mode the
            sandbox moves it on its own positions and funds, in one commit (convert_sandbox.py)
-        -> the positions looked at for three seconds: the answer is what they show
+        -> the books looked at for three seconds: "converted" only when the positions show it and
+           what every exit is sized from (the rows corrected by the order book's fills) says the
+           same as the rows; otherwise exits of the contract stay held, in MIS and in the product
+           it took, and are looked at again when the next one asks (at most every 5 seconds)
 ```
 
 ### What each answer becomes
@@ -236,41 +258,66 @@ this table to it).
 | Case | What the owner is told | Exits of the position |
 |---|---|---|
 | converted, and the positions show it | converted | go |
-| taken, and the positions lag | accepted | held for a minute |
+| converted, and the day's figures move with it | converted | go |
+| converted, and the row it moved to shows no day's figure | accepted | held until the books add up |
+| converted, and the emptied row is gone | accepted | held until the books add up |
+| taken, and the positions lag | accepted | held until they show it and add up |
 | refused for margin | refused | go |
 | no connection was made | refused | go |
-| no answer, and nothing moved | unconfirmed | held for a minute |
+| no answer, and nothing moved | unconfirmed | held for a minute, then until the books add up |
 | no answer, and the positions show it | converted | go |
-| Upstox broke | unconfirmed | held for a minute |
-| an answer of another shape, nothing moved | unconfirmed | held for a minute |
+| Upstox broke | unconfirmed | held for a minute, then until the books add up |
+| an answer of another shape, nothing moved | unconfirmed | held for a minute, then until the books add up |
 | an answer of another shape, the positions show it | converted | go |
 
 Why exits are held: Upstox's positions can lag. An Exit of the old MIS row after the quantity has moved
 to NRML would sell in MIS what is no longer there and leave both open.
 
+Why "the books add up" is a gate (v0.27.0): every exit, Exit all and reducing order is sized from the
+positions rows corrected by the order book's fills (`fills.py`). If Upstox leaves the day's figures
+on the MIS row, or moves them with the quantity, that correction stays right. If the NRML row shows
+the quantity and no day's figure, it reads 65 carried in NRML and 65 bought today in MIS: twice the
+position. Which of these Upstox does is not documented. So after a conversion the rows and the
+corrected figures are compared, in one read; while they differ the answer says so ("Upstox's positions
+show ... as NRML now, but they do not add up with today's orders for it yet"), no exit, Exit all or
+reducing order of the contract is sent by this app in either product, and each refusal says to exit
+in the Upstox app if it still says so after a minute. The hold ends at the first look that finds them
+equal; it is kept in this process, for 16 hours at most, and a restart of the app forgets it.
+
 ### To confirm from Upstox's documentation before `on`
 
-The repository holds no documentation of the call and the page could not be read when this was
-written. Everything assumed is in one function, `_upstox_conversion` in
-`broker/upstox/api/convert_api.py`. Compare it with the page "Convert Positions" of Upstox's developer
-documentation, point by point; until then use `off` or `sandbox`.
+Confirmed on 25 Dec 2026 from Upstox's own documentation page and its official SDKs:
 
-1. The method and the address: `PUT https://api.upstox.com/v2/portfolio/convert-position`.
-2. The names of the fields, all of them and no other required one: `instrument_token`, `old_product`,
-   `new_product`, `transaction_type`, `quantity`.
-3. The product letters: `I` for Intraday, and `D` for both NRML and Delivery.
+1. The method and the address: `PUT https://api.upstox.com/v2/portfolio/convert-position` (singular).
+2. The names of the fields: `instrument_token`, `old_product`, `new_product`, `transaction_type`,
+   `quantity`.
+3. The product letters: `I` for Intraday and `D` for Delivery, which is NRML for a future or an option.
+
+Still taken for granted, each in one function, `_upstox_conversion` in
+`broker/upstox/api/convert_api.py`, and to be compared with the page; until then use `off` or
+`sandbox`:
+
 4. `transaction_type`: `BUY` for a position that was bought, `SELL` for one that was sold (the
    position's side, not the side that would close it).
 5. `quantity`: units, not lots, and a part of the position is allowed.
 6. The answer when it is done: `{"status": "success", "data": {"status": "complete"}}`, and whether any
-   other word than `complete` can come with `success`.
+   other word than `complete` can come with `success`. Another answer is read as "not confirmed" and
+   settled from the positions, never as done.
 7. Whether the call needs the registered static IP, as an order does, and which rate limit it counts in
    (it takes its turn in the order budget here).
 8. Until what time an Intraday position can be converted, and whether one carried from another day can.
 
-If a point differs, only that function changes; the tests name it. Then, on the first Live use, one
-lot, with the Upstox app open: compare the positions before and after (`quantity`, `day_buy_quantity`
-and `day_sell_quantity` of both rows), because `fills.py` works out what is held from them.
+If a point differs, only that function changes; the tests name it.
+
+Not in any documentation, so found out on the first Live use (one lot, with the Upstox app open):
+
+9. What the two positions rows show after a conversion: `quantity`, `day_buy_quantity` and
+   `day_sell_quantity` of both, and whether the emptied MIS row stays. The app reads this itself: when
+   the answer says the positions "do not add up with today's orders", the rows are of the kind
+   `fills.py` cannot correct, exits of that contract go through the Upstox app that day, and
+   `fills.held_by_product` needs a rule for it before Convert is used in Live again.
+10. Whether an order changed at Upstox keeps the status `modified` while it rests, and whether its
+    `order_timestamp` stays the time it was placed (the leftover rule reads both).
 
 ### Defaults the owner can change
 
@@ -281,7 +328,9 @@ and `day_sell_quantity` of both rows), because `fills.py` works out what is held
 | Semi-Auto mode | converts: it is the owner's own tap on the screen, as his Exit is, and no order |
 | The same contract held the other way in NRML | refused |
 | MCX, currency, NRML to MIS, Delivery to MIS | not offered |
-| How long exits wait for a conversion the positions do not show | 60 seconds (`exit_guard.CONVERSION_SHOWS_WITHIN_S`) |
+| How long before a conversion with no answer is looked at again | 60 seconds (`exit_guard.CONVERSION_SHOWS_WITHIN_S`) |
+| How often a held conversion is looked at again when exits ask | every 5 seconds at most (`exit_guard.CONVERSION_CHECK_EVERY_S`) |
+| Rows and corrected figures that never add up | exits of that contract stay held in this app until the app restarts or 16 hours pass: use the Upstox app |
 
 ### Checks in Analyze mode (the owner, with the setting at `sandbox`)
 

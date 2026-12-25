@@ -16,7 +16,7 @@ from leftover_world import USER
 
 from sudarshan.books import convert, exit_guard, leftover_books, order_flags
 
-PLACE = ("NFO", CE, "MIS")
+PLACE, KEPT = ("NFO", CE, "MIS"), ("NFO", CE, "NRML")
 
 
 # ---- what is asked of Upstox ----------------------------------------------------------------------
@@ -30,7 +30,7 @@ def test_the_whole_of_an_option_becomes_nrml_with_one_request(monkeypatch):
         "Converted 130 NIFTY 25900 CE to NRML, carried forward. It stays open until you exit it or "
         "it expires."
     )
-    # NOT CONFIRMED from Upstox's documentation: see broker/upstox/api/convert_api.py.
+    # The address and the field names are Upstox's documentation's own (25 Dec 2026).
     assert upstox.asked == [{
         "method": "PUT", "url": "https://api.upstox.com/v2/portfolio/convert-position",
         "instrument_token": "NSE_FO|1001", "old_product": "I", "new_product": "D",
@@ -66,7 +66,13 @@ def test_everything_unconfirmed_about_the_call_is_in_one_function():
     text = code.read_text(encoding="utf-8")
     one = text[text.index("def _upstox_conversion(") : text.index("def convert_position(")]
     assert "NOT CONFIRMED FROM UPSTOX'S DOCUMENTATION" in one
-    for assumed in ("convert-position", "old_product", "new_product", '"complete"', '"PUT"'):
+    for assumed in (
+        "{UPSTOX_BASE_URL}/v2/portfolio/convert-position",
+        '"old_product"',
+        '"new_product"',
+        '"complete"',
+        '"PUT"',
+    ):
         assert assumed in one and assumed not in text.replace(one, ""), assumed
 
 
@@ -75,6 +81,11 @@ def test_everything_unconfirmed_about_the_call_is_in_one_function():
 ANSWERS = [
     # name, what Upstox does, what the owner is told, status, whether exits are held after
     ("converted, and the positions show it", world.DONE, 0, "converted", 200, False),
+    ("converted, and the day's figures move with it", world.DONE_MOVES, 0, "converted", 200,
+     False),
+    ("converted, and the row it moved to shows no day's figure", world.DONE_BARE, 0, "accepted",
+     200, True),
+    ("converted, and the emptied row is gone", world.DONE_GONE, 0, "accepted", 200, True),
     ("taken, and the positions lag", world.DONE, 99, "accepted", 200, True),
     ("refused for margin", world.MARGIN, 0, "refused", 409, False),
     ("no connection was made", world.NEVER_SENT, 0, "refused", 409, False),
@@ -97,10 +108,130 @@ def test_an_answer_is_what_the_positions_say(monkeypatch, name, fate, lag, outco
     assert (answer["outcome"], status) == (outcome, code)
     assert len(upstox.asked) == 1  # sent once, whatever came back
     assert (answer.get("not_confirmed") is True) == (outcome == "unconfirmed")
-    with exit_guard.EXITS.one("live", PLACE) as busy:
-        assert (busy is not None) == held
-        if held:
-            assert "do not show it yet, so no exit was sent" in busy
+    unmatched = fate in (world.DONE_BARE, world.DONE_GONE)
+    assert (answer.get("unmatched") is True) == unmatched
+    for place in (PLACE, KEPT):  # the product it had, and the one it took
+        with exit_guard.EXITS.one("live", place) as busy:
+            assert (busy is not None) == held, place
+            if held and unmatched:
+                assert "do not add up for it yet, so no exit was sent" in busy
+                assert "exit it in the Upstox app" in busy
+            elif held:
+                assert "do not show it yet, so no exit was sent" in busy
+
+
+# ---- the rows and the figures every exit is sized from must say the same (v0.27.0 review 3) -------
+
+
+@pytest.mark.parametrize("fate", [world.DONE_BARE, world.DONE_GONE])
+def test_rows_that_do_not_add_up_with_the_orders_hold_every_exit_until_they_do(monkeypatch, fate):
+    """After the conversion the NRML row shows 130 and no day's figure. The correction every exit
+    is sized by reads that as 130 carried in NRML and 130 bought today in MIS: an Exit all would
+    sell 130 in MIS that are not there. Nothing is sized on it, and the words say what to do."""
+    from sudarshan.books import fills
+
+    upstox = world.live(monkeypatch)
+    upstox.fate = fate
+    answer, status = convert.convert(USER, asked(130))
+    rows, orders = upstox._positions(), upstox._orders()
+    assert {row["product"]: row["quantity"] for row in rows}.get("D") == 130
+    assert fills.held_by_product(rows, orders, upstox.token) == {"D": 130, "I": 130}  # the trap
+    assert (status, answer["outcome"], answer["status"]) == (200, "accepted", "success")
+    assert answer["message"] == (
+        "Upstox's positions show 130 NIFTY 25900 CE as NRML now, but they do not add up with "
+        "today's orders for it yet. Until they do, SUDARSHAN sends no exit and sizes no order on "
+        "it. Look at Positions in a minute; if an Exit is still refused then, exit it in the "
+        "Upstox app."
+    )
+    guard = exit_guard.EXITS
+    assert set(guard.busy("live")) == {PLACE, KEPT}  # an Exit all leaves both out
+    assert "do not add up" in guard.why_busy("live", KEPT)
+    with guard.one("live", KEPT, order=True) as busy:  # a TradingView reversal, a set's leg
+        assert "this order was not sent" in busy and "place it in the Upstox app" in busy
+    second, code = convert.convert(USER, asked(65, "request-0002"))
+    assert code == 409 and "do not add up" in second["message"] and len(upstox.asked) == 1
+
+
+def test_the_hold_is_looked_at_again_when_an_exit_asks_and_ends_when_the_books_add_up(
+    monkeypatch,
+):
+    upstox = world.live(monkeypatch)
+    upstox.fate = world.DONE_BARE
+    convert.convert(USER, asked(130))
+    guard, looks = exit_guard.EXITS, []
+    real = upstox.get
+    monkeypatch.setattr(upstox, "get", lambda url, **more: looks.append(url) or real(url, **more))
+    moment = [exit_guard.time.monotonic() + 0.1]
+    monkeypatch.setattr(exit_guard.time, "monotonic", lambda: moment[0])
+    for _ in range(50):  # a strategy trying its exit on every tick costs Upstox nothing
+        assert guard.why_busy("live", PLACE) is not None
+    assert looks == []  # the look made as the conversion ended is fresh
+    moment[0] += exit_guard.CONVERSION_CHECK_EVERY_S
+    for _ in range(50):
+        assert guard.why_busy("live", KEPT) is not None
+    assert [url.rsplit("/", 1)[1] for url in looks] == ["short-term-positions", "retrieve-all"]
+    upstox.catch_up()
+    assert guard.why_busy("live", PLACE) is not None  # not asked again so soon
+    moment[0] += exit_guard.CONVERSION_CHECK_EVERY_S
+    assert guard.why_busy("live", KEPT) is None and guard.why_busy("live", PLACE) is None
+    assert guard.busy("live") == {} and guard._converting == {}
+
+
+def test_a_look_that_cannot_read_the_books_keeps_the_hold_and_a_day_ends_it(monkeypatch):
+    upstox = world.live(monkeypatch)
+    upstox.fate = world.DONE_BARE
+    convert.convert(USER, asked(130))
+    guard, moment = exit_guard.EXITS, [exit_guard.time.monotonic() + 0.1]
+    monkeypatch.setattr(exit_guard.time, "monotonic", lambda: moment[0])
+    upstox.catch_up()
+    for broken in ("positions", "orders"):
+        upstox.fail = {broken}
+        moment[0] += exit_guard.CONVERSION_CHECK_EVERY_S
+        assert "do not add up" in guard.why_busy("live", PLACE)
+    moment[0] += exit_guard.EXIT_HOLD_KEPT_AT_MOST_S + 1e6
+    upstox.fail = {"positions"}
+    assert guard.why_busy("live", PLACE) is None and guard.why_busy("live", KEPT) is None
+
+
+def test_one_taken_and_not_shown_is_held_in_both_products_until_the_rows_show_it(monkeypatch):
+    """Upstox said done and the rows are late: rows that still show the old position add up,
+    and are not believed until a minute has passed."""
+    upstox = world.live(monkeypatch)
+    upstox.lag = 8
+    assert convert.convert(USER, asked(130))[0]["outcome"] == "accepted"
+    guard, moment = exit_guard.EXITS, [exit_guard.time.monotonic() + 0.1]
+    monkeypatch.setattr(exit_guard.time, "monotonic", lambda: moment[0])
+    while upstox.lag:
+        for place in (PLACE, KEPT):
+            assert "do not show it yet" in guard.why_busy("live", place)
+        moment[0] += exit_guard.CONVERSION_CHECK_EVERY_S
+    assert guard.why_busy("live", PLACE) is None and guard.why_busy("live", KEPT) is None
+
+
+def test_one_with_no_answer_is_looked_at_after_a_minute_and_let_go_when_it_adds_up(monkeypatch):
+    upstox = world.live(monkeypatch)
+    upstox.fate = world.TIMES_OUT
+    assert convert.convert(USER, asked(130))[0]["outcome"] == "unconfirmed"
+    guard, looks = exit_guard.EXITS, []
+    real = upstox.get
+    monkeypatch.setattr(upstox, "get", lambda url, **more: looks.append(url) or real(url, **more))
+    began = exit_guard.time.monotonic()
+    monkeypatch.setattr(exit_guard.time, "monotonic", lambda: began + 59.0)
+    assert guard.why_busy("live", PLACE) is not None and looks == []
+    monkeypatch.setattr(exit_guard.time, "monotonic", lambda: began + 61.0)
+    assert guard.why_busy("live", PLACE) is None and guard.why_busy("live", KEPT) is None
+    assert len(looks) == 2
+
+
+def test_the_sandbox_s_rows_are_what_is_held_so_it_is_converted_at_once(monkeypatch):
+    world.sandbox(monkeypatch, {"MIS": (130, 100.0, 2000.0)})
+    world.list_contracts()
+    try:
+        answer, status = convert.convert(USER, asked(130, mode="sandbox"))
+    finally:
+        world.drop_contracts()
+    assert (status, answer["outcome"]) == (200, "converted") and "unmatched" not in answer
+    assert exit_guard.EXITS.busy("sandbox") == {}
 
 
 def test_the_words_of_a_refusal_are_upstox_s_without_its_code(monkeypatch):

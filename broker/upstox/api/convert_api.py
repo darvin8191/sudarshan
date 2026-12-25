@@ -1,11 +1,12 @@
 """SUDARSHAN (M6.9): convert a position to another product through Upstox's own call.
 
-Upstox's developer pages list a "Convert Positions" call. The page itself could not be read when
-this was written, so everything taken for granted about the call stands in one function,
-``_upstox_conversion``, and nowhere else. Before ``SUDARSHAN_CONVERT_POSITION`` is set to ``on``,
-that function is to be compared with the page, point by point (the list is in
-``sudarshan/books/LEGS.md``, part 3). An answer that is not the one described there is never read
-as done.
+Upstox's own documentation page and its official SDKs give the call as
+``PUT /v2/portfolio/convert-position`` (singular) with ``instrument_token``, ``old_product``,
+``new_product`` ("I" intraday, "D" delivery), ``transaction_type`` and ``quantity`` (confirmed
+25 Dec 2026). What is still taken for granted (what ``transaction_type`` names, units and parts,
+the answer's shape, the static IP) stands in one function, ``_upstox_conversion``, and nowhere
+else; the list is in ``sudarshan/books/LEGS.md``, part 3. An answer that is not the one described
+there is never read as done.
 
 The call moves a position between products, so it is treated as an order is: it takes its turn in
 the order budget, is sent once and is never sent again, whatever the answer. A 4xx is a refusal,
@@ -44,7 +45,10 @@ class _Conversion(NamedTuple):
 
 
 def _upstox_conversion(token: str, held_as: str, wanted: str, side: str, quantity: int):
-    """NOT CONFIRMED FROM UPSTOX'S DOCUMENTATION: the whole of what is assumed about the call.
+    """The whole of what is assumed about the call. The method, the address, the field names and
+    the product letters are the documentation's own. NOT CONFIRMED FROM UPSTOX'S DOCUMENTATION:
+    which side ``transaction_type`` names, that the quantity is units and may be a part, and the
+    answer's shape (``is_done``).
 
     Args:
         token: The instrument's key, as an order names it.

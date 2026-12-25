@@ -60,7 +60,7 @@ def book():
         o("E", "BUY", "market", "MIS", 65, 65, "complete", 1, 1, "app"),
         o("K", "SELL", "stop", "MIS", 65, 0, "working", 2, 2, "app"),
         o("T", "SELL", "limit", "MIS", 65, 65, "complete", 3, 9, "app"),
-    ], [f("E", "BUY", "MIS", 65, 1), f("T", "SELL", "MIS", 65, 9)], {{}})
+    ], [f("E", "BUY", "MIS", 65, 1), f("T", "SELL", "MIS", 65, 9)], {{}}, frozenset({{"MIS"}}))
 sent = []
 class Pipe:
     def read(self, exchange, symbol):

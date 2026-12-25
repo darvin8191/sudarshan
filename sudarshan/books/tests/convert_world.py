@@ -23,6 +23,11 @@ STRANGE = "strange"  # a success of another shape, and nothing moves
 STRANGE_MOVED = "strange, moved"
 BROKE = "broke"  # a 502
 TIMES_OUT, TIMES_OUT_MOVED = "times out", "times out, moved"
+#: Done, and what the rows' day figures do, which Upstox's pages do not say (``DONE``: they stay
+#: on the row the position was bought in): they move with the quantity; the row it moved to shows
+#: none; or it shows none and the emptied row is gone.
+DONE_MOVES, DONE_BARE, DONE_GONE = "done, figures move", "done, no figure", "done, row gone"
+MOVES = (DONE, DONE_MOVES, DONE_BARE, DONE_GONE, STRANGE_MOVED, TIMES_OUT_MOVED)
 NEVER_SENT = "never sent"  # no connection was made
 
 
@@ -44,7 +49,9 @@ class Upstox:
         self.symbol = symbol
         self.exchange, self.token, self.lot = CONTRACTS[symbol]
         self.held = dict(held)  # product letter -> signed quantity
-        self.day = dict(held)  # all of it taken today
+        self.day = dict(held)  # all of it taken today: the rows' day figures
+        self.entries = dict(held)  # the orders that bought or sold it
+        self.gone: set[str] = set()  # rows Upstox no longer lists
         self.resting: list[dict] = []
         self.fate = DONE
         self.lag = 0  # how many reads of the positions still show the old rows
@@ -58,12 +65,15 @@ class Upstox:
 
     # -- the books -----------------------------------------------------------------------------
     def _positions(self) -> list[dict]:
-        shown = self.old if self.asked and self.lag > 0 else self.held
-        if self.asked and self.lag > 0:
+        late = bool(self.asked and self.lag > 0)
+        shown, day = (self.old, self.old_day) if late else (self.held, self.day)
+        if late:
             self.lag -= 1
         rows = []
-        for letter in sorted({*shown, *self.day}):
-            taken = self.day.get(letter, 0)
+        for letter in sorted({*shown, *day}):
+            if not late and letter in self.gone:
+                continue
+            taken = day.get(letter, 0)
             rows.append({
                 "instrument_token": self.token, "exchange": self.exchange, "product": letter,
                 "tradingsymbol": self.symbol, "quantity": shown.get(letter, 0),
@@ -85,7 +95,7 @@ class Upstox:
     def _orders(self) -> list[dict]:
         entries = [
             self._order(n, "BUY" if q > 0 else "SELL", "MARKET", abs(q), letter, abs(q), "complete")
-            for n, (letter, q) in enumerate(self.day.items())
+            for n, (letter, q) in enumerate(self.entries.items())
             if q
         ]
         rest = [
@@ -117,14 +127,20 @@ class Upstox:
         assert headers["Authorization"] == f"Bearer {TOKEN}"
         body = json.loads(content)
         self.asked.append({"method": method, "url": url, **body})
-        self.old = dict(self.held)
+        self.old, self.old_day = dict(self.held), dict(self.day)
         if self.on_ask is not None:
             self.on_ask()
-        if self.fate in (DONE, STRANGE_MOVED, TIMES_OUT_MOVED):
+        if self.fate in MOVES:
             moved = body["quantity"] if body["transaction_type"] == "BUY" else -body["quantity"]
             old, new = body["old_product"], body["new_product"]
             self.held[old] = self.held.get(old, 0) - moved
             self.held[new] = self.held.get(new, 0) + moved
+            if self.fate in (DONE_MOVES, DONE_BARE, DONE_GONE):
+                self.day[old] = self.day.get(old, 0) - moved
+            if self.fate == DONE_MOVES:
+                self.day[new] = self.day.get(new, 0) + moved
+            if self.fate == DONE_GONE and not self.held[old]:
+                self.gone.add(old)
         if self.fate == NEVER_SENT:
             raise httpx.ConnectError("no route")
         if self.fate in (TIMES_OUT, TIMES_OUT_MOVED):
@@ -137,6 +153,12 @@ class Upstox:
         if self.fate in (STRANGE, STRANGE_MOVED):
             return Response(200, {"status": "success", "data": {"result": "queued"}})
         return Response(200, {"status": "success", "data": {"status": "complete"}})
+
+    def catch_up(self) -> None:
+        """Upstox's rows come to say what its orders say: the day figures follow the quantity."""
+        self.gone.clear()
+        self.day = dict(self.held)
+        self.entries = dict(self.day)
 
     def __getattr__(self, name):
         if name in ("post", "put", "delete"):

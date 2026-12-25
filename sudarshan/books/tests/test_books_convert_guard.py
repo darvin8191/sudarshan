@@ -104,3 +104,89 @@ def test_forty_at_once_claim_one_conversion():
     for each in threads:
         each.join()
     assert len(won) == 1 and exits._converting == {}
+
+
+# ---- held until the books add up (v0.27.0 review 3) ------------------------------------------------
+
+
+def held(exits, check, **more):
+    with exits.converting("live", CE):
+        exits.conversion_unseen("live", CE, check, also=KEPT, **more)
+
+
+def test_a_conversion_with_a_look_holds_both_products_until_the_look_says_they_add_up(clock):
+    exits, answers, asked = ExitsInFlight(), [None, False, True], []
+
+    def check():
+        asked.append(clock.now)
+        return answers.pop(0)
+
+    held(exits, check)
+    clock.now += CONVERSION_SHOWS_WITHIN_S - 1
+    assert "do not show it yet" in exits.why_busy("live", CE) and asked == []  # not before it
+    clock.now += 1
+    assert "do not show it yet" in exits.why_busy("live", KEPT)  # the books did not answer
+    assert "do not show it yet" in exits.why_busy("live", CE) and len(asked) == 1  # not so soon
+    clock.now += exit_guard.CONVERSION_CHECK_EVERY_S
+    with exits.one("live", KEPT) as said:  # they do not add up: said so, for both products
+        assert "do not add up for it yet, so no exit was sent" in said
+    assert set(exits.busy("live")) == {CE, KEPT} and len(asked) == 2
+    with exits.converting("live", CE) as busy:
+        assert "do not add up" in busy
+    clock.now += exit_guard.CONVERSION_CHECK_EVERY_S
+    with exits.one("live", CE) as said:
+        assert said is None
+    assert exits.busy("live") == {} and exits._converting == {} and len(asked) == 3
+
+
+def test_a_look_that_breaks_keeps_the_hold_and_the_next_caller_is_not_stuck(clock):
+    exits = ExitsInFlight()
+    held(exits, lambda: 1 / 0, wait=0.0)
+    for _ in range(3):
+        assert exits.why_busy("live", CE) is not None
+        clock.now += exit_guard.CONVERSION_CHECK_EVERY_S
+    assert not next(iter(exits._converting.values())).checking
+
+
+def test_it_is_not_kept_past_the_longest_hold_and_settling_lets_both_go(clock):
+    exits = ExitsInFlight()
+    held(exits, lambda: False, wait=0.0, unmatched=True, looked=True)
+    clock.now += exit_guard.EXIT_HOLD_KEPT_AT_MOST_S + 1
+    assert exits.busy("live") == {} and exits._converting == {}
+    with exits.converting("live", CE):
+        exits.conversion_unseen("live", CE, lambda: False, also=KEPT)
+        exits.conversion_settled("live", CE)
+        assert exits.why_busy("live", KEPT) is None
+    assert exits._converting == {}
+
+
+def test_forty_exits_at_once_make_one_look_and_none_waits_for_it():
+    """Real threads released together (gthread): the look reads Upstox, so one caller makes it,
+    outside the lock; the other thirty-nine are answered from what is known, at once."""
+    exits, ready, looks = ExitsInFlight(), threading.Barrier(40), []
+    looking, leave, said = threading.Event(), threading.Event(), []
+
+    def check():
+        looks.append(1)
+        looking.set()
+        leave.wait(5)
+        return True
+
+    held(exits, check, wait=0.0)
+
+    def ask():
+        ready.wait()
+        said.append(exits.why_busy("live", KEPT))
+
+    threads = [threading.Thread(target=ask) for _ in range(40)]
+    for each in threads:
+        each.start()
+    assert looking.wait(5)
+    for each in threads:
+        each.join(0.2)
+    assert sum(each.is_alive() for each in threads) == 1  # only the one that looks
+    assert len(said) == 39 and all(said)
+    leave.set()
+    for each in threads:
+        each.join(5)
+    assert len(looks) == 1 and said.count(None) == 1 and exits._converting == {}
