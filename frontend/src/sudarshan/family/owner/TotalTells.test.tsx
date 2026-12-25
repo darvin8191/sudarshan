@@ -30,8 +30,16 @@ const part = (
   key: NetWorthClosePart['key'],
   name: string,
   seen: boolean,
-  net_paise = 100
-): NetWorthClosePart => ({ key, tab_id: key === 'tab' ? 4 : null, name, net_paise, seen })
+  net_paise = 100,
+  loans_paise = 0
+): NetWorthClosePart => ({
+  key,
+  tab_id: key === 'tab' ? 4 : null,
+  name,
+  net_paise,
+  loans_paise,
+  seen,
+})
 const closeOf = (...parts: NetWorthClosePart[]): NetWorthClose => ({
   day: 20261224,
   net_paise: parts.reduce((sum, each) => sum + each.net_paise, 0),
@@ -68,8 +76,17 @@ describe('what the total gives away', () => {
   })
 
   it('leaves out a part worth nothing, never one that owes', () => {
-    const close = closeOf(part('tab', 'Empty', false, 0), part('tab', 'Loan', false, -5))
-    expect(untold(close, SHOWN)).toEqual(['Loan'])
+    const close = closeOf(
+      part('tab', 'Empty', false, 0),
+      part('tab', 'Owes', false, -5, 5),
+      part('tab', 'Even', false, 0, 70)
+    )
+    expect(untold(close, SHOWN)).toEqual(['Owes', 'Even'])
+  })
+
+  it('is the loan on a tab they are shown: their page has what it holds, not what is owed', () => {
+    const close = closeOf(part('tab', 'Flat', true, 20, 30), part('tab', 'Gold', true))
+    expect(untold(close, SHOWN)).toEqual(['the loans on Flat'])
   })
 
   it('a part the server says nothing of counts as not shown', () => {
@@ -79,10 +96,10 @@ describe('what the total gives away', () => {
 
   it('says one exactly, several together, and many without a list that never ends', () => {
     expect(tellsWords([])).toBe(TELLS_NOTHING)
-    expect(tellsWords(['Gold'])).toContain('exactly what Gold comes to')
-    expect(tellsWords(['Gold', 'Flat', 'Plot'])).toContain('Gold, Flat and Plot come to together')
-    expect(tellsWords(['A', 'B', 'C', 'D', 'E'])).toContain('A, B, C, D and E come')
-    expect(tellsWords(['A', 'B', 'C', 'D', 'E', 'F'])).toContain('A, B, C, D and 2 more come')
+    expect(tellsWords(['Gold'])).toContain('work out Gold to the rupee')
+    expect(tellsWords(['Gold', 'Flat', 'Plot'])).toContain('work out Gold, Flat and Plot together')
+    expect(tellsWords(['A', 'B', 'C', 'D', 'E'])).toContain('A, B, C, D and E together')
+    expect(tellsWords(['A', 'B', 'C', 'D', 'E', 'F'])).toContain('A, B, C, D and 2 more together')
   })
 })
 

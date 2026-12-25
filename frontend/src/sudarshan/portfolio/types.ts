@@ -2855,8 +2855,11 @@ export interface NetWorthClosePart {
   key: NetWorthPart['key']
   tab_id: number | null
   name: string
+  /** Less its loans, whose sum is beside it. */
   net_paise: Paise
-  /** Only with `member`: they see what this part is worth already, by its share and their privacy. */
+  loans_paise: Paise
+  /** Only with `member`: they are shown what this part holds already, by its share and their
+   *  privacy. A loan on it is not on their page. */
   seen?: boolean
 }
 

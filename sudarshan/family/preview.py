@@ -45,6 +45,8 @@ from .viewer_api import me_of
 from .watchlists import Watchlists
 
 VIEWING_MS = 600_000
+#: How often a viewing nobody looks at any more is looked for.
+SWEEP_S = 60.0
 #: What one viewing may ask in a minute. OpenAlgo's sealed doors count what is asked for a member,
 #: 120 a minute: with the 30 their own phone may cost there, a look never takes from them.
 LOOKS_A_MINUTE = 60
@@ -188,9 +190,7 @@ class Previews:
         return {"member_id": member_id, "data": answer.payload["data"]}
 
     async def _viewing(self, member_id: int, now: int) -> Viewing:
-        for old in [v for v in self._open.values() if not 0 <= now - v.at < VIEWING_MS]:
-            del self._open[old.member_id]
-            await old.close()
+        await self._forget_old(now)
         viewing = self._open.get(member_id)
         if viewing is None:
             await self.service.store.write(
@@ -200,6 +200,19 @@ class Previews:
             viewing = self._open[member_id] = Viewing(self.plane, self.service, member_id)
         viewing.at = now
         return viewing
+
+    async def _forget_old(self, now: int) -> None:
+        for old in [v for v in self._open.values() if not 0 <= now - v.at < VIEWING_MS]:
+            del self._open[old.member_id]
+            await old.close()
+
+    async def run(self) -> None:
+        """The plane's piece ``preview``: what a viewing read does not outlive it, also when the
+        owner does not look again."""
+        while True:
+            await asyncio.sleep(SWEEP_S)
+            async with self._lock:
+                await self._forget_old(self.service.clock())
 
     async def close(self) -> None:
         opened, self._open = list(self._open.values()), {}
@@ -211,5 +224,6 @@ def install(plane: Any, service: Any) -> Previews:
     """Seat the look at the admin door. Called once, after the parts (``books.install``)."""
     previews = Previews(plane, service)
     service.doors.ops["preview"] = previews.look
+    plane.parts["preview"] = previews.run
     plane.closers.append(previews.close)
     return previews

@@ -10,7 +10,7 @@ import json
 
 import pytest
 from family_net import ask, sealed
-from family_partskit import PartsWorld, next_of
+from family_partskit import PartsWorld, next_of, until
 from family_planekit import CHILD, VIEWER, holding, list_row, ok, position
 from family_shapes import assert_shape
 from family_testkit import close
@@ -287,6 +287,22 @@ def test_one_line_a_viewing_and_a_new_one_after_ten_minutes_without_a_look(tmp_p
             world.clock.at += preview.VIEWING_MS
             await look(world, first, "me")
             assert await lines(world) == 3
+
+    run(go())
+
+
+def test_what_a_viewing_read_is_forgotten_with_it_though_nobody_looks_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(preview, "SWEEP_S", 0.01)
+
+    async def go():
+        async with PartsWorld(tmp_path) as world:
+            mid, _ = await seat(world, VIEWER)
+            await look(world, mid, "book", {"part": "positions"})
+            kept = world.service.doors.ops["preview"].__self__._open
+            await asyncio.sleep(0.1)
+            assert set(kept) == {mid}  # it is still looked at
+            world.clock.at += preview.VIEWING_MS
+            await until(lambda: not kept)
 
     run(go())
 

@@ -298,8 +298,8 @@ async def test_the_line_has_a_gap_where_a_record_is_not_whole_and_the_close_is_t
                       [20261022, None], [20261023, None]]  # fmt: skip
     close = await read(rig, "networth_close")
     assert close["day"] == 20261021 and close["net_paise"] == (31_000 + CASH + 6_000) * 100
-    assert {(p["key"], p["net_paise"] // 100) for p in close["parts"]} == {
-        ("shares", 31_000), ("cash", CASH), ("tab", 6_000)}  # fmt: skip
+    assert {(p["key"], p["net_paise"] // 100, p["loans_paise"]) for p in close["parts"]} == {
+        ("shares", 31_000, 0), ("cash", CASH, 0), ("tab", 6_000, 0)}  # fmt: skip
 
 
 @scenario_of
@@ -366,3 +366,10 @@ async def test_the_record_the_closing_job_writes_is_read_back_shares_and_cash(ri
     assert await record_upstox(rig.svc, 20261023, NOW) == "ok"
     close = await read(rig, "networth_close")
     assert (close["day"], close["net_paise"]) == (20261023, (35_000 + CASH) * 100)
+    gold = typed(rig, "Gold", 6_000, 20261001, "gold", "gold")
+    own(rig, rig.tab, gold, 1, 5_000, 20261001, "g-1")
+    loan(rig, rig.tab, "Loan", 1_000, 20261022, "l-1")
+    close = await read(rig, "networth_close")
+    # what a member shown this tab could work out from a total: its loan
+    tab = next(p for p in close["parts"] if p["key"] == "tab")
+    assert (tab["net_paise"], tab["loans_paise"]) == (5_000 * 100, 1_000 * 100)

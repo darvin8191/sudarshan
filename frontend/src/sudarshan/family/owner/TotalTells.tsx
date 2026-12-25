@@ -18,23 +18,26 @@ export const TELLS_UNREAD =
   'What it would give away beyond what they see could not be worked out just now.'
 const NAMED = 4
 
-/** The parts in this member's total whose worth they are not shown. One worth nothing gives nothing
- *  away, and the cash is not in the total of a member whose funds are hidden. */
+/** What is in this member's total and not on their screens: a part they are not shown, and the
+ *  loans on a tab they are (their page shows what it holds, never what is owed on it). A part worth
+ *  nothing gives nothing away, and the cash is not in the total while their funds are hidden. */
 export function untold(close: NetWorthClose, privacy: Privacy): string[] {
   return close.parts
-    .filter((part) => part.seen !== true && part.net_paise !== 0)
     .filter((part) => part.key !== 'cash' || privacy.funds)
-    .map((part) => part.name)
+    .flatMap((part) => {
+      if (part.seen === true) return part.loans_paise === 0 ? [] : [`the loans on ${part.name}`]
+      return part.net_paise === 0 && part.loans_paise === 0 ? [] : [part.name]
+    })
 }
 
 export function tellsWords(names: readonly string[]): string {
   if (names.length === 0) return TELLS_NOTHING
-  if (names.length === 1)
-    return `With what they see already, it tells them exactly what ${names[0]} comes to, which you have not shown them.`
+  const start = 'With this and what they see already, they can work out'
+  if (names.length === 1) return `${start} ${names[0]} to the rupee, which you have not shown them.`
   const more = names.length - NAMED
   const said = more > 1 ? [...names.slice(0, NAMED), `${more} more`] : names
   const list = `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`
-  return `With what they see already, it tells them what ${list} come to together, which you have not shown them.`
+  return `${start} ${list} together, which you have not shown them.`
 }
 
 export function TotalTells({ card, on }: { card: MemberCard; on: boolean }) {

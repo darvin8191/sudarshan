@@ -236,9 +236,10 @@ How it is kept safe, the same for every part:
   cash in the trading account is taken out of it before it leaves OpenAlgo, and the card says so
   (`partmask.household`, applied by both halves; `test_family_household.py` gives the same answer
   whatever the hidden figure is). What you have simply not shared can be: under the switch the
-  Family page names the parts that member is not shown and says the total tells them what those
-  come to, one exactly, several together. Which parts they see is the portfolio's answer, by the rule
-  their own requests go by. It is the last close and not the figure now, so that nothing they are
+  Family page names the parts that member is not shown, and the loans on a tab they are shown (their
+  page has what it holds, not what is owed on it), and says they can work those out, one to the
+  rupee, several together. Which parts they see is the portfolio's answer, by the rule their own
+  requests go by. It is the last close and not the figure now, so that nothing they are
   not shown moves in front of them beside the prices they are.
 - **TRINETRA's reading says when it was read and that it is not advice.** Once TRINETRA has stopped
   publishing the card says so and loses its colour; with nothing to say there is no card

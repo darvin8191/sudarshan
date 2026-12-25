@@ -423,8 +423,10 @@ def closing(views, tx: Tx, now: int, member: Any = None) -> dict[str, Any]:
     for close in closes:
         part = parts.setdefault((close.key, close.tab_id), {
             "key": close.key, "tab_id": close.tab_id, "name": close.name, "net_paise": 0,
-            **({} if seen is None else {"seen": seen(close.key, close.tab_id)}),
+            "loans_paise": 0, **({} if seen is None else {"seen": seen(close.key, close.tab_id)}),
         })  # fmt: skip
-        part["net_paise"] += close.days[day] - sum(networth.balance_on(o, day) for o in close.loans)
+        owed = sum(networth.balance_on(loan, day) for loan in close.loans)
+        part["net_paise"] += close.days[day] - owed
+        part["loans_paise"] += owed
     found = list(parts.values())
     return {"day": day, "net_paise": sum(part["net_paise"] for part in found), "parts": found}

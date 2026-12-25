@@ -38,6 +38,7 @@ const part = (key: string, name: string, seen: boolean, net_paise: number) => ({
   tab_id: key === 'tab' ? 4 : null,
   name,
   net_paise,
+  loans_paise: 0,
   seen,
 })
 const PORTFOLIO: Record<string, unknown> = {
@@ -200,11 +201,11 @@ for (const [size, viewport, larger] of [
       await page.addStyleTag({ content: '.tsqd-parent-container { display: none !important; }' })
       await page.getByRole('button', { name: /Member A/ }).first().click()
 
-      // what the household's total tells them, under its switch: two parts they are not shown, and
+      // what the household's total tells them, under its switch: the one part they are not shown, and
       // not the cash, which is out of their total while funds are hidden from them
       const tells = page.getByTestId('total-tells')
       await tells.scrollIntoViewIfNeeded()
-      await expect(tells).toContainText('exactly what A long named tab of property and gold comes to')
+      await expect(tells).toContainText('work out A long named tab of property and gold to the rupee')
       await expect(tells).not.toContainText('Cash')
       await noSideways(page, 'the sheet')
       await shot('see-switch')
