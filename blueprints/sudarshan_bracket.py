@@ -32,10 +32,12 @@ positions the owner put under watch. This blueprint keeps no state but a nonce b
 import os
 import re
 import time
+from collections.abc import Callable
 from functools import wraps
+from typing import Any
 
 import httpx
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, Response, jsonify, request, session
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from database.user_db import find_user_by_username
@@ -61,6 +63,9 @@ from utils.session import is_session_valid, revoke_user_tokens
 from utils.thread_safe_cache import MISSING, LockedTTLCache
 
 logger = get_logger(__name__)
+
+Answer = tuple[Response, int]
+View = Callable[..., Any]
 
 sudarshan_bracket_bp = Blueprint("sudarshan_bracket", __name__)
 
@@ -95,7 +100,7 @@ _internal_fernet = LazyInit(
 _nonces = NonceBook(2 * SEAL_TTL_S * 4, lock=real_threading.RLock())
 
 
-def _warn_once(kind: str, message: str, *args) -> None:
+def _warn_once(kind: str, message: str, *args: Any) -> None:
     with _warned.lock:
         first = _warned.get(kind, MISSING) is MISSING
         if first:
@@ -105,26 +110,26 @@ def _warn_once(kind: str, message: str, *args) -> None:
 
 
 # -- the owner's envelope ------------------------------------------------------------------------
-def _error(code: str, message: str | None = None, field=None):
+def _error(code: str, message: str | None = None, field: Any = None) -> Answer:
     error = {"code": code, "message": message or REFUSALS.get(code) or REFUSALS["failed"]}
     if isinstance(field, str) and field:
         error["field"] = field
     return jsonify({"status": "error", "error": error}), contract.ERROR_STATUS[code]
 
 
-def _refused(word: str, code: str = "refused"):
+def _refused(word: str, code: str = "refused") -> Answer:
     return _error(code, REFUSALS[word])
 
 
-def _off(message: str | None = None):
+def _off(message: str | None = None) -> Answer:
     """Switched off is not an error: the page shows nothing, or the sentence."""
     said = message or REFUSALS["off"]
     return jsonify({"status": "success", "enabled": False, "data": None, "message": said}), 200
 
 
-def _session_required(view):
+def _session_required(view: View) -> View:
     @wraps(view)
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
         if not is_session_valid():
             revoke_user_tokens()
             session.clear()
@@ -134,9 +139,9 @@ def _session_required(view):
     return wrapper
 
 
-def _owner_only(view):
+def _owner_only(view: View) -> View:
     @wraps(view)
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
         owner = find_user_by_username()
         if owner is None or session.get("user") != owner.username:
             return _error("forbidden")
@@ -145,11 +150,11 @@ def _owner_only(view):
     return wrapper
 
 
-def _switched_on(view):
+def _switched_on(view: View) -> View:
     """Off, nothing is read and no request is made: the answer is the setting's alone."""
 
     @wraps(view)
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
         if flag.stage() == flag.OFF:
             return _off()
         return view(*args, **kwargs)
@@ -157,10 +162,10 @@ def _switched_on(view):
     return wrapper
 
 
-def _owner_route(rule: str, method: str, cls: str):
+def _owner_route(rule: str, method: str, cls: str) -> Callable[[View], View]:
     """Register one of the owner's routes behind the four checks."""
 
-    def register(view):
+    def register(view: View) -> View:
         guarded = _switched_on(view)
         guarded = limiter.shared_limit(LIMITS[cls], scope=SCOPES[cls])(guarded)
         guarded = _session_required(_owner_only(guarded))
@@ -173,17 +178,17 @@ def _owner_route(rule: str, method: str, cls: str):
 
 
 @sudarshan_bracket_bp.errorhandler(429)
-def _rate_limited(error):
+def _rate_limited(_error_raised: Any) -> Answer:
     return _error("rate_limited")
 
 
 @sudarshan_bracket_bp.errorhandler(RequestEntityTooLarge)
-def _too_large(error):
+def _too_large(_error_raised: Any) -> Answer:
     return _error("bad_request", REFUSALS["too_big"])
 
 
 @sudarshan_bracket_bp.errorhandler(Exception)
-def _failed(error):
+def _failed(error: Exception) -> Any:
     """Nothing here ends in OpenAlgo's HTML error page. A 5xx tells the service "nobody can say"."""
     if isinstance(error, HTTPException):
         return error
@@ -198,7 +203,7 @@ def _service_url() -> str:
     return url if url.startswith("http://") and is_loopback_url(url) else SERVICE_URL
 
 
-def _forward(op: str, cls: str, **args):
+def _forward(op: str, cls: str, **args: Any) -> Answer:
     """One sealed op at the service, and its answer in the page's envelope."""
     held = loopback.holder(_service_url())
     if held != loopback.OURS:
@@ -287,7 +292,7 @@ def _app_book() -> str:
     return contract.SANDBOX if get_analyze_mode() else contract.LIVE
 
 
-def _facts(book: str, position: dict):
+def _facts(book: str, position: dict) -> tuple[dict | None, Answer | None]:
     """What the books say of the position now, or the answer to give instead."""
     from sudarshan.bracket import sender
 
@@ -311,12 +316,12 @@ def _facts(book: str, position: dict):
 
 # -- the owner's routes ----------------------------------------------------------------------------
 @_owner_route("/state", "GET", "read")
-def state():
+def state() -> Answer:
     return _forward("state", "read")
 
 
 @_owner_route("/watches", "POST", "write")
-def watch():
+def watch() -> Answer:
     try:
         body = _json_body()
         position = _position_in(body)
@@ -336,7 +341,7 @@ def watch():
 
 
 @_owner_route("/watches/<int:ident>", "PATCH", "write")
-def change(ident: int):
+def change(ident: int) -> Answer:
     try:
         body = _json_body()
         position = _position_in(body)
@@ -353,7 +358,7 @@ def change(ident: int):
 
 
 @_owner_route("/watches/<int:ident>", "DELETE", "write")
-def remove(ident: int):
+def remove(ident: int) -> Answer:
     version = contract.whole(request.args.get("version"))
     if version is None:
         return _error("bad_request")
@@ -361,11 +366,11 @@ def remove(ident: int):
 
 
 # -- the service's questions -----------------------------------------------------------------------
-def _closed(status: int, message: str):
+def _closed(status: int, message: str) -> Answer:
     return jsonify({"status": "error", "message": message}), status
 
 
-def _open(op: str):
+def _open(op: str) -> tuple[dict[str, Any] | None, Answer | None]:
     """The sealed message, or the refusal to give: nothing was read or sent for one refused."""
     if any(header in request.headers for header in FOREIGN_HEADERS):
         return None, _closed(404, "Not found")
@@ -389,15 +394,15 @@ def _open(op: str):
     return message, None
 
 
-def _said(answer: dict):
+def _said(answer: dict) -> Answer:
     return jsonify({"status": "success", "data": answer}), 200
 
 
 @sudarshan_bracket_bp.route(f"{contract.INTERNAL_PREFIX}/look", methods=["POST"])
-def internal_look():
+def internal_look() -> Answer:
     message, refusal = _open("look")
-    if refusal is not None:
-        return refusal
+    if message is None:
+        return refusal or _closed(403, "Forbidden")
     asked = message.get("positions")
     if (
         message.get("book") not in contract.BOOKS
@@ -415,10 +420,10 @@ def internal_look():
 
 
 @sudarshan_bracket_bp.route(f"{contract.INTERNAL_PREFIX}/exit", methods=["POST"])
-def internal_exit():
+def internal_exit() -> Answer:
     message, refusal = _open("exit")
-    if refusal is not None:
-        return refusal
+    if message is None:
+        return refusal or _closed(403, "Forbidden")
     quantity, lot = contract.whole(message.get("quantity")), contract.whole(message.get("lot"))
     price = message.get("price")
     try:
@@ -447,17 +452,17 @@ def internal_exit():
 
 
 @sudarshan_bracket_bp.route(f"{contract.INTERNAL_PREFIX}/ready", methods=["POST"])
-def internal_ready():
+def internal_ready() -> Answer:
     message, refusal = _open("ready")
-    if refusal is not None:
-        return refusal
+    if message is None:
+        return refusal or _closed(403, "Forbidden")
     from sudarshan.bracket import sender
 
     return _said(sender.ready())
 
 
 @sudarshan_bracket_bp.record_once
-def _exempt_the_service_from_csrf(state):
+def _exempt_the_service_from_csrf(state: Any) -> None:
     """The service has no browser session to forge; the seal is its proof."""
     csrf = state.app.extensions.get("csrf") or getattr(state.app, "csrf", None)
     if csrf is not None:

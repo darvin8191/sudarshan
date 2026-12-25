@@ -320,6 +320,22 @@ def _sandbox_orders(user_id: str, exchange: str, symbol: str, product: str, side
     ).all()
 
 
+def _own_exit_in_sandbox(user_id: str, ask: dict, side: str, price: float | None) -> str:
+    """The owner's own sandbox orders that are already the exit at ``price``, in words; "" when
+    there is none (L7)."""
+    own = [
+        order
+        for order in _sandbox_orders(user_id, ask["exchange"], ask["symbol"], ask["product"], side)
+        if is_the_exit(order.price_type, side, float(order.trigger_price or 0),
+                       float(order.price or 0), _waits_for_trigger(order.order_status), price)
+    ]  # fmt: skip
+    return left_words([
+        (o.price_type, side, int(o.pending_quantity or o.quantity),
+         float((o.trigger_price if o.price_type in STOP_KINDS else o.price) or 0))
+        for o in own
+    ])  # fmt: skip
+
+
 def _look_sandbox(asked: list[dict], now_ms: int) -> dict[str, Any]:
     owner = Owner()
     user_id = _sandbox_user(owner)
@@ -454,7 +470,8 @@ _HELD_OUTCOMES = {
 
 def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
     owner = Owner()
-    if not owner.token:
+    token, broker = owner.token, str(owner.broker)
+    if not token:
         return _answer(c.LOGIN, logged_in=False)
     from services.place_order_service import place_order_with_auth
     from services.strategy_module.order_dispatch import build_order
@@ -473,14 +490,13 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
     def send() -> surface_exits.Answer:
         # force_live: the record's own book decides the pipe. Without it the app's Analyze switch
         # would send a Live position's exit to the sandbox, which answers that it was placed.
-        return place_order_with_auth(dict(order), owner.token, owner.broker, original,
-                                     force_live=True)  # fmt: skip
+        return place_order_with_auth(dict(order), token, broker, original, force_live=True)
 
     seen: dict[str, Any] = {}
     try:
         answer = surface_exits.exit_once(
             c.LIVE, exchange, symbol, product, send, side=side, quantity=quantity,
-            read_book=_book_and_own(owner.token, ask, price, seen), resize=resize,
+            read_book=_book_and_own(token, ask, price, seen), resize=resize,
             tries_again=True,
         )  # fmt: skip
     except Exception:
@@ -514,7 +530,22 @@ def _exit_live(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
     return _answer(c.UNCONFIRMED)
 
 
-def _exit_sandbox(ask: dict, quantity: int, price: float | None) -> dict[str, Any]:
+def _nothing_to_close(rows: list[Any], ask: dict, side: str, held: int) -> dict[str, Any] | None:
+    """The answer when the sandbox holds nothing that ``side`` closes here; None when it does."""
+    if held:
+        return None if surface_exits.closable(side, held) else _answer(c.REVERSED, held=held)
+    same = {
+        row.product for row in rows
+        if row.product != ask["product"] and row.quantity
+        and (row.quantity > 0) == (ask["side"] == c.LONG)
+    }  # fmt: skip
+    if same:
+        return _answer(c.ELSEWHERE, product=" and ".join(sorted(same)), held=0)
+    return _answer(c.FLAT, held=0)
+
+
+def _exit_sandbox(ask: dict, price: float | None) -> dict[str, Any]:
+    """The smart order to size 0: the whole position in that product (B1)."""
     owner = Owner()
     user_id = _sandbox_user(owner)
     if not user_id:
@@ -528,29 +559,12 @@ def _exit_sandbox(ask: dict, quantity: int, price: float | None) -> dict[str, An
             return _answer(c.BUSY, message=busy)
         rows = _sandbox_rows(user_id, exchange, symbol)
         held = next((int(row.quantity) for row in rows if row.product == product), 0)
-        same = {
-            row.product for row in rows
-            if row.product != product and row.quantity
-            and (row.quantity > 0) == (ask["side"] == c.LONG)
-        }  # fmt: skip
-        if not held:
-            if same:
-                return _answer(c.ELSEWHERE, product=" and ".join(sorted(same)), held=0)
-            return _answer(c.FLAT, held=0)
-        if not surface_exits.closable(side, held):
-            return _answer(c.REVERSED, held=held)
-        own = [
-            order for order in _sandbox_orders(user_id, exchange, symbol, product, side)
-            if is_the_exit(order.price_type, side, float(order.trigger_price or 0),
-                           float(order.price or 0), _waits_for_trigger(order.order_status), price)
-        ]  # fmt: skip
+        nothing = _nothing_to_close(rows, ask, side, held)
+        if nothing is not None:
+            return nothing
+        own = _own_exit_in_sandbox(user_id, ask, side, price)
         if own:
-            said = left_words([
-                (o.price_type, side, int(o.pending_quantity or o.quantity),
-                 float((o.trigger_price if o.price_type in STOP_KINDS else o.price) or 0))
-                for o in own
-            ])  # fmt: skip
-            return _answer(c.OWN_ORDER, message=said)
+            return _answer(c.OWN_ORDER, message=own)
         from services.place_smart_order_service import place_smart_order_with_auth
 
         order = {
@@ -561,7 +575,7 @@ def _exit_sandbox(ask: dict, quantity: int, price: float | None) -> dict[str, An
         }  # fmt: skip
         try:
             ok, response, status = place_smart_order_with_auth(
-                dict(order), owner.token, owner.broker, order, analyze=True
+                dict(order), owner.token, str(owner.broker), order, analyze=True
             )
         except Exception:
             logger.exception("A server watch exit in the sandbox broke; it may have gone")
@@ -591,6 +605,6 @@ def exit_position(ask: dict, quantity: int, lot: int, price: float | None) -> di
     if quantity <= 0:
         return _answer(c.UNSIZED, message=words.REFUSALS["failed"])
     if book == c.SANDBOX:
-        return _exit_sandbox(ask, quantity, price)
+        return _exit_sandbox(ask, price)
     part = one_order(ask["exchange"], ask["symbol"], quantity, lot)
     return _exit_live(ask, part, price)

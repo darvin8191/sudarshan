@@ -14,6 +14,7 @@ import pytest
 
 from sudarshan.bracket import contract as c
 from sudarshan.bracket import flag, rules, words
+from sudarshan.bracket.record import Claim
 
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parent
@@ -158,7 +159,10 @@ def test_no_sentence_carries_a_code_a_word_of_ours_or_a_banned_one():
     said = [
         *words.PROBLEMS.values(),
         *words.REFUSALS.values(),
-        told.exit_sent("stop", 88, 80, 65, True, 65),
+        told.exit_sent(Claim("stop", 88, 80, 65, 0, "t", held=130), gapped=True),
+        told.not_closed("stop", 88, 87, words.not_filled(c.LIVE, 65, confirmed=True)),
+        words.not_filled(c.LIVE, 65, confirmed=False),
+        told.held_back("trail", 88, 87),
         told.refused("trail", 88, 87, words.why_refused("UDAPI100060: The order cannot be placed")),
         told.still_refused("stop", 3, words.why_refused("", "Your SELL stop is still working.")),
         told.cannot_send("stop", 88, 87, "login"),
@@ -167,6 +171,7 @@ def test_no_sentence_carries_a_code_a_word_of_ours_or_a_banned_one():
         told.own_order("stop", 88, 87, "Your stop is working"),
         told.still_working(65),
         told.part_filled(65),
+        told.part_filled(65, trading=False),
         told.done("target"),
         told.left_behind("Your SELL stop is still working."),
         told.cannot_watch("feed_down", ["SBIN (MIS)"], since="10:31"),
@@ -213,7 +218,10 @@ def test_m5_nothing_said_of_a_sandbox_position_sends_the_owner_to_the_upstox_app
         *(words.ended(told.r, code, held=-1, product="NRML") for code in c.END_CODES),
         told.refused("stop", 88, 87, "No quote."), told.still_refused("stop", 3, "No quote."),
         told.unconfirmed("stop", 88, 87), told.no_answer_yet("stop", 88, 87),
-        words.not_filled(c.SANDBOX),
+        told.not_closed("stop", 88, 87, words.not_filled(c.SANDBOX, 65, confirmed=True)),
+        words.not_filled(c.SANDBOX, 65, confirmed=False),
+        told.held_back("stop", 88, 87), told.part_filled(65), told.still_working(65),
+        told.exit_sent(Claim("stop", 88, 80, 65, 0, "t", held=65), gapped=False),
     ]  # fmt: skip
     for each in said:
         assert "Upstox app" not in each and "at Upstox" not in each, each

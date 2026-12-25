@@ -16,7 +16,7 @@ import restx_api  # noqa: F401 - imported first, as the app does, to settle its 
 from services import place_order_service
 from sudarshan.books.tests import books_upstox_world as upstox_world
 from sudarshan.bracket import contract as c
-from sudarshan.bracket import flag, sender
+from sudarshan.bracket import sender
 from sudarshan.bracket.tests.bracket_account import (
     ASK,
     CE,
@@ -119,6 +119,28 @@ def test_l6_an_exit_sent_names_the_owners_own_order_that_stays_behind(account):
     answer = ask_exit(price=87.0)
     assert answer["outcome"] == c.SENT and len(broker.orders) == 1
     assert answer["resting"].startswith("Your SELL stop for 65 (trigger")
+
+
+def test_l6_the_order_log_names_the_server_watch(account, monkeypatch):
+    """Who closed a position is read from OpenAlgo's order log (the journal, and the cancel of an
+    order left behind, sudarshan/books): one plain order, under this name."""
+    from subscribers import log_subscriber
+    from sudarshan.journal.openalgo_ro import placements_of
+
+    published, rows = [], []
+    monkeypatch.setattr(place_order_service.bus, "publish", published.append)
+    monkeypatch.setattr(
+        log_subscriber, "async_log_order",
+        lambda kind, asked, said: rows.append(
+            {"api_type": kind, "request_data": asked, "response_data": said, "created_at": ""}
+        ),
+    )  # fmt: skip
+    account()
+    assert ask_exit()["outcome"] == c.SENT
+    for event in published:
+        log_subscriber.on_order_placed(event)
+    ((order_id, placed),) = placements_of(rows).items()
+    assert order_id and (placed.api_type, placed.strategy) == ("placeorder", "Server watch")
 
 
 def test_l6_a_refusal_names_the_owners_own_order_that_rests_beside_the_exit(account):

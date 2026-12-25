@@ -34,7 +34,7 @@ from sudarshan.bracket.engine import Engine
 log = logging.getLogger("sudarshan.bracket")
 
 REQUEST_ID = c.SERVICE
-WS_OPTIONS = {
+WS_OPTIONS: dict[str, Any] = {
     "proxy": None, "open_timeout": 10, "close_timeout": 5, "ping_interval": 20,
     "ping_timeout": 20, "max_size": 1 << 20, "max_queue": 64,
 }  # fmt: skip

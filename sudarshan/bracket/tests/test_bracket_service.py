@@ -114,6 +114,26 @@ def test_l12_a_trail_that_moved_the_stop_is_kept_across_a_stop_and_a_start(tmp_p
     run(case())
 
 
+def test_r9_a_beat_that_keeps_failing_is_logged_once_and_the_prices_are_judged(tmp_path, caplog):
+    async def case():
+        async with Ring(tmp_path) as ring:
+            await ring.start()
+            await ring.set(stop=90)
+            await ring.watching()
+
+            def broken(*_args):
+                raise RuntimeError("nobody planned for this")
+
+            ring.service.engine._tell_cannot = broken  # the beat's last step
+            await asyncio.sleep(0.4)  # twenty beats here; two a second on the server
+            await ring.feed.price(KEY, 89.5)
+            await until(lambda: ring.books.exits)
+
+    run(case())
+    failed = [r for r in caplog.records if "a beat of the server watch failed" in r.message]
+    assert len(failed) == 1 and failed[0].exc_info
+
+
 # ---- a restart in each state ---------------------------------------------------------------------
 def test_r4_after_a_restart_the_books_are_read_before_a_price_is_judged(tmp_path):
     async def case():
@@ -165,7 +185,9 @@ def test_r5_a_restart_with_an_exit_on_its_way_never_repeats_it_blindly(tmp_path,
             assert (await ring.state())["watches"][0]["status"]["code"] == "unconfirmed"
             ring.books.busy = None  # the order ended without a fill: the position is open again
             ring.books.exit_gate = None
-            await until(lambda: any("exit NOT sent" in text for text in ring.told))
+            await until(lambda: any("exit did not close it" in text for text in ring.told))
+            said = next(text for text in ring.told if "exit did not close it" in text)
+            assert "that was not confirmed" in said and "took the exit order" not in said
 
     run(case())
 

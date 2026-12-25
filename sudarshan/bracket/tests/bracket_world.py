@@ -97,8 +97,8 @@ class Books:
                            "book": record.book})  # fmt: skip
         if self.exit_gate is not None:
             await self.exit_gate.wait()
-        if not self.up:
-            return {"outcome": c.UNREACHABLE}
+        if not self.up or not isinstance(claim.price, int | float):
+            return {"outcome": c.UNREACHABLE}  # the real door refuses a request without a price
         if self.outcomes:
             return {**self._base(), **self.outcomes.pop(0)}
         part = min(claim.quantity, self.most or claim.quantity)

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import threading
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 
@@ -91,6 +90,19 @@ def test_m5_the_real_sandbox_closes_the_whole_position_with_one_order(
     assert held() == 0 and orders() == [(action, 10, "complete")]
     assert sender.exit_position(ask, 10, 1, 800.0)["outcome"] == c.FLAT
     assert len(orders()) == 1
+
+
+def test_l6_the_sandboxs_order_row_names_the_server_watch(owner):
+    """Who closed a position is read from this name (the journal, the alerts, and the cancel of an
+    order left behind, sudarshan/books): an exit under another name is a strategy's there."""
+    from database.sandbox_db import SandboxOrders, SandboxTrades, db_session
+
+    hold(10)
+    assert sender.exit_position(ASK, 10, 1, 800.0)["outcome"] == c.SENT
+    db_session.remove()
+    row = SandboxOrders.query.filter_by(user_id=USER).one()
+    assert (row.strategy, row.price_type, row.product) == ("Server watch", "MARKET", "CNC")
+    assert SandboxTrades.query.filter_by(orderid=row.orderid).one().strategy == "Server watch"
 
 
 def test_m5_the_real_sandboxs_rows_say_what_is_held(owner):

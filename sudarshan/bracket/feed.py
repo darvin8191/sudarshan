@@ -86,7 +86,7 @@ class FeedLink:
         """Frames as they come, a burst at most DRAIN at a time, then the loop's other work."""
         while True:
             frames = [await self.sock.recv_multipart()]
-            while len(frames) < DRAIN and self.sock.get(zmq.EVENTS) & zmq.POLLIN:
+            while len(frames) < DRAIN and int(self.sock.get(zmq.EVENTS)) & zmq.POLLIN:
                 frames.append(await self.sock.recv_multipart())
             for frame in frames:
                 self._frame(frame)

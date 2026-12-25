@@ -78,6 +78,7 @@ at once:
 |---|---|
 | `rules.py` | the one module that asks `services/risk` |
 | `engine.py` | which price reaches a level, the claim, the retries, when it must say it is not watching; no I/O and no clock of its own |
+| `watched.py` | what only this process knows of a position: its hours, its last price, what was told |
 | `record.py`, `store.py`, `migrations.py`, `migrate.py` | one watched position, its file, its versions |
 | `gateway.py`, `feed.py`, `orders.py`, `telling.py`, `api.py` | its lines to OpenAlgo, to the price feed, to the order stream, to Telegram, and its own sealed door |
 | `service.py`, `config.py`, `__main__.py` | the process |
@@ -137,16 +138,16 @@ fails when a row has none or a test names no row.
 | L2 | The target is reached | The same |
 | L3 | One tick is past both | Counts as the stop (the risk core's rule) |
 | L4 | The price gaps past the stop (at the open, after a pause) | Exits at the first price seen in trading hours, and says how far past the stop it was |
-| L5 | An exit for the position is already working or being placed | No second order; the claim is let go; the books are looked at again |
+| L5 | An exit for the position is already working or being placed | No second order; the claim is let go; the books are looked at again. If that lasts 30 seconds, the owner is told that the level is reached and an earlier exit comes first, then again as in L11 |
 | L6 | The owner's own stop order rests beside it, its trigger not reached | The exit goes. The owner's order still rests: left there it could open a new position, so the sheet says so while both are set, the message of the exit names it and says to cancel it, and it is told again once nothing is held (Live: by `sudarshan-alerts`; sandbox: by this service) |
 | L7 | The owner's own stop or target is reached or triggered too | That order is the exit: nothing is sent beside it; if it does not fill, the owner is told what to do |
-| L8 | Upstox refuses the exit | The claim is released, the owner is told Upstox's words and what to do (an own order resting beside it is named, to cancel first); tried again (B5) while the price is past the level |
+| L8 | Upstox refuses the exit, or takes it and ends it a moment later (its risk check) | The claim is released, the owner is told Upstox's words and what to do (an own order resting beside it is named, to cancel first), or that the order was taken and ended with the position still open; tried again (B5) while the price is past the level |
 | L9 | No answer, or one that cannot be confirmed | Told after 15 seconds without an answer. The claim is kept, nothing is sent again until the books settle it; the owner is told to check Orders |
 | L10 | The exit fills in part | Never a second order while the first works; when it ends, the rest is watched again |
 | L11 | The exit rests at its protected price | Waits; after 30 seconds the owner is told it is still working and where to change it, then again every minute for 5 minutes, every 5 until 30, every 15 after |
 | L12 | The trail moves the stop | Only tighter, from the best price since the watch was set; shown on the sheet, kept across a restart |
 | L13 | Upstox's positions lag the fills | Sized from the fills, so a position already closed is not closed again |
-| L14 | More than one order can carry | One freeze-sized order at a time until nothing is held |
+| L14 | More than one order can carry | One freeze-sized order at a time until nothing is held, whatever the price does meanwhile and across a restart; never after the market has closed: then the owner is told what is still open |
 
 ### The server cannot watch
 
@@ -199,7 +200,7 @@ Stop or Exit on the position.
 | R6 | A restart after a refusal | Watching again |
 | R7 | The file cannot be written when a level is reached, or takes longer than a second | The exit still goes, held by the claim in memory; the owner is told the server could not record it |
 | R8 | The file was written by a newer release, or will not open | The service stays up, watches nothing and says so |
-| R9 | Something nobody planned for fails: in the exit request, in a read of the books, or while one position is judged | The claim is never left behind: it is read as "may have gone" and the books settle it. The other positions stay watched; that one says the server is not watching it, and what to do |
+| R9 | Something nobody planned for fails: while the claim is written or a message made, in the exit request, in a read of the books, or while one position is judged | Nothing that fails before the request keeps the exit from going. The claim is never left behind: it is read as "may have gone" and the books settle it. The other positions stay watched; that one says the server is not watching it, and what to do |
 
 ## Switching it on, and what the owner checks
 

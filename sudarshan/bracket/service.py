@@ -40,7 +40,7 @@ from sudarshan.bracket.config import (
     read_pepper,
     setup_logging,
 )
-from sudarshan.bracket.engine import Engine
+from sudarshan.bracket.engine import Engine, Refused
 from sudarshan.bracket.feed import FeedLink, release_claim
 from sudarshan.bracket.gateway import Gateway
 from sudarshan.bracket.migrations import SchemaTooNew
@@ -56,6 +56,8 @@ log = logging.getLogger("sudarshan.bracket")
 VERSION = "1"
 PORT_RETRY_S = 60.0
 BEAT_S = 0.5
+#: A beat or a job that keeps failing is logged whole once in this time, not each time.
+SAY_AGAIN_S = 60.0
 PRUNE_EVERY_S = 6 * 3600.0
 STOP_GRACE_S = 5.0
 
@@ -86,6 +88,7 @@ class Service:
         self._state = "starting"
         self._tasks: dict[str, asyncio.Task] = {}
         self._stop = asyncio.Event()
+        self._failed_at: dict[str, float] = {}
 
     # ---- what the API serves -------------------------------------------------------------------
     @property
@@ -100,6 +103,8 @@ class Service:
     async def op(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         """One of the page's ops, on the engine; ``Refused`` carries the refusal."""
         engine = self.engine
+        if engine is None:  # answered as switched off before it comes here (``off_message``)
+            raise Refused("unavailable", words.REFUSALS["failed"])
         if name == "state":
             return engine.state()
         if name == "set":
@@ -172,7 +177,15 @@ class Service:
     def _start(self, name: str, job: Any) -> None:
         self._tasks[name] = asyncio.create_task(job, name=f"bracket-{name}")
 
-    async def _open_store(self) -> bool:
+    def _to_log(self, what: str) -> bool:
+        """Whether a failure of ``what`` is logged now: whole, at most once in SAY_AGAIN_S."""
+        now = asyncio.get_running_loop().time()
+        if now - self._failed_at.get(what, -SAY_AGAIN_S - 1.0) < SAY_AGAIN_S:
+            return False
+        self._failed_at[what] = now
+        return True
+
+    async def _open_store(self) -> WatchStore | None:
         try:
             self.store = await asyncio.to_thread(
                 WatchStore, self.settings.state_dir / c.DB_FILENAME
@@ -182,34 +195,36 @@ class Service:
             self.off_reason = str(exc)
             if self.teller is not None:
                 self.teller.tell(f"{words.TITLE}: NOT watching\n{exc}")
-            return False
-        return True
+            return None
+        return self.store
 
     def _tell(self, text: str) -> None:
         if self.teller is not None:
             self.teller.tell(text)
 
     async def _open(self) -> None:
-        if not await self._open_store():
+        store = await self._open_store()
+        if store is None:
             return
         s = self.settings
         self.gateway = Gateway(s.openalgo_url, self.keys["internal"])
-        self.engine = Engine(self.store, self.gateway, self._tell, stage=s.stage)
+        engine = Engine(store, self.gateway, self._tell, stage=s.stage)
         try:
-            await self.engine.load()
+            await engine.load()
         except StoreError as exc:
             log.error("the watched positions could not be read (%s): nothing is watched", exc.cause)
-            self.off_reason, self.engine = words.REFUSALS["store_failed"], None
+            self.off_reason = words.REFUSALS["store_failed"]
             self._tell(f"{words.TITLE}: NOT watching\n{self.off_reason}")
             return
-        self.feed = FeedLink(s.feed_zmq, s.feed_url, self.engine)
+        self.engine = engine
+        self.feed = FeedLink(s.feed_zmq, s.feed_url, engine)
         self._start("ticks", self._forever("ticks", self.feed.run_ticks))
         self._start("claims", self._forever("claims", self.feed.run_claims))
         if self._read_owner is not None:
-            self.orders = OrderStream(s.proxy_url, self.engine, self._read_owner)
+            self.orders = OrderStream(s.proxy_url, engine, self._read_owner)
             self._start("orders", self._forever("orders", self.orders.run))
-        self._start("beat", self._beat())
-        log.info("watching %d position(s) at stage %s", len(self.engine.open), s.stage)
+        self._start("beat", self._beat(engine, store))
+        log.info("watching %d position(s) at stage %s", len(engine.open), s.stage)
 
     async def _forever(self, name: str, job: Callable[[], Awaitable[None]]) -> None:
         """A job that failed is started again: a stop must not end because a frame was odd."""
@@ -217,21 +232,23 @@ class Service:
             try:
                 await job()
             except Exception:
-                log.exception("the server watch's %s job failed; it starts again", name)
+                if self._to_log(name):
+                    log.exception("the server watch's %s job failed; it starts again", name)
             await asyncio.sleep(1.0)
 
-    async def _beat(self) -> None:
+    async def _beat(self, engine: Engine, store: WatchStore) -> None:
         pruned = 0.0
         loop = asyncio.get_running_loop()
         while True:
             try:
-                self.engine.beat()
+                engine.beat()
             except Exception:
-                log.exception("a beat of the server watch failed; the next one goes on")
+                if self._to_log("beat"):
+                    log.exception("a beat of the server watch failed; the next ones go on")
             if loop.time() - pruned >= PRUNE_EVERY_S:
                 pruned = loop.time()
                 try:
-                    await self.store.call(self.store.prune, self.engine.clock())
+                    await store.call(store.prune, engine.clock())
                 except StoreError as exc:
                     log.warning("old records could not be removed (%s)", exc.cause)
             await asyncio.sleep(BEAT_S)
@@ -239,17 +256,19 @@ class Service:
     async def _let_go_of_what_was_left(self) -> None:
         """Switched off with positions still under watch (M4): they end in the file, told once. A
         server that never had the watch on has no file, and none is made."""
-        path = self.settings.state_dir / c.DB_FILENAME
-        if not path.exists() or not await self._open_store():
+        if not (self.settings.state_dir / c.DB_FILENAME).exists():
+            return
+        store = await self._open_store()
+        if store is None:
             return
         try:
-            engine = Engine(self.store, None, self._tell, stage=self.settings.stage)
+            engine = Engine(store, None, self._tell, stage=self.settings.stage)
             await engine.load()
-            await self.store.call(lambda: None)  # what was handed over is written
+            await store.call(lambda: None)  # what was handed over is written
         except StoreError as exc:
             log.error("the positions left under watch could not be read (%s)", exc.cause)
         finally:
-            store, self.store = self.store, None
+            self.store = None
             store.close()
         self.off_reason = None
 

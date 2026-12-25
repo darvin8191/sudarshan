@@ -237,8 +237,8 @@ def check(levels: Levels, price: float | None) -> None:
     """
     if levels.stop is None and levels.target is None and levels.trail is None:
         raise Unusable("nothing_set", "stop")
-    risk = levels.as_risk()
-    if number(price) is None or price <= 0:
+    risk, last = levels.as_risk(), number(price)
+    if last is None or last <= 0:
         raise Unusable("no_price", "stop")
 
     def wrong(**only: Any) -> bool:

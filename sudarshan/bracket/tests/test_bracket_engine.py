@@ -338,6 +338,35 @@ def test_l5_an_exit_already_working_is_not_doubled(world):
     run(case())
 
 
+def test_l5_a_level_another_exit_holds_back_for_long_is_told(world):
+    """An ordinary exit ends in seconds and its own screen tells it. One that nobody can confirm
+    holds the position for minutes: the owner's stop is reached and nothing of the server's went."""
+
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        busy = {"outcome": c.BUSY, "message": "An exit is on its way."}
+        w.books.outcomes, w.books.busy = [dict(busy) for _ in range(90)], "An exit is on its way."
+        await w.tick(87.0)
+        await w.pass_time(25)
+        assert w.told == []
+        await w.pass_time(10)
+        assert len(w.told) == 1 and "stop reached, an earlier exit comes first" in w.told[0]
+        assert "sends none beside it" in w.told[0] and "Check Orders" in w.told[0]
+        await w.pass_time(120)
+        assert 2 <= len(w.told) <= 4, "again while it lasts, each minute at most"
+        await w.tick(95.0)
+        await w.tick(87.0)
+        told = len(w.told)
+        await w.pass_time(20)
+        assert len(w.told) == told, "a new touch waits as the first did"
+        w.books.outcomes, w.books.busy = [], None
+        await w.pass_time(6)
+        assert w.books.held == 0 and "Exit sent" in w.told[told]
+
+    run(case())
+
+
 def test_l7_the_owners_own_order_is_the_exit_and_he_is_told_once(world):
     async def case():
         w = world()
@@ -589,7 +618,51 @@ def test_l14_a_large_position_goes_one_order_at_a_time_until_it_is_gone(world):
     run(case())
 
 
-def test_l8_an_order_upstox_takes_and_ends_unfilled_counts_as_a_refusal(world):
+def test_l14_after_a_restart_between_two_parts_the_next_goes_before_any_price_comes(world):
+    """A large exit is one decision. An option that rarely trades can send no price for minutes
+    after a start, and the rest of a stop that was reached does not wait for one."""
+
+    async def case():
+        w = world(Books(held=65 * 40))
+        await w.watch(stop=88)
+        w.books.outcomes = [{"outcome": c.SENT, "quantity": 65 * 27}]
+        await w.tick(87.0)
+        assert w.one["exit"]["quantity"] == 65 * 27
+        await w.restart()
+        w.books.held = 65 * 13  # the first part filled while the server was down
+        await w.pass_time(5)
+        assert [(e["quantity"], e["price"]) for e in w.books.exits] == [
+            (65 * 40, 87.0),
+            (65 * 13, 87.0),
+        ]
+        assert w.books.held == 0 and w.ended["ended"]["code"] == c.DONE
+
+    run(case())
+
+
+def test_l14_the_next_part_is_not_sent_once_the_market_has_closed(world):
+    async def case():
+        w = world(Books(held=65 * 40), now="15:44:50")
+        await w.watch(stop=88)
+        w.books.outcomes = [{"outcome": c.SENT, "quantity": 65 * 27}]
+        w.books.busy = "a market order works"
+        await w.tick(87.0)
+        await w.pass_time(12)  # 15:45:02
+        w.books.held, w.books.busy = 65 * 13, None
+        w.engine.on_order(c.LIVE, "NFO", CE)
+        await w.pass_time(4)
+        assert len(w.books.exits) == 1, "Upstox takes no order now"
+        said = next(each for each in w.told if "filled in part" in each)
+        assert "845 are still open" in said and "The market is closed now" in said
+        assert w.one["state"] == c.WATCHING and w.one["status"]["code"] == "closed"
+
+    run(case())
+
+
+def test_l8_an_order_upstox_takes_and_then_ends_is_said_as_that_and_tried_again(world):
+    """The common refusal: Upstox answers with an order, and its risk check rejects it a second
+    later. "Exit sent" was told; "NOT sent" after it would be untrue."""
+
     async def case():
         w = world()
         await w.watch(stop=88)
@@ -598,7 +671,10 @@ def test_l8_an_order_upstox_takes_and_ends_unfilled_counts_as_a_refusal(world):
         await w.pass_time(60)
         assert 3 <= len(w.books.exits) <= 5, "the ladder, not one a second"
         assert len([each for each in w.told if "Exit sent" in each]) <= 3
-        assert any("ended without a fill" in each for each in w.told)
+        ended = [each for each in w.told if "ended with 65 still open" in each]
+        assert ended and "exit did not close it" in ended[0] and "Orders shows why" in ended[0]
+        assert not any("NOT sent" in each or "refused" in each for each in w.told), w.told
+        assert "ended with 65 still open" in w.one["note"]
 
     run(case())
 
@@ -1052,6 +1128,31 @@ def test_r7_a_file_that_cannot_be_written_does_not_hold_the_exit_back(world):
         await w.tick(86.0)
         assert len(w.books.exits) == 1, "sent once, held by the claim in memory"
         assert any("could not write" in each for each in w.told)
+
+    run(case())
+
+
+@pytest.mark.parametrize("what", ["the record", "the message"])
+def test_r9_nothing_that_breaks_before_the_request_holds_the_exit_back(world, what):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        planned, tell = what == "the message", w.engine.tell
+
+        def broken(*_args):
+            raise StoreError("no", "disk full") if planned else RuntimeError("nobody planned this")
+
+        def mute(_text):
+            w.engine.tell = tell  # the first message breaks, whatever it says
+            raise RuntimeError("nobody planned this")
+
+        w.store.save = broken
+        if planned:
+            w.engine.tell = mute
+        await w.tick(87.0)
+        assert len(w.books.exits) == 1 and w.books.held == 0, "a stop not sent is the worse harm"
+        await w.pass_time(4)
+        assert w.ended["ended"]["code"] == c.DONE
 
     run(case())
 

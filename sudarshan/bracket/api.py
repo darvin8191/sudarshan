@@ -209,8 +209,8 @@ async def _read_head(reader: asyncio.StreamReader) -> tuple[str, str, int | None
             name, sep, value = line.partition(":")
             if sep:
                 headers[name.strip().lower()] = value.strip()
-        length = headers.get("content-length")
-        length = int(length) if length is not None else None
+        declared = headers.get("content-length")
+        length = int(declared) if declared is not None else None
     except ValueError:
         raise ApiError(400, "bad_request", "malformed HTTP request") from None
     return method, target.partition("?")[0].rstrip("/") or "/", length, headers

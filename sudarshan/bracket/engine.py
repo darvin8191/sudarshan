@@ -24,7 +24,7 @@ import secrets
 import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -33,6 +33,7 @@ from sudarshan.bracket import contract as c
 from sudarshan.bracket import flag, rules, words
 from sudarshan.bracket.record import ASKED, MAYBE, SENT, Claim, Record
 from sudarshan.bracket.store import AlreadyWatched, StoreError
+from sudarshan.bracket.watched import Session, Watched
 
 log = logging.getLogger("sudarshan.bracket")
 
@@ -80,6 +81,10 @@ SAVE_EVERY_S = 1.5
 ENDED_SHOWN_MS = 24 * 3_600_000
 ENDED_SHOWN = 20
 
+#: What became of an exit that was sent and ended with the position still open: Upstox takes an
+#: order, and its risk check can reject it a second later. Tried again as a refusal is (L8).
+UNFILLED = "unfilled"
+
 #: Status codes that mean the server is not doing its job; told on Telegram.
 CANNOT = frozenset(
     {"off", "fault", "claim", "feed_down", "feed_silent", "openalgo", "login", "books"}
@@ -92,65 +97,6 @@ def remind_after(lasted: float) -> float:
     """How long after a refusal was told it is told again, by how long it has lasted: each minute
     for 5 minutes, each 5 until 30, then each 15 (sudarshan/books/held_exits.remind_after)."""
     return 60.0 if lasted < 300.0 else 300.0 if lasted < 1800.0 else 900.0
-
-
-@dataclass(frozen=True)
-class Session:
-    """The instrument's own trading hours on one day, as OpenAlgo gave them."""
-
-    day: str
-    start_ms: int | None  # None: it does not trade that day
-    end_ms: int | None
-    next_start_ms: int | None
-    last: bool = False  # the contract stops trading at ``end_ms`` for good
-    stopped: bool = False  # it already has
-
-    @classmethod
-    def of(cls, value: Any) -> Session | None:
-        if not isinstance(value, Mapping) or not value.get("day"):
-            return None
-        return cls(
-            str(value["day"]), c.whole(value.get("start_ms")), c.whole(value.get("end_ms")),
-            c.whole(value.get("next_start_ms")), value.get("last") is True,
-            value.get("stopped") is True,
-        )  # fmt: skip
-
-    def on(self, now_ms: int) -> bool:
-        return self.start_ms is not None and self.end_ms is not None and (
-            self.start_ms <= now_ms < self.end_ms
-        )  # fmt: skip
-
-
-@dataclass
-class Watched:
-    """A record and what only this process knows of it."""
-
-    record: Record
-    session: Session | None = None
-    price: float | None = None
-    price_ms: int | None = None  # its trade time
-    compared: str | None = None  # the session day whose books were read since this start
-    look_at: float | None = 0.0  # when the books are due to be read (monotonic); None: not due
-    look_fails: int = 0
-    looks: int = 0  # how many since the exit was sent
-    epoch: int = 0  # moves when a claim is taken, answered or let go
-    flat_at: float | None = None
-    try_at: float = 0.0  # no exit is asked for before this (monotonic)
-    tries: int = 0  # exits in a row that closed nothing
-    refused_at: float | None = None  # the first of them that was told
-    refused_told: float | None = None  # the last
-    told: dict[str, float] = field(default_factory=dict)  # what was told, and when
-    task: asyncio.Task | None = None
-    asked_at: float = 0.0  # when the exit on its way was asked for
-    saved_at: float = 0.0
-    dirty: bool = False
-    fault_at: float | None = None  # when this program last failed on this position (monotonic)
-    cannot: str | None = None  # why it is not being watched now, and since when
-    cannot_at: float = 0.0
-    cannot_ms: int = 0
-    cannot_from: float | None = None  # the first cause in a row of them
-    cannot_told: bool = False  # this cause
-    cannot_ever: bool = False  # any cause since it was last well
 
 
 class Refused(Exception):
@@ -342,9 +288,7 @@ class Engine:
         # T1, T2: only inside the instrument's own hours, only on a price traded in them (the
         # feed repeats yesterday's last price until the first trade), and only once the books were
         # read this session (R4).
-        if s is None or not s.on(now) or w.compared != s.day:
-            return
-        if w.price_ms is None or w.price_ms < s.start_ms:
+        if s is None or not s.on(now) or w.compared != s.day or not s.traded(w.price_ms):
             return
         judged = rules.judge(r.levels(), w.price)
         if not judged.judged:
@@ -355,12 +299,13 @@ class Engine:
             w.dirty = True
             if started:
                 self._say(w, f"The trail started: the stop is now {words.rupees(r.stop_now)}.")
-        if judged.leg is None:
-            w.tries, w.try_at = 0, 0.0  # the price is back: the next touch is tried at once
+        if judged.leg is None or judged.level is None:
+            # The price is back: the next touch is tried at once.
+            w.tries, w.try_at, w.held_back_at = 0, 0.0, None
             return
         if self.mono() < w.try_at:
             return
-        self._fire(w, judged.leg, judged.level)
+        self._fire(w, judged.leg, judged.level, w.price)
 
     @staticmethod
     def _maybe_flat(w: Watched) -> bool:
@@ -369,11 +314,11 @@ class Engine:
         is held."""
         return w.flat_at is not None and w.look_fails == 0
 
-    def _fire(self, w: Watched, leg: str, level: float) -> None:
+    def _fire(self, w: Watched, leg: str, level: float, price: float) -> None:
         """Take the one claim and start the exit. No await between the decision and the claim."""
         r = w.record
         r.claim = Claim(
-            leg, level, w.price, r.quantity, self.clock(), secrets.token_hex(8), held=r.quantity
+            leg, level, price, r.quantity, self.clock(), secrets.token_hex(8), held=r.quantity
         )
         r.state, r.note = c.EXITING, None
         r.version += 1
@@ -384,12 +329,8 @@ class Engine:
 
     async def _exit(self, w: Watched, claim: Claim) -> None:
         """Write the claim, ask OpenAlgo once, act on its answer."""
-        try:
-            await asyncio.wait_for(asyncio.shield(self._save(w)), CLAIM_WRITE_S)
-        except (StoreError, TimeoutError):
-            # R7: a stop not sent does more harm than a line not written; the claim in memory
-            # holds the position, and OpenAlgo sizes the exit from fresh books.
-            self.tell(self._told(w).not_recorded())
+        if not await self._written(w):
+            self._safely(w, self._tell_not_recorded)
         try:
             answer = await self.gateway.exit(w.record, claim)
         except Exception:
@@ -402,10 +343,28 @@ class Engine:
             claim.state = MAYBE  # never left waiting for an answer that came: the books settle it
             self._look_soon(w, 1.0)
 
+    async def _written(self, w: Watched) -> bool:
+        """Whether the claim reached the file in time. Whatever kept it from it, the exit goes (R7,
+        R9): a stop not sent does more harm than a line not written, the claim in memory holds the
+        position, and OpenAlgo sizes the exit from fresh books."""
+        try:
+            await asyncio.wait_for(asyncio.shield(self._save(w)), CLAIM_WRITE_S)
+        except (StoreError, TimeoutError):
+            return False
+        except Exception:
+            log.exception("a claim could not be written, in a way nobody planned for")
+            return False
+        return True
+
+    def _tell_not_recorded(self, w: Watched) -> None:
+        self.tell(self._told(w).not_recorded())
+
     def _answered(self, w: Watched, claim: Claim, answer: Mapping[str, Any]) -> None:
         r, out = w.record, str(answer.get("outcome") or c.UNCONFIRMED)
         said = str(answer.get("message") or "")
         w.epoch += 1
+        if out != c.BUSY:
+            w.held_back_at = None
         log.info("exit %s for watch %d (%s): %s", claim.token, r.id, claim.leg, out)
         if out in (c.SENT, c.UNCONFIRMED):
             claim.state = SENT if out == c.SENT else MAYBE
@@ -419,10 +378,8 @@ class Engine:
                 self._say(w, f"{words.level_name(claim.leg).capitalize()} reached at "
                              f"{words.rupees(claim.price)}: exit sent.")  # fmt: skip
                 if self._once(w, "sent", SENT_AGAIN_S):
-                    self.tell(told.exit_sent(claim.leg, claim.level, claim.price, claim.quantity,
-                                             self._gapped(w, claim),
-                                             claim.held - claim.quantity,
-                                             str(answer.get("resting") or "")))  # fmt: skip
+                    self.tell(told.exit_sent(claim, gapped=self._gapped(w, claim),
+                                             resting=str(answer.get("resting") or "")))  # fmt: skip
             else:
                 self._say(w, "The exit is not confirmed. Check Orders.")
                 self.tell(told.unconfirmed(claim.leg, claim.level, claim.price))
@@ -443,13 +400,26 @@ class Engine:
             w.try_at = self.mono() + WAIT_FOR_OTHER_S
             self._look_soon(w, 1.0)
             r.note = said or None
-            if out == c.OWN_ORDER and self._once(w, out, SAME_AGAIN_S):
+            if out == c.BUSY:
+                self._held_back(w, claim)
+            elif self._once(w, out, SAME_AGAIN_S):
                 self._say(w, "Your own order is closing the position; the server waits for it.")
                 self.tell(self._told(w).own_order(claim.leg, claim.level, claim.price, said))
             self._save(w)
             return
         self._try_later(w, claim, out, said, str(answer.get("resting") or ""))
         self._save(w)
+
+    def _held_back(self, w: Watched, claim: Claim) -> None:
+        """L5: another exit of the position comes first. It ends in seconds as a rule, and its own
+        screen tells it. One that lasts is told here: the owner's level is reached, and nothing of
+        the server's has gone."""
+        now = self.mono()
+        if w.held_back_at is None:
+            w.held_back_at = now
+        lasted = now - w.held_back_at
+        if lasted >= WORKING_AFTER_S and self._once(w, "held_back", remind_after(lasted) - 1):
+            self.tell(self._told(w).held_back(claim.leg, claim.level, claim.price))
 
     def _try_later(self, w: Watched, claim: Claim, out: str, said: str, resting: str = "") -> None:
         """Nothing was closed: no new try before the ladder's next step, and the owner is told."""
@@ -481,26 +451,28 @@ class Engine:
     def _tell_refused(self, w: Watched, claim: Claim, out: str, said: str, resting: str) -> None:
         """L8, W4, W5: the first refusal is told at once, then by the ladder while it lasts.
         ``resting`` names the owner's own order that may be why (L6)."""
-        now, told = self.mono(), self._told(w)
-        if w.refused_at is not None and now - (w.refused_told or 0.0) > 1800.0:
-            w.refused_at = None  # long over: a new run
+        r, now, told = w.record, self.mono(), self._told(w)
+        at = (claim.leg, claim.level, claim.price)
         if out in (c.LOGIN, c.UNREACHABLE, c.OFF):
             code = {c.LOGIN: "login", c.UNREACHABLE: "openalgo", c.OFF: "off"}[out]
-            w.record.note = said = words.status(code, w.record.book)[0]
-            text = told.cannot_send(claim.leg, claim.level, claim.price, code)
+            note = why = words.status(code, r.book)[0]
+            text = told.cannot_send(*at, code)
+        elif out == UNFILLED:
+            note = why = words.not_filled(r.book, r.quantity, confirmed=claim.state == SENT)
+            text = told.not_closed(*at, why)
         else:
             why = words.why_refused(said, resting)
-            w.record.note = f"The exit was refused at {words.clock(self.clock())}: {why}"
-            text = told.refused(claim.leg, claim.level, claim.price, why)
-        if w.refused_at is None:
-            w.refused_at = w.refused_told = now
+            note = f"The exit was refused at {words.clock(self.clock())}: {why}"
+            text = told.refused(*at, why)
+        r.note = note
+        if w.refused_at is None or w.refused_told is None or now - w.refused_told > 1800.0:
+            w.refused_at = w.refused_told = now  # the first, or a new run long after the last
             w.told.pop("sent", None)  # when one goes after this, that is told
-            self._say(w, w.record.note)
+            self._say(w, note)
             self.tell(text)
         elif now - w.refused_told >= remind_after(w.refused_told - w.refused_at):
             w.refused_told = now
-            minutes = int((now - w.refused_at) // 60)
-            self.tell(told.still_refused(claim.leg, minutes, words.why_refused(said, resting)))
+            self.tell(told.still_refused(claim.leg, int((now - w.refused_at) // 60), why))
 
     # ---- ending ------------------------------------------------------------------------------
     def _end(self, w: Watched, code: str, *, quiet: bool = False, **facts: Any) -> None:
@@ -518,7 +490,7 @@ class Engine:
             self.tell(self._told(w).ended(code, **facts))
 
     # ---- the books ---------------------------------------------------------------------------
-    def on_order(self, book: str, exchange: str, symbol: str) -> None:
+    def on_order(self, book: str, exchange: str | None, symbol: str | None) -> None:
         """An order of this instrument changed: read the books once, a moment later."""
         name = (book, str(exchange or "").upper(), str(symbol or "").upper())
         for w in self.open.values():
@@ -622,7 +594,7 @@ class Engine:
                 self._say(w, words.covers_now(r.quantity) + (
                     " Your levels stay where they are." if grew else ""))  # fmt: skip
         if r.claim is not None:
-            self._exit_looked(w, busy=facts.get("busy"))
+            self._exit_looked(w, r.claim, session.on(now), busy=facts.get("busy"))
         if w.dirty:
             self._save(w)
         self._judge(w)
@@ -652,10 +624,10 @@ class Engine:
             return
         self._end(w, c.CLOSED)
 
-    def _exit_looked(self, w: Watched, busy: Any) -> None:
+    def _exit_looked(self, w: Watched, claim: Claim, trading: bool, busy: Any) -> None:
         """The position is still held after an exit: is that exit still working (``busy``), or did
-        it end without closing it all (L9, L10, L11, L14)?"""
-        r, claim = w.record, w.record.claim
+        it end without closing it all (L9, L10, L11, L14)? ``trading``: its market is open."""
+        r = w.record
         if claim.state == ASKED:
             self._look_soon(w, 1.0)
             return
@@ -670,19 +642,20 @@ class Engine:
             return
         closed = claim.held - r.quantity
         self._let_go(w)
-        if closed >= claim.quantity > 0:
+        if closed >= claim.quantity > 0 and trading:
             # L14: that order filled whole and was one part of a larger exit: the rest goes now,
-            # whatever the price did meanwhile. It is one exit, decided once.
+            # whatever the price did meanwhile. It is one exit, decided once. After a restart no
+            # price has come yet, and the one that reached the level stands.
             w.tries, w.refused_at = 0, None
-            self._fire(w, claim.leg, claim.level)
+            self._fire(w, claim.leg, claim.level, claim.price if w.price is None else w.price)
             return
         if closed > 0:
             w.tries, w.refused_at = 0, None
             w.try_at = self.mono() + 1.0
             self._say(w, f"The exit filled in part: {r.quantity} are still open and watched.")
-            self.tell(self._told(w).part_filled(r.quantity))
+            self.tell(self._told(w).part_filled(r.quantity, trading=trading))
         else:
-            self._try_later(w, claim, c.REFUSED, words.not_filled(r.book))
+            self._try_later(w, claim, UNFILLED, "")
         self._save(w)
 
     # ---- OpenAlgo ----------------------------------------------------------------------------
@@ -812,8 +785,11 @@ class Engine:
             return "openalgo"
         if not self.logged_in:  # a sandbox exit needs it too: it fills at Upstox's quote
             return "login"
-        renewed = s is not None and (s.next_start_ms is None or now_ms < s.next_start_ms)
-        if not renewed or (s.on(now_ms) and w.compared != s.day):
+        if (
+            s is None
+            or (s.next_start_ms is not None and now_ms >= s.next_start_ms)
+            or (s.on(now_ms) and w.compared != s.day)
+        ):
             return "books" if w.look_fails >= 2 else "checking"
         if not s.on(now_ms):
             return "closed"
@@ -822,13 +798,13 @@ class Engine:
         feed = self._feed_code()
         if feed is not None:
             return feed
-        if w.price_ms is None or w.price_ms < s.start_ms:
-            return "first_price"
-        return "watching"
+        return "watching" if s.traded(w.price_ms) else "first_price"
 
-    def _tell_cannot(self, now_ms: int, now: float) -> None:
-        """W1 to W8, M4: a fault that lasts is told once, one message a cause; and its end."""
-        due, back = defaultdict(list), []
+    def _faults(self, now_ms: int, now: float) -> tuple[dict[str, list[Watched]], list[Watched]]:
+        """How each position is doing now: those whose fault is due to be told, by cause, and
+        those that are well again after one that was."""
+        due: dict[str, list[Watched]] = defaultdict(list)
+        back: list[Watched] = []
         for w in self.open.values():
             code = self.code(w, now_ms)
             if code in CANNOT:
@@ -842,6 +818,11 @@ class Engine:
                 if w.cannot_ever and code != "closed":
                     back.append(w)
                 w.cannot, w.cannot_told, w.cannot_ever = None, False, False
+        return due, back
+
+    def _tell_cannot(self, now_ms: int, now: float) -> None:
+        """W1 to W8, M4: a fault that lasts is told once, one message a cause; and its end."""
+        due, back = self._faults(now_ms, now)
         for code, group in due.items():
             if now - self._told_at.get(code, -TELL_GAP_S - 1.0) <= TELL_GAP_S:
                 continue
@@ -853,7 +834,7 @@ class Engine:
                 code, self._names(group[1:]), since=words.clock(group[0].cannot_ms)
             ))  # fmt: skip
         if back:
-            minutes = int((now - min(w.cannot_from for w in back)) // 60)
+            minutes = int((now - min(w.cannot_from or now for w in back)) // 60)
             self.tell(self._told(back[0]).watching_again(minutes, self._names(back[1:])))
             for w in back:
                 self._say(w, "The server is watching again.")

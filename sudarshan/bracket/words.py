@@ -45,10 +45,16 @@ BY_HAND = {
 }
 
 
-def not_filled(book: str) -> str:
-    """An exit that was taken and ended with nothing filled (cancelled, or rejected later)."""
+def not_filled(book: str, left: int, *, confirmed: bool) -> str:
+    """An exit that ended with the position still open: taken, then rejected a moment later or
+    cancelled (the order's own row says why); or one nobody can say was ever taken."""
+    if not confirmed:
+        return f"The exit that was not confirmed did not close it: {quantity(left)} are still open."
     who = "The sandbox" if book == c.SANDBOX else "Upstox"
-    return f"{who} took the exit order, but it ended without a fill."
+    return (
+        f"{who} took the exit order, but it ended with {quantity(left)} still open. Orders shows "
+        "why."
+    )
 
 
 #: Why what the owner typed is refused (rules.Unusable.code).
@@ -220,19 +226,18 @@ class Told:
         lead = "Sandbox: " if self.r.book == c.SANDBOX else ""
         return f"{lead}{TITLE}: {what}\n{self.name} ({self.r.product})"
 
-    def exit_sent(
-        self, leg: str, level: float, price: float, qty: int, gapped: bool, rest: int = 0,
-        resting: str = "",
-    ) -> str:  # fmt: skip
-        """``rest``: how many go with the next part. ``resting``: the owner's own closing orders
-        that stay behind; one that fills with nothing held opens a new position."""
+    def exit_sent(self, claim: Any, *, gapped: bool, resting: str = "") -> str:
+        """``claim``: what was sent, and what was held then (the rest goes with the next part).
+        ``resting``: the owner's own closing orders that stay behind; one that fills with nothing
+        held opens a new position."""
         where = "in the sandbox" if self.r.book == c.SANDBOX else "at market"
         far = " The price had already jumped past it." if gapped else ""
+        rest = claim.held - claim.quantity
         more = f" The other {quantity(rest)} go when it fills." if rest > 0 else ""
         return (
-            f"{self._head(f'{level_name(leg)} reached')}\nPrice {money(price)}, "
-            f"{level_name(leg)} {money(level)}.{far} Exit sent: {verb(self.r.side)} "
-            f"{quantity(qty)} {where}.{more} Check Orders for its fill."
+            f"{self._head(f'{level_name(claim.leg)} reached')}\n"
+            f"{self._due(claim.leg, claim.level, claim.price)}{far} Exit sent: {verb(self.r.side)} "
+            f"{quantity(claim.quantity)} {where}.{more} Check Orders for its fill."
             + (f" {clean(resting, 300)} Cancel it once this exit has filled: left there it could "
                "open a new position." if resting else "")
         )  # fmt: skip
@@ -247,10 +252,28 @@ class Told:
             f"is past the {level_name(leg)}. {BY_HAND[self.r.book]}"
         )
 
+    def not_closed(self, leg: str, level: float, price: float, why: str) -> str:
+        """Told after "exit sent": the order went, and ended with the position still open."""
+        return (
+            f"{self._head('exit did not close it')}\n{self._due(leg, level, price)} {why} The "
+            f"server tries again while the price is past the {level_name(leg)}. "
+            f"{BY_HAND[self.r.book]}"
+        )
+
+    def held_back(self, leg: str, level: float, price: float) -> str:
+        """The level is reached and another exit of the position holds the server's back."""
+        return (
+            f"{self._head(f'{level_name(leg)} reached, an earlier exit comes first')}\n"
+            f"{self._due(leg, level, price)} An earlier exit of this position has not ended yet, so "
+            "the server sends none beside it. It tries again by itself while the price is past the "
+            f"{level_name(leg)}. Check Orders: if that exit waits there, change it to a market "
+            "order."
+        )
+
     def still_refused(self, leg: str, minutes: int, why: str) -> str:
         for_ = "under a minute" if minutes < 1 else f"{minutes} min"
         return (
-            f"{self._head(f'exit still NOT sent, {for_} now')}\nThe {level_name(leg)} is reached "
+            f"{self._head(f'still open, {for_} now')}\nThe {level_name(leg)} is reached "
             f"and the position is still open. Last answer: {why} {BY_HAND[self.r.book]}"
         )
 
@@ -300,11 +323,13 @@ class Told:
             "Orders; if you cancel it, the server tries again while the price is past the level."
         )
 
-    def part_filled(self, left: int) -> str:
-        return (
-            f"{self._head('exit filled in part')}\n{quantity(left)} are still open. The server "
-            "watches them and closes them too while the price is past the level."
+    def part_filled(self, left: int, *, trading: bool = True) -> str:
+        then = (
+            "The server watches them and closes them too while the price is past the level."
+            if trading
+            else "The market is closed now: the server watches them again when it opens."
         )
+        return f"{self._head('exit filled in part')}\n{quantity(left)} are still open. {then}"
 
     def done(self, leg: str) -> str:
         return (

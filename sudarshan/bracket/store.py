@@ -86,12 +86,12 @@ def engine(path: Path) -> Engine:
     made = create_db_engine(f"sqlite:///{path}")
 
     @event.listens_for(made, "connect")
-    def _own_begin(dbapi_connection, record):
+    def _own_begin(dbapi_connection: Any, _record: Any) -> None:
         dbapi_connection.isolation_level = None
         dbapi_connection.execute("PRAGMA synchronous=FULL")
 
     @event.listens_for(made, "begin")
-    def _begin(conn):
+    def _begin(conn: Connection) -> None:
         immediate = conn.get_execution_options().get(migrations.IMMEDIATE)
         conn.exec_driver_sql("BEGIN IMMEDIATE" if immediate else "BEGIN")
 
