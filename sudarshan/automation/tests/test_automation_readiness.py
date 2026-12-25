@@ -255,7 +255,7 @@ def test_the_size_and_the_product_it_will_trade(store, desk, made, change, expec
     strategy, _token = made(**change)
     answer = read(store, desk, strategy)
     assert answer["orders"] == [
-        *expect, "ORB is Active: its next alert in market hours goes to Upstox, with real money.",
+        *expect, "Once Live, ORB stays Active: its next alert in market hours goes to Upstox, with real money.",
     ]  # fmt: skip
     assert desk.price_reads == 0  # no quote is asked for a sentence
 
