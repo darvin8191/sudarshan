@@ -28,7 +28,7 @@ from bracket_bridge_app import (
 )
 
 import blueprints.sudarshan_bracket as bp_module
-from database import settings_db
+from database import auth_db, settings_db
 from sudarshan.alerts import loopback
 from sudarshan.autologin.handoff import NonceBook, seal
 from sudarshan.autologin.schedule import IST
@@ -532,7 +532,10 @@ def test_w5_a_server_nobody_set_up_yet_is_not_logged_in(login, monkeypatch):
 def test_forwards_and_questions_leave_no_descriptor_behind(bridge, watch, books):
     headers = as_owner(bridge)
     send(bridge, "GET", "/state", headers=headers)  # warm-up
+    auth_db.db_session.remove()
     seen = FdWatch()
+    # Once a minute a request reads again when the owner's sessions were ended: here, in the window.
+    auth_db._session_revocation_cache.clear()
     for _ in range(30):
         assert send(bridge, "GET", "/state", headers=headers).status_code == 200
         assert send(bridge, "POST", "/watches", BODY, headers).status_code == 200

@@ -20,7 +20,7 @@ from flask import Flask
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 
 import blueprints.sudarshan_journal as bp_module
-from database import user_db
+from database import auth_db, user_db
 from limiter import limiter
 from sudarshan.autologin.handoff import HandoffRejected, NonceBook, open_sealed
 from sudarshan.tests.session_clock import login_moment
@@ -53,6 +53,7 @@ def make_app(*, rate_limits: bool = False) -> Flask:
     @app.teardown_appcontext
     def remove_sessions(exception=None):
         user_db.db_session.remove()
+        auth_db.db_session.remove()  # read once a minute: when were the sessions ended
 
     return app
 

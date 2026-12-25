@@ -26,7 +26,7 @@ from signals_bridge_app import (
 from werkzeug.serving import make_server
 
 import blueprints.sudarshan_bracket as bp_module
-from database import user_db
+from database import auth_db, user_db
 from limiter import limiter
 from sudarshan.bracket import contract as c
 from sudarshan.vault import BRACKET_API_INFO, fernet_for
@@ -60,6 +60,7 @@ def make_app(*, rate_limits: bool = False) -> Flask:
     @app.teardown_appcontext
     def remove_sessions(exception=None):
         user_db.db_session.remove()
+        auth_db.db_session.remove()  # read once a minute: when were the sessions ended
 
     return app
 
