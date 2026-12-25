@@ -44,7 +44,7 @@ class Message:
     urgency: str
     #: Not before this: a folded count waits for the rest of its burst.
     not_before_ms: int = 0
-    #: Its line holds what "Hide details" hides: dropped, not sent, if that is turned on meanwhile.
+    #: It holds what "Hide details" hides: dropped, not sent, if that is turned on meanwhile.
     details: bool = False
 
 
@@ -74,11 +74,11 @@ def body(*, kind: str, title: str, line: str, url: str, tag: str, at: int, renot
 
 
 def single(item: c.Item, hide: bool) -> Message:
-    line = c.shown(item, hide)
-    made = body(kind=item.kind, title=item.title, line=line, url=item.url, tag=item.tag,
+    line, title = c.shown(item, hide), c.titled(item, hide)
+    made = body(kind=item.kind, title=title, line=line, url=item.url, tag=item.tag,
                 at=item.at, renotify=item.renotify)  # fmt: skip
     return Message(item.kind, item.tag, made, expiry_ms(item), urgency(item),
-                   details=line != c.shown(item, True))  # fmt: skip
+                   details=(line, title) != (c.shown(item, True), c.titled(item, True)))  # fmt: skip
 
 
 def test_message(at: int) -> Message:

@@ -265,6 +265,26 @@ def test_figures_and_words_pass_untouched(plain):
     assert scrub.clean(plain, environ=ENV) == plain
 
 
+def test_a_long_answer_of_hyphens_and_dots_is_cleaned_in_no_time():
+    """48,000 characters that look like the start of an e-mail address at every one of them:
+    seconds on the pattern that tried an unbounded run from each (3.3 s on half of this)."""
+    import time
+
+    for text in ("a-" * 24_000, "a.b" * 16_000, "x+" * 24_000):
+        started = time.process_time()
+        assert scrub.clean(text, environ={}) == text
+        assert time.process_time() - started < 1.5, text[:6]
+
+
+def test_an_address_is_hidden_whatever_stands_before_it_and_however_long_it_is():
+    hidden = scrub.HIDDEN
+    assert scrub.clean("mail owner.name+tag@example.invalid now", environ={}) == f"mail {hidden} now"
+    assert scrub.clean("a-" * 500 + "b@example.invalid", environ={}).endswith(hidden)
+    long = scrub.clean("x" * 100 + "@example.invalid", environ={})
+    assert long == "x" * 36 + hidden, "a run longer than a mailbox name loses its address too"
+    assert scrub.clean("bought @ 24050.35 and sold", environ={}) == "bought @ 24050.35 and sold"
+
+
 def test_a_members_name_becomes_a_family_member():
     text = "Talked it over with Member Asha; ASHA agreed. Ashapura Mills up 2%. Me and Joint."
     said = scrub.clean(text, names=("Asha Example", "Me", "Joint"), environ={})

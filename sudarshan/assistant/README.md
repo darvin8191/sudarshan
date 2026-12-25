@@ -51,7 +51,8 @@ members (a tab called "Gold for ..." is read out as "Gold for a family member").
 name in a trade's note that SUDARSHAN does not know as a member's, it cannot tell it from any
 other word: leave such names out of your notes. SUDARSHAN knows the names you entered in the
 portfolio and in the family view. While one of these is on but not answering, your notes are left
-out of the answers, and the answer says so.
+out of the answers and a portfolio tab you named yourself is read out only as "a portfolio tab"
+(its figures are still given), and the answer says so.
 
 **What you should know first.** What Claude reads becomes part of that chat in your Claude
 account, like anything you type there. If you would rather keep some of it to yourself, see "Let
@@ -77,8 +78,13 @@ Do this outside market hours: it needs one restart of SUDARSHAN.
    address. Leave everything else empty.
 5. **Approve it.** The first time, Claude is told to wait for you. Open Menu, Admin, Remote MCP in
    SUDARSHAN and press Approve beside Claude. Approve only an app you have just added yourself.
+   Approve is asked once for each app name and sign-in address, not at every connect: an app that
+   comes again under a name and address you approved (and have not revoked) does not wait there
+   again. Step 6 is the one that is asked every time.
 6. **Connect.** Back in Claude, press Connect. SUDARSHAN's own page opens and lists what Claude
-   will be able to read. Check that the address it goes to is Claude's, then press Allow.
+   will be able to read. Check that the address it goes to is Claude's, then press Allow. This
+   page is yours alone and nothing is read until you press Allow on it, so it is the check to
+   make each time. If it ever opens when you did not just press Connect yourself, close it.
 
 The System page now says which app is connected and when it last read something. In Claude, turn
 SUDARSHAN on in a chat (the + menu, Connectors) and ask.
@@ -94,6 +100,11 @@ main README is the other way.
 every pass already given is refused at its next question, not some minutes later. These end it
 too: the kill switch (at every stage of the risk guard), logging out, and changing your password.
 Nothing brings it back by itself: you connect and approve again.
+
+**One app only:** Menu, Admin, Remote MCP, Revoke beside it. That app is refused at its next
+question, and any other app you connected keeps working. If you add the same app again it is a
+new one: it is asked of you again (Approve, unless another approved app has its name and address,
+and always Allow), and the pass it held before stays refused.
 
 **In Claude:** open the connector's three-dot menu and choose Disconnect or Remove. Do this as
 well when you are done with it for good.

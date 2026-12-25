@@ -46,7 +46,7 @@ export const NO_PHONES =
   'No phone has notifications on yet, so these switches have nothing to send to.'
 
 export const HIDE_WORDS =
-  'A message that can hold your quantities, prices or P&L then shows only what happened, such as "Order filled", and the rest is in the app after a tap. This applies whether the phone is locked or not, because Chrome does not tell the app which it is.'
+  'A message that can hold your quantities, prices or P&L then shows only what happened, such as "Order filled". A market alert and a screener result show only "Market alert" or "Screener": the instrument, the level and the screen\'s name stay off the phone. The rest is in the app after a tap. This applies whether the phone is locked or not, because Chrome does not tell the app which it is.'
 export const HIDE_ALSO =
   'Android has a setting of its own for every app: Settings, Notifications, Notifications on lock screen.'
 

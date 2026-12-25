@@ -7,6 +7,14 @@ access token, but the one it holds stays good until it expires, up to 15 minutes
 it through ``checked``: a token issued at or before that moment is refused at its next call, with
 the answer that sends the client back to sign in.
 
+One app: the Revoke button beside an app on the remote MCP admin page marks that app's row
+(upstream's ``revoke_client``: ``oauth_clients.revoked_at``) and ends its refresh tokens. ``checked``
+reads that row for the app the token names (``app_revoked``), so the pass the app still holds is
+refused at its next call and no other app is touched. The row is read at each call, one indexed
+read on the request's own session and never cached, so it is the same under eventlet and gthread.
+A new registration under the same name is another app with another id: the old pass names the
+old one and stays refused.
+
 A consent code not yet exchanged is held to the same moment (``checked_code``, put around the
 token route's read of the code in ``blueprints/mcp_oauth.py``).
 
@@ -72,13 +80,49 @@ def refuses(claims: dict) -> bool:
     return issued * 1000 <= after
 
 
+def _revoked_at(client_id: str):
+    """``(revoked_at,)`` of the app's row, or None when no row has that id."""
+    from database.oauth_db import OAuthClient, db_session
+
+    return (
+        db_session.query(OAuthClient.revoked_at).filter(OAuthClient.client_id == client_id).first()
+    )
+
+
+def app_revoked(claims: dict) -> bool:
+    """Whether the owner revoked the app this access token was given to.
+
+    True too when the row cannot be read: a doubt refuses. A token that names no app, or one
+    with no row (OpenAlgo's own device sign-in has none), was not revoked by anybody: the
+    cutoff above is what ends those.
+    """
+    client_id = claims.get("client_id") if isinstance(claims, dict) else None
+    if not isinstance(client_id, str) or not client_id:
+        return False
+    try:
+        row = _revoked_at(client_id)
+    except Exception:
+        logger.exception("Whether the assistant's app was revoked could not be read; refused")
+        return True
+    return row is not None and row[0] is not None
+
+
+def close_streams() -> None:
+    """Close every open stream, as an ending does. Called when one app is revoked: an open
+    stream does not know whose it is, so each closes, and an app that still has its access opens
+    its stream again with the pass it holds. No moment is recorded and no pass is refused."""
+    global _ended
+    _ended = next(_ended_numbers)
+
+
 def checked(verify: Callable[[str], dict], error: type[Exception]) -> Callable[[str], dict]:
-    """``verify`` (upstream's access-token check) followed by the cutoff: a token from before
-    the cutoff raises ``error("invalid_token")``, as an expired one does."""
+    """``verify`` (upstream's access-token check) followed by the cutoff and the app's own
+    revocation: a token from before the cutoff, or one given to an app the owner has revoked,
+    raises ``error("invalid_token")``, as an expired one does."""
 
     def verify_then_cutoff(token_str: str) -> dict:
         claims = verify(token_str)
-        if refuses(claims):
+        if refuses(claims) or app_revoked(claims):
             raise error("invalid_token")
         return claims
 

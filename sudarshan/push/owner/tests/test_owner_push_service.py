@@ -102,7 +102,11 @@ def test_a_fill_reaches_the_phone_as_the_locked_phone_may_show_it(tmp_path):
             assert order["title"] == "Order filled · सुदर्शन · SUDARSHAN"
             assert order["body"] == c.HIDDEN and order["url"] == "/orderbook?row=SYNTH-ORDER"
             assert order["at"] == NOW - 60_000
-            assert alert["body"] == "now 26,003.15" and alert["url"] == "/market-alerts?alert=7"
+            # Hide details is on from the start, and what he watches is his too: the alert says
+            # what kind of message it is and nothing of the instrument or the level.
+            assert alert["title"] == "Market alert · सुदर्शन · SUDARSHAN"
+            assert alert["body"] == c.HIDDEN and alert["url"] == "/market-alerts?alert=7"
+            assert "NIFTY" not in str(alert) and "26,0" not in str(alert)
             first, second = fake.to(phone)
             # What is left of its life, not the whole of it: 29 of 30 minutes, 5 of 5.
             assert first.headers["ttl"] == "1740" and second.headers["ttl"] == "300"

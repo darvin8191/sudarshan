@@ -116,3 +116,16 @@ describe('the toast after the owner logs out (review L6)', () => {
     expect(logoutWords(answer)).toEqual({ kind: 'success', text: 'Logged out successfully' })
   })
 })
+
+describe('the logout question', () => {
+  it('says that a phone keeps getting its notifications, and how to stop them', async () => {
+    const { LogoutConfirmDialog } = await import('@/components/auth/LogoutConfirmDialog')
+    render(<LogoutConfirmDialog open onOpenChange={() => {}} onConfirm={() => {}} />)
+    expect(
+      await screen.findByText(/Phone notifications keep arriving on a phone that has them on/)
+    ).toBeVisible()
+    expect(
+      screen.getByText(/press Remove beside it on the Phone notifications page first/)
+    ).toBeVisible()
+  })
+})

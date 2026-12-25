@@ -135,8 +135,15 @@ def asked(desk, monkeypatch):
     svc.upstox.state, svc.upstox.note = "ok", None
     svc.settings = dataclasses.replace(svc.settings, insights=True)
     monkeypatch.setenv("SUDARSHAN_PORTFOLIO_API_URL", running.url)
-    monkeypatch.setattr(ring, "_holder", lambda service, url: loopback.holder(url)
-                        if service.port == DEFAULT_HTTP_PORT else loopback.NOBODY)  # fmt: skip
+
+    def holder(service, url):
+        """The portfolio answers; the family view was never set up here, so it has nobody. (On
+        but silent is its own test below: a tab's own name is then not said at all.)"""
+        if service.port == DEFAULT_HTTP_PORT:
+            return loopback.holder(url)
+        raise ring.Off("It was never set up on this server.")
+
+    monkeypatch.setattr(ring, "_holder", holder)
     monkeypatch.setattr(ring, "_warned", LockedTTLCache(maxsize=32, ttl=600))
     monkeypatch.setattr(scrub, "_fresh", LockedTTLCache(maxsize=1, ttl=600))
     monkeypatch.setattr(scrub, "_tried", LockedTTLCache(maxsize=1, ttl=600))
@@ -277,4 +284,60 @@ def test_the_upstox_accounts_returns_or_why_not(monkeypatch):
         "₹1,10,000.00, the tab's time-weighted return less the index's +2.50%, beta 0.91"
     )
     assert said["notes"] == ["One share is not counted.", "Dividends not included"]
+    fake.close()
+
+
+def test_a_tab_the_owner_named_is_only_a_portfolio_tab_while_a_names_book_is_silent(monkeypatch):
+    """The family view is on and has not answered: its members are not known, so a tab named
+    after one of them cannot be cleaned. Its name is not said, in any of the four tools, and the
+    answer says why. The Upstox tab keeps its name; with the book answering, so does every tab."""
+    fake = FakeRing()
+    fake.point(monkeypatch, "portfolio")
+    own = {"id": 2, "name": "Gold for Bela", "kind": "gold", "system": False, "archived": False}
+    off_card = {"id": 3, "name": "Bela's FDs", "kind": "fd", "system": False, "archived": False}
+    upstox_tab = {"id": 1, "name": "Upstox", "system": True, "archived": False, "kind": "upstox"}
+    totals = {"value_paise": 19_600_000, "cost_paise": 17_600_000, "overall_gain_paise": 2_000_000,
+              "absolute_return_pct": "11.3600", "today": {"state": "none"}, "unpriced": 0}  # fmt: skip
+    live = {"rows": [], "totals": totals, "fixed": {"liabilities_paise": 0}}
+    fake.answers.update({
+        ("portfolio", "state"): {"tabs": [upstox_tab, own, off_card]},
+        ("portfolio", "summary"): {"read_at": READ_AT, "entries": [
+            {"tab": own, "live": live, "upstox": None}]},
+        ("portfolio", "tab_get"): {**live, "read_at": READ_AT, "allocation": {}},
+        ("portfolio", "performance"): {"value_paise": 19_600_000, "by_fy": []},
+        ("portfolio", "risk"): {"risk": {"days": 3}, "basis": "On closing values."},
+    })  # fmt: skip
+    asks = (
+        lambda: portfolio.portfolio_summary(),
+        lambda: portfolio.portfolio_tab(tab="Gold for Bela"),
+        lambda: portfolio.portfolio_returns(tab="Gold for Bela"),
+        lambda: portfolio.portfolio_risk(tab="Gold for Bela"),
+        lambda: portfolio.portfolio_tab(tab="no such tab"),
+        lambda: portfolio.portfolio_risk(tab="upstox"),
+    )
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(("Me",), False))
+    silent = [ask() for ask in asks]
+    for text in silent:
+        assert "Bela" not in text, text
+    summary, tab, returns, risk, missing, upstox_risk = (json.loads(text) for text in silent)
+    assert summary["rows"][0]["tab"] == portfolio.ANY_TAB
+    assert "Not on the dashboard card, so not read here: Upstox, a portfolio tab." in summary["notes"]
+    assert tab["about"].startswith("A portfolio tab the owner keeps himself (")
+    assert returns["about"] == "Returns of a portfolio tab, a tab the owner keeps himself."
+    assert risk["about"] == "Risk of a portfolio tab."
+    for said in (summary, tab, returns, risk):
+        assert portfolio.NAMES_LEFT_OUT in said["notes"], said
+    assert missing["words"].endswith("The tabs are: Upstox, a portfolio tab.")
+    assert upstox_risk["about"] == "Risk of Upstox."
+    assert portfolio.NAMES_LEFT_OUT not in upstox_risk.get("notes", [])
+
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(("Me",), True))
+    known = [json.loads(ask()) for ask in asks]
+    assert known[0]["rows"][0]["tab"] == "Gold for Bela"
+    assert known[1]["about"].startswith("Gold for Bela, a tab the owner keeps himself (")
+    assert known[3]["about"] == "Risk of Gold for Bela."
+    assert all(portfolio.NAMES_LEFT_OUT not in said.get("notes", []) for said in known)
+    monkeypatch.setattr(scrub, "member_names", lambda: scrub.Names(("Bela Sample",), True))
+    assert json.loads(portfolio.portfolio_summary())["rows"][0]["tab"] == "Gold for a family member"
+    assert not portfolio.names_whole(), "outside a tool a doubt hides"
     fake.close()
