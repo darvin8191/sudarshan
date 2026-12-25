@@ -207,7 +207,13 @@ async function serve(page: Page, scene: Scene = {}) {
     '/api/v1/orderbook': () => json({ status: 'success', data: { orders: state.orders } }),
   }
   // What the shell itself may ask and this screen does not show.
-  const quiet = new Set(['/api/v1/quotes', '/api/v1/multiquotes'])
+  const quiet = new Set([
+    '/api/v1/quotes',
+    '/api/v1/multiquotes',
+    // The option chain's own, for the way in from it.
+    '/sudarshan/screener/api/day_record',
+    '/sudarshan/screener/api/oi_record',
+  ])
   await page.route(
     (url) => /^\/(api|auth|sudarshan|admin|search|socket\.io|scalping|close_position)(\/|$)/.test(url.pathname),
     (route) => {
@@ -216,7 +222,8 @@ async function serve(page: Page, scene: Scene = {}) {
       if (route.request().method() === 'POST' && /placeorder|close_position|close_leg/.test(pathname)) {
         sent.push({ path: pathname, body: route.request().postDataJSON() })
         if (pathname.endsWith('placeorder') && scene.buys === 'silent') return undefined
-        return route.fulfill(json({ status: 'success', orderid: `T${sent.length}` }))
+        const mode = state.analyze ? { mode: 'analyze' } : {}
+        return route.fulfill(json({ status: 'success', orderid: `T${sent.length}`, ...mode }))
       }
       const answer = answers[pathname]
       if (answer) return route.fulfill(answer())
@@ -520,4 +527,37 @@ test.describe('the quick-order screen’s other states at 360 x 740', () => {
     await expect.poll(() => sent.length).toBe(3)
     expect(sent.slice(1).map((each) => each.path)).toEqual(['/close_position', '/close_position'])
   })
+
+  test('the way in: from the option chain once it is on, and from the menu', async ({ page }, info) => {
+    await serve(page)
+    await page.goto('/options/NFO/NIFTY')
+    const link = page.getByRole('link', { name: 'Quick order' })
+    await expect(link).toBeVisible({ timeout: 20_000 })
+    await page.evaluate(() => scrollTo(0, 0)) // the chain opens at the money, its head above it
+    await expect(link).toBeInViewport({ ratio: 1 })
+    const box = await link.boundingBox()
+    expect(box && box.height >= 47.5 && box.x >= 0 && box.x + box.width <= 360).toBe(true)
+    await page.screenshot({ path: info.outputPath('way-in-chain.png') })
+    await page.getByRole('button', { name: 'Toggle menu' }).tap()
+    const entry = page.getByRole('dialog').getByRole('link', { name: 'Quick order', exact: true })
+    await entry.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(500) // the sheet slides in
+    await page.screenshot({ path: info.outputPath('way-in-menu.png') })
+    await entry.tap()
+    await expect(buy(page, 'ce')).toContainText('Buy 25,900 CE')
+    await page.goBack()
+    await link.tap()
+    await expect(buy(page, 'ce')).toContainText('Buy 25,900 CE')
+    expect(new URL(page.url()).search).toBe(`?u=NIFTY&expiry=${EXPIRY}`)
+  })
+})
+
+test('the quick-order screen at 1366 x 768, where the menu offers it too', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await serve(page, { held: TWO_HELD })
+  await expect(page.locator('[data-feed="live"]').first()).toBeVisible()
+  await expect(page.locator('[data-sd-page-strip]')).toHaveCount(0)
+  await sound(page)
+  await expect(buy(page, 'ce')).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: info.outputPath('laptop.png') })
 })

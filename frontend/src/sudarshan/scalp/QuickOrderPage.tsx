@@ -495,7 +495,11 @@ function Screen({ settings }: { settings: QuickSettings }) {
   return (
     <div
       data-quick-order={settings.reach}
-      onPointerDownCapture={press.onPointerDownCapture}
+      onPointerDownCapture={(event) => {
+        press.onPointerDownCapture(event)
+        // The question's own Buy, like the bar's, sends what it named when the finger landed.
+        if (overlay?.act === 'buy') press.land('confirm', buyNow)
+      }}
       style={{ minHeight: `calc(100dvh - ${header}px - 5.75rem - env(safe-area-inset-bottom))` }}
       className="-mb-5 flex touch-manipulation flex-col gap-2 md:mx-auto md:mb-0 md:max-w-xl"
     >
@@ -584,7 +588,11 @@ function Screen({ settings }: { settings: QuickSettings }) {
             }
             press={press}
             onExit={pressExit}
-            onExitAll={() => open({ act: 'exitall', row: null })}
+            onExitAll={() => {
+              // What it closes is read again as it is asked about, not as last read.
+              books.refresh()
+              open({ act: 'exitall', row: null })
+            }}
           />
           <BuyBar
             mode={mode}
@@ -626,7 +634,10 @@ function Screen({ settings }: { settings: QuickSettings }) {
         }
         sandbox={sandbox}
         why={buyStopped}
-        onConfirm={() => buyNow && buyStopped === null && send(buyNow)}
+        onConfirm={() => {
+          const { value } = press.take('confirm', buyNow)
+          if (value && buyStopped === null) send(value)
+        }}
         onClose={close}
       />
       <ExitConfirm

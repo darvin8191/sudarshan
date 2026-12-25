@@ -34,6 +34,13 @@ export function modeChanged(toAnalyze: boolean): string {
     : 'The app has been switched to Live, so nothing was sent. This screen shows your Upstox account now: check it, then press again.'
 }
 
+/** The same switch in the moment between that look and the send: the buy is in the other book. */
+export function wentElsewhere(toSandbox: boolean): string {
+  return toSandbox
+    ? 'The app was switched to Analyze mode as this buy went: it is in the sandbox, not at Upstox.'
+    : 'The app was switched to Live as this buy went: it is a real order at Upstox. Look at it in Orders.'
+}
+
 // -- figures -----------------------------------------------------------------------------------
 
 export const rupees = (value: number): string => `₹${formatPrice(value, 2)}`

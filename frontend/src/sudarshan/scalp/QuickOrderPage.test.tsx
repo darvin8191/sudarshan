@@ -355,6 +355,28 @@ describe('the strike under a finger', () => {
     expect(strikeSent()).toBe(symbolOf(25_900, 'CE'))
   })
 
+  it('sends the limit the question named under it, however late the tap comes', async () => {
+    await open()
+    await ticks()
+    await tick(1_000)
+    press(buy('ce'))
+    await settle()
+    const yes = within(dialog()).getByRole('button', { name: 'Buy 25,900 CE' })
+    fireEvent.pointerDown(yes)
+    act(() => {
+      const line = { ltp: 110, bid_price: 109.95, ask_price: 110.05, bid: 109.95, ask: 110.05 }
+      feed.push(symbolOf(25_900, 'CE'), 'NFO', line as never)
+      frames.flush()
+    })
+    fireEvent.pointerUp(yes)
+    await tick(RELEASE_MS + 100)
+    expect(dialog()).toHaveTextContent('limit 110.55')
+    fireEvent.click(yes)
+    await settle()
+    expect(place).toHaveBeenCalledTimes(1)
+    expect(place.mock.calls[0][0]).toMatchObject({ price: 102.55 })
+  })
+
   it('that changed just before the finger landed is asked about, with the switch off too', async () => {
     noQuestions()
     await open()
@@ -564,6 +586,7 @@ describe('the modes and the guard', () => {
   it('says the sandbox in Analyze mode, on the screen and in the question', async () => {
     serverAnalyzes = true
     useThemeStore.getState().setAppMode('analyzer')
+    place.mockResolvedValue({ status: 'success', orderid: 'A2', mode: 'analyze' } as never)
     await open()
     await ticks()
     await tick(1_000)
@@ -571,9 +594,10 @@ describe('the modes and the guard', () => {
     press(buy('pe'))
     await settle()
     expect(dialog()).toHaveTextContent('nothing goes to Upstox')
-    press(within(dialog()).getByRole('button', { name: 'Buy 25,900 PE in the sandbox' }))
+    press(within(dialog()).getByRole('button', { name: 'Buy 25,900 PE' }))
     await settle()
     expect(place).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('quick-mode')).toHaveTextContent('Analyze')
   })
 
   it('a question asked in one mode is gone when the app goes to the other', async () => {
@@ -595,7 +619,7 @@ describe('the modes and the guard', () => {
     expect(screen.getByText('One press sends')).toBeInTheDocument()
     act(() => useThemeStore.getState().setAppMode('analyzer'))
     await settle()
-    expect(screen.getByText('Asks before each order')).toBeInTheDocument()
+    expect(screen.getByText('Asks first')).toBeInTheDocument()
   })
 
   it('the kill switch stops Buy with the cause and the next step, and leaves the exits', async () => {
@@ -771,5 +795,23 @@ describe('what is held', () => {
       symbolOf(25_900, 'CE'),
       symbolOf(25_900, 'PE'),
     ])
+  })
+
+  it('Exit all reads the books as it asks: what was closed elsewhere is not in the question', async () => {
+    const put = held({ symbol: symbolOf(25_900, 'PE'), quantity: 65 })
+    const far = held({ symbol: symbolOf(25_950, 'CE'), quantity: 65 })
+    holding(held(), put, far)
+    close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
+    await open()
+    await ticks()
+    holding(held(), { ...put, quantity: 0 }, far) // a stop filled, and no word of it came
+    press(document.querySelector('[data-exit="everything"]') as HTMLElement)
+    await settle()
+    await ticks()
+    expect(dialog()).toHaveTextContent('Exit all 2 options you hold?')
+    expect(dialog()).not.toHaveTextContent('25,900 PE')
+    press(within(dialog()).getByRole('button', { name: 'Exit all' }))
+    await settle()
+    expect(close.mock.calls.map((call) => call[0])).toEqual([held().symbol, far.symbol])
   })
 })

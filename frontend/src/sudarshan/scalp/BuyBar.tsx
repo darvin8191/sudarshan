@@ -172,7 +172,7 @@ export function BuyBar({
       className="-mx-4 sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 mt-auto flex flex-col gap-1.5 border-t bg-card px-4 pt-1.5 pb-2 shadow-[0_-6px_18px_rgb(16_24_40/0.08)] md:bottom-0"
     >
       {/* Never so tall that it would push Buy off a small screen: it scrolls within itself. */}
-      <div id={why} className="flex max-h-[26dvh] flex-col gap-2 overflow-y-auto empty:hidden">
+      <div id={why} className="flex max-h-[30dvh] flex-col gap-2 overflow-y-auto empty:hidden">
         {news && (
           <Note
             tone={news.tone}
@@ -252,7 +252,7 @@ export function BuyBar({
             </span>
           ))
         )}
-        <span>{asks ? 'Asks before each order' : 'One press sends'}</span>
+        <span>{asks ? 'Asks first' : 'One press sends'}</span>
         {(picks.ce !== null || picks.pe !== null) && (
           <button type="button" onClick={onFollow} className={cn(LINK, 'ml-auto')}>
             Follow the ATM
@@ -300,15 +300,15 @@ export function BuyBar({
             type="button"
             onClick={onKind}
             aria-haspopup="dialog"
-            className="flex min-h-12 min-w-32 flex-1 items-center justify-between gap-0.5 rounded-[0.75rem] border border-input bg-card px-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-12 min-w-32 flex-1 flex-col justify-center rounded-[0.75rem] border border-input bg-card px-2 py-0.5 text-left leading-tight outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span className="flex min-w-0 flex-col leading-tight">
+            <span className="flex items-center justify-between gap-0.5">
               <span className="text-[0.84375rem] font-bold">{kindWords(kind, step)}</span>
-              <span className="text-xs font-medium text-[color:var(--text-secondary)]">
-                {kind === 'MARKET' ? 'whatever is offered' : slippageWords(slippage)}
-              </span>
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
             </span>
-            <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+            <span className="text-xs font-medium text-[color:var(--text-secondary)]">
+              {kind === 'MARKET' ? 'whatever is offered' : slippageWords(slippage)}
+            </span>
             <span className="sr-only">Change the kind of order</span>
           </button>
         </div>

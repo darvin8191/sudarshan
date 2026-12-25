@@ -95,12 +95,8 @@ export function BuyConfirm({
           </>
         )
       }
-      confirmLabel={
-        target
-          ? `Buy ${strikeName(target.strike, target.side)}${sandbox ? ' in the sandbox' : ''}`
-          : 'Buy'
-      }
-      confirmClassName={BUY_FILL}
+      confirmLabel={target ? `Buy ${strikeName(target.strike, target.side)}` : 'Buy'}
+      confirmClassName={cn(BUY_FILL, 'px-2')}
       confirmDisabled={why !== null}
       onConfirm={onConfirm}
       onClose={onClose}
@@ -383,6 +379,9 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   )
 }
 
+/** Two choices a row, or one where the larger text leaves no room for two. */
+const PAIRS = 'grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2'
+
 const REACH: ReadonlyArray<{ reach: Reach; label: string; detail: string }> = [
   { reach: 'off', label: 'Off', detail: 'The screen buys nothing and reads no prices.' },
   {
@@ -432,7 +431,7 @@ export function SettingsSheet({
           title="Kind of order"
           note="A limit never pays more than it says. It can also stay unfilled when the price runs away."
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className={PAIRS}>
             {STEPS.map((step) => (
               <Choice
                 key={step}
@@ -449,7 +448,7 @@ export function SettingsSheet({
             label={kindWords('MARKET', 0)}
             detail={
               marketOrders
-                ? 'Fills at whatever is offered, however far that is from the ask.'
+                ? 'Fills at the prices offered, which can be well above the ask.'
                 : 'Not offered on an expiry this far away: few trade it, and it could fill far from the ask. It goes as a limit.'
             }
             checked={settings.kind === 'MARKET'}
@@ -476,7 +475,7 @@ export function SettingsSheet({
           />
         </Group>
         <Group title="Strikes shown">
-          <div className="grid grid-cols-2 gap-2">
+          <div className={PAIRS}>
             {([1, 2] as const).map((sides) => (
               <Choice
                 key={sides}

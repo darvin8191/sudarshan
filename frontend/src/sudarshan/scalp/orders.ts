@@ -10,7 +10,9 @@
  *
  * - Is the server in the mode on the screen? Live and Analyze can be switched from another device
  *   while this one sleeps. When it is not, nothing is sent and the screen takes the server's mode.
- *   When it does not say, a buy is not sent; an exit goes, because it only ever closes.
+ *   When it does not say, nothing goes but an exit in Live: that one cannot wait, it only ever
+ *   closes, and on a server gone over to Analyze it would act in the sandbox alone. An exit in the
+ *   sandbox waits, because the other way round it could close the same contract in Live.
  * - Is it still the moment it was pressed? A phone locked between the press and the send would
  *   send it when it wakes. After `SEND_BY_MS` nothing goes.
  *
@@ -57,13 +59,15 @@ import {
   OFFLINE,
   TOO_LATE,
   WAITS_FOR_YOU,
+  wentElsewhere,
 } from './words'
 
 /** The strategy this screen's buys carry, as the ticket's carry the page they came from. */
 export const STRATEGY = 'Quick order'
-/** How long the server has to say its mode before a buy is given up, and before an exit goes anyway. */
-export const BUY_MODE_MS = 3_000
-export const EXIT_MODE_MS = 1_500
+/** How long the server has to say its mode before an order is given up. */
+export const MODE_MS = 3_000
+/** The same for an exit in Live, which goes anyway after it. */
+export const LIVE_EXIT_MODE_MS = 1_500
 /** An order not sent this long after its press is not sent at all. */
 export const SEND_BY_MS = 6_000
 
@@ -96,16 +100,25 @@ export async function serverMode(withinMs: number): Promise<AppMode | null> {
 async function whyNotNow(
   sandbox: boolean,
   pressedAt: number,
-  { modeMs, unreadGoes }: { modeMs: number; unreadGoes: boolean }
+  liveExit = false
 ): Promise<string | null> {
   if (navigator.onLine === false) return OFFLINE
-  const mode = await serverMode(modeMs)
+  const mode = await serverMode(liveExit ? LIVE_EXIT_MODE_MS : MODE_MS)
   if (Date.now() - pressedAt > SEND_BY_MS) return TOO_LATE
-  if (mode === null) return unreadGoes ? null : MODE_UNREAD
+  if (mode === null) return liveExit ? null : MODE_UNREAD
   if ((mode === 'analyzer') === sandbox) return null
   // The page follows the server at once: its banner, its accent, and the other book's positions.
   useThemeStore.getState().setAppMode(mode)
   return modeChanged(mode === 'analyzer')
+}
+
+/** How long the word that a buy is in the other book stays. */
+const ELSEWHERE_MS = 20_000
+
+/** The app was switched after it was asked, and before the buy: said over whatever is on the screen. */
+function sayElsewhere(inSandbox: boolean): void {
+  useThemeStore.getState().setAppMode(inSandbox ? 'analyzer' : 'live')
+  showToast.warning(wentElsewhere(inSandbox), 'orders', { duration: ELSEWHERE_MS })
 }
 
 /**
@@ -117,7 +130,7 @@ export async function sendBuy(buy: Buy, apiKey: string): Promise<boolean> {
   const { sandbox } = buy
   let late: ReturnType<typeof setTimeout> | null = null
   try {
-    const why = await whyNotNow(sandbox, buy.pressedAt, { modeMs: BUY_MODE_MS, unreadGoes: false })
+    const why = await whyNotNow(sandbox, buy.pressedAt)
     if (why !== null) {
       settleBuy(buy.id, { phase: 'refused', said: why })
       return false
@@ -145,8 +158,12 @@ export async function sendBuy(buy: Buy, apiKey: string): Promise<boolean> {
       const answer = response as unknown as Record<string, unknown>
       const orderid = text(answer?.orderid)
       if (answer?.status === 'success') {
-        if (orderid) settleBuy(buy.id, { phase: 'sent', orderid })
-        else if (answer.mode === 'semi_auto')
+        if (orderid) {
+          settleBuy(buy.id, { phase: 'sent', orderid })
+          // Only the sandbox's answer names its mode.
+          const inSandbox = answer.mode === 'analyze'
+          if (inSandbox !== sandbox) sayElsewhere(inSandbox)
+        } else if (answer.mode === 'semi_auto')
           settleBuy(buy.id, { phase: 'queued', said: WAITS_FOR_YOU })
         // Taken, and no order named: it may be at the broker. Never called placed, never sent again.
         else settleBuy(buy.id, { phase: 'unsure', noAnswer: false, said: NAMED_NO_ORDER })
@@ -187,8 +204,7 @@ export function exitHeld(position: Position, sandbox: boolean): boolean {
 }
 
 type Go = Promise<string | null>
-const exitMayGo = (sandbox: boolean): Go =>
-  whyNotNow(sandbox, Date.now(), { modeMs: EXIT_MODE_MS, unreadGoes: true })
+const exitMayGo = (sandbox: boolean): Go => whyNotNow(sandbox, Date.now(), !sandbox)
 
 /** One exit, held from now. Nothing when one is held for it already. */
 async function sendExit(

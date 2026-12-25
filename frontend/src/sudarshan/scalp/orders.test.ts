@@ -23,7 +23,7 @@ import {
   resetBuysForTests,
 } from './buys'
 import { isHalf, resetHalvesForTests } from './halves'
-import { BUY_MODE_MS, exitHalf, exitPosition, exitPositions, SEND_BY_MS, sendBuy } from './orders'
+import { exitHalf, exitPosition, exitPositions, MODE_MS, SEND_BY_MS, sendBuy } from './orders'
 
 vi.mock('@/api/trading', async (original) => ({
   ...(await original<typeof import('@/api/trading')>()),
@@ -221,9 +221,35 @@ describe('a buy', () => {
   })
 })
 
+describe('the app switched in the moment between the look at its mode and the send', () => {
+  it('to Live: the buy is a real one, and that is said at once', async () => {
+    useThemeStore.getState().setAppMode('analyzer')
+    mode = analyze(true)
+    place.mockResolvedValue({ status: 'success', orderid: 'A2' } as never) // Upstox's: no mode
+    void sendBuy(claim(CE, true), 'k')
+    await tick()
+    expect(said()).toEqual([expect.stringMatching(/it is a real order at Upstox/)])
+    expect(useThemeStore.getState().appMode).toBe('live')
+  })
+
+  it('to Analyze: it is in the sandbox, and nothing is said when it went where it was meant to', async () => {
+    place.mockResolvedValue({ status: 'success', orderid: 'A2', mode: 'analyze' } as never)
+    void sendBuy(claim(), 'k')
+    await tick()
+    expect(said()).toEqual([expect.stringMatching(/in the sandbox, not at Upstox/)])
+    expect(useThemeStore.getState().appMode).toBe('analyzer')
+    resetBuysForTests()
+    mode = analyze(true)
+    void sendBuy(claim(CE, true), 'k')
+    await tick()
+    expect(place).toHaveBeenCalledTimes(2)
+    expect(said()).toHaveLength(1)
+  })
+})
+
 describe('nothing is sent', () => {
   const refused = async (words: RegExp) => {
-    await tick(BUY_MODE_MS + 1)
+    await tick(MODE_MS + 1)
     expect(place).not.toHaveBeenCalled()
     expect(live().phase).toBe('refused')
     expect(live().said).toMatch(words)
@@ -296,12 +322,26 @@ describe('an exit', () => {
     expect(isHeld(exitMark(sentMarksNow(), false, idOf(position())))).toBe(true)
   })
 
-  it('goes when the server does not say its mode: it only ever closes', async () => {
+  it('in Live goes when the server does not say its mode: it only ever closes', async () => {
     mode = never
     close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
     void exitPosition(position(), false, refresh)
     await tick(5_000)
     expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('in the sandbox does not go then: the same contract could be held in Live', async () => {
+    mode = never
+    useThemeStore.getState().setAppMode('analyzer')
+    const whole = exitPosition(position(), true, refresh)
+    const part = exitHalf(position({ symbol: 'NIFTY17NOV2625900PE' }), 65, true, refresh, 'k')
+    await tick(5_000)
+    expect(await whole).toBe('refused')
+    expect(await part).toBe('refused')
+    expect(close).not.toHaveBeenCalled()
+    expect(closeLeg).not.toHaveBeenCalled()
+    expect(said()[0]).toMatch(/did not answer, so nothing was sent/)
+    expect(exitMark(sentMarksNow(), true, idOf(position()))).toBeUndefined()
   })
 
   it('does not go into the other book, and may be pressed again', async () => {
