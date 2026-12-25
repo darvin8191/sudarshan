@@ -372,13 +372,13 @@ def hold_for_approval(api_key, order_data, api_type):
         return queue_order(api_key, order_data, api_type)
     if mode is None:
         return False, {"status": "error", "message": "Invalid openalgo apikey"}, 403
-    return False, {"status": "error", "message": ORDER_MODE_UNREADABLE_MESSAGE}, 503
+    return False, {"status": "error", "message": ORDER_MODE_UNREADABLE_MESSAGE}, 424
 ```
 
 Place, smart, basket, split, options, options multi-leg and place GTT call
 `hold_for_approval`. Modify, cancel, cancel all, close, modify GTT, cancel GTT
 and the analyzer toggle call `refuse_unless_auto`, which refuses in semi-auto
-mode (403) and when the mode cannot be read (503). Every order path reads the
+mode (403) and when the mode cannot be read (424). Every order path reads the
 mode through these two helpers, keyed by the user the API key belongs to, and
 a test fails if another module reads it (the API Key page reads it only to
 show it). The mode cannot be read when the database read fails, when the
