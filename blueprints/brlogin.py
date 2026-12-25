@@ -58,6 +58,11 @@ UPSTOX_INACTIVE_MESSAGE = (
     "switch. Reactivate it in the Upstox app (Trading segments, or Reactivate account), then log "
     "in again."
 )
+# SUDARSHAN M2.20: Upstox could not be reached, or did not answer the login within its limit.
+UPSTOX_NO_ANSWER_MESSAGE = (
+    "Upstox did not answer, so this login was not completed and nothing was changed. Check your "
+    "Upstox app: if it works there, start the login again."
+)
 
 
 def _refuse_login(code, message, status=403):
@@ -1268,12 +1273,15 @@ def _broker_callback(broker, para=None):
             # Pass just the feed token to handle_auth_success (other brokers don't have feed_token or user_id)
             return _complete_login(auth_token, session["user"], broker, feed_token=feed_token)
     else:
-        if broker == "upstox":  # SUDARSHAN: its own sentence on Select Broker, not the generic one
-            from broker.upstox.api.auth_api import ACCOUNT_INACTIVE
+        if broker == "upstox":  # SUDARSHAN: its own sentences on Select Broker, not the generic one
+            from broker.upstox.api.auth_api import ACCOUNT_INACTIVE, NO_ANSWER
 
             if error_message == ACCOUNT_INACTIVE:
                 logger.warning("Upstox refused the login: no trading segment is active")
                 return _refuse_login(ACCOUNT_INACTIVE, UPSTOX_INACTIVE_MESSAGE, status=401)
+            if error_message == NO_ANSWER:
+                logger.warning("Upstox did not answer the login's token request")
+                return _refuse_login(NO_ANSWER, UPSTOX_NO_ANSWER_MESSAGE, status=504)
         return handle_auth_failure(error_message, forward_url=forward_url)
 
 

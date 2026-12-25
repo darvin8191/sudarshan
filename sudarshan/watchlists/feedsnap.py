@@ -4,7 +4,8 @@
 needs, through the shared httpx client with an explicit 0.5 s read timeout and no retry. Anything
 but a clean answer (feed down, slow, wrong shape) is an empty answer: the row then waits or says
 its last price, and the request is never held past the timeout. Request-driven; no thread, timer
-or loop. The failure is logged once a minute, never per request.
+or loop. The failure is logged once a minute, never per request. The read carries OpenAlgo's own
+key at the feed (``sudarshan-app``, feed/client_auth.py), which answers no one without a key.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import os
 
 import httpx
 
+from sudarshan.feed.client_auth import APP, auth_headers
 from utils.httpx_client import NO_READ_RETRY, get_httpx_client
 from utils.logging import get_logger
 from utils.thread_safe_cache import MISSING, LockedTTLCache
@@ -53,6 +55,7 @@ def read(keys: list[str]) -> dict[str, tuple[float, int | None]]:
         answer = get_httpx_client().get(
             _url(),
             params={"keys": ",".join(keys)},
+            headers=auth_headers(APP),
             timeout=_TIMEOUT,
             follow_redirects=False,
             extensions={NO_READ_RETRY: True},

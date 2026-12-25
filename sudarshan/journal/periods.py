@@ -43,6 +43,8 @@ from typing import Any
 
 import httpx
 
+from sudarshan.feed.client_auth import auth_headers
+
 from . import serialize, taxpack
 from .core import benchmark, equity, kinds, metrics, words
 from .core.money import ist_clock, ist_day, to_date, to_day
@@ -313,7 +315,8 @@ async def _feed_index_tick(service: Any) -> Mapping[str, Any] | None:
     url = f"{service.settings.feed_url.rstrip('/')}/snapshot"
     try:
         async with httpx.AsyncClient(timeout=FEED_TIMEOUT_S, trust_env=False) as client:
-            answer = await client.get(url, params={"keys": NIFTY50_KEY}, follow_redirects=False)
+            answer = await client.get(url, params={"keys": NIFTY50_KEY}, follow_redirects=False,
+                                      headers=auth_headers(kinds.SERVICE))  # fmt: skip
         if answer.status_code != 200:
             return None
         tick = (answer.json().get("ticks") or {}).get(NIFTY50_KEY)

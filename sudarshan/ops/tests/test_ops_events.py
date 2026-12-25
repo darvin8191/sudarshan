@@ -8,9 +8,12 @@ file another program writes (never a FIFO, never a symlink, never more than it n
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import stat
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -397,6 +400,157 @@ def test_two_writers_appending_at_once_lose_nothing(tmp_path):
     for t in threads:
         t.join()
     assert len({e.id for e in read_events(path)}) == 120
+
+
+# ---- one writer at a time (v0.26.0) -----------------------------------------------------------
+
+ROOT = Path(__file__).resolve().parents[3]
+#: A second program that records one event and says what ``record`` answered.
+OTHER = """
+import sys
+from sudarshan.ops.events import record
+print(record(sys.argv[1], kind="waiting", event_id=sys.argv[2], at=1.8e9, run="r", src="backup"))
+"""
+
+
+def other_program(path: Path, event_id: str) -> subprocess.Popen:
+    return subprocess.Popen(
+        [sys.executable, "-c", OTHER, str(path), event_id],
+        cwd=ROOT, stdout=subprocess.PIPE, text=True,
+    )  # fmt: skip
+
+
+def full_file(path: Path) -> None:
+    """As many lines as a file has before the next record compacts it."""
+    path.write_text("".join(line(id=f"old{n}") + "\n" for n in range(events.COMPACT_ABOVE)))
+
+
+class _AtTheReplace:
+    """``events.os`` that runs ``then`` once a compaction has read the file and written its shorter
+    copy, just before that copy takes the file's place."""
+
+    def __init__(self, then):
+        self.then = then
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def replace(self, src, dst):
+        self.then()
+        return os.replace(src, dst)
+
+
+def test_a_line_another_program_adds_during_a_compaction_is_kept(tmp_path, monkeypatch):
+    """The backup and the restore test write one file from two processes. The second one records
+    while the first is between reading the file and replacing it: its line went with the old file
+    although its ``record`` had said True (fails on the old code). It now waits its turn, and
+    writes into the new file."""
+    path = tmp_path / "events.jsonl"
+    full_file(path)
+    started = []
+
+    def second_writer():
+        started.append(other_program(path, "from-the-other"))
+        try:  # on the old code it is done at once; with the lock it is still waiting
+            started[0].wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+
+    monkeypatch.setattr(events, "os", _AtTheReplace(second_writer))
+    try:
+        assert record(path, kind="waiting", event_id="mine", at=NOW, run="r", src="backup") is True
+        said, _ = started[0].communicate(timeout=30)
+    finally:
+        for program in started:
+            program.kill()
+            program.wait()
+    assert said.strip() == "True"
+    ids = [e.id for e in read_events(path)]
+    assert ids[-2:] == ["mine", "from-the-other"]
+    assert len(ids) == events.KEEP_LINES + 1  # compacted once, and nothing else lost
+    assert not list(tmp_path.glob(".*.new"))
+
+
+def test_programs_that_record_at_once_keep_every_line_through_compactions(tmp_path):
+    """Four programs at once on a file at its limit: each line that ``record`` said True for is
+    among the newest, whichever program compacted. (The case above is the proof: here the old
+    code lost a line only when two of them happened to meet.)"""
+    path = tmp_path / "events.jsonl"
+    full_file(path)
+    many = OTHER.replace("print(record(", "for n in range(30): print(record(").replace(
+        "event_id=sys.argv[2]", 'event_id=f"{sys.argv[2]}{n}"'
+    )
+    programs = [
+        subprocess.Popen(
+            [sys.executable, "-c", many, str(path), f"p{k}-"], cwd=ROOT, stdout=subprocess.PIPE, text=True,
+        )
+        for k in range(4)
+    ]  # fmt: skip
+    try:
+        said = [p.communicate(timeout=60)[0].split() for p in programs]
+    finally:
+        for program in programs:
+            program.kill()
+            program.wait()
+    assert said == [["True"] * 30] * 4
+    ids = [e.id for e in read_events(path)]
+    assert {f"p{k}-{n}" for k in range(4) for n in range(30)} <= set(ids)
+    assert len(ids) == len(set(ids))
+
+
+def test_a_writer_that_never_finishes_costs_a_notice_and_never_a_hang(tmp_path, monkeypatch):
+    path = tmp_path / "events.jsonl"
+    fields = {"kind": "waiting", "at": NOW, "run": "r", "src": "backup"}
+    assert record(path, event_id="before", **fields) is True
+    monkeypatch.setattr(events, "LOCK_WAIT_S", 0.2)
+    held = os.open(path, os.O_RDWR)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        started = time.monotonic()
+        assert record(path, event_id="refused", **fields) is False
+        assert 0.2 <= time.monotonic() - started < 5
+        assert [e.id for e in read_events(path)] == ["before"]  # a reader takes no lock
+    finally:
+        os.close(held)  # and the lock goes with its holder
+    assert record(path, event_id="after", **fields) is True
+    assert [e.id for e in read_events(path)] == ["before", "after"]
+
+
+def test_a_program_killed_with_the_lock_does_not_keep_it(tmp_path):
+    """The lock is the kernel's, on the open file: nothing is left behind to clean up."""
+    path = tmp_path / "events.jsonl"
+    path.write_text(line(id="a") + "\n")
+    hold = "import fcntl, sys, time; f = open(sys.argv[1], 'a'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(60)"
+    holder = subprocess.Popen(
+        [sys.executable, "-c", hold, str(path)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout.readline().strip() == "held"
+    finally:
+        holder.kill()
+        holder.wait()
+        holder.stdout.close()
+    assert record(path, kind="waiting", event_id="b", at=NOW, run="r", src="backup") is True
+    assert [e.id for e in read_events(path)] == ["a", "b"]
+
+
+def test_a_record_leaves_no_file_open(tmp_path, monkeypatch):
+    """The backup, the watch and the family service run for months: a record that succeeds, waits
+    for another, or gives up closes what it opened."""
+    path = tmp_path / "events.jsonl"
+    fields = {"kind": "waiting", "at": NOW, "run": "r", "src": "backup"}
+    assert record(path, event_id="first", **fields) is True
+    before = len(os.listdir("/proc/self/fd"))
+    for n in range(20):
+        assert record(path, event_id=f"e{n}", **fields) is True
+    monkeypatch.setattr(events, "LOCK_WAIT_S", 0.05)
+    held = os.open(path, os.O_RDWR)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert record(path, event_id="refused", **fields) is False
+    finally:
+        os.close(held)
+    assert len(os.listdir("/proc/self/fd")) == before
 
 
 # ---- files.read_regular -----------------------------------------------------------------------
