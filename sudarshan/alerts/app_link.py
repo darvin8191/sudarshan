@@ -10,7 +10,7 @@ posts to Telegram (``restx_api/telegram_bot.py``, and its own senders). Both end
 * **The link says a page and nothing more**: no token, no order, no symbol, no figure. Telegram's
   servers see it, and whoever picks up the phone gets the login page.
 * **A page that was opened signed out is opened again after the login**
-  (``frontend/src/sudarshan/openAfterLogin.ts``).
+  (``frontend/src/sudarshan/openAfterLogin.tsx``).
 
 Pure but for the environment lookup.
 """
