@@ -22,6 +22,8 @@ from decimal import Decimal
 
 import pytest
 
+from sudarshan.books.tests.symbol_master import listed
+
 USER = "books-sandbox-cancel-all-owner"
 SYMBOLS = [
     {"symbol": "SBIN", "brsymbol": "SBIN-EQ", "name": "STATE BANK OF INDIA", "exchange": "NSE",
@@ -85,20 +87,10 @@ def _prepare() -> None:
     if _prepared:
         return
     from database.sandbox_db import init_db as init_sandbox
-    from database.symbol import SymToken
-    from database.symbol import db_session as symbols
     from database.symbol import init_db as init_symbols
 
     init_symbols()
     init_sandbox()
-    for spec in SYMBOLS:
-        if (
-            SymToken.query.filter_by(symbol=spec["symbol"], exchange=spec["exchange"]).first()
-            is None
-        ):
-            symbols.add(SymToken(**spec))
-    symbols.commit()
-    symbols.remove()
     _prepared = True
 
 
@@ -147,9 +139,10 @@ def service(monkeypatch):
     quote = {"ltp": 800.0, "bid": 800.0, "ask": 800.0, "high": 880.0, "low": 720.0}
     monkeypatch.setattr(ExecutionEngine, "_fetch_quote", lambda self, symbol, exchange: quote)
     monkeypatch.setattr(sandbox_service, "get_user_id_from_apikey", lambda key: USER)
-    yield sandbox_service
     from database.sandbox_db import db_session
 
+    with listed(SYMBOLS):
+        yield sandbox_service
     db_session.remove()
 
 

@@ -25,12 +25,13 @@ from __future__ import annotations
 
 import itertools
 import os
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+
+from sudarshan.books.tests.symbol_master import listed
 
 USER = "books-sandbox-day-owner"
 OTHER = "books-sandbox-day-member"
@@ -114,31 +115,6 @@ def _prepare() -> None:
     _prepared = True
 
 
-@contextmanager
-def _listed():
-    """The symbol master with the two shares, for one test. Left there, every other contract was
-    unknown to the tests after these, which take an empty master for "not downloaded"."""
-    from database.symbol import SymToken
-    from database.symbol import db_session as symbols
-
-    added = []
-    for spec in SYMBOLS:
-        where = {name: spec[name] for name in ("symbol", "exchange")}
-        if SymToken.query.filter_by(**where).first() is None:
-            symbols.add(SymToken(**spec))
-            added.append(where)
-    symbols.commit()
-    symbols.remove()
-    try:
-        yield
-    finally:
-        symbols.remove()
-        for where in added:
-            SymToken.query.filter_by(**where).delete()
-        symbols.commit()
-        symbols.remove()
-
-
 def _reset() -> None:
     from database.sandbox_db import (
         SandboxFunds,
@@ -173,22 +149,21 @@ def _reset() -> None:
 
 
 def test_the_symbol_master_is_left_as_it_was():
-    """A row another test listed stays, too."""
+    """With the two shares gone again, and one that another test listed still there."""
     from database.symbol import SymToken, db_session
 
     _prepare()
 
-    def listed() -> list[str]:
+    def names() -> list[str]:
         db_session.remove()
         return sorted(row.symbol for row in SymToken.query.all())
 
-    was = listed()
-    assert "SBIN" not in was
-    with _listed():
-        with _listed():
-            assert listed() == sorted([*was, "INFY", "SBIN"])
-        assert listed() == sorted([*was, "INFY", "SBIN"])
-    assert listed() == was
+    was = names()
+    with listed(SYMBOLS[:1]):
+        with listed(SYMBOLS):
+            assert names() == sorted({*was, "INFY", "SBIN"})
+        assert names() == sorted({*was, "SBIN"})
+    assert names() == was
     db_session.remove()
 
 
@@ -218,7 +193,7 @@ def sandbox(monkeypatch):
     found.events = events
     from database.sandbox_db import db_session
 
-    with _listed():
+    with listed(SYMBOLS):
         yield found
     db_session.remove()
 
