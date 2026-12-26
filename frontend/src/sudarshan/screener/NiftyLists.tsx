@@ -29,11 +29,12 @@ export function savedOn(lastModified: number, today: string): string {
 
 const NONE: GivenList[] = []
 
-/** NIFTY 100, 200 and 500 as the screener holds them, given or not. */
-export function useGivenLists(): GivenList[] {
+/** NIFTY 100, 200 and 500 as the screener holds them, given or not; read only while `shown`. */
+function useGivenLists(shown = true): GivenList[] {
   const query = useQuery({
     queryKey: UNIVERSES_KEY,
     queryFn: screenerApi.universes,
+    enabled: shown,
     staleTime: 5 * 60_000,
     retry: false,
   })
@@ -116,7 +117,7 @@ function Problem({ children }: { children: ReactNode }) {
  */
 export function NiftyListsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const client = useQueryClient()
-  const lists = useGivenLists()
+  const lists = useGivenLists(open)
   const [step, setStep] = useState<Step>(PICK)
   const input = useRef<HTMLInputElement>(null)
   const wanted = useRef<GivenList | null>(null)

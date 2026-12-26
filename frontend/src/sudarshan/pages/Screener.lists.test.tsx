@@ -228,6 +228,14 @@ describe('giving a NIFTY list', () => {
     expect(screen.queryByRole('button', { name: 'Keep this list' })).toBeNull()
   })
 
+  it('asks for nothing while the page shows neither the Library nor the sheet', async () => {
+    open('/screener?tab=screens')
+    expect(await screen.findByRole('tab', { name: 'Screens' })).toBeVisible()
+    await waitFor(() => expect(api.state).toHaveBeenCalled())
+    await act(async () => {})
+    expect(api.universes).not.toHaveBeenCalled()
+  })
+
   it('is offered where a screen says where it looks, while a list is missing or old', async () => {
     const user = open('/screener?new=1')
     await user.click(await screen.findByRole('button', { name: 'Give a NIFTY list' }))
