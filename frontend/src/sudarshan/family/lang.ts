@@ -208,7 +208,7 @@ const WORDS = {
   chainPcr: [
     'PCR {ratio}, of these {count} strikes',
     'PCR {ratio}, આ {count} સ્ટ્રાઇકનો',
-    'PCR {ratio}, in {count} strikes ka',
+    'PCR {ratio}, yahan ke {count} strikes ka',
   ],
   chainPcrNone: ['PCR not known yet', 'PCR હજી જાણી શકાયો નથી', 'PCR abhi pata nahi'],
   chainLot: ['Lot of {size}', 'લોટ {size}', 'Lot {size}'],
@@ -336,7 +336,7 @@ const WORDS = {
   journalNone: [
     'No trade was closed in this time',
     'આ સમયમાં કોઈ ટ્રેડ પૂરો થયો નથી',
-    'Itne time mein koi trade poora nahi hua',
+    'Is dauraan koi trade poora nahi hua',
   ],
   journalNoPnl: [
     'Profit and loss is hidden from you, so what won and lost is not shown.',
@@ -480,7 +480,7 @@ const WORDS = {
     'સર્વર પર પોર્ટફોલિયો બંધ છે, તેથી બતાવવા માટે કંઈ નથી.',
     'Portfolio server par band hai, isliye dikhane ke liye kuch nahi hai.',
   ],
-  householdReading: ['Reading the figure', 'આંકડો વાંચી રહ્યા છીએ', 'Figure dekh rahe hain'],
+  householdReading: ['Reading the figure', 'આંકડો વાંચી રહ્યા છીએ', 'Total dekh rahe hain'],
   // the account's funds, for a member they are shown to
   fundsTitle: ['Funds', 'ફંડ', 'Funds'],
   fundsFree: ['Available to trade', 'ટ્રેડ માટે ઉપલબ્ધ', 'Trade ke liye available'],

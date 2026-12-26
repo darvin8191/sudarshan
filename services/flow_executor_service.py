@@ -2444,7 +2444,11 @@ class NodeExecutor:
         """Execute Funds node"""
         self.log("Fetching funds")
         result = self.client.funds()
-        self.log("Funds received")
+        # SUDARSHAN M3.1: figures that were not read are a failed read, so no message says 0.00
+        if message := funds_not_given(result):
+            result = {"status": "error", "message": message}
+        else:
+            self.log("Funds received")
         self.store_output(node_data, result)
         return result
 

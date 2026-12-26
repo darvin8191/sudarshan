@@ -27,7 +27,7 @@ PNL = ("m2mrealized", "m2munrealized")
 
 def _figure(answer: Any, key: str) -> float | None:
     """One figure of a funds answer, or None where the answer has none to read."""
-    data = answer.get("data") if isinstance(answer, Mapping) else None
+    data: Any = answer.get("data") if isinstance(answer, Mapping) else None
     try:
         value = float(data[key])
     except (KeyError, TypeError, ValueError):
@@ -55,5 +55,6 @@ def shown(answer: Any, keys: Sequence[str], names: Sequence[str]) -> list[tuple[
     A figure that is missing is left out, and so is a total that would need it.
     """
     figures = [_figure(answer, key) for key in keys]
-    figures.append(None if None in figures[:2] else sum(figures[:2]))
+    first, second = figures[:2]
+    figures.append(None if first is None or second is None else first + second)
     return [(name, value) for name, value in zip(names, figures, strict=True) if value is not None]

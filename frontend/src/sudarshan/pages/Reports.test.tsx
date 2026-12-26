@@ -12,6 +12,7 @@ vi.mock('@/sudarshan/journal/api', async (importOriginal) => ({
 // The download itself goes through the real `reportFile`; only the web client is a stand-in.
 const client = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('@/api/client', () => ({ webClient: client }))
+vi.mock('@/utils/errorReporter', () => ({ reportClientError: vi.fn() }))
 
 import { AxiosError } from 'axios'
 import { JournalError } from '@/sudarshan/journal/api'
@@ -116,6 +117,17 @@ function saving() {
 }
 
 describe('Archive', () => {
+  it('comes back on one press of Try again when its own answer broke it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    serve([null as unknown as Report])
+    renderBook('/reports', <Reports />)
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    serve()
+    await userEvent.click(again)
+    expect(await screen.findAllByTestId('report')).toHaveLength(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('lists reports newest first with kind, period, delivery and the two buttons', async () => {
     serve()
     renderBook('/reports', <Reports />)

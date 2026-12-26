@@ -25,7 +25,13 @@ vi.mock('@/sudarshan/dashboard/MarketCalendar', async (importOriginal) => ({
   MarketCalendarSource: cards.card('MarketCalendarSource'),
 }))
 vi.mock('@/sudarshan/dashboard/IndexStrip', () => ({ IndexStrip: cards.card('IndexStrip') }))
-vi.mock('@/sudarshan/dashboard/PnlCard', () => ({ PnlCard: cards.card('PnlCard') }))
+/** The P&L card can be broken by the figures it is given, too. */
+vi.mock('@/sudarshan/dashboard/PnlCard', () => ({
+  PnlCard: ({ funds }: { funds: { collateral: string } | null }) => {
+    if (funds?.collateral === 'broken') throw new TypeError('Cannot read properties of null')
+    return cards.card('PnlCard')()
+  },
+}))
 vi.mock('@/sudarshan/dashboard/PortfolioCard', () => ({
   PortfolioCard: cards.card('PortfolioCard'),
 }))
@@ -67,8 +73,10 @@ const NAMES: Record<string, string> = {
 }
 
 let fundsReads = 0
+let collateral = '0.00'
 beforeEach(() => {
   fundsReads = 0
+  collateral = '0.00'
   reported.mockReset()
   vi.spyOn(console, 'error').mockImplementation(() => {}) // React names the broken card itself
   vi.stubGlobal(
@@ -76,7 +84,7 @@ beforeEach(() => {
     vi.fn(async (url: string) => {
       if (url === '/auth/dashboard-data') fundsReads += 1
       const pnl = { m2mrealized: '0.00', m2munrealized: '0.00' }
-      const funds = { availablecash: '1.00', collateral: '0.00', utiliseddebits: '0.00', ...pnl }
+      const funds = { availablecash: '1.00', collateral, utiliseddebits: '0.00', ...pnl }
       return { ok: true, status: 200, json: async () => ({ status: 'success', data: funds }) }
     })
   )
@@ -126,6 +134,18 @@ describe('a card that cannot be drawn', () => {
     cards.broken.name = ''
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('region', { name: 'PnlCard' })).toBeVisible()
+    expect(fundsReads).toBe(before + 1)
+  })
+
+  it('one press brings back a P&L card that its own figures broke, once new ones are read', async () => {
+    collateral = 'broken'
+    render(<Dashboard />)
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    const before = fundsReads
+    collateral = '0.00'
+    await userEvent.click(again)
+    expect(await screen.findByRole('region', { name: 'PnlCard' })).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(fundsReads).toBe(before + 1)
   })
 })

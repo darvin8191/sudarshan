@@ -8,7 +8,7 @@
  */
 import { useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { PartBoundary } from '../journal/PartBoundary'
+import { PartBoundary, readAfresh } from '../journal/PartBoundary'
 
 /** As the app's own guard says it: the sheet of a position, with its Exit, opens from the P&L. */
 export const SENT_FIRST = 'If you had just sent an order, look at Orders before you send it again.'
@@ -22,7 +22,7 @@ export function CardGuard({
   /** The card as the page calls it, at the start of a sentence: "Holdings could not be shown." */
   name: string
   note?: string
-  /** For a card whose figures the page itself reads. */
+  /** For a card whose figures the page itself reads: the card is drawn again when they came. */
   onRetry?: () => unknown
   children: ReactNode
 }) {
@@ -32,8 +32,8 @@ export function CardGuard({
       name={name}
       note={note}
       onRetry={() => {
-        client.removeQueries({ type: 'inactive' })
-        void onRetry?.()
+        readAfresh(client)
+        return onRetry?.()
       }}
     >
       {children}
