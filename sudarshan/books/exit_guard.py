@@ -201,6 +201,17 @@ def on_its_way(position: Position, at: float, order: bool = False) -> str:
     )
 
 
+def close_being_placed(position: Position, at: float, order: bool = False) -> str:
+    """Why nothing was sent for a position while a stop, a target or a limit order that closes it is
+    being placed (an approved one, ``sudarshan.books.approved``): it only rests, so no exit is on
+    its way. ``order``: see ``on_its_way``."""
+    what = "this order was not sent" if order else "no exit was sent"
+    return (
+        f"A stop, a target or a limit order for {trader_name(position)} is just being placed (since "
+        f"{clock(at)}), so {what}. Press again in a moment."
+    )
+
+
 def being_converted(position: Position, at: float, order: bool = False) -> str:
     """Why nothing was sent for a position that is being converted to another product since
     ``at``, or was and Upstox's positions do not show it yet. ``order``: see ``on_its_way``."""
@@ -640,6 +651,12 @@ def _conversion_said(position: Position, found: Conversion, order: bool = False)
     return being_converted(position, found.began, order)
 
 
+def _busy_said(position: Position, since: float, rests: bool, order: bool = False) -> str:
+    """The sentence for a position that is claimed, or noted, since ``since``; ``rests``: what is
+    being placed is a stop, a target or a limit order."""
+    return (close_being_placed if rests else on_its_way)(position, since, order)
+
+
 class ExitsInFlight:
     """The exits this process is placing and has placed just now, by book."""
 
@@ -647,6 +664,8 @@ class ExitsInFlight:
         self._lock = real_threading.Lock()
         # (book, *position) -> when its exit began (epoch seconds), while it is being placed.
         self._positions: dict[tuple[str, str, str, str], float] = {}
+        # Those of them whose order only rests once it is placed (``one``, ``rests``).
+        self._resting: set[tuple[str, str, str, str]] = set()
         self._every: set[str] = set()
         # Per book, the exits Upstox answered (or may have answered), until their orders end.
         self._placed: dict[str, dict[Position, Hold]] = {}
@@ -757,6 +776,7 @@ class ExitsInFlight:
         now = time.monotonic()
         since = moving = None
         with self._lock:
+            resting = key in self._resting
             # Notes that are over go here, so none outlives its use.
             for each in [each for each in self._converting if each[0] == book]:
                 self._moving(book, each[1:], now)
@@ -767,7 +787,7 @@ class ExitsInFlight:
                 if since is None and moving is None:
                     self._converting[key] = Conversion(time.time(), now)
         if since is not None:  # words built outside the lock
-            busy = on_its_way(position, since)
+            busy = _busy_said(position, since, resting)
         elif moving is not None:
             busy = _conversion_said(position, moving)
         try:
@@ -812,7 +832,9 @@ class ExitsInFlight:
                 self._converting[(book, *also)] = found
 
     @contextmanager
-    def one(self, book: str, position: Position, order: bool = False) -> Iterator[str | None]:
+    def one(
+        self, book: str, position: Position, order: bool = False, rests: bool = False
+    ) -> Iterator[str | None]:
         """Claim one position's exit in ``book`` ("live" or "sandbox").
 
         Args:
@@ -820,6 +842,8 @@ class ExitsInFlight:
             position: The position, as the app writes it.
             order: True when the claim is for an order that reduces or crosses the position
                 rather than an exit (``on_its_way``); the words of a refusal say so.
+            rests: True when what is claimed for is a stop, a target or a limit order: whoever is
+                refused meanwhile reads that, not that an exit is on its way.
 
         Yields:
             None while the claim is held; otherwise the sentence saying why no exit is sent
@@ -830,6 +854,7 @@ class ExitsInFlight:
         moving = None
         self._look_again(book, position)
         with self._lock:
+            resting = key in self._resting
             if book in self._every:
                 busy, since = EXIT_ALL_BEING_PLACED, None
             else:
@@ -838,8 +863,10 @@ class ExitsInFlight:
                 moving = self._moving(book, position, now)
                 if since is None and moving is None:
                     self._positions[key] = time.time()
+                    if rests:
+                        self._resting.add(key)
         if since is not None:
-            busy = on_its_way(position, since, order)  # words built outside the lock
+            busy = _busy_said(position, since, resting, order)  # built outside the lock
         elif moving is not None:
             busy = _conversion_said(position, moving, order)
         try:
@@ -848,6 +875,7 @@ class ExitsInFlight:
             if busy is None:
                 with self._lock:
                     self._positions.pop(key, None)
+                    self._resting.discard(key)
 
     @contextmanager
     def every(self, book: str) -> Iterator[str | None]:
@@ -879,9 +907,10 @@ class ExitsInFlight:
             now = time.monotonic()
             since = self._since(book, position, now)
             moving = self._moving(book, position, now)
+            resting = (book, *position) in self._resting
         if since is None and moving is not None:
             return _conversion_said(position, moving)
-        return None if since is None else on_its_way(position, since)
+        return None if since is None else _busy_said(position, since, resting)
 
     def busy(self, book: str) -> dict[Position, str]:
         """Every position busy in ``book`` now for a reason no order book can settle, each with
@@ -904,12 +933,16 @@ class ExitsInFlight:
                 for claimed_in, *position in list(self._converting)
                 if claimed_in == book
             }
+            resting = {tuple(position) for at, *position in self._resting if at == book}
         said = {
             position: _conversion_said(position, found)
             for position, found in moving.items()
             if found is not None
         }
-        return said | {position: on_its_way(position, at) for position, at in since.items()}
+        return said | {
+            position: _busy_said(position, at, position in resting)
+            for position, at in since.items()
+        }
 
     def placed(
         self, book: str, position: Position, order_ids: tuple[str, ...] = (), side: str = ""

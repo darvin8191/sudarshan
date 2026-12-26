@@ -99,12 +99,16 @@ def _summarize_order_ids(order_ids: list[str]) -> str:
     return f"{order_ids[0]} (+{len(order_ids) - 1} more)"[:255]
 
 
-def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any], int]:
+def execute_approved_order(
+    pending_order_id: int, beside_a_close: bool = False
+) -> tuple[bool, dict[str, Any], int]:
     """
     Execute an approved pending order
 
     Args:
         pending_order_id: ID of the pending order to execute
+        beside_a_close: SUDARSHAN M6.9: Approve all sends a close of its contract in the same press,
+            so it goes only if it closes what is still held, and otherwise waits on (kept.py)
 
     Returns:
         Tuple containing:
@@ -212,10 +216,11 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
             # 2. Skip routing check (because auth_token and broker are present)
             # 3. Execute order with proper authentication
 
-            if note.closes and api_type in ("placeorder", "splitorder"):
-                # SUDARSHAN M6.9 (v0.28.0): at what is held now, under the claim every exit takes
+            held_to = approved.terms(api_type, order_data, note, beside_a_close)
+            if held_to:
+                # SUDARSHAN M6.9: at what is held now, under the claim every exit takes
                 success, response_data, status_code = approved.close(
-                    api_type, order_data, api_key, auth_token, broker
+                    api_type, order_data, api_key, auth_token, broker, held_to
                 )
 
             elif api_type == "placeorder":
@@ -288,10 +293,12 @@ def execute_approved_order(pending_order_id: int) -> tuple[bool, dict[str, Any],
                 update_broker_status(pending_order_id, None, "rejected")
                 return False, {"status": "error", "message": f"Unknown order type: {api_type}"}, 400
 
+            approved.went(order_data, (success, response_data, status_code))  # SUDARSHAN M6.9
+
             # Update pending order with broker response
             if not success:
-                # SUDARSHAN D22: refused on the read that picks the pipe, so nothing was sent: the
-                # order waits on, and the trader is told why.
+                # SUDARSHAN D22, M6.9: nothing was sent (the app is in the other mode, or the order
+                # may only close and would not): it waits on, and the trader is told why.
                 waits = note.why_waits(response_data)
                 if waits and return_approved_order_to_pending(pending_order_id, SUBMITTING):
                     answer = {**response_data, "message": waits, RETURNED_TO_PENDING: True}

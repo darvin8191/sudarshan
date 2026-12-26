@@ -50,6 +50,9 @@ refusal here is a refused dispatch, which releases that claim as any other refus
 leg stays open and managed). The sandbox is left alone: its book shows an exit the moment it is
 placed.
 
+An order that closes and only rests (an approved stop, target or limit order, ``rests``) passes the
+same claim, the same two checks and the same sizing, and leaves no hold: it is no exit on its way.
+
 A surface that may send the exit itself after a refusal passes ``tries_again`` (``worded``): a
 refusal that sends the trader to the Upstox app then says to close there with a market order,
 never a limit order left waiting, because SUDARSHAN's own exit can still go and both would fill.
@@ -167,6 +170,9 @@ class Book:
     # False: what is held cannot be told, and the positions list the contract in no product
     # (``fills.row_overdue``), so no screen of the app shows a row to exit either.
     listed: bool = True
+    # True beside ``listed`` False: today's fills of it come to nothing in every product
+    # (``fills.closed_out_today``). For an order that opens it is flat; no close is sized by it.
+    closed_out: bool = False
     # The reader asked the hold of an earlier exit itself, before something it does that cannot be
     # taken back (the server watch cancels the owner's own order), and it refused: its sentence.
     # ``exit_once`` answers with it, so the reader and the send never judge one hold two ways.
@@ -293,6 +299,11 @@ def sized(position: tuple[str, str, str], side: object, quantity: object, book: 
     return 0, (exit_guard.nothing_left_to_close(position, book.held), 409, why)
 
 
+#: ``(position, side, quantity asked, Book) -> (quantity to send, None)`` or ``(0, (sentence, status,
+#: why))``, as ``sized``. Performs no I/O: it is asked under the claim.
+Judge = Callable[[tuple[str, str, str], object, object, Book], tuple[int, tuple | None]]
+
+
 def not_confirmed(answer: Answer) -> Answer:
     """``answer`` with a close that may have reached the broker (not placed, and not a refusal:
     a timeout, a 5xx, an answer that named no order) said as not confirmed, never in the
@@ -358,7 +369,8 @@ def upstox_book(
         return Book(statuses=statuses, listed=False)
     by_product = upstox._held_products(rows, symbol, exchange, orders)
     if by_product is None:
-        return Book(statuses=statuses, listed=bool(rows))
+        closed_out = not rows and upstox._held_for_an_add(rows, symbol, exchange, orders) == {}
+        return Book(statuses=statuses, listed=bool(rows), closed_out=closed_out)
     letter = upstox.map_product_type(product)
     position = exit_guard.position_of(exchange, symbol, product)
     working = statuses.market_working(position, str(side or "").strip().upper())
@@ -448,6 +460,8 @@ def exit_once(
     tries_again: bool = False,
     surface: str | None = None,
     fresh: bool = False,
+    rests: bool = False,
+    judge: Judge | None = None,
 ) -> Answer:
     """Send one exit of a position that its surface sized itself, one at a time per position.
 
@@ -478,6 +492,11 @@ def exit_once(
         fresh: True for a close that is one act of the owner's and ends with its answer (an
             approval, ``approved.close``): the books are read for it whatever a close was refused
             for a moment ago, and its own refusal is kept for nobody.
+        rests: True for an order that waits at its price once it is placed (a stop, a target, a
+            limit order). It is claimed, checked and sized as any close, so none is left beside a
+            position that is being closed; but it is no exit on its way, so no hold is noted for
+            it, and an exit refused while it is being placed reads what is.
+        judge: What may be sent, from the book read under the claim: ``sized`` unless given.
 
     Returns:
         ``send``'s own answer (with ``sent_quantity`` when it was made smaller); or
@@ -487,7 +506,7 @@ def exit_once(
     if book != "live":
         return send()
     position = exit_guard.position_of(exchange, symbol, product)
-    with exit_guard.EXITS.one(book, position) as busy:
+    with exit_guard.EXITS.one(book, position, rests=rests) as busy:
         if busy:
             logger.warning(f"Exit for {position[1]} not sent: an exit for it is on its way")
             return worded(held_answer(busy, why=BUSY), tries_again)
@@ -516,7 +535,7 @@ def exit_once(
                 logger.warning(f"Exit for {position[1]} not sent: an earlier exit is not ended")
                 return worded(held_answer(said, why=EARLIER), tries_again)
             if read.sized:
-                send_quantity, refusal = sized(position, side, quantity, read)
+                send_quantity, refusal = (judge or sized)(position, side, quantity, read)
                 if refusal is None and send_quantity != int(quantity) and resize is None:
                     refusal = (exit_guard.exit_not_sized(position), 424, UNCONFIRMED)
                 if refusal is not None:
@@ -539,8 +558,9 @@ def exit_once(
             answer = send()
         finally:
             # A queued answer is the Action Center's, not the broker's: nothing went, and a hold
-            # noted for it would refuse every exit of the position, the server's stop included.
-            if answer is None or not (refused(answer) or queued(answer)):
+            # noted for it would refuse every exit of the position, the server's stop included. So
+            # would one for an order that rests.
+            if not rests and (answer is None or not (refused(answer) or queued(answer))):
                 exit_guard.EXITS.placed(book, position, order_ids(answer), str(side or ""))
         if send_quantity is not None and isinstance(answer[1], dict):
             answer = (answer[0], {**answer[1], "sent_quantity": send_quantity}, answer[2])

@@ -8,10 +8,12 @@ order of the app's own, two things are lost on the way, and both can cost money:
   went to Upstox. An order that named its mode (``expected_mode``) keeps it here, and an approval in
   the other mode sends nothing and leaves it waiting, with a sentence.
 - **that it closes a position.** The scalping terminal's Close, Close all and stop send a plain order
-  for what is held as they are pressed (``blueprints/scalping._reducing_exit``). Approved later, when
-  part of it or all of it was closed another way, that order opened a position the other way round.
-  Such an order is kept as a close (``a_close``), and is sized again when it is approved
-  (``approved.close``). It keeps its mode whoever asked: a stop's close comes with no request.
+  for what is held as they are pressed (``blueprints/scalping._reducing_exit``), and so do Exit part, a
+  stop, a target and a Sell typed in the ticket. Approved later, when part of it or all of it was
+  closed another way, that order opened a position the other way round. Such an order is kept as a
+  close and is sized again when it is approved (``approved.close``). The terminal says so itself
+  (``a_close``), and keeps the mode whoever asked: a stop's close comes with no request. For every
+  other single order of the app's own the server works it out as it is kept (``compared.py``).
 
 The note is one key in the body, ``KEY``, written only for these, so an alert or a script's order is
 kept byte for byte as before. It is taken off before the order is sent, and it is never shown as a
@@ -27,11 +29,21 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
-from sudarshan.books import expected_mode
+from sudarshan.books import expected_mode, protect_check
 
 #: The one key of ours in a waiting order's body.
 KEY = "sudarshan"
-_DECIDED_IN, _CLOSES = "decided_in", "closes"
+_DECIDED_IN = "decided_in"
+#: What a single order of the app's own does to what was held when it was placed. A row that says
+#: neither (kept by an earlier version, or while the books could not be read) was not compared, and
+#: its approval compares it: the safe reading is the one that needs no word.
+CLOSES, OPENS = "closes", "opens"
+UNREAD = "not_compared"  # said to the page only; never written
+
+#: OpenAlgo's kinds of a waiting order that hold one order for one contract, and its GTT.
+SINGLE, GTT = ("placeorder", "splitorder"), "placegttorder"
+#: Marks an approval that sent nothing and left the order waiting: the sentence that says why.
+STILL_WAITS = "still_waits"
 #: What makes another waiting order one that closes the same position as a close does.
 _SAME_CLOSE = ("exchange", "symbol", "product", "action")
 
@@ -65,15 +77,27 @@ def a_close(decided_in: str) -> Iterator[None]:
         _closing.reset(token)
 
 
-def noted(order_data: dict[str, Any]) -> dict[str, Any]:
+def is_a_close() -> bool:
+    """Whether the order being kept was called a close by the surface that sends it (``a_close``)."""
+    return _closing.get() is not None
+
+
+def noted(order_data: dict[str, Any], does: str | None = None) -> dict[str, Any]:
     """``order_data`` as it is kept: with the app's note when it is a close or the request named its
-    mode, else as it came."""
+    mode, else as it came. ``does``: what the server found it does (``compared.at_the_door``)."""
     closing = _closing.get()
     decided_in = expected_mode.decided_in() or closing
     if decided_in is None:
         return order_data
-    closes = {} if closing is None else {_CLOSES: True}
-    return {**order_data, KEY: {_DECIDED_IN: decided_in, **closes}}
+    if closing is not None:
+        does = CLOSES
+    found = {does: True} if does in (CLOSES, OPENS) else {}
+    return {**order_data, KEY: {_DECIDED_IN: decided_in, **found}}
+
+
+def told(does: str | None) -> dict[str, bool]:
+    """What the page that placed the order is told beside "it waits"; nothing for a plain order."""
+    return {does: True} if does in (CLOSES, UNREAD) else {}
 
 
 @dataclass
@@ -82,7 +106,13 @@ class Note:
 
     decided_in: str | None = None
     closes: bool = False  # it closes a position: approved, it is sized on what is held then
+    opens: bool = False  # compared as it was kept, and it does more than close: a plain order
     _held: Any = field(default=None, repr=False)
+
+    @property
+    def not_compared(self) -> bool:
+        """For one of the app's own single orders: nobody knows whether it closes a position."""
+        return self.decided_in is not None and not (self.closes or self.opens)
 
     def start(self) -> Note:
         """From here to ``stop`` the order carries the mode it was decided in, so the read that
@@ -98,11 +128,21 @@ class Note:
             self._held = None
 
     def why_waits(self, response: Any) -> str | None:
-        """Why the order still waits when ``response`` refused it for the mode before anything was
-        sent (``expected_mode.refusal``); None for any other answer."""
-        if not isinstance(response, dict) or response.get(expected_mode.MARK) is not True:
+        """Why the order still waits when ``response`` sent nothing and left it: refused for the mode
+        (``expected_mode.refusal``), or it may only close and would not (``approved.close``); None
+        for any other answer."""
+        if not isinstance(response, dict):
+            return None
+        if response.get(STILL_WAITS):
+            return str(response[STILL_WAITS])
+        if response.get(expected_mode.MARK) is not True:
             return None
         return str(response["message"]) if self.decided_in is None else still_waits(self.decided_in)
+
+
+def rests(order: dict[str, Any], kind: str = SINGLE[0]) -> bool:
+    """Whether an order waits at its price once it is placed: LIMIT, SL or SL-M, or a GTT."""
+    return kind == GTT or str(order.get("pricetype") or "MARKET").strip().upper() != "MARKET"
 
 
 def taken(order_data: dict[str, Any]) -> tuple[dict[str, Any], Note]:
@@ -113,33 +153,78 @@ def taken(order_data: dict[str, Any]) -> tuple[dict[str, Any], Note]:
     rest = {key: value for key, value in order_data.items() if key != KEY}
     decided_in = note.get(_DECIDED_IN)
     return rest, Note(
-        decided_in if decided_in in _NAMES else None, closes=note.get(_CLOSES) is True
+        decided_in if decided_in in _NAMES else None,
+        closes=note.get(CLOSES) is True,
+        opens=note.get(OPENS) is True,
     )
 
 
+@dataclass(frozen=True)
+class _Row:
+    """One waiting order, as its turn in Approve all is decided."""
+
+    what: tuple[str, ...] = ()  # its contract, product and side; empty when it cannot be read
+    closes: bool = False  # one that is sized when its turn comes
+    rests: bool = False  # it waits at its price once placed
+
+
+def _read(row: Any) -> _Row:
+    try:
+        order, note = taken(json.loads(row.order_data))
+        kind = getattr(row, "api_type", None) or SINGLE[0]
+        what = tuple(str(order.get(name) or "").strip().upper() for name in _SAME_CLOSE)
+        protects = kind == GTT and note.decided_in is not None and protect_check.is_protect(order)
+        sized = protects or note.closes or (kind in SINGLE and note.not_compared)
+        return _Row(what if all(what) else (), sized, rests(order, kind))
+    except (TypeError, ValueError, AttributeError):  # its own approval says why
+        return _Row()
+
+
 def closes_first(rows: Iterable[Any]) -> list[Any]:
-    """The waiting orders as Approve all sends them: the closes before the entries, and otherwise in
-    the order they came. The newest goes first there, so an entry of a contract went before an old
-    close of it, which then found the entry held and closed that. Any other order on a close's own
-    contract and side (an alert's sell, the chart's half) goes before the close: the close is sized
-    when its turn comes and sends what is left, and that order, sent after it, opened a position."""
-
-    def read(row: Any) -> tuple[tuple, bool]:
-        try:
-            order, note = taken(json.loads(row.order_data))
-            what = [str(order.get(name) or "").upper() for name in _SAME_CLOSE]
-            return tuple(what), note.closes
-        except (TypeError, ValueError, AttributeError):  # its own approval says why
-            return (), False
-
-    read_as = [(row, *read(row)) for row in rows]
-    closed = {what for _row, what, closes in read_as if closes and all(what)}
-    turn = sorted(read_as, key=lambda each: 1 if each[2] else 0 if each[1] in closed else 2)
-    return [row for row, _what, _closes in turn]
+    """The waiting orders as Approve all sends them, the newest first among equals (``_turns``)."""
+    return [row for row, _beside in _turns(rows)]
 
 
-def shown(order_data: dict[str, Any]) -> dict[str, Any]:
+def beside_a_close(rows: Iterable[Any]) -> set[Any]:
+    """The ids of the orders in ``rows`` that may only close what is still held when their turn comes:
+    an alert's limit or stop order for a contract that a market close goes for in the same press. Sent
+    as it is, it would rest on after the position is gone, and open one the other way later."""
+    return {row.id for row, beside in _turns(rows) if beside}
+
+
+def _turns(rows: Iterable[Any]) -> list[tuple[Any, bool]]:
+    """Each row in its turn, and whether it is ``beside_a_close``.
+
+    A close is sized when its turn comes and sends what is left, so the order of the rest around it
+    is what keeps one press from turning a position, or from leaving an order for one it closed:
+
+    0. an alert's market order for a close's own contract and side: after the close it would open a
+       position, before it the close finds what is left;
+    1. the closes that go at market;
+    2. an alert's resting order for such a contract and side, held to what is left (above). With no
+       market close beside it, it goes as it always did, before the closes that rest;
+    3. the closes that rest, a Protect too: they find what the market closes left, or nothing;
+    4. everything else. An entry before an old close of its contract would be what that close sells.
+    """
+    read = [(row, _read(row)) for row in rows]
+    closed = {each.what for _row, each in read if each.closes and each.what}
+    at_market = {each.what for _row, each in read if each.closes and not each.rests and each.what}
+
+    def turn(each: _Row) -> int:
+        if each.closes:
+            return 3 if each.rests else 1
+        if each.what not in closed:
+            return 4
+        return 2 if each.rests and each.what in at_market else 0
+
+    in_turn = sorted(((turn(each), row) for row, each in read), key=lambda one: one[0])
+    return [(row, at == 2) for at, row in in_turn]
+
+
+def shown(order_data: dict[str, Any], kind: str = "") -> dict[str, Any]:
     """What the Action Center's page is told of the note, beside the order; empty without one."""
-    _order, note = taken(order_data)
-    told: dict[str, Any] = {"placed_in": _NAMES[note.decided_in]} if note.decided_in else {}
-    return {**told, "closes": True} if note.closes else told
+    order, note = taken(order_data)
+    said: dict[str, Any] = {"placed_in": _NAMES[note.decided_in]} if note.decided_in else {}
+    if note.closes or (said and kind == GTT and protect_check.is_protect(order)):
+        return {**said, CLOSES: True}
+    return {**said, UNREAD: True} if kind in SINGLE and note.not_compared else said

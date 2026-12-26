@@ -1,16 +1,34 @@
-"""What becomes of an order that waited in the Action Center once the owner approves it (D22, M6.9,
-v0.28.0).
+"""What becomes of an order that waited in the Action Center once the owner approves it (D22, M6.9).
 
-**A close goes at what is held now** (``close``). The scalping terminal's Close, Close all and stop
-wait in Semi-Auto as a plain order for what was held as they were pressed. Approved after an Exit, a
-second Close or a stop had already closed the position, that order opened one the other way round,
-outside the one-at-a-time rule every exit is under. Kept as a close (``kept.a_close``), it is approved
-into the claim every exit takes (``exit_guard``), and both books are read under it: less is held,
-only that goes; nothing, or the other side, and nothing goes; the books cannot say, and nothing goes
-and the page sends the owner to Exit in Positions, which sizes itself. Never more than was asked. An
-approval is one attempt: whatever came of it, the row in the Action Center ends (``left``), and
-the claim is let go with it. So the books are read for each approval, never for a close before it: a
-refusal the scalping terminal or a strategy got a moment ago is not its answer (``fresh``).
+**A close goes at what is held now** (``close``). An order that closes a position waits in Semi-Auto as
+a plain order for what was held as it was pressed: the scalping terminal's Close, Close all and stop,
+and from v0.29.0 every other single order of the app's own that only closed or reduced then
+(``kept.py``, ``compared.py``). Approved after an Exit, a second close or a stop had already closed the
+position, that order opened one the other way round, outside the one-at-a-time rule every exit is
+under. It is approved into the claim every exit takes (``exit_guard``), and both books are read under
+it: less is held, only that goes; nothing, or the other side, and nothing goes; the books cannot say,
+and nothing goes and the page says what to do. Never more than was asked. An approval is one attempt:
+whatever came of it, the row in the Action Center ends (``left``), and the claim is let go with it. So
+the books are read for each approval, never for a close before it: a refusal the scalping terminal or
+a strategy got a moment ago is not its answer (``fresh``).
+
+- **At market** it is an exit like any other, with the hold after it.
+- **A stop, a target, a limit order** (``rests``) is sized the same way under the claim, and then only
+  waits at its price: it leaves no hold that would refuse Exit or the server's own stop, his other
+  resting orders do not make it smaller (each stands for the whole, as when it is placed in Auto), and
+  one made smaller stays in whole lots. When what is held cannot be read it waits on, to be approved
+  again: his stop is not lost to a slow Upstox.
+- **A Protect** is the same for shares: what is still in Holdings, less what was sold today.
+- **One that was never compared** (``NOT_COMPARED``) goes only if it closes what is held now. It could
+  be an entry, so where it would open, add to or turn a position nothing is sent and it waits on, with
+  what to do.
+- **Someone else's resting order beside a market close** in one Approve all (``BESIDE``,
+  ``kept.beside_a_close``) is held to the same: sent as it is, it would rest on for a position the same
+  press closed.
+
+**What Upstox does not list yet is not known** (``compared.SENT``). An order approved a moment ago can be
+missing from Upstox's order book for a moment. A close sized without it would count the position twice, so it
+waits on until the book lists it.
 
 **What an approval did is said.** OpenAlgo answers an approval that placed nothing with "Order
 approved but execution failed", and the reason in a field no screen shows; and one that placed two of
@@ -24,9 +42,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
 from typing import Any
 
-from sudarshan.books import exit_guard, expected_mode, surface_exits
+from sudarshan.books import compared, exit_guard, expected_mode, kept, protect_check, surface_exits
 from sudarshan.books.surface_exits import (
     ELSEWHERE,
     NO_POSITION,
@@ -66,152 +85,350 @@ _NOT_LISTED = (
     "Upstox's positions do not list {0} just now, so how much you hold of it is not known. Look in "
     "the Upstox app, and close it there with a market order if it is still open."
 )
+#: The same for shares: today's position is closed, and what is held for longer is not in it.
+_NO_SHARES_TODAY = (
+    "{0} is no longer in today's positions. Shares you hold for longer stand in Holdings: sell them "
+    "from there."
+)
+#: The same for a Protect, which is about what stands in Holdings.
+_NO_SHARES = (
+    "Your Holdings, less what you sold today, show no {0} left to protect. Check Holdings, and set "
+    "Protect again there if you still hold it."
+)
 #: What a smart order to size 0 (an alert's exit) answers from flat, with a 500 and no mark: it sent
 #: nothing (``broker/upstox/api/order_api.place_smartorder_api``).
 _NOTHING_TO_EXIT = "No open position found. Not placing exit order."
 #: The same for a market order open in the sandbox, which is no order at Upstox.
 _ON_ITS_WAY = "An exit for {0} is already on its way. Check Orders."
 
+#: How an approved order is held to what is held now (``terms``).
+CLOSE, NOT_COMPARED, BESIDE = "close", "not_compared", "beside_a_close"
+#: Why nothing was sent, beside ``exit_once``'s own reasons: less is held than one lot; an order
+#: approved a moment ago is not in Upstox's order book yet; the order cannot be held to it at all.
+_LESS_THAN_A_LOT, _UNSEEN, _NOT_ONE_ORDER = "less_than_a_lot", "unseen", "not_one_order"
+
+_WAITS_ON = "Nothing was sent, and this order still waits here."
+_LEFT_BESIDE = "This order was left waiting, because a close of the same contract went with it."
+#: What it would do instead of closing: ``{0}`` the contract, ``{1}`` its product, ``{2}`` long or
+#: short, ``{3}`` how much, ``{4}`` what the order is for, ``{5}`` its side in words.
+_WOULD = {
+    compared.OPENS: "You hold no {0} as {1} now, so this would open a {5} position.",
+    compared.ADDS: "{0} is {2} {3} as {1} already, so this would add to it.",
+    compared.TURNS: "{0} is {2} only {3} as {1} now, so this order for {4} would close that and open a "
+    "{5} position.",
+}
+_IF_MEANT = {
+    compared.OPENS: "to open one",
+    compared.ADDS: "to add to it",
+    compared.TURNS: "to do that",
+}
+_NOT_READ = "How much you hold in {0} could not be read just now. Approve it again in a moment."
+_NOT_READ_LISTED = (
+    "Upstox's positions do not list {0} just now, so how much you hold of it is not known. Look in "
+    "the Upstox app, then approve this order again or reject it."
+)
+_NOT_SEEN = (
+    "Upstox's order list does not show an order for {0} that you approved a moment ago yet, so how "
+    "much you still hold is not known. Approve this one again in a moment."
+)
+
 #: Approve all names this many of the orders that did not go as asked; the page lists every one.
 NAMED_AT_MOST = 3
 
 
-def close(kind: str, order: dict[str, Any], api_key: str, auth_token: str, broker: str) -> Answer:
-    """Send a close that waited for approval, at what is held now and never more than it asked.
+def terms(kind: str, order: dict[str, Any], note: kept.Note, beside: bool = False) -> str | None:
+    """How an approved order is held to what is held now, or None when it goes as it was placed.
+    ``beside``: it is one of ``kept.beside_a_close``."""
+    if beside:
+        return BESIDE
+    if kind in kept.SINGLE:
+        if note.closes:
+            return CLOSE
+        never = compared.never_closes(compared.of(order), order.get("action"))
+        return NOT_COMPARED if note.not_compared and not never else None
+    protects = kind == kept.GTT and note.decided_in is not None
+    return CLOSE if protects and protect_check.is_protect(order) else None
+
+
+def went(order: dict[str, Any], answer: Answer) -> None:
+    """Note the orders an approval just sent to Upstox (``compared.SENT``). The sandbox shows its own
+    at once."""
+    ok, response, _status = answer
+    if not ok or not isinstance(response, dict) or response.get("mode") == expected_mode.ANALYZE:
+        return
+    for each in (response, *_parts(response)):
+        symbol = each.get("symbol") or response.get("symbol") or order.get("symbol")
+        if symbol and each.get("orderid"):
+            compared.SENT.note(symbol, each["orderid"])
+
+
+def close(
+    kind: str,
+    order: dict[str, Any],
+    api_key: str,
+    auth_token: str,
+    broker: str,
+    held_to: str = CLOSE,
+) -> Answer:
+    """Send an approved order at what is held now, never more than it asked, or not at all.
 
     Args:
-        kind: ``placeorder``, or ``splitorder`` for one larger than an order may be.
+        kind: ``placeorder``, ``splitorder`` for one larger than an order may be, ``placegttorder``;
+            any other kind can only be ``BESIDE`` and is left waiting.
         order: The order as it was kept, without the app's note; its quantity is made smaller here
             when less is held.
         api_key, auth_token, broker: The owner's session, as the order's service takes it.
+        held_to: ``terms``.
 
     Returns:
         The service's own answer, with ``sent_quantity`` and ``asked_quantity`` when it was made
-        smaller; or a refusal (424, ``nothing_sent``) without calling it.
+        smaller; or a refusal (424, ``nothing_sent``) without calling it, with
+        ``kept.STILL_WAITS`` when the order is to wait on.
     """
     from database.settings_db import get_analyze_mode
 
-    analyze = get_analyze_mode()
-    switched = expected_mode.refusal(analyze)
+    # As its own service reads it: a Protect at stage sandbox goes there whatever the app's mode.
+    sandbox = get_analyze_mode() or (kind == kept.GTT and protect_check.sandbox_only(order))
+    switched = expected_mode.refusal(sandbox)
     if switched:  # before any book is read; the service asks again on the read that picks its pipe
         return switched
-    asked = int(order["quantity"])
+    asked = _Asked.of(kind, order, held_to)
+    if kind != kept.GTT and kind not in kept.SINGLE:
+        said = f"{_LEFT_BESIDE} Approve it by itself if you still want it, or reject it."
+        return asked.not_sent(surface_exits.held_answer(said, 424, _NOT_ONE_ORDER), listed=True)
+    # The book read below and the pipe the order takes are one: a request that named no mode is held
+    # to the mode it was judged in.
+    with expected_mode.expecting(expected_mode.ANALYZE if sandbox else expected_mode.LIVE):
+        return _sized_and_sent(asked, bool(sandbox), api_key, auth_token, broker)
 
-    def resize(held: int) -> None:
-        order["quantity"] = held
+
+@dataclass
+class _Asked:
+    """One approved order, and what was found of it under the claim."""
+
+    kind: str
+    order: dict[str, Any]
+    held_to: str
+    position: exit_guard.Position
+    side: str
+    quantity: int
+    rests: bool
+    still_held: int = 0  # what was left to close, before whole lots
+
+    @classmethod
+    def of(cls, kind: str, order: dict[str, Any], held_to: str) -> _Asked:
+        side = str(order.get("action") or "").strip().upper()
+        quantity = int(float(order.get("quantity") or 0))
+        rests = kept.rests(order, kind)
+        return cls(kind, order, held_to, compared.of(order), side, quantity, rests)
+
+    @property
+    def counts_holdings(self) -> bool:
+        """Whether what stands in Holdings is what it sells: a Protect, and a delivery sell that is
+        not known to close today's position."""
+        shares = compared.for_delivery(self.position) and self.side == "SELL"
+        return shares and (self.kind == kept.GTT or self.held_to != CLOSE)
+
+    def judge(self, sandbox: bool, lot: int | None) -> surface_exits.Judge:
+        """What may be sent, from the book read under the claim (``surface_exits.sized``)."""
+
+        def judged(
+            position: exit_guard.Position, side: object, quantity: object, book: Book
+        ) -> tuple[int, tuple | None]:
+            held = compared.held_of(position, side, book)
+            unseen = not sandbox and compared.SENT.unlisted(position[1], book.statuses)
+            not_known = 0, (_NOT_SEEN.format(self._name()), 424, _UNSEEN)
+            if self.held_to != CLOSE:
+                if unseen:
+                    return not_known
+                held = 0 if held is None and book.closed_out else held
+                if held is not None and not book.working:
+                    does = compared.effect(side, self.quantity, held)
+                    if does != compared.CLOSES:
+                        return 0, (self._would(does, held), 424, does)
+            goes, refusal = surface_exits.sized(position, side, quantity, replace(book, held=held))
+            if refusal is not None:
+                return 0, refusal
+            if unseen:
+                return not_known
+            self.still_held = goes
+            if self.rests and goes < self.quantity:
+                return self._in_whole_lots(goes, lot)
+            return goes, None
+
+        return judged
+
+    def _name(self) -> str:
+        return exit_guard.trader_name(self.position)
+
+    def _in_whole_lots(self, goes: int, lot: int | None) -> tuple[int, tuple | None]:
+        whole = goes - goes % lot if lot else 0
+        if whole:
+            return whole, None
+        less = f"less than one lot of {lot}" if lot else "and its lot size is not known just now"
+        said = f"You hold {goes} of {self._name()} as {self.position[2]} now, {less}."
+        return 0, (said, 424, _LESS_THAN_A_LOT)
+
+    def _would(self, does: str, held: int) -> str:
+        """What the order would do instead of closing, and what to do then."""
+        if self.counts_holdings:
+            left = f"only {held}" if held else "none"
+            return f"You hold {left} of {self._name()} now, and this sells {self.quantity}. " + (
+                "Reject it, or place it again for what you hold."
+            )
+        way = "long" if held > 0 else "short"
+        said = _WOULD[does].format(
+            self._name(), self.position[2], way, abs(held), self.quantity, self.side.lower()
+        )
+        if self.held_to == BESIDE:
+            return f"{said} Approve it by itself if you mean {_IF_MEANT[does]}, or reject it."
+        return f"{said} Reject it, or place it again if you mean {_IF_MEANT[does]}."
+
+    def not_sent(self, answer: Answer, listed: bool) -> Answer:
+        """``answer``, a refusal of ``exit_once``'s own, as the approval ends with it: in this page's
+        words, and with ``kept.STILL_WAITS`` when the order waits on."""
+        _ok, response, _status = answer
+        why = response.get("why")
+        waits = self.held_to != CLOSE or why == _UNSEEN or (self.rests and why == UNCONFIRMED)
+        ours = self._why_not(why, listed, waits)
+        name, product = self._name(), self.position[2]
+        said = ours.format(name, product) if ours else str(response.get("message") or "")
+        body = {**response, "message": said}
+        if waits:
+            beside = f" {_LEFT_BESIDE}" if self.held_to == BESIDE and why != _NOT_ONE_ORDER else ""
+            body[kept.STILL_WAITS] = f"{_WAITS_ON}{beside} {said}"
+        # Not 409: the approve routes read that as "another request is sending this very order".
+        return False, body, 424
+
+    def _why_not(self, why: object, listed: bool, waits: bool) -> str | None:
+        """Our words for ``exit_once``'s reason; None keeps the sentence it came with."""
+        if why == UNCONFIRMED:
+            if waits:
+                return _NOT_READ if listed else _NOT_READ_LISTED
+            return _NOTHING_SENT[UNCONFIRMED] if listed else _NOT_LISTED
+        if why in (NO_POSITION, OTHER_WAY, ELSEWHERE):
+            if self.kind == kept.GTT:
+                return _NO_SHARES
+            if compared.for_delivery(self.position):
+                return _NO_SHARES_TODAY
+        return _NOTHING_SENT.get(str(why))
+
+
+def _sized_and_sent(
+    asked: _Asked, sandbox: bool, api_key: str, auth_token: str, broker: str
+) -> Answer:
+    """Read what is held under the claim, and send what the order may then send."""
+    order, listed = asked.order, True
+    where = (order.get("exchange"), order.get("symbol"), asked.position[2])
+    judge = asked.judge(sandbox, _lot(asked.position) if asked.rests else 1)
+    reader = surface_exits.book_reader(api_key, auth_token, broker)
+
+    def resize(quantity: int) -> None:
+        order["quantity"] = quantity
 
     def send() -> Answer:
-        if kind == "splitorder":
-            from services.split_order_service import split_order
+        return _send(asked.kind, order, api_key, auth_token, broker)
 
-            return split_order(
-                split_data=order, api_key=api_key, auth_token=auth_token, broker=broker
-            )
-        from services.place_order_service import place_order
-
-        return place_order(order_data=order, api_key=api_key, auth_token=auth_token, broker=broker)
-
-    where = (order.get("exchange"), order.get("symbol"), order.get("product"))
-    listed = True
-    if analyze:
-        answer = _in_the_sandbox(where, order.get("action"), asked, send, resize, api_key)
-    else:
-        reader = surface_exits.book_reader(api_key, auth_token, broker)
-
-        def read(*of: object) -> Book:
-            nonlocal listed
-            book = reader(*of)
-            listed = book.listed
+    def read(*of: object) -> Book:
+        nonlocal listed
+        book = (
+            compared.sandbox_book(api_key, asked.position, asked.side) if sandbox else reader(*of)
+        )
+        listed = book.listed
+        if not asked.counts_holdings:
             return book
+        return compared.shares_book(book, sandbox, api_key, auth_token, broker, asked.position)
 
+    def read_in_time(*of: object) -> Book:
+        # Nothing may be sent at the end of it, so the position is not claimed for the two minutes
+        # one read of Upstox's can take: an Exit pressed meanwhile would be refused.
+        from sudarshan.guard import readers
+
+        with readers.limited():
+            return read(*of)
+
+    read_book = read if asked.held_to == CLOSE and not asked.rests else read_in_time
+    if sandbox:
+        answer = _once_in_the_sandbox(asked, send, resize, lambda: read_book(*where), judge)
+    else:
         answer = surface_exits.exit_once(
             "live",
             *where,
             send,
-            side=order.get("action"),
-            quantity=asked,
-            read_book=read,
+            side=asked.side,
+            quantity=asked.quantity,
+            read_book=read_book,
             resize=resize,
             fresh=True,  # its answer ends the row: never what a close before it was told
             # Another close may still wait here, or a stop may be set: a refusal that sends him to
             # the Upstox app says to close there with a market order, so that both cannot fill.
             tries_again=True,
+            rests=asked.rests,
+            judge=judge,
         )
-    return _ended_as(exit_guard.position_of(*where), asked, answer, listed)
+    ok, response, status = answer
+    if ok:
+        smaller = isinstance(response, dict) and response.get("sent_quantity")
+        found = {"asked_quantity": asked.quantity, "held_quantity": asked.still_held}
+        rests = {"rests": asked.kind} if asked.rests else {}
+        return (ok, {**response, **found, **rests}, status) if smaller else answer
+    if surface_exits.held(response, status):
+        return asked.not_sent(answer, listed)
+    return surface_exits.not_confirmed(answer)
 
 
-def _in_the_sandbox(
-    where: tuple, side: object, asked: int, send: Callable, resize: Callable, api_key: str
+def _lot(position: exit_guard.Position) -> int | None:
+    """The contract's lot from the instrument list, 1 for shares; None when it is not known."""
+    from database.token_db import get_symbol_info
+
+    if position[0] in ("NSE", "BSE"):
+        return 1
+    listed = get_symbol_info(position[1], position[0])
+    size = getattr(listed, "lotsize", None)
+    return int(size) if size and int(size) > 0 else None
+
+
+def _send(kind: str, order: dict[str, Any], api_key: str, auth_token: str, broker: str) -> Answer:
+    """Hand the order to its own OpenAlgo service, as an approval of any other order does."""
+    session = {"api_key": api_key, "auth_token": auth_token, "broker": broker}
+    if kind == kept.GTT:
+        from services.place_gtt_order_service import place_gtt_order
+
+        return place_gtt_order(order_data=order, **session)
+    if kind == "splitorder":
+        from services.split_order_service import split_order
+
+        return split_order(split_data=order, **session)
+    from services.place_order_service import place_order
+
+    return place_order(order_data=order, **session)
+
+
+def _once_in_the_sandbox(
+    asked: _Asked,
+    send: Callable[[], Answer],
+    resize: Callable[[int], None],
+    read: Callable[[], Book],
+    judge: surface_exits.Judge,
 ) -> Answer:
     """``surface_exits.exit_once`` for the sandbox, which it leaves alone: the claim the app's Exit
     takes there too, and the sandbox's own books. They show an exit the moment it is placed, so no
     hold is noted after it."""
-    position = exit_guard.position_of(*where)
-    with exit_guard.EXITS.one("sandbox", position) as busy:
+    position = asked.position
+    with exit_guard.EXITS.one("sandbox", position, rests=asked.rests) as busy:
         if busy:
             return surface_exits.held_answer(busy, why=surface_exits.BUSY)
-        book = _sandbox_book(api_key, position, side)
-        quantity, refusal = surface_exits.sized(position, side, asked, book)
+        quantity, refusal = judge(position, asked.side, asked.quantity, read())
         if refusal is not None:
             said, status, why = refusal
             if why == WORKING:  # in the sandbox, not at Upstox
                 said = _ON_ITS_WAY.format(exit_guard.trader_name(position))
             return surface_exits.held_answer(said, status, why)
-        if quantity == asked:
+        if quantity == asked.quantity:
             return send()
         resize(quantity)
         ok, response, status = send()
         return ok, ({**response, "sent_quantity": quantity} if ok else response), status
-
-
-def _sandbox_book(api_key: str, position: exit_guard.Position, side: object) -> Book:
-    """What the sandbox holds of ``position``, and its market orders still open on ``side``: one with
-    no price yet waits for it."""
-    from services import sandbox_service
-
-    try:
-        ok, body, _status = sandbox_service.sandbox_get_positions(api_key, {})
-        orders_ok, orders, _status = sandbox_service.sandbox_get_orderbook(api_key, {})
-        if not (ok and orders_ok):
-            return Book(positions_read=False)
-        ours = lambda row: (  # noqa: E731 - one test for both lists
-            exit_guard.position_of(row.get("exchange"), row.get("symbol"), row.get("product"))
-            == position
-        )
-        held = sum(int(float(row.get("quantity") or 0)) for row in body["data"] if ours(row))
-        working = tuple(
-            exit_guard.WorkingOrder(str(row["action"]).upper(), int(row.get("quantity") or 0))
-            for row in orders["data"]["orders"]
-            if ours(row)
-            and str(row.get("action")).upper() == str(side).upper()
-            and str(row.get("pricetype")).upper() == "MARKET"
-            and str(row.get("order_status")).lower() not in exit_guard.FINAL_STATUSES
-        )
-    except Exception:
-        logger.exception("The sandbox's books could not be read to size an approved close")
-        return Book(positions_read=False)
-    return Book(held=held, working=working)
-
-
-def _ended_as(
-    position: exit_guard.Position, asked: int, answer: Answer, listed: bool = True
-) -> Answer:
-    """``answer`` as the approval ends with it: a close that sent nothing in this page's words, one
-    whose answer never came as not confirmed, a smaller one with what was asked. ``listed``: whether
-    Upstox's positions show the contract at all (``Book.listed``)."""
-    ok, response, status = answer
-    if ok:
-        smaller = isinstance(response, dict) and response.get("sent_quantity")
-        return (ok, {**response, "asked_quantity": asked}, status) if smaller else answer
-    if not surface_exits.held(response, status):
-        return surface_exits.not_confirmed(answer)
-    why = response.get("why")
-    ours = _NOT_LISTED if why == UNCONFIRMED and not listed else _NOTHING_SENT.get(why)
-    if ours:
-        name = exit_guard.trader_name(position)
-        response = {**response, "message": ours.format(name, position[2])}
-    # Not 409: the approve routes read that as "another request is sending this very order".
-    return False, response, 424
 
 
 def left(response: Any) -> str:
@@ -244,6 +461,18 @@ def _ended(sentence: object) -> str:
     return text if not text or text[-1] in ".!?" else f"{text}."
 
 
+def _made_smaller(body: dict[str, Any]) -> str:
+    """What went of an order for more than was still held."""
+    sent, asked, held = body["sent_quantity"], body["asked_quantity"], body.get("held_quantity")
+    if not body.get("rests"):
+        return f"Approved. Only {sent} of the {asked} was still held, so {sent} went out."
+    placed = (
+        f"Protect is set for {sent}" if body["rests"] == kept.GTT else f"it is placed for {sent}"
+    )
+    lots = "" if held in (None, sent) else ", in whole lots"
+    return f"Approved. Only {held or sent} of the {asked} was still held, so {placed}{lots}."
+
+
 def outcome(answer: Answer) -> str | None:
     """What there is to say of one approved order: None when all of it went out."""
     ok, response, _status = answer
@@ -252,8 +481,7 @@ def outcome(answer: Answer) -> str | None:
         parts = _parts(body)
         missing = [part for part in parts if not _went(part)]
         if not missing and body.get("asked_quantity"):
-            sent, asked = body["sent_quantity"], body["asked_quantity"]
-            return f"Approved. Only {sent} of the {asked} was still held, so {sent} went out."
+            return _made_smaller(body)
         if not missing:
             return None
         why = _ended(missing[0].get("message") or missing[0].get("error"))
@@ -264,6 +492,8 @@ def outcome(answer: Answer) -> str | None:
                 "may have gone through. Check Orders before you place any of them again."
             )
         return f"Approved, but only {went} of its {len(parts)} orders were placed. {why}".strip()
+    if body.get("returned_to_pending") is True:  # RETURNED_TO_PENDING of the approval's service
+        return str(body.get("message") or "")
     if body.get("message") == _NO_LOGIN_ANSWER:
         return NO_LOGIN
     if body.get("message") == _NOTHING_TO_EXIT:

@@ -179,7 +179,7 @@ def test_approve_all_sends_a_sell_of_the_same_contract_before_its_close(world, p
 def test_without_a_close_approve_all_keeps_its_order_newest_first():
     rows = [SimpleNamespace(id=n, order_data=text) for n, text in enumerate((
         '{"symbol": "A"}', "not an order", '{"sudarshan": {"closes": true}}', "[]", None,
-        '{"sudarshan": {"decided_in": "live"}}', '{"sudarshan": {"closes": true}}',
+        '{"sudarshan": {"decided_in": "live", "opens": true}}', '{"sudarshan": {"closes": true}}',
     ))]  # fmt: skip
     assert [row.id for row in kept.closes_first(rows)] == [2, 6, 0, 1, 3, 4, 5]
     del rows[6], rows[2]

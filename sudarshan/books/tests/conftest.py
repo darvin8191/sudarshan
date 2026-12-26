@@ -75,7 +75,10 @@ def _books_that_show_the_asked_quantity_still_held(monkeypatch):
     sizing refusal is remembered from the test before. The tests of the sizing itself
     (test_books_surface_sizing.py) put the real reader back over a simulated Upstox.
     """
-    from sudarshan.books import surface_exits
+    from sudarshan.books import compared, surface_exits
+
+    # Nor is an order an approval of the test before sent, and no order book here lists.
+    monkeypatch.setattr(compared, "SENT", compared._Sent())
 
     def book(auth_token, broker, exchange, symbol, product, side):
         held = 32500 if str(side).upper() == "SELL" else -32500

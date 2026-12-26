@@ -160,8 +160,9 @@ def test_a_practice_order_approved_after_a_switch_never_goes_live_and_the_other_
     assert (did["status"], did["sent"]) == (412, [])
     assert json.loads(did["answer"])["message"] == kept.still_waits(pipe)
     # It waits as it did, and goes once the app is back where it was decided.
-    [[_kind, order]] = world.waiting()
-    assert order[kept.KEY] == {"decided_in": pipe}
+    [[kind, order]] = world.waiting()
+    opens = {"opens": True} if kind in kept.SINGLE else {}  # held the same way, so it adds
+    assert order[kept.KEY] == {"decided_in": pipe, **opens}
     world.switch(pipe)
     again = world.ask(f"/action-center/approve/{number}", expected_mode=pipe)
     assert again["status"] == 200 and {each[0] for each in again["sent"]} == {

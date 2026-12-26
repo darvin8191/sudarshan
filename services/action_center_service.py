@@ -68,7 +68,8 @@ def parse_pending_order(pending_order) -> dict[str, Any]:
             "raw_order_data": {
                 k: v for k, v in order_data.items() if k not in ["apikey", "api_key", kept.KEY]
             },
-            **kept.shown(order_data),  # SUDARSHAN D22: the mode the app's own order was placed in
+            # SUDARSHAN D22, M6.9: the mode the app's own order was placed in, and what it does
+            **kept.shown(order_data, api_type),
         }
 
         # Parse based on API type

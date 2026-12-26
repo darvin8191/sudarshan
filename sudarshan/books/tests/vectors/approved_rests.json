@@ -1,0 +1,63 @@
+[
+ {
+  "what": "all of it is still held",
+  "side": "SELL",
+  "asked": 130,
+  "held": 130,
+  "rests": 130
+ },
+ {
+  "what": "less is held: made smaller",
+  "side": "SELL",
+  "asked": 130,
+  "held": 65,
+  "rests": 65,
+  "says": "Approved. Only 65 of the 130 was still held, so it is placed for 65."
+ },
+ {
+  "what": "more is held: never more than was asked",
+  "side": "SELL",
+  "asked": 65,
+  "held": 195,
+  "rests": 65
+ },
+ {
+  "what": "nothing is held any more",
+  "side": "SELL",
+  "asked": 65,
+  "held": 0,
+  "rests": 0,
+  "says": "Approved, but nothing was sent. NIFTY 25900 CE is no longer held as NRML."
+ },
+ {
+  "what": "it is held the other way now",
+  "side": "SELL",
+  "asked": 65,
+  "held": -65,
+  "rests": 0,
+  "says": "Approved, but nothing was sent. NIFTY 25900 CE is held the other way as NRML now, so this close would add to it. Check Positions."
+ },
+ {
+  "what": "a short: all of it is still held",
+  "side": "BUY",
+  "asked": 65,
+  "held": -65,
+  "rests": 65
+ },
+ {
+  "what": "a short: less is held",
+  "side": "BUY",
+  "asked": 195,
+  "held": -65,
+  "rests": 65,
+  "says": "Approved. Only 65 of the 195 was still held, so it is placed for 65."
+ },
+ {
+  "what": "a short that was bought back",
+  "side": "BUY",
+  "asked": 65,
+  "held": 0,
+  "rests": 0,
+  "says": "Approved, but nothing was sent. NIFTY 25900 CE is no longer held as NRML."
+ }
+]

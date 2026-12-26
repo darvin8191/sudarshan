@@ -1,0 +1,72 @@
+[
+ {
+  "what": "part of a long",
+  "held": 130,
+  "side": "SELL",
+  "asked": 65,
+  "kept": "closes"
+ },
+ {
+  "what": "all of a long",
+  "held": 65,
+  "side": "SELL",
+  "asked": 65,
+  "kept": "closes"
+ },
+ {
+  "what": "part of a short",
+  "held": -130,
+  "side": "BUY",
+  "asked": 65,
+  "kept": "closes"
+ },
+ {
+  "what": "all of a short",
+  "held": -65,
+  "side": "BUY",
+  "asked": 65,
+  "kept": "closes"
+ },
+ {
+  "what": "more than is held: it would turn the position",
+  "held": 65,
+  "side": "SELL",
+  "asked": 130,
+  "kept": "opens"
+ },
+ {
+  "what": "more than is held of a short",
+  "held": -65,
+  "side": "BUY",
+  "asked": 130,
+  "kept": "opens"
+ },
+ {
+  "what": "the same way: it adds",
+  "held": 65,
+  "side": "BUY",
+  "asked": 65,
+  "kept": "opens"
+ },
+ {
+  "what": "the same way as a short",
+  "held": -65,
+  "side": "SELL",
+  "asked": 65,
+  "kept": "opens"
+ },
+ {
+  "what": "nothing is held",
+  "held": 0,
+  "side": "SELL",
+  "asked": 65,
+  "kept": "opens"
+ },
+ {
+  "what": "a new buy",
+  "held": 0,
+  "side": "BUY",
+  "asked": 65,
+  "kept": "opens"
+ }
+]
