@@ -383,7 +383,8 @@ export function PlaceOrderDialog({
   ) {
     setSeenInputs(formInputs)
     if (open) {
-      setOpenedIn(mode)
+      // Only as it opens: the other book's rows can change its inputs once the screen has turned.
+      if (!seenInputs?.open) setOpenedIn(mode)
       setFormAction(initialAction)
       setFormQuantity(initialQuantity ?? lotSize)
       setFormPriceType(initialPriceType)

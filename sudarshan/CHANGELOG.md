@@ -28,13 +28,15 @@ itself, the server watch and your GTTs, stays behind the watch's own switch, whi
   in the Action Center while the phone said "Exit sent".
 - **An order that waits for your approval says so,** on every screen, and is never called sent or
   placed.
-- **A waiting order keeps the mode it was made in.** Approved while the app is in the other mode it
-  sends nothing and waits on, and the page says why.
+- **A waiting order of the app's own keeps the mode it was made in.** Approved while the app is in
+  the other mode it sends nothing and waits on, and the page says why. An alert's order names no
+  mode: as before, it goes in the mode the app is in when you approve it.
 - **A close from the scalping terminal that you approve later** closes only what you still hold,
   and with nothing held it sends nothing. You need not reject it by hand any more.
 - **A Buy from the scalping terminal that waits for your approval gets no stop yet.** With a stop or
   a target for every entry switched on, the terminal used to keep a stop for a position that was
-  not there. Now it says so: set them on the position once you have approved it.
+  not there. Now it says so. Nothing sets one when you approve either: set them on the position
+  then.
 - **The x on a position in the chart terminal (/trading)** is the app's own Exit now, sized by the
   server. It was a plain market order of the size drawn there.
 - **Market today** is a new page (menu, Analyse), with a small card on the Dashboard.
@@ -82,8 +84,8 @@ itself, the server watch and your GTTs, stays behind the watch's own switch, whi
   before.
 
 ### The Action Center (on by itself)
-- **It names the mode** beside a waiting order, and an approval pressed on a page that shows the
-  other mode approves nothing.
+- **It names the mode** beside a waiting order of the app's own (an alert's has none), and an
+  approval pressed on a page that shows the other mode approves nothing.
 - **It says what an approval did:** why nothing was placed, that only two of a basket's three went,
   or that it is not confirmed and to look at Orders before you approve or place it again. In the
   Approved list such an order says "Nothing sent" or "Not confirmed". A basket or a spread of which
@@ -92,7 +94,8 @@ itself, the server watch and your GTTs, stays behind the watch's own switch, whi
   so 65 went out." or "Approved, but nothing was sent. ... is no longer held as MIS." It never
   closes more than you hold, and never while another exit of the position is on its way.
 - **Approve all** sends the closes before new entries. Another waiting order that sells the same
-  position goes before its close, so that the close finds only what is left.
+  position goes before its close, so that the close finds only what is left; one inside a waiting
+  basket does not, so approve such a basket by itself.
 
 ### Market today (on by itself; it only reads)
 - **FII and DII, cash:** what each bought and sold in the last published session, net; the last ten
@@ -155,7 +158,8 @@ itself, the server watch and your GTTs, stays behind the watch's own switch, whi
 ### The server watch and your GTTs (off)
 - **Until now a GTT of yours was neither seen nor cancelled** when the server closed the position,
   and could open a new one weeks later. Now the sheet names it, and the server cancels it before
-  its exit, as it does your resting stop. While a GTT still waits, nothing is sent.
+  its exit, as it does your resting stop. While a GTT still waits, nothing is sent. If the list of
+  GTTs cannot be read, the exit goes and the message says to look for one.
 - **A GTT for delivery is never touched,** nor one for more than you hold, on the other side, or
   not placed by you.
 
@@ -193,8 +197,9 @@ Orders in Analyze mode only, each once, by your own hand, in market hours.
    to Live and approve it: nothing is sent and it still waits. Switch back to Analyze and approve
    it: it goes.
 5. **A close approved late:** hold two lots in the scalping terminal in Semi-Auto and press Close
-   (it waits). Exit one lot from Positions, then approve the close: only the other lot goes, and
-   the page says so. Then Close again with a lot held, Exit it, and approve: nothing is sent.
+   (it waits). In Positions use "Exit part" for one lot: it waits too. Approve that first, then the
+   close: only the other lot goes, and the page says so. Then Close again with a lot held, Exit it
+   from Positions (it goes at once), and approve the close: nothing is sent.
 6. **Market today,** after 18:00 on a trading day: the figures are those of
    upstox.com/fii-dii-data; index options show calls and puts apart; "By month" names the right
    months. In the session: the index's move is the one on the Dashboard.
@@ -215,9 +220,10 @@ Orders in Analyze mode only, each once, by your own hand, in market hours.
 
 ### What is refused now that used to be accepted
 - **An order of the app's own pages in the mode the app is no longer in.**
-- **An approval of an order made in the other mode;** it waits on.
+- **An approval of the app's own order made in the other mode;** it waits on.
 - **An approved scalping close with nothing held,** or while another exit of it is on its way.
-- **Any press in the second and a half** after the app said that the mode was switched.
+- **Any order press in the second and a half** after the app said that the mode was switched. The
+  kill switch is not held back.
 
 ### Still to check, or not covered
 - **Nothing in this release has run on your server.** Every send in its tests is a stand-in;
@@ -227,8 +233,10 @@ Orders in Analyze mode only, each once, by your own hand, in market hours.
   whether its "available" cash is already less the margin in use.
 - **In Semi-Auto a scalping stop stands down once its close waits for you:** OpenAlgo does it so.
   Until you approve, nothing protects that position. The Exit in Positions goes at once.
-- **"Close half" in the chart terminal (/trading)** waits in Semi-Auto as a plain order at its own
-  size. If you get out before you approve it, reject it. Older than this release.
+- **Other orders that close wait in Semi-Auto as plain orders at their own size:** "Exit part",
+  Stop and Target on a position, a Sell from the order ticket, and "Close half" in the chart
+  terminal (/trading). If you get out before you approve one, reject it: approved then, it opens a
+  position the other way. Older than this release.
 - **A scalping close above the exchange's freeze quantity** whose every part Upstox refuses reads
   "not confirmed", and other exits of it are held for up to 150 seconds. Older than this release.
 - **Shares still arriving (T1)** are counted in Performance and Risk, and not in Net worth. The
@@ -250,8 +258,10 @@ Orders in Analyze mode only, each once, by your own hand, in market hours.
   every member.
 - **An approval is one attempt:** a close that found nothing to close ends as "Nothing sent" and
   does not wait again.
-- **Approve all** sends closes before entries, and otherwise keeps the order it had.
-- **A Buy that waits** in the scalping terminal has no stop kept for it until it is approved.
+- **Approve all** sends closes before entries, an order that sells the same position before its
+  close, and otherwise keeps the order it had.
+- **A Buy that waits** in the scalping terminal has no stop or target, also after you approve it,
+  until you set one on the position.
 - **A GTT for delivery** is never cancelled by the server.
 - **The chain alerts** look at the 21 strikes nearest the money, as the screener does, not at the
   whole chain.
@@ -260,8 +270,8 @@ Orders in Analyze mode only, each once, by your own hand, in market hours.
 ### Reviews
 - **Every part was read by someone who had not built it,** and each review said: fix first. Their
   points are mended, each with a test that fails without the mend, but for two older ones that stand
-  under "Still to check": "Close half" in the chart terminal, and a scalping close above the freeze
-  quantity.
+  under "Still to check": orders that close and wait as plain orders, and a scalping close above the
+  freeze quantity.
 - **The orders were read twice.** The first review found that an approved close could be answered
   from a refusal two seconds old and end while the position was still held. The second found that
   after a refused order the same button could send it again at once, now in the other mode; that an

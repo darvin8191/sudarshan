@@ -109,7 +109,7 @@ export function partlyWent(went: number, all: number, why?: string): string {
   const said = why?.trim() ?? ''
   return [
     went > 0
-      ? `Only ${went} of the ${all} orders went out.`
+      ? `${went} of the ${all} orders went out.`
       : `${all === 1 ? 'The order is not' : `None of the ${all} orders is`} confirmed.`,
     said && (/[.!?]$/.test(said) ? said : `${said}.`),
     'Look at Orders before you place any of them again.',

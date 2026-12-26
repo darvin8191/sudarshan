@@ -141,6 +141,20 @@ describe('PlaceOrderDialog', () => {
     forgetTurnForTests()
   })
 
+  // The other book's row for the same contract can be on the other side: the ticket under it then
+  // changes from Buy to Sell. It is still the ticket opened in Analyze.
+  it('is refused too when the other book’s row changed it once the screen had turned', async () => {
+    useThemeStore.getState().setAppMode('analyzer')
+    const onOpenChange = vi.fn()
+    const { rerender } = render(<PlaceOrderDialog {...nifty} onOpenChange={onOpenChange} />)
+    act(() => useThemeStore.getState().setAppMode('live'))
+    rerender(<PlaceOrderDialog {...nifty} action="SELL" onOpenChange={onOpenChange} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Place SELL Order' }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(placeOrder).not.toHaveBeenCalled()
+    forgetTurnForTests()
+  })
+
   it('keeps the API post disabled without a key in the auth store', () => {
     storedApiKey = null
     render(<PlaceOrderDialog {...nifty} />)

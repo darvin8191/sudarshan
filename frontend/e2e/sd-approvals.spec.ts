@@ -180,7 +180,9 @@ for (const screen of [
       expect(sent).toEqual([{ path: '/action-center/approve/7', body: { expected_mode: 'analyze' } }])
       await fits(page, screen.width)
       await page.screenshot({ path: `test-results/sd-approvals-switched-${file}.png` })
-      // The next press is made in the mode the page now shows.
+      // Every order button rests for a second and a half after such a refusal (namedMode.ts); the
+      // next press is made in the mode the page now shows.
+      await page.waitForTimeout(1_600)
       says = { status: 200, body: { status: 'success', message: 'Order approved' } }
       await line(page, CALL).getByRole('button', { name: /^Approve/ }).tap()
       await expect.poll(() => sent.at(-1)?.body).toEqual({ expected_mode: 'live' })

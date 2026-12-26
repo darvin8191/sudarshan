@@ -103,7 +103,7 @@ describe('a spread order', () => {
     expect(toasts.success).not.toHaveBeenCalled()
     expect(toasts.warning.mock.calls.map(([text]) => text)).toEqual([partlyWent(1, 2, why)])
     expect(partlyWent(1, 2, why)).toBe(
-      `Only 1 of the 2 orders went out. ${why} Look at Orders before you place any of them again.`
+      `1 of the 2 orders went out. ${why} Look at Orders before you place any of them again.`
     )
     expect(screen.queryByRole('button', { name: 'Place spread order' })).toBeNull()
   })
