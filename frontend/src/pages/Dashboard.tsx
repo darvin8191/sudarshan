@@ -7,6 +7,8 @@ import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { usePriceAccess } from '@/sudarshan/access'
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 import { AlertsCard } from '@/sudarshan/dashboard/AlertsCard' // SUDARSHAN D5
+import { CardGuard, SENT_FIRST } from '@/sudarshan/dashboard/CardGuard' // SUDARSHAN M1.11
+import { fundsNoAnswer, fundsNotGiven } from '@/sudarshan/dashboard/fundsWords' // SUDARSHAN M3.1
 import { HoldingsCard } from '@/sudarshan/dashboard/HoldingsCard'
 import { useMarketOpen } from '@/sudarshan/dashboard/hooks'
 import { IndexStrip } from '@/sudarshan/dashboard/IndexStrip'
@@ -139,10 +141,11 @@ export default function Dashboard() {
         setSyncedAt(Date.now())
         setError(null)
       } else {
-        setError(data.message || 'Failed to fetch margin data')
+        // SUDARSHAN M3.1: a trader's words, never the server's own (fundsWords.ts)
+        setError(fundsNotGiven(response.status, useThemeStore.getState().appMode === 'analyzer'))
       }
-    } catch (_err) {
-      if (read === readCount.current) setError('Failed to fetch margin data')
+    } catch (err) {
+      if (read === readCount.current) setError(fundsNoAnswer(err)) // SUDARSHAN M3.1
     } finally {
       if (read === readCount.current) setIsLoading(false)
     }
@@ -232,20 +235,27 @@ export default function Dashboard() {
     <div className="flex flex-col gap-2.5 md:gap-4">
       <h1 className="sd-display text-[1.75rem] leading-none font-bold md:text-[2rem]">Dashboard</h1>
       {/* SUDARSHAN M3.5, M3.6, M3.2 (D2): the market and expiry chips, and the master contract
-          only while it is not ready. */}
-      <StatusRow day={day} contract={masterContract} noPrices={noPrices} />
+          only while it is not ready. M1.11: from here on every card has a guard of its own
+          (CardGuard), so that one that breaks takes only itself down. */}
+      <CardGuard name="The market's status">
+        <StatusRow day={day} contract={masterContract} noPrices={noPrices} />
+      </CardGuard>
 
-      <MarketCalendarSource key={day} onChange={setMarket} />
+      <CardGuard key={day} name="The market calendar">
+        <MarketCalendarSource onChange={setMarket} />
+      </CardGuard>
       {noPrices ? (
         <Lapsed reason={noPrices} />
       ) : (
-        <>
+        <CardGuard name="The index prices">
           <AccessNotice access={access} />
           <IndexStrip apiKey={apiKey} marketOpen={marketOpen} dayFacts={dayFacts} />
-        </>
+        </CardGuard>
       )}
       {/* SUDARSHAN M13.5: TRINETRA's gap bias, 08:45 until its first change after the open. */}
-      <GapBiasCard />
+      <CardGuard name="TRINETRA's gap reading">
+        <GapBiasCard />
+      </CardGuard>
 
       <div className="grid items-start gap-2.5 md:gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-2.5 md:gap-4">
@@ -275,40 +285,60 @@ export default function Dashboard() {
               </button>
             </section>
           ) : (
-            <PnlCard
-              funds={marginData}
-              loading={isLoading && !marginData}
-              positions={positions}
-              syncedAt={syncedAt}
-              syncFailed={error !== null}
-              onRetry={fetchFundsData}
-              marketOpen={marketOpen}
-              dayFacts={dayFacts}
-              // SUDARSHAN N12.4: the journal's day record is Live only
-              dayLine={appMode === 'live'}
-              // SUDARSHAN M3.3 (v0.26.0): a position row opens that position's own sheet
-              apiKey={apiKey}
-            />
+            <CardGuard name="Your P&L and funds" note={SENT_FIRST} onRetry={fetchFundsData}>
+              <PnlCard
+                funds={marginData}
+                loading={isLoading && !marginData}
+                positions={positions}
+                syncedAt={syncedAt}
+                syncFailed={error !== null}
+                onRetry={fetchFundsData}
+                marketOpen={marketOpen}
+                dayFacts={dayFacts}
+                // SUDARSHAN N12.4: the journal's day record is Live only
+                dayLine={appMode === 'live'}
+                // SUDARSHAN M3.3 (v0.26.0): a position row opens that position's own sheet
+                apiKey={apiKey}
+              />
+            </CardGuard>
           )}
           {/* SUDARSHAN M3.11: the Portfolio card, beside the Holdings card while the owner's
               switch (Display settings) is on; it replaces it a release after his check (P5). */}
-          {portfolioCard && <PortfolioCard marketOpen={marketOpen} />}
-          <HoldingsCard apiKey={apiKey} marketOpen={marketOpen} />
+          {portfolioCard && (
+            <CardGuard name="Portfolio">
+              <PortfolioCard marketOpen={marketOpen} />
+            </CardGuard>
+          )}
+          <CardGuard name="Holdings">
+            <HoldingsCard apiKey={apiKey} marketOpen={marketOpen} />
+          </CardGuard>
           {/* SUDARSHAN M3.8 (D5): the market alerts fired today, live from the alerts push. */}
-          <AlertsCard />
+          <CardGuard name="Today's alerts">
+            <AlertsCard />
+          </CardGuard>
         </div>
 
         {/* SUDARSHAN D7: the right-hand column on a wide screen (design 3.1): the screener's
             day, the shortcuts and the System pages, in place of upstream's Quick Access. */}
         <div className="flex min-w-0 flex-col gap-2.5 md:gap-4">
           {/* SUDARSHAN M13.6: TRINETRA's swing readings (nothing while the view is off). */}
-          <SwingCard />
+          <CardGuard name="TRINETRA's swing reading">
+            <SwingCard />
+          </CardGuard>
           {/* SUDARSHAN D24: what FIIs and DIIs did, and the way to what moves NIFTY. */}
-          <MarketCard ready={access.state === 'ready'} />
+          <CardGuard name="Market today">
+            <MarketCard ready={access.state === 'ready'} />
+          </CardGuard>
           {/* SUDARSHAN M9 UI8: the screener's day, live from its run pushes. */}
-          <ScreenerCard marketOpen={marketOpen} />
-          <Shortcuts />
-          <SystemList contract={masterContract} />
+          <CardGuard name="Screener">
+            <ScreenerCard marketOpen={marketOpen} />
+          </CardGuard>
+          <CardGuard name="Shortcuts">
+            <Shortcuts />
+          </CardGuard>
+          <CardGuard name="System">
+            <SystemList contract={masterContract} />
+          </CardGuard>
         </div>
       </div>
     </div>

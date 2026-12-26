@@ -89,8 +89,11 @@ vi.mock('@/sudarshan/portfolio/api', async (importOriginal) => ({
 const portfolioCalls = () => portfolio.calls
 
 import { useAuthStore } from '@/stores/authStore'
+import { useThemeStore } from '@/stores/themeStore'
+import { NOT_FROM_SANDBOX, NOT_FROM_UPSTOX } from '@/sudarshan/dashboard/fundsWords'
 import { RESYNC_MS } from '@/sudarshan/dashboard/live'
 import { setPortfolioCard } from '@/sudarshan/dashboard/portfolioCard'
+import { NO_ANSWER, NOT_ANSWERING, TOO_MANY } from '@/sudarshan/plainWords'
 import { serverFacts } from '@/test/dayFacts'
 import { feed } from '@/test/marketDataHarness'
 import { render, screen, userEvent, waitFor } from '@/test/test-utils'
@@ -427,11 +430,49 @@ describe('Dashboard', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Funds and P&L could not be loaded')
-    expect(alert).toHaveTextContent('Failed to get funds')
+    expect(alert).toHaveTextContent(NOT_FROM_UPSTOX)
+    expect(alert).not.toHaveTextContent(/Failed/) // the server's own text stays in its log
 
     const before = reads(calls)
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(reads(calls)).toBe(before + 1))
+  })
+
+  it.each([
+    [
+      'a fault of the server',
+      500,
+      { status: 'error', message: "'NoneType' object" },
+      NOT_FROM_UPSTOX,
+    ],
+    ['the pace of the broker', 429, { status: 'error', message: 'busy' }, TOO_MANY],
+    ["the web server's page, in place of figures", 502, new SyntaxError('<html>'), NOT_ANSWERING],
+    ['no answer at all', 0, new TypeError('Failed to fetch'), NO_ANSWER],
+  ])('says it in words a trader can act on: %s (M3.1)', async (_what, status, body, words) => {
+    server(OK)
+    const answered = vi.mocked(fetch).getMockImplementation() as typeof fetch
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (url !== '/auth/dashboard-data') return answered(url, init)
+      if (body instanceof TypeError) throw body
+      const json = async () => {
+        if (body instanceof SyntaxError) throw body
+        return body
+      }
+      return { ok: false, status, json } as Response
+    })
+    render(<Dashboard />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(words)
+    expect(alert).not.toHaveTextContent(/NoneType|busy|html|Failed|margin/)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible()
+  })
+
+  it('names the Sandbox, not Upstox, while the app is in Analyze (M3.1)', async () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    server({ status: 500, body: { status: 'error', message: 'Failed to get funds' } })
+    render(<Dashboard />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_FROM_SANDBOX)
+    useThemeStore.setState({ appMode: 'live' })
   })
 })
 
