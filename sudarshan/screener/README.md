@@ -542,8 +542,11 @@ it looks. SUDARSHAN never fetches it.
    as the list has. A workbook, a web page or the file of another index is refused for what it is.
    No other column and no line of the file is passed on, kept or shown; an unreadable line is counted
    and named by its number.
-2. **The look** (`list_check`): each symbol in today's contract list; how many are there, which are
-   not, and what a screen on the list costs. Nothing is kept.
+2. **The look** (`list_check`): the list must hold nine in ten of the shipped NIFTY 50, which all
+   three hold whole, so the file of another index of the same size (Midcap 100 for NIFTY 100) is
+   refused. Then each symbol in today's contract list; how many are there, which are not, and what a
+   screen on the list costs. Nothing is kept. A file older than the list that is here says so on the
+   page before he agrees, and the button reads "Keep the older list".
 3. **Keep this list** (`list_keep`), with the day it was downloaded (the file's own date, which he can
    change): everything is checked again and kept in `screener.db` (`meta`, no table of its own), so
    the nightly backup has it. A copy as a typed file in the state folder's `universes/` is what the

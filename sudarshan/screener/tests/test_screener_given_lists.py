@@ -43,7 +43,8 @@ from sudarshan.watchlists.presets import typed_lists
 
 NIFTY500 = {"kind": "index_list", "id": "NIFTY500"}
 NIFTY100 = {"kind": "index_list", "id": "NIFTY100"}
-NAMES = [f"SHARE{n:03d}" for n in range(500)]
+FIFTY = universe.read_list("NIFTY50")  # every list the owner gives holds them
+NAMES = [*FIFTY, *(f"SHARE{n:03d}" for n in range(50, 500))]
 SPIKE = presets.preset("volume_spike").spec
 ALL_DAY = {
     "name": "All day", "universe": {"kind": "fno_stocks"}, "run": {"on": "close", "tf": 5},
@@ -52,10 +53,11 @@ ALL_DAY = {
 
 
 class Master(pf.FakeMaster):
-    """500 shares, the first 40 of them F&O stocks."""
+    """500 shares, NIFTY 50's first, 40 of those F&O stocks."""
 
     def __init__(self):
-        super().__init__(stocks=500)
+        super().__init__()
+        self.stocks = {name: f"NSE_EQ|INE{n:03d}A01010" for n, name in enumerate(NAMES)}
         self.fno = set(NAMES[:40])
 
     def rows(self, exchange, kinds=None):
@@ -169,13 +171,43 @@ def test_what_cannot_be_kept_is_refused_in_words_and_nothing_is_kept(world):
                     {"as_of": "20-12-2026"}, {"as_of": None}, {"as_of": 20261220}):  # fmt: skip
         error = refusal(world, "list_keep", **{**good, **changed})
         assert error.code == "bad_request" and error.message.endswith(".")
-    strange = refusal(world, "list_keep", **{**good, "symbols": [f"OTHER{n}" for n in range(500)]})
-    assert strange.code == "refused" and "Only 0 of the 500 symbols" in strange.message
+    others = [*FIFTY, *(f"OTHER{n}" for n in range(450))]
+    strange = refusal(world, "list_keep", **{**good, "symbols": others})
+    assert strange.code == "refused" and "Only 50 of the 500 symbols" in strange.message
     world.source.master.status = ("downloading", None)
     assert refusal(world, "list_keep", **good).message == words.LIST_LATER
     world.source.master.status, world.source.master.stocks = ("success", "2"), {}
     assert refusal(world, "list_check", **good).message == words.LIST_LATER
     assert world.lists.kept == {} and world.ctx.moved == 0
+
+
+@pytest.mark.parametrize("missing", [5, 6, 50])
+def test_the_file_of_another_index_of_the_same_size_is_refused_at_both_steps(world, missing):
+    """NIFTY Midcap 100 has as many shares as NIFTY 100 and none of NIFTY 50 (review of v0.29.0, 5).
+    A few of the shipped fifty may have changed since."""
+    names = [*FIFTY[missing:], *NAMES[50 : 100 + missing]]
+    given = {"list": "NIFTY100", "symbols": names, "as_of": "2026-12-20"}
+    if missing == 5:
+        assert op(world, "list_check", **given)["found"] == 100
+        op(world, "list_keep", **given)
+        assert len(world.lists.kept["NIFTY100"].symbols) == 100
+        return
+    for step in ("list_check", "list_keep"):
+        error = refusal(world, step, **given)
+        held = 50 - missing or "none"
+        assert error.code == "bad_request" and error.message == (
+            f"This file has {held} of the 50 shares of NIFTY 50, and NIFTY 100 holds them all, so it "
+            "is the file of another index. Choose the file of the NIFTY 100."
+        )
+    assert world.lists.kept == {}
+
+
+def test_a_kept_list_stays_when_the_shipped_nifty_50_changes(world, monkeypatch):
+    give(world)
+    monkeypatch.setattr(universe, "read_list", lambda *_: [f"NEW{n}" for n in range(50)])
+    again = lists.Lists(world.folder)
+    again.load(world.store)
+    assert len(again.kept["NIFTY500"].symbols) == 500
 
 
 def test_a_list_that_cannot_be_read_back_is_to_be_given_again(world, caplog):
@@ -271,10 +303,11 @@ def test_a_new_file_moves_the_screen_that_looks_at_it(world):
     give(world)
     active(world, SPIKE)
     build(world)
-    give(world, names=NAMES[20:480], as_of="2026-12-21")
+    newer = [*FIFTY, *NAMES[70:480]]
+    give(world, names=newer, as_of="2026-12-21")
     specs = runtime._active_universes(world.store)
     world.source.refresh_universes(specs, world.clock.now, reuse=True)
-    assert [m.symbol for m in world.source.members(NIFTY500)] == NAMES[20:480]
+    assert [m.symbol for m in world.source.members(NIFTY500)] == newer
     before = world.source.members(NIFTY500)
     world.source.refresh_universes(specs, world.clock.now, reuse=True)
     assert world.source.members(NIFTY500) is before, "and once only"

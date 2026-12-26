@@ -95,10 +95,11 @@ type Step =
 
 const PICK: Step = { kind: 'pick', problem: null }
 
-function Problem({ children }: { children: ReactNode }) {
+function Problem({ children, older }: { children: ReactNode; older?: boolean }) {
   return (
     <p
       role="alert"
+      data-older={older || undefined}
       className="flex items-start gap-1.5 text-sm font-semibold [overflow-wrap:anywhere]"
     >
       <TriangleAlert
@@ -238,6 +239,8 @@ function Found({
   const [asOf, setAsOf] = useState(day)
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  // Days as YYYY-MM-DD: the later one is the larger text.
+  const older = found.kept.as_of !== null && asOf !== '' && asOf < found.kept.as_of
   const keep = async () => {
     if (sending) return
     setSending(true)
@@ -277,6 +280,12 @@ function Found({
           className="h-12 w-full rounded-xl border border-input bg-card px-3 text-base font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
+      {older && (
+        <Problem older>
+          This file is older than the list that is here, so shares that joined the index since are
+          missing from it. Keep it only if you want the older list.
+        </Problem>
+      )}
       {problem && <Problem>{problem}</Problem>}
       <button
         type="button"
@@ -285,7 +294,7 @@ function Found({
         className={cn(ACTION, 'bg-primary text-primary-foreground hover:bg-primary/90')}
       >
         {sending && <LoaderCircle aria-hidden="true" className="size-5 animate-spin" />}
-        {sending ? 'Keeping it' : 'Keep this list'}
+        {sending ? 'Keeping it' : older ? 'Keep the older list' : 'Keep this list'}
       </button>
       <button type="button" disabled={sending} onClick={onBack} className={OUTLINED}>
         Choose another file

@@ -12,6 +12,9 @@ column and no line of the file goes any further, is kept, or is shown.
               Name, Industry, Symbol, Series, ISIN Code)
     symbols   capitals, digits, & _ and -, at most 32 letters; the line of any other is counted
     how many  within a tenth of what the list holds: the NIFTY 50 file is not taken for NIFTY 500
+    which     nine in ten of NIFTY 50's shares are in it, as all of them are in NIFTY 100, 200 and
+              500: the NIFTY Midcap 100 file, of the right size, is not taken for NIFTY 100
+              (``holds_nifty50``, asked by the service, which has the shipped NIFTY 50)
 
 ``checked`` holds the same rules over symbols that come from the page (the second step, "Keep
 this list"), so what is kept never rests on what the page says it checked. Pure: no OpenAlgo, no
@@ -24,6 +27,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from collections.abc import Collection
 from typing import Any, NamedTuple
 
 from .contract import GIVEN_LISTS
@@ -35,6 +39,9 @@ MAX_ROWS = 2_000
 SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9&_-]{0,31}\Z")
 #: How far from its usual number of shares a list may be, in percent (NIFTY 500 has held 504).
 WITHIN_PCT = 10
+#: How much of the shipped NIFTY 50 a list must hold, in percent: 45 of 50. All of it belongs to
+#: these lists; the shipped one may be a review or two old, or a share renamed.
+NIFTY50_PCT = 90
 #: How many unreadable lines are named.
 NAMED = 5
 
@@ -144,4 +151,17 @@ def checked(symbols: Any, list_id: Any) -> tuple[str, ...]:
     return found
 
 
-__all__ = ["MAX_BYTES", "Read", "SYMBOL", "TOO_BIG", "Unusable", "checked", "read"]
+def holds_nifty50(symbols: Collection[str], list_id: str, fifty: Collection[str]) -> None:
+    """``Unusable`` when the symbols lack too much of NIFTY 50 (``fifty``): another index's file."""
+    held = len(set(symbols) & set(fifty))
+    if held * 100 < len(fifty) * NIFTY50_PCT:
+        name = GIVEN_LISTS[list_id][0]
+        raise Unusable(
+            f"This file has {held or 'none'} of the {len(fifty)} shares of NIFTY 50, and {name} holds "
+            f"them all, so it is the file of another index. Choose the file of the {name}."
+        )
+
+
+__all__ = [
+    "MAX_BYTES", "Read", "SYMBOL", "TOO_BIG", "Unusable", "checked", "holds_nifty50", "read",
+]  # fmt: skip

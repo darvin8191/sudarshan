@@ -3,7 +3,7 @@
  * Library, the two steps of the sheet, what is refused, and that nothing is kept before he agrees.
  */
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -194,6 +194,28 @@ describe('giving a NIFTY list', () => {
     await choose(user, 'NIFTY 200', file(MOST_BYTES + 1))
     expect(await screen.findByRole('alert')).toHaveTextContent('larger than 200 KB')
     expect(api.listCheck).not.toHaveBeenCalled()
+  })
+
+  it('says before he agrees that the file is older than the list that is here', async () => {
+    const user = open('/screener?tab=library&sheet=lists')
+    api.listCheck.mockResolvedValue({
+      ...FOUND,
+      kept: { ...FOUND.kept, as_of: '2026-12-27', shares: 501, line: '501 shares.' },
+    })
+    await choose(user, 'NIFTY 500', file()) // saved on the 26th
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This file is older than the list that is here'
+    )
+    expect(screen.queryByRole('button', { name: 'Keep this list' })).toBeNull()
+    // the day is his to put right: of the same day, or a later one, it is not older
+    fireEvent.change(screen.getByLabelText('Downloaded on'), { target: { value: '2026-12-27' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Keep this list' })).toBeEnabled()
+    fireEvent.change(screen.getByLabelText('Downloaded on'), { target: { value: '2026-12-20' } })
+    await settled()
+    await user.click(screen.getByRole('button', { name: 'Keep the older list' }))
+    await waitFor(() => expect(api.listKeep).toHaveBeenCalledOnce())
+    expect(api.listKeep.mock.calls[0][0].as_of).toBe('2026-12-20')
   })
 
   it('says so when a list could not be kept, and keeps the sheet open', async () => {

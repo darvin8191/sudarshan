@@ -6,8 +6,9 @@
 ``list_keep``   the same symbols from the page, with the day the list is of. Everything is checked
                 again: what is kept never rests on what the page says it was told
 
-A list is not used when the contract list has fewer than FOUND_PCT percent of it: that is a file of
-something else.
+A list is not used when it lacks a tenth of the shipped NIFTY 50 (listfile.holds_nifty50), or when
+the contract list has fewer than FOUND_PCT percent of it: that is a file of something else. The page
+says, before he agrees, when the file is older than the list that is here.
 """
 
 from __future__ import annotations
@@ -55,7 +56,9 @@ def today_of(ctx: Any) -> date:
 
 def _symbols(args: Mapping[str, Any]) -> tuple[str, ...]:
     try:
-        return listfile.checked(args.get("symbols"), args.get("list"))
+        symbols = listfile.checked(args.get("symbols"), args.get("list"))
+        listfile.holds_nifty50(symbols, args["list"], universe.read_list("NIFTY50"))
+        return symbols
     except listfile.Unusable as unusable:
         raise ApiError.of("bad_request", str(unusable)) from None
 

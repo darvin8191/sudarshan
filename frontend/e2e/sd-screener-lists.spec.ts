@@ -130,7 +130,8 @@ async function serve(page: Page, path: string, { larger = false } = {}) {
         return route.fulfill(
           ok({
             list: 'NIFTY500', name: 'NIFTY 500', symbols: SYMBOLS, found: 498, missing: ['DUMMYABC01'],
-            lines: FOUND, cost: COST, today: '2026-12-28', kept: given(false)[2],
+            lines: FOUND, cost: COST, today: '2026-12-28',
+            kept: given(text.includes('OLDER'))[2],
           })
         )
       }
@@ -228,6 +229,22 @@ for (const screen of SCREENS) {
       await expect(card).toContainText(NEW)
       await expect(page.getByRole('button', { name: 'Give the list' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Use this' })).toBeVisible()
+    })
+
+    test('a file older than the list that is here says so before he agrees', async ({ page }, info) => {
+      await serve(page, '/screener?tab=library&sheet=lists', screen)
+      await choose(page, 'NIFTY 500', 'Symbol\nOLDER\n')
+      await expect(page.locator('[data-found]')).toBeVisible()
+      await page.getByLabel('Downloaded on').fill('2026-10-05')
+      const older = page.locator('[data-older]')
+      await expect(older).toContainText('This file is older than the list that is here')
+      const keep = page.getByRole('button', { name: 'Keep the older list' })
+      await keep.scrollIntoViewIfNeeded()
+      await expect(older).toBeInViewport()
+      await page.waitForTimeout(600)
+      await page.screenshot({ path: info.outputPath('older.png') })
+      expect(await faults(page)).toEqual([])
+      expect(sent.kept).toEqual([])
     })
 
     test('the file of another index says so, with the ways on in sight', async ({ page }, info) => {
