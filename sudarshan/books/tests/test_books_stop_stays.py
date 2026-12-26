@@ -217,6 +217,29 @@ def test_one_set_as_the_close_of_the_old_one_leaves_stays(live):
     assert watch.monitor._states[watch.key]["initial_sl"] == 97.0
 
 
+def test_one_a_sync_reads_as_the_old_one_is_let_go_of_is_read_again(world, monkeypatch):
+    """What that sync read is older than the end of the old one, so it leaves the leg out."""
+    from database import scalping_db
+
+    world.switch(world.pipe)
+    watch = Watch(world)
+    old, asked, real = watch.saved()[0], [], scalping_db.get_active_sl_states
+    monkeypatch.setattr(watch.monitor, "request_sync", lambda: asked.append(True))
+    watch.set_another()
+
+    def read(mode=None):
+        rows = real(mode=mode)
+        if not asked[1:]:
+            watch.monitor._clear_state(watch.key, CONTRACT, "NFO", "NRML", world.pipe, only=old)
+        return rows
+
+    monkeypatch.setattr(scalping_db, "get_active_sl_states", read)
+    watch.monitor.sync()
+    assert asked == [True, True]  # by the save, and by the end of the old one
+    watch.monitor.sync()  # as the worker does with what was asked meanwhile
+    assert watch.monitor._states[watch.key]["initial_sl"] == 97.0
+
+
 def test_every_read_of_a_live_close_is_cut_off(live):
     """His own Exit waits for the claim it is read under."""
     watch, limits, real = hold_and_watch(live, "auto"), [], live.upstox.get
