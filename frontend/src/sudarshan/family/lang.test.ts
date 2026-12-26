@@ -23,7 +23,7 @@ const KEPT = new Set([
 /** Another spelling of a word the lines already have, or the "tum" of a friend (family_testkit.py
  *  holds the bot's lines to the same). */
 const SLIPS =
-  /\b(ye|me|fir|nahin|nhi|nai|he|tum|tumhar\w*|tera|teri|karo|dekho|bhejo|kholo|likho|dabao|karen|dekhen|bhejen|kholen|likhen|dabayen|bhaav|pls|plz|yaar|bhai)\b/i
+  /\b(ye|me|isme|usme|use|fir|nahin|nhi|nai|he|tum|tumhar\w*|tera|teri|karo|dekho|bhejo|kholo|likho|dabao|karen|dekhen|bhejen|kholen|likhen|dabayen|bhaav|pls|plz|yaar|bhai)\b/i
 
 describe('the words of the newer family screens', () => {
   it.each(ROWS)('%s is in every language, with the same facts', (key, [en, gu, hi]) => {

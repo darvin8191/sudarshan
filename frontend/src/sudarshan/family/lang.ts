@@ -275,8 +275,12 @@ const WORDS = {
     'Check nahi hue ka matlab fail nahi: inke liye scan ke paas jawab nahi tha.',
   ],
   scanEmpty: ['Nothing matched at this time', 'આ સમયે કંઈ મળ્યું નહીં', 'Us time kuch nahi mila'],
-  scanThen: ['Then {price}', 'ત્યારે {price}', 'Tab {price}'],
-  scanThenUnknown: ['Its price then is not known', 'ત્યારનો ભાવ ખબર નથી', 'Tab ka bhav pata nahi'],
+  scanThen: ['Then {price}', 'ત્યારે {price}', 'Us time {price}'],
+  scanThenUnknown: [
+    'Its price then is not known',
+    'ત્યારનો ભાવ ખબર નથી',
+    'Us time ka bhav pata nahi',
+  ],
   scanShown: [
     'The first {count} of {total} are shown.',
     '{total} માંથી પહેલા {count} બતાવ્યા છે.',
@@ -450,16 +454,16 @@ const WORDS = {
     'TRINETRA {time} baje band kar diya gaya. Yeh uski aakhri reading hai, abhi ka market nahi.',
   ],
   // the household's net worth, where the owner switched it on (v0.28.0)
-  householdTitle: ["The household's net worth", 'પરિવારની ચોખ્ખી સંપત્તિ', 'Ghar ki net worth'],
+  householdTitle: ["The household's net worth", 'પરિવારની ચોખ્ખી સંપત્તિ', 'Family ki net worth'],
   householdAt: [
     'What the family owns less its loans, at the close of {day}.',
     '{day} ના બંધ ભાવે પરિવારની સંપત્તિ, લોન બાદ કરીને.',
-    'Parivaar ke paas jo kuch hai, usme se loan ghata kar, {day} ke close par.',
+    'Family ke paas jo kuch hai, usmein se loan ghata kar, {day} ke close par.',
   ],
   householdNoCash: [
     'The cash in the trading account is not in it.',
     'ટ્રેડિંગ એકાઉન્ટની રોકડ આમાં ગણી નથી.',
-    'Trading account ka cash isme nahi hai.',
+    'Trading account ka cash ismein nahi hai.',
   ],
   householdNoPnl: [
     'Profit and loss is hidden from you, so this is hidden too.',

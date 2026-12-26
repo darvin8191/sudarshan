@@ -173,7 +173,7 @@ GU: dict[str, str] = {
 }
 
 HI: dict[str, str] = {
-    "invalid": "Yeh accept nahi hua. Jo likha hai use dekh kar phir try karein.",
+    "invalid": "Yeh accept nahi hua. Jo likha hai, ek baar dekh lein aur phir try karein.",
     "signed_out": "Is phone par aapka sign-out ho gaya hai.",
     "csrf": "Yeh page purana ho gaya hai. Ise reload karke phir try karein.",
     "not_shared": "Yeh aapke saath share nahi kiya gaya hai.",
@@ -201,14 +201,14 @@ HI: dict[str, str] = {
     "journal_down": "Journal abhi nahi khul raha. Ek minute baad phir try karein.",
     "goals_down": "Goals abhi nahi khul rahe. Ek minute baad phir try karein.",
     "regime_down": "TRINETRA ki reading abhi nahi mil rahi. Ek minute baad phir try karein.",
-    "household_down": "Ghar ka total abhi nahi mil raha. Ek minute baad phir try karein.",
+    "household_down": "Family ka total abhi nahi mil raha. Ek minute baad phir try karein.",
     "preview_only": (
         "Aap sirf dekh rahe hain ki unhe kya dikhta hai. Yeh hissa sirf unke apne phone par "
         "chalta hai, aur yahan se kuch badla nahi ja sakta."
     ),
     "preview_suspended": (
-        "Unka account abhi suspend hai, isliye unhe kuch nahi dikhta. Use phir se chalu karke "
-        "dekhein."
+        "Unka account abhi suspend hai, isliye unhe kuch nahi dikhta. Account phir se chalu "
+        "karke dekhein."
     ),
 }
 

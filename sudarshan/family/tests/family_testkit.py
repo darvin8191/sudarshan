@@ -19,8 +19,8 @@ from sudarshan.family.store import FamilyStore, Secrets
 #: Hinglish is one voice (v0.29.0): one spelling a word ("yeh", "mein", "phir", "nahi"), and "aap"
 #: throughout, never the "tum" of a friend. What is found here is another spelling or the wrong tone.
 _SLIPS = re.compile(
-    r"\b(ye|me|fir|nahin|nhi|nai|he|tum|tumhar\w*|tera|teri|karo|dekho|bhejo|kholo|likho|dabao|"
-    r"karen|dekhen|bhejen|kholen|likhen|dabayen|bhaav|pls|plz|yaar|bhai)\b",
+    r"\b(ye|me|isme|usme|use|fir|nahin|nhi|nai|he|tum|tumhar\w*|tera|teri|karo|dekho|bhejo|"
+    r"kholo|likho|dabao|karen|dekhen|bhejen|kholen|likhen|dabayen|bhaav|pls|plz|yaar|bhai)\b",
     re.IGNORECASE,
 )
 

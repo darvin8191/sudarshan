@@ -58,8 +58,8 @@ LINES: dict[str, tuple[str, str, str]] = {
     "refusal": (
         "This bot only shows information. It cannot place, change or cancel an order.",
         "આ બોટ માત્ર માહિતી બતાવે છે. તે ઓર્ડર મૂકી, બદલી કે રદ કરી શકતો નથી.",
-        "Yeh bot sirf jaankari dikhata hai. Yeh order na laga sakta hai, na badal sakta hai, na "
-        "cancel kar sakta hai.",
+        "Yeh bot sirf jaankari dikhata hai. Isse koi order na lag sakta hai, na badal sakta hai, "
+        "na cancel ho sakta hai.",
     ),
     "help": (
         "/status: the market and the indices\n"
@@ -252,7 +252,7 @@ LINES: dict[str, tuple[str, str, str]] = {
         "{attempts} ખોટા પ્રયત્નો પછી તમારું ફેમિલી સાઇન-ઇન અટકાવાયું છે. {time} પછી ફરી પ્રયત્ન "
         "કરો. તમે નથી? એકાઉન્ટ માલિકને જણાવો.",
         "{attempts} baar galat details daalne ke baad aapka family sign-in lock ho gaya hai. "
-        "{time} par phir try karein. Agar yeh aapne nahi kiya, to account owner ko batayein.",
+        "{time} ke baad phir try karein. Agar yeh aapne nahi kiya, to account owner ko batayein.",
     ),
     # ---- the test send (F10) ----
     "test_push": (
