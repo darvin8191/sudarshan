@@ -29,7 +29,9 @@ def test_the_small_minute_sizes_reach_as_far_as_30_days_of_1_minute_bars(tf):
     assert cat.KEPT[tf] == min(CAP, DAYS_30 * per_day(tf))
 
 
-@pytest.mark.parametrize(("tf", "kept"), [(15, 1600), (30, 1170), (60, 630), (120, 360), (240, 180)])
+@pytest.mark.parametrize(
+    ("tf", "kept"), [(15, 1600), (30, 1170), (60, 630), (120, 360), (240, 180)]
+)
 def test_15_minute_candles_and_the_sizes_made_of_them_come_from_90_sessions(tf, kept):
     assert cat.KEPT[tf] == min(CAP, SESSIONS_90 * per_day(tf)) == kept
     assert SESSIONS_90 == m15.KEEP_SESSIONS and tf in m15.TFS

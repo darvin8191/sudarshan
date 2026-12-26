@@ -79,7 +79,9 @@ def flat(price: int, k: int, volume: int = 100) -> Quarter:
     return Quarter(k, price, price, price, price, volume)
 
 
-def hold(source, member: Member, earlier: dict[int, list[Quarter]], *, with_15: bool = True) -> None:
+def hold(
+    source, member: Member, earlier: dict[int, list[Quarter]], *, with_15: bool = True
+) -> None:
     """The member's earlier days and their 15-minute candles, the sessions before them flat."""
     before = [Day(s, 10_000, 10_000, 10_000, 10_000, 2_500) for s in weekdays(20261221, 200)
               if s < min(earlier)]  # fmt: skip
@@ -251,7 +253,9 @@ def test_a_pause_of_the_prices_counts_when_it_holds_a_whole_candle(source, pause
     source.today_is[SHARE.key] = rows
     made = tuple(Pause(OPEN + a * 60_000, OPEN + b * 60_000) for a, b in pauses)
     source.market = source.market._replace(pauses=made)
-    found = judged(source, one_line({"ind": "sma", "p": {"length": 30}, "tf": 15}), OPEN + 14 * 900_000)
+    found = judged(
+        source, one_line({"ind": "sma", "p": {"length": 30}, "tf": 15}), OPEN + 14 * 900_000
+    )
     assert (found.kind == NOT_CHECKED) is whole
 
 
@@ -263,7 +267,9 @@ def test_a_pause_that_lasts_counts_up_to_the_check_and_the_next_day_starts_clean
     assert unseen(lasting, 15, grid, OPEN + 60 * 60_000) == (OPEN + 45 * 60_000, OPEN + 60 * 60_000)
     # the short last candle of 60 minutes, 15:15 to 15:30
     last = [Pause(OPEN + 360 * 60_000, OPEN + 375 * 60_000)]
-    assert unseen(last, 60, grid, grid.end) is not None and unseen(last, 240, grid, grid.end) is None
+    assert (
+        unseen(last, 60, grid, grid.end) is not None and unseen(last, 240, grid, grid.end) is None
+    )
     tomorrow = replace(grid, start=grid.start + 86_400_000, end=grid.end + 86_400_000)
     assert unseen([LATE], 15, tomorrow, tomorrow.end) is None
 
@@ -348,7 +354,8 @@ def test_what_is_said_when_the_earlier_candles_are_not_there(source):
     source.today_is[SHARE.key] = [flat(10_000, 0)]
     source.book.on = False
     assert said(judged(source, CROSS)) == (
-        NO + "needs past days, which are switched off: 151 candles of 15 minutes, and a day gives 25"
+        NO
+        + "needs past days, which are switched off: 151 candles of 15 minutes, and a day gives 25"
     )
     long_5 = one_line({"ind": "ema", "p": {"length": 50}, "tf": 5}, tf=5)
     only_15 = (
@@ -449,7 +456,9 @@ def test_a_slice_of_shares_on_90_sessions_of_candles_leaves_the_loop_its_turns(s
             gaps.append(now - last)
             last = now
 
-        found = await runs.evaluate(plan, members, source, source.context(FIRST, TODAY), yielder=mark)
+        found = await runs.evaluate(
+            plan, members, source, source.context(FIRST, TODAY), yielder=mark
+        )
         mark()
         assert all(item.outcome.kind == HIT for item in found), found[0].outcome
         return max(gaps)

@@ -276,7 +276,9 @@ class Book:
     def window_m15(self, key: str) -> int:
         """The first session 15-minute candles are kept for (0: no day is held)."""
         held = self._held.get(key)
-        return int(held.session[self._window(held)]) if held is not None and len(held.session) else 0
+        return (
+            int(held.session[self._window(held)]) if held is not None and len(held.session) else 0
+        )
 
     def lacking(self, key: str) -> list[int]:
         """The sessions of the last ``m15.KEEP_SESSIONS`` whose 15-minute candles are not held, or

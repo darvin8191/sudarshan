@@ -128,9 +128,7 @@ def link(stored: Mapping[str, Any], env: Mapping[str, str] = os.environ) -> str:
 
 
 # ---- through the net -----------------------------------------------------------------------------------
-def aside(
-    text: str, env: Mapping[str, str], clean: Callable[[str], bool]
-) -> tuple[str, list[str]]:
+def aside(text: str, env: Mapping[str, str], clean: Callable[[str], bool]) -> tuple[str, list[str]]:
     """``text`` with this app's own draft links put aside for the net to pass over the rest, and the
     links. One whose draft holds anything the net would hide (``clean`` says) stays where it is, and
     is hidden as any address."""
@@ -152,4 +150,14 @@ def back(text: str, links: list[str]) -> str:
     return _MARK.sub(lambda found: links[int(found[1])], text) if links else text
 
 
-__all__ = ["MAX_BYTES", "MAX_LETTERS", "PAGE", "aside", "back", "link", "pack", "shortened", "unpack"]
+__all__ = [
+    "MAX_BYTES",
+    "MAX_LETTERS",
+    "PAGE",
+    "aside",
+    "back",
+    "link",
+    "pack",
+    "shortened",
+    "unpack",
+]

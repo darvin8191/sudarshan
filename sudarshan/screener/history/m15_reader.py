@@ -86,9 +86,7 @@ def _short(
     return found if len(told) < FEW or len(found) * 2 <= len(told) else set()
 
 
-def failed(
-    read: Read15, kind: str, now: int, stuck_at: int = 0, *, newest: bool = False
-) -> Read15:
+def failed(read: Read15, kind: str, now: int, stuck_at: int = 0, *, newest: bool = False) -> Read15:
     """The reading after a try that gave nothing for ``stuck_at``; ``newest``: no later session is
     there yet, so it is not given up."""
     tries = read.tries + 1 if (read.trouble, read.stuck_at) == (kind, stuck_at) else 1
@@ -247,9 +245,7 @@ class Reader15:
         self.requests += 1
         payload = await self.governor.candles_15(want.key, ask.first, ask.last)
         try:
-            got = m15.read(
-                payload, index=want.index, last=ask.lacking[-1], hours_of=self.hours_of
-            )
+            got = m15.read(payload, index=want.index, last=ask.lacking[-1], hours_of=self.hours_of)
         except Unusable as exc:
             raise gov.NoAnswer(gov.BROKEN, str(exc)) from None
         read = self.reads.get(want.key) or Read15(want.key, want.symbol)

@@ -98,7 +98,14 @@ def test_candles_upstox_did_not_adjust_are_never_used_after_a_split(store, calen
             await run.until(ms(2026, 12, 23, 8, 0))
             read = run.reader.m15.reads[share]
             assert (read.floor, read.state, read.trouble) == (20261214, "ok", None)
-            assert held_15(store, share) == [20261215, 20261216, 20261217, 20261218, 20261221, 20261222]
+            assert held_15(store, share) == [
+                20261215,
+                20261216,
+                20261217,
+                20261218,
+                20261221,
+                20261222,
+            ]
             assert run.reader.book.usable_m15(share) == 6 and run.reader.m15.sessions_ready() == 6
             tries = sum(ask[0] == share for ask in feed.asked_15)
             assert tries == settle.CUT_TRIES
@@ -182,7 +189,9 @@ def test_niftys_own_trouble_keeps_nobody_from_the_newest_session(store, calendar
             feed.without_15, feed.published = {20261223}, 20261223
             await run.until(ms(2026, 12, 23, 22, 0))
             assert run.reader.m15.reads[NIFTY].trouble == settle.LATE
-            assert 20261222 in held_15(store, NIFTY) and run.reader.book.lacking(NIFTY) == [20261223]
+            assert 20261222 in held_15(store, NIFTY) and run.reader.book.lacking(NIFTY) == [
+                20261223
+            ]
             asked = {ask[0] for ask in feed.asked_15 if ask[2] == "2026-12-23"}
             assert NIFTY in asked and asked <= {NIFTY, BANKNIFTY}
 
@@ -424,9 +433,10 @@ FEW_DAYS = [20261214, 20261215, 20261216, 20261217, 20261218]
 
 def test_a_quarter_hour_the_leading_index_lacks_too_is_no_hole():
     index = frozenset(q.k for q in HOLE)
-    kept = lambda **more: 20261215 in answered(  # noqa: E731
-        Read15("k", "K"), [20261215], {20261215: HOLE}, **more
-    ).good
+
+    def kept(**more) -> bool:
+        return 20261215 in answered(Read15("k", "K"), [20261215], {20261215: HOLE}, **more).good
+
     assert not kept() and kept(quarters_of=lambda s: index)
     assert not kept(quarters_of=lambda s: frozenset(range(25)))
 

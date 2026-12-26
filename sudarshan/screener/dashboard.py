@@ -76,7 +76,10 @@ def mode_of(run: Mapping[str, Any], only_day: bool) -> tuple[str, str]:
 
 
 def waits_of(
-    need: Mapping[Any, int], day_ms: int = DAY_MINUTES * 60_000, *, past_days: bool = False,
+    need: Mapping[Any, int],
+    day_ms: int = DAY_MINUTES * 60_000,
+    *,
+    past_days: bool = False,
     sessions_15: int | None = None,
 ) -> str | None:
     """Why the screen cannot judge yet: it needs more candles than today alone gives. Day and week

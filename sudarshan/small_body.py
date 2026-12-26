@@ -43,7 +43,9 @@ class SmallBodyFirst:
     def __init__(self, app: WSGIApp) -> None:
         self.app = app
 
-    def __call__(self, environ: dict[str, Any], start_response: Callable[..., Any]) -> Iterable[bytes]:
+    def __call__(
+        self, environ: dict[str, Any], start_response: Callable[..., Any]
+    ) -> Iterable[bytes]:
         length = small_length(environ)
         if length and runtime.gthread_active():
             environ["wsgi.input"] = io.BytesIO(environ["wsgi.input"].read(length))

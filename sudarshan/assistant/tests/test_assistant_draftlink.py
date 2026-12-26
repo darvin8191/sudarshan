@@ -78,7 +78,13 @@ def test_a_small_link_never_unpacks_to_a_large_text():
 
 @pytest.mark.parametrize(
     "host",
-    ["", "http://app.example-desk.in", "https://127.0.0.1", "https://192.168.1.9", "https://desk.local"],
+    [
+        "",
+        "http://app.example-desk.in",
+        "https://127.0.0.1",
+        "https://192.168.1.9",
+        "https://desk.local",
+    ],
 )
 def test_without_an_address_a_phone_can_open_there_is_no_link(host):
     assert draftlink.link(spec.check(SCREENS["example"]), {"HOST_SERVER": host}) == ""
@@ -90,7 +96,9 @@ def test_the_net_lets_this_link_through_and_no_other_address():
     text = json.dumps({"open": link, "also": "https://app.example-desk.in/orderbook", "n": 7})
     kept = json.loads(scrub.clean(text, names=(), environ=HERE))
     assert kept == {"open": link, "also": "[hidden]", "n": 7}
-    assert scrub.clean(scrub.clean(text, environ=HERE), environ=HERE) == scrub.clean(text, environ=HERE)
+    assert scrub.clean(scrub.clean(text, environ=HERE), environ=HERE) == scrub.clean(
+        text, environ=HERE
+    )
 
 
 def test_a_link_to_another_host_page_or_with_something_to_hide_is_hidden():

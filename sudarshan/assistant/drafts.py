@@ -198,7 +198,9 @@ PASTES = (
     "To use it, the owner opens the Screener page in SUDARSHAN, presses New, then Paste a draft, and "
     "pastes the JSON. Give him the JSON whole."
 )
-SAVES = "Nothing is saved until he presses Save there. Then it starts checking, as any new screen does."
+SAVES = (
+    "Nothing is saved until he presses Save there. Then it starts checking, as any new screen does."
+)
 
 
 def _link(stored: Mapping[str, Any]) -> str:

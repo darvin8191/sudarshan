@@ -44,7 +44,10 @@ def test_an_answer_becomes_sessions_of_candles_oldest_first():
     )
     assert got == {
         20261221: (Quarter(24, 9000, 9200, 8900, 9105, 3),),
-        20261222: (Quarter(0, 10000, 10100, 9900, 10050, 5), Quarter(1, 10100, 10300, 10000, 10200, 7)),
+        20261222: (
+            Quarter(0, 10000, 10100, 9900, 10050, 5),
+            Quarter(1, 10100, 10300, 10000, 10200, 7),
+        ),
     }
 
 
@@ -153,7 +156,9 @@ def test_a_whole_session_has_every_quarter_hour_but_the_last():
     halted, index = full[:5] + full[9:], frozenset(range(25)) - {5, 6, 7, 8}
     assert m15.whole(halted, USUAL, index) and not m15.whole(halted[:-2], USUAL, index)
     assert not m15.whole([], USUAL, index)
-    assert m15.ends(halted, USUAL) and not m15.ends(full[1:], USUAL) and not m15.ends(full[:23], USUAL)
+    assert (
+        m15.ends(halted, USUAL) and not m15.ends(full[1:], USUAL) and not m15.ends(full[:23], USUAL)
+    )
 
 
 def test_another_share_may_rest_for_an_hour_but_not_lose_a_fifth_of_the_day():
@@ -171,7 +176,12 @@ def test_the_quarter_hours_of_a_session_held():
     held = made_up(6, SESSIONS)
     own = m15.Sessions([(s, m15.unpack(m15.pack(r))) for s, r in held.items()], span)
     assert {s: own.quarters(s) for s in SESSIONS} == {s: {q.k for q in r} for s, r in held.items()}
-    assert own.quarters(20261220) == own.quarters(20270101) == m15.Sessions([], span).quarters(1) == set()
+    assert (
+        own.quarters(20261220)
+        == own.quarters(20270101)
+        == m15.Sessions([], span).quarters(1)
+        == set()
+    )
 
 
 def test_a_session_comes_back_as_it_was_packed():

@@ -226,7 +226,19 @@ def unpack(packed: bytes) -> np.ndarray:
 class Sessions:
     """One instrument's candles of earlier days as arrays, oldest first: about 60 KB."""
 
-    __slots__ = ("c", "closes", "first", "h", "k", "low", "o", "opens", "sessions", "v", "whole_days")
+    __slots__ = (
+        "c",
+        "closes",
+        "first",
+        "h",
+        "k",
+        "low",
+        "o",
+        "opens",
+        "sessions",
+        "v",
+        "whole_days",
+    )
 
     def __init__(self, parts: Iterable[tuple[int, np.ndarray]], span_of: Callable[[int], tuple]):
         """``parts``: (session, its ``unpack`` columns), ascending; ``span_of``: a session's open and

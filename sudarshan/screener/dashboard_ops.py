@@ -156,7 +156,8 @@ def _card(
         "waits": dash.waits_of(
             need,
             _day_span(screen, sessions, datetime.fromtimestamp(now / 1000, IST).date()),
-            past_days=past_book_of(ctx) is not None, sessions_15=sessions_15(ctx),
+            past_days=past_book_of(ctx) is not None,
+            sessions_15=sessions_15(ctx),
         ),
         # today's next check, else the next trading day's, as the engine line words it
         "next_at": (
