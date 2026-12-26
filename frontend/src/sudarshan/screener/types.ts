@@ -274,6 +274,8 @@ export interface Preview {
   not_checked: NotCheckedSet
   /** Candles each timeframe needs before the screen is fully ready, by timeframe. */
   needs?: Record<string, number>
+  /** The screen as the service's compiler took it, complete: what a draft fills the builder with. */
+  spec?: ScreenSpec
 }
 
 export interface PresetCard {

@@ -99,9 +99,14 @@ const CODE_WORDS: Record<string, string> = {
   rate_limited: 'Too many requests. Wait a minute, then try again.',
 }
 
-/** A sentence that is a bare code or carries a status number is not for a trader. */
+/**
+ * A sentence that is a bare code or names a status is not for a trader: "HTTP 502", "404 Not
+ * Found", "status code 503". A number alone is no status: "EMA 500 needs 1500 candles", "NIFTY 500"
+ * and "would follow 418 instruments" are the service's own words, and were once hidden here.
+ */
 const looksLikeCode = (message: string) =>
-  /^[a-z][a-z0-9_.:-]*$/.test(message) || /\b(?:HTTP\s*)?[45]\d\d\b/.test(message)
+  /^[a-z][a-z0-9_.:-]*$/.test(message) ||
+  /\bHTTP\b|^\s*[45]\d\d\b|\b(?:status|code|error)\W{0,3}[45]\d\d\b/i.test(message)
 
 /** The sentence to show: the service's own when it is one, else the page's words for the code. */
 export function traderWords(code: string, message: string | null): string {
@@ -308,9 +313,12 @@ export const screenerApi = {
         timeout: CHANGE_MS,
       })
     ),
-  /** A draft (its spec) or a saved screen (its id); six a minute. */
-  preview: (target: { spec: ScreenSpec } | { screen_id: number }, signal?: AbortSignal) =>
-    call<Preview>(webClient.post(`${BASE}/preview`, target, { timeout: CHANGE_MS, signal })),
+  /** A draft (its spec, one from outside included: the service checks it) or a saved screen (its
+   * id); six a minute. */
+  preview: (
+    target: { spec: ScreenSpec | Record<string, unknown> } | { screen_id: number },
+    signal?: AbortSignal
+  ) => call<Preview>(webClient.post(`${BASE}/preview`, target, { timeout: CHANGE_MS, signal })),
   results: async (id: number, signal?: AbortSignal) =>
     inRupees(
       await call<Results>(

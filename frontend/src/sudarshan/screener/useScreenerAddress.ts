@@ -12,7 +12,8 @@ import type { WidgetKind } from './types'
  * - a sheet over it: `?sheet=new|delete|settings|library|add`, a widget's options `?sheet=menu&s=&k=` (a dashboard widget's settings are
  *   `?sheet=widget&s=<screen id>&k=<kind>`, addressed by screen and kind and never by an id; a row
  *   of a widget opens `?sheet=symbol&k=EXCHANGE:SYMBOL&s=<screen id>&wk=<kind>`) (a clause's or operand's sheet is the
- *   builder's own, with `&sheet=clause&c=<clause id>`), and `?sheet=run&run=<id>` for a past run's set; a screen being written is `?new=1`.
+ *   builder's own, with `&sheet=clause&c=<clause id>`), and `?sheet=run&run=<id>` for a past run's set; a screen being written is `?new=1`,
+ *   with `#draft=` when it was drafted elsewhere (draftLink.ts) and `?sheet=paste` to paste a draft.
  *
  * Opening pushes a history entry marked as this page's own, and closing goes back, so Back and
  * the close button leave the same history behind; a layer the page did not open (a link, a
@@ -59,6 +60,7 @@ const SHEETS = new Set([
   'group',
   'target',
   'alerts',
+  'paste',
   'preview',
   'run',
   'symbol',

@@ -1,0 +1,235 @@
+{
+ "about": "What a draft link's letters unpack to: read by test_assistant_draftlink.py and by the page's draftLink.test.ts",
+ "cases": [
+  {
+   "id": "L1",
+   "why": "the example of screener_language",
+   "letters": "eNplj81qxDAMhF-l6JxDWwiFPEgvZVmcrPJDbGux7OQQ_O4dOxC29GKs0egb6SBvHFNH32KT47c-sFklRWoo-WXjoGgetC7-AdPo5a5RhlUpNxSSLz3BS4MVOBuKI3UfLZr7zKGOGmup-znI8hhLPS5sH9cEnPIsVRBV1rvpZSucsExztZ_BM0rWspWpqpkEOTnn5j94q5dc5Cm-4pyJM0SXbGGFSetuZ4g6A_FZbCopDPwCK0E-OSiflG9_cs_hoMsV2XPcmf2VAK_s0Nt3SOUU_L9aQG-YiPAwQD5Zm38BaFCBYQ",
+   "draft": {
+    "name": "Volume breakout",
+    "universe": {
+     "kind": "fno_stocks"
+    },
+    "run": {
+     "on": "close",
+     "tf": 15
+    },
+    "where": {
+     "all": [
+      {
+       "left": {
+        "field": "close"
+       },
+       "op": "crosses_above",
+       "right": {
+        "ind": "highest",
+        "at": {
+         "ago": 1
+        }
+       }
+      },
+      {
+       "left": {
+        "field": "volume"
+       },
+       "op": "gt",
+       "right": {
+        "math": "mul",
+        "args": [
+         {
+          "ind": "sma",
+          "p": {
+           "source": "volume"
+          }
+         },
+         {
+          "num": "2"
+         }
+        ]
+       }
+      },
+      {
+       "left": {
+        "ind": "rsi"
+       },
+       "op": "between",
+       "args": {
+        "low": "50",
+        "high": "75"
+       }
+      }
+     ]
+    },
+    "target": null
+   }
+  },
+  {
+   "id": "L2",
+   "why": "a name in Gujarati, a rank and alerts of its own",
+   "letters": "eNp9UE1Kw0AUvoq8dZDU2oVZewuRME1fkqEvkzI_LSXMAcQjeAEZN4IIrjzLHMX3Uqrowk2S7z-8CYwaECrI6SOn95w-c3rN6Tm_PF7k9JDT00y9MYYCgtF7tI79E2y12XDuoHzTk3aeZXnVmtnFVSzABiO-kZ-gWo-2bmjkLEuHHu1coswRqrsJCFsvuNVI0vrtHHeMOim3uutnz2kXB8XkTghC0_keqlUZYyx-yk5G6_Rf4008N9OvZhMG5pbl5Wqe5h9vFTmM94y8sh2yywQijiizlcT6-O_Q4lp6Asdgrygg675lcMsfitlSZLtBKydyjawqQuvd-XDzfgGDNvUgh0ZWljF-AZfPmI8",
+   "draft": {
+    "name": "સવારનો ઉછાળો",
+    "universe": {
+     "kind": "watchlist",
+     "list_id": 12
+    },
+    "run": {
+     "on": "after_close"
+    },
+    "where": {
+     "any": [
+      {
+       "left": {
+        "field": "close"
+       },
+       "op": "gt",
+       "right": {
+        "ind": "ema",
+        "p": {
+         "length": 50
+        }
+       }
+      },
+      {
+       "left": {
+        "ind": "rsi",
+        "p": {
+         "length": 9
+        }
+       },
+       "op": "lt",
+       "right": {
+        "num": "30.5"
+       },
+       "on": false
+      }
+     ]
+    },
+    "target": null,
+    "rank": {
+     "by": {
+      "ind": "rsi",
+      "p": {
+       "length": 14
+      },
+      "out": "value",
+      "tf": "D",
+      "at": 0
+     },
+     "order": "asc"
+    },
+    "alerts": {
+     "on": false,
+     "min_matches": 3
+    }
+   }
+  },
+  {
+   "id": "L3",
+   "why": "the longest ready-made screen",
+   "letters": "eNqNUj1vgzAQ_SvoZg-Qqgtz9w4do8o6mcOgGJv6g7SK-O89mwyNStowGN_He_dsvwtYnAhaeJ3JUldhrOJAlXFnUYXondX8Qx9BQLLjQj5w8wVOo-0Y1FsnQ3TqFGAV4JPNNccrKOO4U0DsoX3i2nkgX5BoDLTHCxjqY477kUym6vBLOtaQidzMCfpguB_18KuNxcG6igc4dNzjmD0tchO4S_OAjLsSrrR_zt_476O3W4MX3mApo3bQNus-6_YSYcK7OAFzjgxZHQdoD3VdqPiZejSBfgrZJbtBN88CgkteZdMszqSp3OKeMpsmzjV1-eBm5DtHbCtNpdGMIcqRJ9tkjADlCSPJqzHfOGRr-rb636Laoyoum1yXsezIwGkee-CBE35K7LogZ_KymLWpOY2GfAwZpfJxGNEewcSZgWpAq0nOKpMvaBLB-7p-A0f9COY",
+   "draft": {
+    "name": "Opened at the low, strong start",
+    "universe": {
+     "kind": "fno_stocks"
+    },
+    "run": {
+     "on": "close",
+     "tf": 3
+    },
+    "where": {
+     "all": [
+      {
+       "left": {
+        "field": "day_open"
+       },
+       "op": "eq",
+       "right": {
+        "field": "day_low"
+       }
+      },
+      {
+       "left": {
+        "field": "day_open"
+       },
+       "op": "gt",
+       "right": {
+        "field": "prev_close"
+       }
+      },
+      {
+       "left": {
+        "field": "open"
+       },
+       "op": "eq",
+       "right": {
+        "field": "low"
+       }
+      },
+      {
+       "left": {
+        "field": "close"
+       },
+       "op": "gt",
+       "right": {
+        "field": "open"
+       }
+      },
+      {
+       "left": {
+        "field": "close",
+        "tf": "D",
+        "at": {
+         "ago": 1
+        }
+       },
+       "op": "gt",
+       "right": {
+        "ind": "sma",
+        "tf": "D",
+        "at": {
+         "ago": 1
+        },
+        "p": {
+         "length": 200
+        }
+       },
+       "on": false
+      },
+      {
+       "left": {
+        "ind": "sma",
+        "tf": "D",
+        "p": {
+         "length": 15,
+         "source": "volume"
+        }
+       },
+       "op": "gt",
+       "right": {
+        "num": "1000000"
+       },
+       "on": false
+      }
+     ]
+    },
+    "target": {
+     "list_id": null,
+     "create_name": "Screener: Opened at the low, strong start",
+     "grace": {
+      "mode": "runs",
+      "n": 2
+     },
+     "max_adds_per_run": 10
+    },
+    "alerts": {
+     "columns": [
+      "ltp",
+      "change_pct",
+      "value"
+     ]
+    }
+   }
+  }
+ ]
+}

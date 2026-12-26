@@ -1,11 +1,13 @@
-"""A screen from a sentence, as a draft only (M17.3, D1).
+"""A screen from a sentence, as a draft only (M17.3, D1, D35).
 
 The AI app turns the owner's sentence into a screen; these two tools give it the words a screen can
 be made of and check what it wrote with the screener's own compiler (``sudarshan/screener/spec.py``).
 Nothing is sent to the screener, so nothing is saved, run or previewed: what comes back is the
-screen's JSON, complete, and the same screen in words, for the owner to build on the Screener page
-if he wants it. A screen that cannot be is refused with the compiler's own sentence, which says
-what to put right. Pure: no service is asked and no file is opened.
+screen's JSON, complete, the same screen in words, and a link that opens the Screener page with the
+draft filled in (``draftlink.py``), where only the owner's Save keeps it. Without an address a phone
+can open, the answer says how to paste the draft there. A screen that cannot be is refused with the
+compiler's own sentence, which says what to put right. No service is asked for it and no file is
+opened.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from sudarshan.screener import catalog as cat
 from sudarshan.screener import presets, spec
 from sudarshan.screener.types import AFTER_CLOSE, DAY, MARKET_CLOSE, MARKET_OPEN, WEEK, plain
 
-from . import screenwords
+from . import draftlink, screenwords, scrub
 from .answer import NotNow, reading
 from .tools import now_ms, tool
 
@@ -155,8 +157,9 @@ def presets_words(kind: str) -> str:
 @tool("Screener: draft a screen, nothing is saved")
 def screener_draft(screen: str) -> dict[str, Any]:
     """Check a screen you wrote from the owner's sentence. It comes back complete, as JSON and in
-    words, or with the one thing to put right. Nothing is saved, run or switched on: read the
-    words back to the owner and tell him he builds it himself on the Screener page.
+    words, with a link that opens it in SUDARSHAN, or with the one thing to put right. Nothing is
+    saved, run or switched on: read the words back to the owner and give him the link whole, every
+    letter of it. It opens the Screener page with the draft filled in, and only his Save keeps it.
 
     Args:
         screen: The screen as JSON text. screener_language says what it can hold and gives an
@@ -170,6 +173,7 @@ def screener_draft(screen: str) -> dict[str, Any]:
         raise NotNow(f"Not a screen yet, at {exc.field}: {exc.message}") from None
     rank = (stored.get("rank") or {}).get("by")
     needs = ", ".join(f"{count} {cat.candles_of(tf)}" for tf, count in plan.need.items())
+    link = _link(stored)
     return reading(
         f"A draft of a screen called {stored['name']}. Nothing was saved.",
         now_ms=now,
@@ -182,11 +186,26 @@ def screener_draft(screen: str) -> dict[str, Any]:
             "history it needs before it is ready": needs,
             "fills the list": (stored.get("target") or {}).get("create_name"),
             "alerts": "on" if stored["alerts"]["on"] else "off",
+            "open it in SUDARSHAN": link or None,
             "json": stored,
         },
-        notes=["To use it, the owner builds it himself: Screener, New screen. It starts only when "
-               "he switches it on."],
+        notes=[OPENS if link else PASTES, SAVES],
     )  # fmt: skip
+
+
+OPENS = "The link opens the Screener page with this draft filled in. Give it to the owner whole."
+PASTES = (
+    "To use it, the owner opens the Screener page in SUDARSHAN, presses New, then Paste a draft, and "
+    "pastes the JSON. Give him the JSON whole."
+)
+SAVES = "Nothing is saved until he presses Save there. Then it starts checking, as any new screen does."
+
+
+def _link(stored: Mapping[str, Any]) -> str:
+    """The draft's link; "" when there is no address to open, or when the net under every answer
+    would hide it (a family member's name in the screen's own name)."""
+    link = draftlink.link(stored)
+    return link if link and scrub.clean(link, names=scrub.member_names().known) == link else ""
 
 
 def _parsed(screen: object) -> dict[str, Any]:

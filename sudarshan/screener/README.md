@@ -153,7 +153,8 @@ What the data carries (the shapes of `types.ts`):
   newest the page showed, so an alert that came after stays new). The page sends it when a
   screen is opened and when a run raises an alert while its page is on screen.
 - `preview`: `label` ("Preview on the 10:15 to 10:30 candle, not saved"), `count`, `first` (at
-  most 25 `ResultRow`s), `not_checked`, `needs`.
+  most 25 `ResultRow`s), `not_checked`, `needs`, and `spec`: the screen as the compiler took it, complete
+  (what the page fills the rule builder with when the draft came from outside, below).
 - `membership`: `rows` (each a `MemberRow`: the membership fields with `chip`);
   `membership_update`: the row.
 - `presets`: `presets` (the Library cards: `key`, `name`, `about`, `usable`, `where`, `spec`,
@@ -183,6 +184,15 @@ says something else than the last one. The service's two internal routes
 (`/sudarshan/screener/internal/watchlist?op=watchlist_read|watchlist_apply` and
 `/sudarshan/screener/internal/push`) are sealed under their own purpose, refused with 404 when
 nginx forwarded them, and never called by the page.
+
+**A draft from outside (D35).** `/screener?new=1#draft=<letters>` opens the editor filled in with a
+screen written elsewhere: the assistant's link (`sudarshan/assistant/draftlink.py`), or the same draft
+pasted under New, Paste a draft (the link or its JSON). The letters are the draft's JSON, compressed,
+with a checksum, so a link with a wrong letter is refused; what stands after `#` is in no request, so
+no draft is in a log of the server, and a login on the way keeps it (`openAfterLogin.tsx`). A draft is
+untrusted: the page (`draftLink.ts`, `NewScreen.tsx`) unpacks at most 32 KB, sends the object to
+`preview`, and fills the builder from the `spec` that comes back, never from the draft itself. One
+the compiler refuses says why in its words. Nothing is saved or runs before Save.
 
 ## Dashboards
 

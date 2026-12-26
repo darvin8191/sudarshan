@@ -806,13 +806,14 @@ async def preview(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         stored, plan = _spec(row["spec"])
     source = ctx.parts.get("source")
     if source is not None and hasattr(source, "preview"):
-        return await source.preview(plan, stored, ctx.clock())
+        return {**await source.preview(plan, stored, ctx.clock()), "spec": stored}
     return {
         "label": PREVIEW_WAITS,
         "count": 0,
         "first": [],
         "not_checked": {"count": 0, "reasons": []},
         "needs": {str(tf): count for tf, count in plan.need.items()},
+        "spec": stored,
     }
 
 

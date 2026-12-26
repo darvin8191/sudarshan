@@ -23,6 +23,7 @@ import { History } from '@/sudarshan/screener/History'
 import { DASHBOARD_KEY } from '@/sudarshan/screener/keys'
 import { Library } from '@/sudarshan/screener/Library'
 import { EngineText } from '@/sudarshan/screener/marks'
+import { NewScreen } from '@/sudarshan/screener/NewScreen'
 import { useHearing, useScreenerPush } from '@/sudarshan/screener/push'
 import { ResultsPanel } from '@/sudarshan/screener/ResultsPanel'
 import { Returns } from '@/sudarshan/screener/Returns'
@@ -260,7 +261,7 @@ export default function Screener() {
             </button>
             <h1 className="sd-display text-[1.5rem] leading-tight font-bold">New screen</h1>
           </div>
-          <ScreenEditor
+          <NewScreen
             address={address}
             openSheet={openSheet}
             closeSheet={closeSheet}

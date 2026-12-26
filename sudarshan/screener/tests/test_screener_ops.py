@@ -285,8 +285,11 @@ def test_results_runs_run_since_membership_and_pins_read_a_recorded_run(tmp_path
             assert lists == {"NIFTY50", "NIFTYBANK"}
             status, body = await client.op("preview", spec=SPEC)
             assert status == 200 and body["data"]["count"] == 0 and body["data"]["label"]
+            # the stored form comes back (D35): what a builder is filled in from, never the raw text
+            assert body["data"]["spec"] == spec.check(SPEC)
             status, body = await client.op("preview", screen_id=screen["id"])
             assert status == 200 and body["data"]["needs"]
+            assert body["data"]["spec"] == screen["spec"]
             status, body = await client.op("preview", screen_id=999)
             assert status == 404
         finally:

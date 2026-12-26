@@ -9,6 +9,9 @@ salt, OpenAlgo's own API key, web and e-mail addresses, the server's name and IP
 tokens, long runs that can only be one, phone numbers, and the names of family members as the
 portfolio and the family view know them. A name the owner typed into a note that SUDARSHAN does not
 know as a member's cannot be told from any other word; the README says so.
+
+One address goes through: the link that opens a drafted screen on this app's own Screener page
+(``draftlink.py``), when the draft in it holds nothing of the above.
 """
 
 from __future__ import annotations
@@ -22,6 +25,8 @@ from urllib.parse import urlsplit
 
 from utils.logging import get_logger
 from utils.thread_safe_cache import LockedTTLCache
+
+from . import draftlink
 
 logger = get_logger(__name__)
 
@@ -147,9 +152,17 @@ def _parts(name: str) -> list[str]:
 def clean(
     text: str, *, names: Iterable[str] | None = None, environ: Mapping[str, str] | None = None
 ) -> str:
-    """``text`` with every secret and address taken out. ``names`` is given for an answer that may
-    hold the owner's own words: the members' names and any mobile number go too."""
-    for value in sorted(_secrets(os.environ if environ is None else environ), key=len)[::-1]:
+    """``text`` with every secret and address taken out, but for the app's own link to a drafted
+    screen. ``names`` is given for an answer that may hold the owner's own words: the members'
+    names and any mobile number go too."""
+    known = os.environ if environ is None else environ
+    told = None if names is None else tuple(names)
+    text, links = draftlink.aside(text, known, lambda part: _clean(part, told, known) == part)
+    return draftlink.back(_clean(text, told, known), links)
+
+
+def _clean(text: str, names: Iterable[str] | None, environ: Mapping[str, str]) -> str:
+    for value in sorted(_secrets(environ), key=len)[::-1]:
         text = text.replace(value, HIDDEN)
     for pattern in _PATTERNS:
         text = pattern.sub(HIDDEN, text)

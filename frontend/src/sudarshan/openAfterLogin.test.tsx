@@ -92,6 +92,30 @@ describe('which pages a login may go on to', () => {
   })
 })
 
+describe('a drafted screen in the address (D35)', () => {
+  const DRAFT = `/screener?new=1#draft=${'eNplj8Fq'.repeat(40)}`
+
+  it('is kept with its draft over the login, though it is long', () => {
+    window.history.replaceState({}, '', DRAFT)
+    keepPageForLogin()
+    expect(takeKeptPage()).toBe(DRAFT)
+  })
+
+  it.each([
+    `/orderbook?new=1#draft=${'a'.repeat(20)}`,
+    `/screener?new=1#draft=<script>`,
+    `/screener?new=1#draft=${'a'.repeat(6001)}`,
+    `/screener?new=1&x=1#draft=${'a'.repeat(20)}`,
+    `/screener?new=1#other=${'a'.repeat(20)}`,
+  ])('and nothing else after a #: %s', (page) => expect(mayOpen(page)).toBe(false))
+
+  it('a page with another # is kept without it, as before', () => {
+    window.history.replaceState({}, '', '/orderbook#x')
+    keepPageForLogin()
+    expect(takeKeptPage()).toBe('/orderbook')
+  })
+})
+
 describe('keeping and taking it', () => {
   it('keeps the page of a visit nobody is signed in for, and gives it once', () => {
     window.history.replaceState({}, '', '/orderbook?row=12')
