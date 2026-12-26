@@ -5,23 +5,24 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
+// SUDARSHAN M1.11: this page's sentences are in a trader's words.
 export default function Platforms() {
   const platforms = [
     {
       title: 'TradingView',
-      description: 'Advanced charting with Pine Script alerts and webhook integration',
+      description: 'Charts whose alerts and Pine Script strategies can place orders here',
       icon: BarChart3,
       href: '/tradingview',
     },
     {
       title: 'GoCharting',
-      description: 'Professional HTML5 charting optimized for Indian markets',
+      description: 'Charts made for the Indian markets, whose alerts can place orders here',
       icon: LineChart,
       href: '/gocharting',
     },
     {
       title: 'Chartink',
-      description: 'Custom stock screeners with technical scan automation',
+      description: 'Stock scans of your own, whose results can place orders here',
       icon: Lightbulb,
       href: '/chartink',
     },
@@ -31,7 +32,7 @@ export default function Platforms() {
     <PageRoot>
       <PageBand
         title="Trading Platforms"
-        description="Connect your favorite charting platforms with OpenAlgo for automated trading"
+        description="Let the alerts of a charting platform place orders here"
       />
 
       {/* One row of three from 1024; a list of rows below it. */}
@@ -57,7 +58,7 @@ export default function Platforms() {
                 {platform.description}
               </div>
               <div className="mt-1 text-xs leading-4 text-text-3 lg:mt-4">
-                Click to configure {platform.title}
+                Set up {platform.title}
               </div>
             </div>
             <ArrowRight className="size-4 shrink-0 text-text-3 transition-colors group-hover:text-foreground lg:absolute lg:top-6 lg:right-6" />
@@ -72,9 +73,9 @@ export default function Platforms() {
             <Lightbulb />
             <AlertTitle>Getting Started</AlertTitle>
             <AlertDescription>
-              Each platform requires webhook configuration. Click on a platform to generate your
-              webhook URLs and JSON payloads. Make sure you have set up your API key before
-              configuring webhooks.
+              A platform sends its alerts to an address of yours. Make your API key first (API Key
+              in the menu), then open the platform here to get that address and the message to paste
+              into the alert.
             </AlertDescription>
           </Alert>
           <Button

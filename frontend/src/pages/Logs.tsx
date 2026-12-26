@@ -142,7 +142,8 @@ function PageBand({ actions }: { actions: ReactNode }) {
           </Link>
         </Button>
         <p className="text-text-2 min-w-0 text-sm leading-5 md:truncate">
-          View and search your real-time API trading logs
+          {/* SUDARSHAN M1.11: a trader's words */}
+          Every order, change and cancel in Live mode: what was asked, and what came back
         </p>
       </div>
       <div className="grid auto-cols-fr grid-flow-col gap-2 md:flex md:shrink-0 md:items-center">

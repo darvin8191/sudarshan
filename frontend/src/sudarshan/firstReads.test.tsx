@@ -94,7 +94,7 @@ const PAGES: [string, Page, RegExp, RegExp][] = [
     'Traffic',
     () => import('@/pages/monitoring/TrafficDashboard'),
     /^The traffic log could not be read/,
-    /No traffic logs found/,
+    /No request to show/,
   ],
   [
     'Freeze Quantities',
@@ -136,7 +136,7 @@ const PAGES: [string, Page, RegExp, RegExp][] = [
     'Telegram Bot',
     () => import('@/pages/telegram/TelegramIndex'),
     /^The Telegram bot's state could not be read/,
-    /Bot is|Not configured|bot token/i,
+    /Bot is|Not set up yet|bot token/i,
   ],
   [
     'Bot Analytics',
@@ -166,7 +166,7 @@ const PAGES: [string, Page, RegExp, RegExp][] = [
     'Sandbox settings',
     () => import('@/pages/Sandbox'),
     /^The sandbox's settings could not be read/,
-    /Configure sandbox environment settings/,
+    /What Analyze mode trades with/,
   ],
   // The one that did harm: a new key ends every link that holds the old one.
   [

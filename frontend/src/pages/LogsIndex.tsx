@@ -12,46 +12,49 @@ import { Badge } from '@/components/ui/badge'
 import { RULE } from '@/lib/classes'
 import { cn } from '@/lib/utils'
 
+// SUDARSHAN M1.11: what each page answers, in a trader's words.
 export default function LogsIndex() {
   const logCards = [
     {
       title: 'Live Logs',
-      description: 'View real-time API order logs with request and response data',
+      description:
+        'Every order, change and cancel in Live mode: what was asked, and what came back',
       icon: ClipboardList,
       href: '/logs/live',
       countLabel: 'orders',
     },
     {
       title: 'Sandbox Logs',
-      description: 'Track and test your trading strategies before going live',
+      description: 'The same for Analyze mode, where orders go to the Sandbox',
       icon: FlaskConical,
       href: '/logs/sandbox',
-      countLabel: 'testing',
+      countLabel: 'sandbox',
     },
     {
       title: 'Latency Monitor',
-      description: 'Track order execution latency and performance metrics',
+      description: 'How long your orders took, and how much of it was Upstox',
       icon: Clock,
       href: '/logs/latency',
-      countLabel: 'monitoring',
+      countLabel: 'speed',
     },
     {
       title: 'Traffic Monitor',
-      description: 'Monitor HTTP requests, endpoints, and response times',
+      description:
+        'What your phone, TradingView and other programs asked of OpenAlgo, and how fast it answered',
       icon: Activity,
       href: '/logs/traffic',
-      countLabel: 'monitoring',
+      countLabel: 'requests',
     },
     {
       title: 'Security Logs',
-      description: 'Monitor security events, banned IPs, and threat activity',
+      description: 'Who tried to get in, and the addresses that are blocked',
       icon: Shield,
       href: '/logs/security',
       countLabel: 'security',
     },
     {
       title: 'Health Monitor',
-      description: 'Track system health, file descriptors, memory, and connections',
+      description: 'Whether the server is well: its memory, open files and connections',
       icon: HeartPulse,
       href: '/health',
       countLabel: 'health',
@@ -70,7 +73,7 @@ export default function LogsIndex() {
       >
         <h1 className="sr-only">Logs & Monitoring</h1>
         <p className="text-text-2 min-w-0 text-sm leading-5 md:truncate">
-          Access trading logs, monitor system performance, and track security events
+          What was sent, how fast it was answered, and whether the server is well and safe
         </p>
       </div>
 
@@ -111,7 +114,7 @@ export default function LogsIndex() {
                       {card.countLabel}
                     </Badge>
                     <span className="text-text-3 text-xs leading-4">
-                      Click to view {card.title.toLowerCase()}
+                      Open {card.title.toLowerCase()}
                     </span>
                   </div>
                 </div>

@@ -43,20 +43,20 @@ import { NotRead } from '@/sudarshan/NotRead'
 import type { CommandStats, TelegramBotStatus, TelegramUser } from '@/types/telegram'
 import { showToast } from '@/utils/toast'
 
-/** The bot's pages, each a row with its chevron always shown. */
+/** The bot's pages, each a row with its chevron always shown. SUDARSHAN M1.11: plain words. */
 const BOT_PAGES: { to: string; icon: LucideIcon; title: string; description: string }[] = [
   {
     to: '/telegram/config',
     icon: Settings,
     title: 'Configuration',
-    description: 'Configure bot settings',
+    description: "The bot's token, and what it may send",
   },
-  { to: '/telegram/users', icon: Users, title: 'Users', description: 'Manage linked users' },
+  { to: '/telegram/users', icon: Users, title: 'Users', description: 'Who is linked to the bot' },
   {
     to: '/telegram/analytics',
     icon: BarChart3,
     title: 'Analytics',
-    description: 'View usage statistics',
+    description: 'What the bot was asked, and how often',
   },
 ]
 
@@ -288,7 +288,7 @@ export default function TelegramIndex() {
       >
         <h1 className="sr-only">Telegram Bot</h1>
         <p className="text-sm leading-5 text-text-2">
-          Manage your Telegram bot for trade notifications
+          Your Telegram bot: what it sends you, and who may ask it
         </p>
         <div className="flex flex-wrap gap-2">
           {!bot_status.is_running && (
@@ -343,7 +343,7 @@ export default function TelegramIndex() {
                 config.bot_username && 'font-mono'
               )}
             >
-              {config.bot_username ? `@${config.bot_username}` : 'Bot Not Configured'}
+              {config.bot_username ? `@${config.bot_username}` : 'Not set up yet'}
             </p>
             <p className="text-xs leading-4 text-text-2">{connectionLine(bot_status)}</p>
           </div>
@@ -455,7 +455,7 @@ export default function TelegramIndex() {
                 </Button>
                 {!config.broadcast_enabled && (
                   <p className="text-sm leading-5 text-text-2">
-                    Broadcast is disabled. Enable it in Configuration.
+                    Broadcast is off. Switch it on under Configuration.
                   </p>
                 )}
               </div>

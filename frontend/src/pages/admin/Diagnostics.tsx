@@ -398,7 +398,9 @@ export default function Diagnostics() {
             className={cn(CELL, 'md:col-span-2 lg:col-span-1 lg:col-start-1 xl:col-span-4')}
           >
             <PanelNote>
-              On-demand checks. No external HTTP calls — TCP-only probes to known endpoints.
+              {/* SUDARSHAN M1.11: a trader's words, here and below */}
+              Made only when you ask. Towards the outside a check opens a connection and closes it
+              again; it sends nothing.
             </PanelNote>
             {diagChecks ? (
               <Table className={TABLE_INSET}>
@@ -439,8 +441,8 @@ export default function Diagnostics() {
               </Table>
             ) : (
               <p className="text-text-2 px-(--card-pad) pb-3 text-sm leading-5">
-                Click "Run checks" to probe DB, loopback HTTP, WebSocket proxy, and active broker
-                reachability.
+                Tap Run checks to see whether the database, the app itself, the prices and Upstox
+                can be reached.
               </p>
             )}
           </AdminPanel>

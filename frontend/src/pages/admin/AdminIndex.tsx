@@ -38,10 +38,11 @@ export default function AdminIndex() {
     fetchStats()
   }, [])
 
+  // SUDARSHAN M1.11: what each page is for, in a trader's words.
   const adminCards = [
     {
       title: 'Freeze Quantity',
-      description: 'Manage F&O freeze quantity limits for order splitting',
+      description: 'The most an exchange takes in one F&O order; a larger one is split',
       icon: Snowflake,
       href: '/admin/freeze',
       count: stats?.freeze_count,
@@ -49,7 +50,7 @@ export default function AdminIndex() {
     },
     {
       title: 'Market Holidays',
-      description: 'View and manage market holidays for all exchanges',
+      description: 'The days each exchange is closed',
       icon: Calendar,
       href: '/admin/holidays',
       count: stats?.holiday_count,
@@ -57,7 +58,7 @@ export default function AdminIndex() {
     },
     {
       title: 'Market Timings',
-      description: 'Configure trading session timings for each exchange',
+      description: 'When each exchange opens and closes',
       icon: Clock,
       href: '/admin/timings',
       count: 7,
@@ -65,49 +66,50 @@ export default function AdminIndex() {
     },
     {
       title: 'Security Dashboard',
-      description: 'Monitor IP bans, API abuse, and security threats',
+      description: 'Who tried to get in, and the addresses that are blocked',
       icon: Shield,
       href: '/logs/security',
       countLabel: 'monitoring',
     },
     {
       title: 'Traffic Dashboard',
-      description: 'Monitor HTTP traffic and API request logs',
+      description: 'What was asked of OpenAlgo, and how fast it answered',
       icon: Activity,
       href: '/logs/traffic',
       countLabel: 'monitoring',
     },
     {
       title: 'Latency Dashboard',
-      description: 'Monitor order execution and API latency',
+      description: 'How long your orders took, and how much of it was Upstox',
       icon: Zap,
       href: '/logs/latency',
       countLabel: 'monitoring',
     },
     {
       title: 'Diagnostics',
-      description: 'System info, errors, latency probes, and downloadable report for support',
+      description: 'Recent faults, a speed check, and a report to download for support',
       icon: Gauge,
       href: '/admin/diagnostics',
       countLabel: 'troubleshoot',
     },
     {
       title: 'Agent Config',
-      description: 'LLM providers and models, API keys, trading switch, and web search',
+      description:
+        'Which AI model the Agent uses, its key, and whether it may trade or search the web',
       icon: Bot,
       href: '/agent/config',
       countLabel: 'models and keys',
     },
     {
       title: 'Remote MCP',
-      description: 'Approve OAuth clients, browse tool-call audit log, kill switch',
+      description: 'AI apps outside OpenAlgo: let one in, see what it asked, or stop them all',
       icon: Globe,
       href: '/admin/remote-mcp',
       countLabel: 'AI clients',
     },
     {
       title: 'Device sign-in',
-      description: 'Turn sign-in with a code on or off for the mobile and TV apps, and trading',
+      description: 'Sign-in with a code for the mobile and TV apps, and whether they may trade',
       icon: MonitorSmartphone,
       href: '/admin/device-sign-in',
       countLabel: 'mobile and TV',
@@ -121,7 +123,7 @@ export default function AdminIndex() {
       // The first load blocks the page, so nothing is acted on before the data arrives.
       inert={isLoading || undefined}
     >
-      <AdminBand description="Manage system settings, market data, and configurations" />
+      <AdminBand description="The market's limits, days and hours, and who and what may use this app" />
 
       {/* Tiles on hairlines: the grid runs one pixel past the edge so the last column's rule is clipped. */}
       <div className="overflow-hidden">
@@ -164,7 +166,7 @@ export default function AdminIndex() {
                   {card.description}
                 </span>
                 <span className="text-text-3 col-span-3 col-start-2 row-start-3 pt-1 text-xs leading-4 md:col-span-2 md:col-start-1 md:row-start-4 md:self-end md:pt-4">
-                  Click to manage {card.title.toLowerCase()}
+                  Open {card.title.toLowerCase()}
                 </span>
               </Link>
             )
@@ -174,21 +176,20 @@ export default function AdminIndex() {
 
       <AdminPanel title="About Admin Settings" className={cn('border-b border-line', RULE)}>
         <div className="text-text-2 space-y-2 px-(--card-pad) py-3 text-sm leading-5">
-          <p>The admin dashboard provides tools to manage critical system configurations:</p>
+          <p>What the first three pages change:</p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              <strong className="text-foreground font-semibold">Freeze Quantity:</strong> Set
-              maximum order quantities for F&O instruments. Orders exceeding these limits will be
-              automatically split.
+              <strong className="text-foreground font-semibold">Freeze Quantity:</strong> The most
+              the exchange takes in one order of a future or an option. A larger order is split by
+              itself.
             </li>
             <li>
-              <strong className="text-foreground font-semibold">Market Holidays:</strong> Maintain
-              the holiday calendar for all supported exchanges (NSE, BSE, NFO, BFO, MCX, CDS, BCD).
+              <strong className="text-foreground font-semibold">Market Holidays:</strong> The days
+              on which the exchanges are closed (NSE, BSE, NFO, BFO, MCX, CDS, BCD).
             </li>
             <li>
-              <strong className="text-foreground font-semibold">Market Timings:</strong> Configure
-              trading session timings for each exchange, including special sessions like Muhurat
-              trading.
+              <strong className="text-foreground font-semibold">Market Timings:</strong> When each
+              exchange opens and closes, special sessions like Muhurat trading included.
             </li>
           </ul>
         </div>
