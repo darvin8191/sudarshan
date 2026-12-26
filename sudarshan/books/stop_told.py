@@ -198,10 +198,8 @@ class Hit:
             self._tell(self._waits_words(asked), "warning", cleared=True)
         elif surface_exits.placed_whole(answer):
             self._over = True
-            if not scalp_stops.lets_go(
-                answer
-            ):  # more was filled meanwhile: it goes with the next try
-                return
+            if not scalp_stops.lets_go(answer):
+                return  # more was filled meanwhile, and goes with the next try
             if HITS.ended(self._stop):
                 self._tell(self._after_all_words(asked), "success", cleared=True)
         elif scalp_stops.lets_go(answer):

@@ -500,6 +500,18 @@ def test_he_exits_as_the_close_is_sized_after_he_was_told(live, clock):
     assert re.fullmatch(GONE, watch.told[1])
 
 
+def test_with_more_filled_meanwhile_he_reads_that_it_has_gone_when_all_of_it_has(live, clock):
+    watch = hold_and_watch(live, "auto")
+    _refuse(live)
+    watch.tick()
+    live.upstox.on = {"orders": [None, lambda: live.upstox.fill("BUY", LOT)]}
+    watch.tick()
+    assert (live.net(), len(watch.told)) == (LOT, 1)
+    watch.tick()
+    assert (live.net(), len(watch.told)) == (0, 2)
+    assert re.fullmatch(AFTER_ALL.format(LOT), watch.told[1])
+
+
 def test_a_close_whose_answer_was_lost_and_that_went(live, clock):
     watch = hold_and_watch(live, "auto")
     live.upstox.says, live.upstox.unlisted_for = [LOST], 6
