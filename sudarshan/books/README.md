@@ -255,6 +255,10 @@ and sends its close.
   that one while it may still be on its way (150 seconds, then as long as it works at Upstox).
 - **What fills as the close is sized**, the rest of an entry, is not in what the close asked for. The book
   read under the claim shows it, and the stop stays for it (`surface_exits.MORE_HELD`).
+- **Never a position of the other side.** A stop's row stays when its position is closed another way, and
+  it is for one contract, not for one position. A long's stop that finds a short held (or the reverse)
+  sends nothing, is done, and he is told so (`scalp_stops.other_side`); before, it bought the short back.
+  A later position of the same side is still closed by the old levels, as OpenAlgo built it.
 - **Only that very stop.** As the order leaves, the watch looks whether it is still set: one removed or
   changed while the books were read sends nothing. One set in its place meanwhile stays, saved and watched,
   and is not moved by the old one's trail (`scalping_db.same_stop`).

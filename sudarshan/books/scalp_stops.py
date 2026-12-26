@@ -12,6 +12,9 @@ owner approves, the position is open and the terminal no longer looks after it.
   approval is not asked. Everything after that is what such a close takes in Auto: the claim, both of
   Upstox's books, the hold, and the next try when it was refused or not answered.
 
+**A stop never acts on a position of the other side** (``other_side``): a long's stop finds a short
+held, or the reverse, and it sends nothing, is done, and the owner is told.
+
 **In every order mode, a stop is let go only when the book says that nothing is held, or its close went
 out or waits.** What is held is read from the book of the mode the stop was set in, as the close itself is
 sized (``held_now``). A book that could not be read is not a flat position: the stop stays set and is tried
@@ -68,6 +71,16 @@ def mode_of(state: dict[str, Any]) -> str:
 
 def position_of(state: dict[str, Any]) -> exit_guard.Position:
     return exit_guard.position_of(state["exchange"], state["symbol"], state["product"])
+
+
+def other_side(state: dict[str, Any], held: int) -> bool:
+    """Whether what is held is on the other side than the stop was set for: a long's stop and a short
+    position, or the reverse. A stop's row stays when its position is closed another way, and it is
+    for one contract, not for one position: without this a long's stop bought back a short he
+    opened later. Such a stop sends nothing and is done (a stop that does not say its side is a
+    long's, as the watch reads it)."""
+    short = str(state.get("side") or "").upper() == "SELL"
+    return held != 0 and (held < 0) != short
 
 
 def held_now(state: dict[str, Any], api_key: str, positions: Callable[[], int | None]) -> Book:

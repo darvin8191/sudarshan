@@ -132,7 +132,7 @@ def test_a_share_he_no_longer_holds_by_both_books_is_not_held(live, monkeypatch)
     ],
 )
 def test_the_positions_of_another_broker_are_read_by_the_same_rule(live, answer, says):
-    watch = Watch(live)
+    watch = Watch(live, side="SELL", initial_sl=99.0, current_sl=99.0)  # a short's stop
 
     def positions(**_session):
         if isinstance(answer, BaseException):
@@ -150,6 +150,45 @@ def test_the_positions_of_another_broker_are_read_by_the_same_rule(live, answer,
     )
     watch.tick()
     assert (sent, watch.set()) == ([("BUY", LOT)] if says else [], says != 0)
+
+
+# -- a position of the other side ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["auto", "semi_auto"])
+@pytest.mark.parametrize(
+    ("side", "held", "more", "says"),
+    [
+        ("BUY", -LOT, {}, "it was set for a long position and you are short 65 as NRML now"),
+        ("SELL", LOT, {"initial_sl": 99.0, "current_sl": 99.0},
+         "it was set for a short position and you are long 65 as NRML now"),
+    ],
+    ids=["a long's stop, and a short is held", "a short's stop, and a long is held"],
+)  # fmt: skip
+def test_a_stop_never_acts_on_a_position_of_the_other_side(world, mode, side, held, more, says):
+    """Its row stays when the position is closed another way, and it is for one contract: a long's
+    stop bought back a short he opened later (v0.29.0 review). Nothing goes, it is done, he is told."""
+    world.hold(held)
+    world.sent_now()
+    world.switch(world.pipe, mode)
+    watch = Watch(world, side=side, **more)
+    watch.tick()
+    assert (world.sent_now(), world.net(), waiting(world), watch.set()) == ([], held, [], False)
+    [told] = watch.told
+    assert says in told and "Nothing was sent, and this stop is done" in told
+    assert told.startswith("Sandbox: " if world.pipe == "analyze" else "Your stop on")
+    watch.tick()  # and no word comes after it
+    assert (world.sent_now(), len(watch.told)) == ([], 1)
+
+
+def test_turned_between_the_look_and_the_claim_it_sends_nothing_and_ends_with_the_next_price(live):
+    watch = hold_and_watch(live, "auto")
+    _late(live, 2, lambda: live.upstox.fill("SELL", 2 * LOT))  # he turns it as the close is sized
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([], -LOT, True)
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([], -LOT, False)
+    assert "you are short 65 as NRML now" in watch.told[-1]
 
 
 # -- the read answers late -----------------------------------------------------------------------------------

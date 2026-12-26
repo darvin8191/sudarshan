@@ -6,7 +6,8 @@ every order mode, on Telegram (by the path the risk guard's messages take) and o
 the event the terminal's stops have):
 
 - **at once** when its close, or a part of it, was refused; when it waits for his approval; and when the
-  position is held in another product now, where the stop ends with nothing sent;
+  position is held in another product now, or on the other side than the stop was set for, where the
+  stop ends with nothing sent;
 - **after about ten seconds** (``WAIT_S``) when it could not be sent: what is held could not be read,
   another exit is on its way or not seen ended, the app is not logged in, something went wrong; and when
   Upstox has not answered it for that long, which can take two minutes with no other try made meanwhile. A
@@ -48,10 +49,12 @@ logger = get_logger(__name__)
 STOP_EVENT = "scalping_sl_update"
 
 #: Why a close did not go, or did not go whole. The first three are told at once.
-REFUSED, PART, MOVED = "refused", "part", "moved"
+REFUSED, PART, MOVED, TURNED = "refused", "part", "moved", "turned"
 NOT_KNOWN, HELD, NOT_SENT, BROKE = "not_known", "held", "not_sent", "broke"
 NO_ANSWER = "no_answer"
-_AT_ONCE = frozenset({REFUSED, PART, MOVED})
+_AT_ONCE = frozenset({REFUSED, PART, MOVED, TURNED})
+#: The ones that end the stop with nothing sent: nothing is owed to him after them.
+_ENDS = frozenset({MOVED, TURNED})
 
 #: The others are told when the close is not done after this long: the fourth try, three seconds apart.
 WAIT_S = 9.0
@@ -99,7 +102,7 @@ class Hits:
             if cause in hit.told or (cause not in _AT_ONCE and now - hit.began < WAIT_S):
                 return None
             hit.told.add(cause)
-            hit.owed = cause != MOVED  # that one ends the stop
+            hit.owed = cause not in _ENDS
             return hit
 
     def ended(self, stop: tuple) -> bool:
@@ -183,6 +186,13 @@ class Hit:
             self._failed(MOVED, lambda hit: self._moved_words(hit, moved), cleared=True)
         elif HITS.ended(self._stop):
             self._tell(self._gone_words(), "info", cleared=True)
+
+    @_quietly
+    def other_side(self, held: int) -> None:
+        """What is held is on the other side than the stop was set for (``scalp_stops.other_side``):
+        nothing is sent and the stop is done."""
+        self._over = True
+        self._failed(TURNED, lambda hit: self._turned_words(hit, held), cleared=True)
 
     @_quietly
     def answered(self, answer: Answer, action: str, quantity: int) -> None:
@@ -399,6 +409,15 @@ class Hit:
         return (
             f"{self._name} is not held as {product} any more ({now}), so your {self._what} on it is done. "
             "Nothing more is sent."
+        )
+
+    def _turned_words(self, hit: _Kept, held: int) -> str:
+        was, now = ("short", "long") if held > 0 else ("long", "short")
+        return (
+            f"{self._lead(hit)}, but it was set for a {was} position and you are {now} {abs(held)} "
+            f"as {self.state['product']} now. Nothing was sent, and this {self._what} is done: it does "
+            "not look after the position you hold now. Set one for it if it has none, or use Exit in "
+            "Positions to be out."
         )
 
     def _moved_words(self, hit: _Kept, moved: dict[str, int]) -> str:

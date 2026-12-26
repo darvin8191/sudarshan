@@ -637,6 +637,12 @@ class ScalpingRiskMonitor:
                 logger.info("Scalping SL for %s already flat — cleared", symbol)
                 return
 
+            if scalp_stops.other_side(state, net_qty):  # SUDARSHAN M6.9: set for the other side
+                hit.other_side(net_qty)
+                self._clear_state(key, symbol, exchange, product, mode, only=state)
+                logger.info("Scalping SL for %s is for the other side — cleared, nothing sent", symbol)
+                return
+
             action = "SELL" if net_qty > 0 else "BUY"
             qty = abs(net_qty)
 
