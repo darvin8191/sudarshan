@@ -66,9 +66,10 @@ MISSES_MAX = 4
 REST_MS = 10 * 60_000
 QUIET_MAX_MS = 30 * 60_000
 #: An instrument nobody asks for any more keeps its days this long (its entries' returns read
-#: them), and at most KEEP_MORE of those are kept.
+#: them), and at most KEEP_MORE of those are kept: the 300 or so shares only a NIFTY 500 screen looks
+#: at stay while it is paused, and while a restarted service has not built its universes yet.
 KEEP_MS = 130 * 24 * 3_600_000
-KEEP_MORE = 100
+KEEP_MORE = 400
 #: How many of the instruments in trouble /health names.
 NAMED = 5
 SWITCH = "past_days"

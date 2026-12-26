@@ -38,12 +38,17 @@ from sudarshan.screener.history.rows import OK, Read
 from sudarshan.screener.ops import REGISTRY
 from sudarshan.screener.runner import Runner
 from sudarshan.screener.store import OWNER, ScreenerStore
+from sudarshan.screener.types import OVER_LIMIT
 from sudarshan.watchlists.presets import typed_lists
 
 NIFTY500 = {"kind": "index_list", "id": "NIFTY500"}
 NIFTY100 = {"kind": "index_list", "id": "NIFTY100"}
 NAMES = [f"SHARE{n:03d}" for n in range(500)]
 SPIKE = presets.preset("volume_spike").spec
+ALL_DAY = {
+    "name": "All day", "universe": {"kind": "fno_stocks"}, "run": {"on": "close", "tf": 5},
+    "where": {"id": "c1", "left": {"field": "close", "tf": 5}, "op": "gt", "right": {"num": "1"}},
+}  # fmt: skip
 
 
 class Master(pf.FakeMaster):
@@ -228,11 +233,38 @@ def test_its_shares_take_no_place_on_the_feed_and_none_of_the_limit(world):
     assert asyncio.run(source.keys_with([NIFTY500], {"kind": "fno_stocks"})) == 40
     assert asyncio.run(source.keys_with([NIFTY100])) == 0, "one that is not here follows nothing"
     # a share another screen follows stays with its ticks
-    active(world, {"name": "All day", "universe": {"kind": "fno_stocks"}, "run": {"on": "close", "tf": 5},
-                   "where": {"id": "c1", "left": {"field": "close", "tf": 5}, "op": "gt",
-                             "right": {"num": "1"}}})  # fmt: skip
+    active(world, ALL_DAY)
     build(world)
     assert len(source.keys) == 40 and len(source.followed()) == 40 and len(source.listed()) == 460
+
+
+def test_a_share_past_the_limit_of_another_screen_is_judged_here_all_the_same(world):
+    give(world)
+    active(world, SPIKE, ALL_DAY)
+    world.source.settings = replace(world.source.settings, max_keys=10)
+    build(world)
+    source, past = world.source, world.source.members(NIFTY500)[39]
+    assert len(source.keys) == 10 and len(source.listed()) == 490
+    source.closes._ask = Upstox()
+    asyncio.run(source.closes.read([past.key], source.market.today, lambda: CLOSE_AT))
+    with_past(world, [past.key])
+    all_day, spike = (
+        spec.compile_plan({"schema": 1, "target": None, **s}) for s in (ALL_DAY, SPIKE)
+    )
+    assert source.subject(past, all_day, CLOSE_AT).code == OVER_LIMIT
+    assert source.subject(past, spike, CLOSE_AT).cp == 9_900
+
+
+def test_the_earlier_days_of_a_paused_nifty_500_screen_are_kept(world):
+    """While it is paused, or a restarted service has not built its universes yet, nobody asks for
+    its shares: letting go of most of them each time would read them all over again."""
+    past = past_reader.Reader(world.store, None, calendar=world.calendar, hours=None,
+                              clock=world.ctx.clock)  # fmt: skip
+    day = [Day(20261221, 9_900, 9_900, 9_900, 9_900, 1_000)]
+    for name in NAMES[:300]:
+        past.book.put(Read(name, name, OK, read_at=world.clock.now), day)
+    asyncio.run(past._forget(world.clock.now))
+    assert len(past.book.reads()) == 300
 
 
 def test_a_new_file_moves_the_screen_that_looks_at_it(world):

@@ -355,13 +355,13 @@ class LiveSource:
         return self._universes.get(_uni_key(universe_spec), [])
 
     def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | Why | None:
-        if member.key in self._over:  # cut by the key limit: never "no price yet" (LOW-6)
-            return Why(OVER_LIMIT, (self.settings.max_keys,))
         closed = None
-        if member.key in self._listed:  # not followed: today is its closing candle (M9.2 D4)
-            closed = self.closes.of(member.key, self.market.today)
+        if member.key in self._listed and plan.on == AFTER_CLOSE:
+            closed = self.closes.of(member.key, self.market.today)  # not followed (M9.2 D4)
             if isinstance(closed, Why):
                 return closed
+        elif member.key in self._over:  # cut by the key limit: never "no price yet" (LOW-6)
+            return Why(OVER_LIMIT, (self.settings.max_keys,))
         grid = self.market.sessions.get(member.segment)
         days, sizes = past_live.reads_past(plan), past_live.sizes_15(plan)  # M9.1 D4
         past = self.past() if days or sizes else None
@@ -1297,11 +1297,9 @@ class LiveSource:
         if outside_names:
             self._note_left_out(left_out, first)
         self.keys = frozenset(keys)
+        # one another screen would follow past the key limit is judged here all the same
         self._listed = {
-            m.key: m
-            for name in closed & set(found)
-            for m in found[name]
-            if m.key not in self.keys and m.key not in self._over
+            m.key: m for name in closed & set(found) for m in found[name] if m.key not in self.keys
         }
         # Known only once a build has succeeded: a reuse rebuild that found the master still
         # downloading built nothing, and the claims a stop kept must stay until it can.

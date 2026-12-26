@@ -111,8 +111,9 @@ class OpSpec(NamedTuple):
 
     ``query`` lists the GET parameters the bridge reads into ``args`` and how (``QUERY_TYPES``);
     a POST or PATCH takes its args from the JSON body, and ``<id>`` in the route is always
-    ``args["id"]``, whatever the body says. ``list_file``: the body is the owner's file of a NIFTY
-    list (listfile.py), which the bridge reads itself; the op gets the symbols, never the file.
+    ``args["id"]``, whatever the body says. ``list_file``: the body is the owner's file of the
+    NIFTY list ``?list=`` names (listfile.py), which the bridge reads itself; the op gets the
+    symbols, never the file.
     """
 
     name: str
@@ -142,7 +143,7 @@ OPS = (
     OpSpec("presets", "GET", "/presets", "read"),
     OpSpec("universes", "GET", "/universes", "read"),
     # A NIFTY list from the owner's own file (M9.2 D4): looked at, then kept once he agrees.
-    OpSpec("list_check", "POST", "/lists/check", "write", query=(("list", "str"),), list_file=True),
+    OpSpec("list_check", "POST", "/lists/check", "write", list_file=True),
     OpSpec("list_keep", "POST", "/lists", "write"),
     OpSpec("today", "GET", "/today", "read"),
     # The owner opened his alerts (M3.8, GA7.6): ``{screen_id?, through?}``.

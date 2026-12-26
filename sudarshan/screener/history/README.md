@@ -34,7 +34,8 @@ as `sudarshan-screener`, priority `bulk`, with the screener's own key; never to 
 - **Who**: NIFTY 50, NIFTY BANK, FINNIFTY, MIDCPNIFTY and India VIX, every F&O stock, the shares of
   the active screens' other universes, those a screen's entry was made on in the last sessions, and
   last the shares of a NIFTY 100, 200 or 500 an active screen checks after the close; at most 640. No
-  futures and no options. One nobody asks for any more keeps its days 130 days.
+  futures and no options. One nobody asks for any more keeps its days 130 days (at
+  most 400 of those), so a paused NIFTY 500 screen finds its shares' days again.
   The list comes from OpenAlgo's master contract. While that is being downloaded, after a
   download that did not end in `success`, and while it lists none of the indices (the table
   emptied and not filled again), the list held stays as it is and nobody's days are removed; it
