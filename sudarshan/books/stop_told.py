@@ -8,8 +8,9 @@ the event the terminal's stops have):
 - **at once** when its close, or a part of it, was refused; when it waits for his approval; and when the
   position is held in another product now, where the stop ends with nothing sent;
 - **after about ten seconds** (``WAIT_S``) when it could not be sent: what is held could not be read,
-  another exit is on its way or not seen ended, the app is not logged in, something went wrong. A moment
-  that passes by itself is no news;
+  another exit is on its way or not seen ended, the app is not logged in, something went wrong; and when
+  Upstox has not answered it for that long, which can take two minutes with no other try made meanwhile. A
+  moment that passes by itself is no news;
 - **once for each of these causes while one hit lasts**, never once a try. A hit is over when no try has
   failed for ``OVER_S``: the price went back;
 - **once more** when the close has gone out after all, or the book says that nothing is held any more:
@@ -21,9 +22,10 @@ meanwhile, nor of one that was not acted on because the app was switched to the 
 
 ``HITS`` remembers what was told, for one stop as it is set (another price is another stop), in memory
 only: after a restart he may be told once more. It is asked by the watch's workers, which can be two
-threads, so deciding is done under one real lock held for dict work; the telling comes after it, on the
-worker, and nothing here starts a thread or a timer: what is due is told as the next try fails. Nothing
-here places, sizes or stops an order, and nothing here raises.
+threads, and by the price that comes while one of them waits, so deciding is done under one real lock held
+for dict work; the telling comes after it, on a worker. Nothing here starts a thread or a timer: what is due
+is told as the next try fails or the next price comes. Nothing here places, sizes or stops an order, and
+nothing here raises.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from functools import wraps
 from typing import Any
 
 from sudarshan.books import approval, exit_guard, expected_mode, kept, scalp_stops, surface_exits
+from sudarshan.books.exit_guard import _BY_MARKET_ORDER
 from sudarshan.books.surface_exits import Answer, Book
 from utils import real_threading
 from utils.logging import get_logger
@@ -47,6 +50,7 @@ STOP_EVENT = "scalping_sl_update"
 #: Why a close did not go, or did not go whole. The first three are told at once.
 REFUSED, PART, MOVED = "refused", "part", "moved"
 NOT_KNOWN, HELD, NOT_SENT, BROKE = "not_known", "held", "not_sent", "broke"
+NO_ANSWER = "no_answer"
 _AT_ONCE = frozenset({REFUSED, PART, MOVED})
 
 #: The others are told when the close is not done after this long: the fourth try, three seconds apart.
@@ -201,6 +205,27 @@ class Hit:
         elif not expected_mode.marks(response):  # switched to the other mode: it acts in its own
             self._did_not_go(answer, body, asked)
 
+    def unanswered(self, began: float) -> Callable[[], None] | None:
+        """The try that began at ``began`` (monotonic) is still out. Asked with every price that comes,
+        on the feed's thread: it looks in memory only, and gives back what tells him, for a worker, when
+        he has to be told now."""
+        now = time.monotonic()
+        lasted = now - began
+        if lasted < WAIT_S:
+            return None
+        self._first.began, self._first.at = began, self._first.at - lasted
+        hit = HITS.failed(self._stop, NO_ANSWER, self._first, now)
+        if hit is None:
+            return None
+        live = self._mode == expected_mode.LIVE
+        who = "Upstox" if live else "the sandbox"
+        then = _BY_MARKET_ORDER if live else "exit it in Positions."
+        said = (
+            f"{self._lead(hit)}, and {who} has not answered its close for {int(lasted)} seconds: it may "
+            f"have gone through. Check Orders: if it is not there and the position is still open, {then}"
+        )
+        return lambda: self._say(NO_ANSWER, said)
+
     @_quietly
     def broke(self) -> None:
         """Something went wrong before it was known what became of it."""
@@ -216,7 +241,7 @@ class Hit:
             if body.get("why") == surface_exits.UNCONFIRMED:
                 self._not_read("Upstox's positions or orders could not be read, or do not add up")
             else:
-                self._not_done(HELD, f". {str(body.get('message') or '').strip()} {self._stays}")
+                self._not_done(HELD, f". {_sentence(body.get('message'))} {self._stays}")
         elif why := self._why_not_sent(body, status):
             self._not_sent(
                 why, "is still", self._by_hand if status in (403, 429) else EXIT_IN_POSITIONS
@@ -288,10 +313,13 @@ class Hit:
     def _failed(self, cause: str, words: Callable[[_Kept], str], cleared: bool = False) -> None:
         """This try failed for ``cause``: ``words`` of the hit when he has to be told of it now."""
         hit = HITS.failed(self._stop, cause, self._first, time.monotonic())
-        if hit is None:
-            return
+        if hit is not None:
+            self._say(cause, words(hit), cleared)
+
+    @_quietly
+    def _say(self, cause: str, said: str, cleared: bool = False) -> None:
         if self._still_set():
-            self._tell(words(hit), "error" if cause in _AT_ONCE else "warning", cleared)
+            self._tell(said, "error" if cause in _AT_ONCE else "warning", cleared)
         else:
             HITS.ended(self._stop)
 
@@ -401,9 +429,12 @@ def _because(*messages: object) -> str:
         _refusal_words({"message": each}) for each in messages if each != UNANSWERED_ORDER_MESSAGE
     )
     said = next(filter(None, given), "")
-    if not said:
-        return ", and no reason was given."
-    return f": {said}" if said[-1] in ".!?" else f": {said}."
+    return f": {_sentence(said)}" if said else ", and no reason was given."
+
+
+def _sentence(said: object) -> str:
+    text = str(said or "").strip()
+    return text if not text or text[-1] in ".!?" else f"{text}."
 
 
 def _lasted(hit: _Kept) -> str:

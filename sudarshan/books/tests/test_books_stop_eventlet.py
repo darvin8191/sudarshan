@@ -33,6 +33,7 @@ import approvals_world
 from approvals_world import KEY, LOT, refusal
 from stop_watch import hold_and_watch
 
+import eventlet.event
 import eventlet.patcher
 import restx_api  # noqa: F401
 from services import scalping_risk_monitor_service as service
@@ -96,6 +97,25 @@ for each in threads:
         eventlet.sleep(0.01)
 said["told"] = len(told)
 
+# and a close that Upstox does not answer: told by the prices that come meanwhile, the hub running
+watch = hold_and_watch(world, "auto")
+monitor._dispatch_exit = types.MethodType(service.ScalpingRiskMonitor._dispatch_exit, monitor)
+stop_told.WAIT_S = 0.2
+answer = eventlet.event.Event()
+upstox.on = {{"place": [answer.wait]}}
+until = time.monotonic() + 60
+while not watch.told and time.monotonic() < until:
+    watch.tick()
+    eventlet.sleep(0.01)
+for _each in range(5):
+    watch.tick()
+    eventlet.sleep(0.01)
+said["out"] = [len(watch.told), "has not answered its close" in watch.told[0]]
+answer.send()
+while monitor._exit_inflight:
+    eventlet.sleep(0.01)
+said["after"] = [watch.set(), world.net(), len(watch.told)]
+
 # 3. started before the feed is there: it waits, the hub runs, and a stop saved ends the wait
 watch = hold_and_watch(world, "auto")
 service.SYNC_AGAIN_SEC = 3600.0
@@ -158,6 +178,11 @@ def test_two_greenlets_on_one_stop_send_one_close_and_tell_him_once(said):
         2,
     ]  # and that it has gone after all
     assert said["told"] == 1
+
+
+def test_a_close_that_is_not_answered_is_told_once_while_it_is_out(said):
+    assert said["out"] == [1, True]
+    assert said["after"] == [False, 0, 2]
 
 
 def test_the_wait_for_a_feed_leaves_the_hub_running_and_hears_a_stop_that_is_saved(said):

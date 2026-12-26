@@ -8,6 +8,8 @@ Through the server's own watch over a fake Upstox account and the real sandbox (
 from __future__ import annotations
 
 import re
+import threading
+import types
 from types import SimpleNamespace
 
 import approvals_world
@@ -378,6 +380,86 @@ def test_one_try_that_took_that_long_by_itself(live, clock):
     _said(watch, rf"{LEAD}, and its close is not done after 2 minutes\. {says} {STAYS}")
 
 
+@pytest.fixture
+def out(world, clock, monkeypatch):
+    """A stop whose close is out: `out.reached` it, and `out.answers` when it is let. The watch sends it
+    on a worker of its own, as in the app, and `out.tick` gives a price meanwhile."""
+    from services import scalping_risk_monitor_service as service
+
+    watch = hold_and_watch(world, "auto")
+    reached, answers = threading.Event(), threading.Event()
+
+    def wait() -> None:
+        reached.set()
+        assert answers.wait(60)
+
+    if world.pipe == "live":
+        world.upstox.on = {"place": [wait]}
+    else:
+        import services.sandbox_service as sandbox
+
+        real, waits = sandbox.sandbox_place_order, [wait]
+        place = lambda *args, **kwargs: (waits and waits.pop()()) or real(*args, **kwargs)  # noqa: E731
+        monkeypatch.setattr(sandbox, "sandbox_place_order", place)
+    dispatch = types.MethodType(service.ScalpingRiskMonitor._dispatch_exit, watch.monitor)
+    monkeypatch.setattr(watch.monitor, "_dispatch_exit", dispatch)
+    monkeypatch.setattr(service, "time", clock)
+    mine = set(threading.enumerate())
+
+    def joined() -> None:
+        for thread in set(threading.enumerate()) - mine:
+            if thread.name == "scalping-exit-told" or answers.is_set():
+                thread.join(60)
+                assert not thread.is_alive()
+
+    def tick(later: float) -> int:
+        clock.now += later
+        watch.tick()
+        assert reached.wait(60)
+        joined()
+        return len(watch.told)
+
+    yield SimpleNamespace(watch=watch, tick=tick, answers=answers, joined=joined)
+    answers.set()
+    joined()
+
+
+def test_a_close_that_is_not_answered_is_told_while_it_is_out(out, world):
+    assert [out.tick(later) for later in (0, 3, 5, 1, 3, 60)] == [0, 0, 0, 1, 1, 1]
+    who = "Upstox" if world.pipe == "live" else "the sandbox"
+    by_hand = BY_HAND.removeprefix(re.escape("If you want out now, "))
+    then = by_hand if world.pipe == "live" else r"exit it in Positions\."
+    said = (
+        rf"{LEAD}, and {who} has not answered its close for 9 seconds: it may have gone through\. Check "
+        rf"Orders: if it is not there and the position is still open, {then}"
+    )
+    out.answers.set()
+    out.joined()
+    assert (world.net(), out.watch.set()) == (0, False)
+    _said(out.watch, said, AFTER_ALL.format(LOT))
+
+
+def test_what_was_not_told_while_it_was_out_is_not_told_after(out, world):
+    assert [out.tick(later) for later in (0, 8)] == [0, 0]
+    out.answers.set()
+    out.joined()
+    assert (world.net(), out.watch.set(), out.watch.told) == (0, False, [])
+
+
+def test_a_try_that_has_just_begun_is_waited_for_however_long_the_hit_lasts(out, world):
+    """The hit is a minute old, this try is not."""
+    state = dict(out.watch.monitor._states[out.watch.key])
+    before = stop_told.Hit(state, "sl", 100.0, lambda: True)
+    before.answered((False, {"message": NO_FUNDS}, 400), "SELL", LOT)
+    assert [out.tick(later) for later in (60, 8, 1)] == [1, 1, 2]
+
+
+def test_he_removes_the_stop_while_its_close_is_out(out, world):
+    out.tick(0)
+    out.watch.remove()
+    assert out.tick(9) == 0
+
+
 def test_each_cause_is_told_once_while_the_hit_lasts(live, clock):
     watch = hold_and_watch(live, "auto")
     for _round in range(2):
@@ -519,9 +601,16 @@ def test_what_went_wrong_after_the_close_is_not_said_of_the_close(world, clock):
         def rollback(self) -> None: ...
         def remove(self) -> None: ...
 
-    watch = hold_and_watch(world, "auto")
+    watch, real = hold_and_watch(world, "auto"), scalp_stops.close
+
+    def slow(*args):  # so that what went wrong after it would be told at once
+        answer = real(*args)
+        clock.now += 12.0
+        return answer
+
     with world.monkeypatch.context() as patch:
         patch.setattr(scalping_db, "db_session", Locked())
+        patch.setattr(scalp_stops, "close", slow)
         _tries(watch, clock)
     assert (world.net(), watch.told) == (0, [])
 

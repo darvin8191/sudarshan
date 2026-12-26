@@ -523,6 +523,7 @@ class ScalpingRiskMonitor:
 
     # ------------------------------------------------------------------ exit
     def _dispatch_exit(self, key: str, state: dict, reason: str | None, ltp: float) -> None:
+        self._tell_if_unanswered(key, state, reason, ltp)  # SUDARSHAN M6.9
         now = time.monotonic()
         # The in-flight check and its marker are one decision, made under the
         # lock: exit workers clear the marker from their own threads.
@@ -545,6 +546,35 @@ class ScalpingRiskMonitor:
             daemon=True,
         )
         worker.start()
+
+    def _tell_if_unanswered(
+        self, key: str, state: dict, reason: str | None, ltp: float
+    ) -> None:
+        """SUDARSHAN M6.9: a try that is out for about ten seconds is told to the owner, once a hit:
+        Upstox can take two minutes to answer, and no other try is made meanwhile. Decided here, on
+        the feed's thread, from memory; told on a thread of its own, as an exit is made."""
+        try:
+            with self._lock:
+                began = self._last_exit_attempt.get(key) if key in self._exit_inflight else None
+                snapshot = dict(state)
+            if began is None:
+                return
+            from sudarshan.books import stop_told
+
+            hit = stop_told.Hit(snapshot, reason, ltp, lambda: self._still_set(key, snapshot))
+            tell = hit.unanswered(began)
+            if tell is None:
+                return
+
+            def told() -> None:
+                try:
+                    tell()
+                finally:
+                    self._remove_sessions()
+
+            threading.Thread(target=told, name="scalping-exit-told", daemon=True).start()
+        except Exception:  # a word that cannot be said never costs the exit after it
+            logger.exception("Whether a scalping exit has been answered could not be told")
 
     def _exit_worker(self, key: str, state: dict, reason: str | None, ltp: float) -> None:
         symbol = state["symbol"]

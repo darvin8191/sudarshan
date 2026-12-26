@@ -259,7 +259,7 @@ three seconds on, for what the book says is held then (`scalp_stops.lets_go`, `t
 - **He is told** (`stop_told.py`, `test_books_stop_told.py`), on Telegram and on whatever page is open, once
   a hit and cause and never once a try. At once when the close or a part of it was refused; after about ten
   seconds when it could not be sent (what is held cannot be read, another exit is in the way, the app is not
-  logged in); once more when it has gone out after all, or the position is held no more. Each message names
+  logged in), or when Upstox has not answered it; once more when it has gone out after all, or the position is held no more. Each message names
   the contract, the price and the time of the hit, that the position is or may still be open, and the way
   out: Exit in Positions, or the Upstox app where the app itself can neither read nor send. A stop whose
   position is held in another product now ends, as before, and he is told that too.
