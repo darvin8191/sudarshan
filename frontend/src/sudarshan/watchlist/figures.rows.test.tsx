@@ -140,16 +140,24 @@ const settle = async (ms = 0) => {
   })
 }
 const row = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
-/** Settles until `check` passes: a read and the calendar's own load land in their own time. */
-async function until(check: () => void, rounds = 50) {
+// The real ones, kept before a test fakes the clock.
+const realTimeout = setTimeout
+const { now: realNow } = Date
+/**
+ * Settles until `check` passes. The calendar's module is loaded on demand, in real time: 50 rounds of
+ * the faked clock were over before it had come on a busy machine. So real time passes too, 4 s at most.
+ */
+async function until(check: () => void) {
+  const end = realNow() + 4_000
   for (let round = 0; ; round += 1) {
     try {
       check()
       return
     } catch (error) {
-      if (round >= rounds) throw error
+      if (realNow() >= end) throw error
     }
-    await settle(100)
+    await settle(round < 50 ? 100 : 0)
+    await act(() => new Promise<void>((done) => realTimeout(done, 5)))
   }
 }
 const cells = (scope: HTMLElement) =>
