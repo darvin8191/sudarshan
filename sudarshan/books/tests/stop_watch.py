@@ -36,9 +36,22 @@ class Feed:
     def __init__(self) -> None:
         self.on: set[str] = set()
         self.callbacks: dict[str, list] = {}
+        self.says: list[dict] = []
+        self.refuses: set[str] = set()
 
-    def subscribe(self, symbols, mode="LTP") -> None:
-        self.on |= {each["symbol"] for each in symbols}
+    def subscribe(self, symbols, mode="LTP") -> dict:
+        """As the real client answers (services/websocket_client.py): it never raises, and names
+        each symbol it took. ``says``: the answers of the next calls that take nothing."""
+        if self.says:
+            return self.says.pop(0)
+        took = [each for each in symbols if each["symbol"] not in self.refuses]
+        self.on |= {each["symbol"] for each in took}
+        rows = [
+            {**each, "mode": mode, "status": "success" if each in took else "error"}
+            for each in symbols
+        ]
+        status = "success" if len(took) == len(symbols) else ("partial" if took else "error")
+        return {"status": status, "subscriptions": rows, "mode": mode}
 
     def unsubscribe(self, symbols, mode="LTP") -> None:
         self.on -= {each["symbol"] for each in symbols}

@@ -65,6 +65,8 @@ EXIT_RETRY_COOLDOWN_SEC = 3.0  # throttle retries for a leg whose exit keeps fai
 # SUDARSHAN M6.9: a sync that left a stop unwatched is made again after this long, then after twice
 # as long each time, up to the most.
 SYNC_AGAIN_SEC, SYNC_AGAIN_AT_MOST_SEC = 5.0, 60.0
+# SUDARSHAN M6.9: a stop that nothing has watched for this long is told to the owner, once, in market hours.
+UNWATCHED_TOLD_AFTER_SEC = 60.0
 SUBSCRIBE_MODE = "LTP"
 
 
@@ -90,6 +92,26 @@ def _client_usable(ws) -> bool:
     if alive is None:
         return bool(getattr(ws, "connected", False))
     return bool(alive)
+
+
+def _taken(answer, symkeys: set[str]) -> set[str]:
+    """SUDARSHAN M6.9: the symbols of ``symkeys`` that a subscribe's answer names as taken.
+
+    The client never raises: not connected, no answer in time and a refused symbol all come back
+    as ``{"status": "error"}`` or ``"partial"``, with one row a symbol where the proxy answered
+    (services/websocket_client.py, ``subscribe``). Marked as subscribed all the same, such a
+    symbol was never asked for again, and its stop was watched by nobody. An answer that is no
+    such dict reads as all taken, as before.
+    """
+    if not isinstance(answer, dict) or "status" not in answer:
+        return set(symkeys)
+    rows = [row for row in answer.get("subscriptions") or [] if isinstance(row, dict)]
+    if not rows:
+        return set(symkeys) if answer.get("status") == "success" else set()
+    took = {
+        f"{row.get('exchange')}:{row.get('symbol')}" for row in rows if row.get("status") == "success"
+    }
+    return took & symkeys
 
 
 def _has_callback(ws, event_type: str, callback) -> bool:
@@ -197,6 +219,10 @@ class ScalpingRiskMonitor:
         # waiting; and whether the worker waits at all, which it does from start() to stop().
         self._sync_asked = _real_threading.Event()
         self._sync_again = False
+        # SUDARSHAN M6.9: whether the last sync could read the stops; and the symbols of the stops
+        # he was told nothing watches, until one of them is watched again.
+        self._stops_read = False
+        self._unwatched_told: set[str] = set()
         atexit.register(self.stop)
 
     # ------------------------------------------------------------------ lifecycle
@@ -223,21 +249,76 @@ class ScalpingRiskMonitor:
 
     def _sync_worker(self) -> None:
         missed = 0  # SUDARSHAN M6.9: how many syncs running left a stop unwatched
+        unwatched_since = 0.0  # SUDARSHAN M6.9: when the first of them did
         while True:
             with self._sync_lock:
                 if not self._sync_pending:
                     self._sync_thread = None
                     return
                 self._sync_pending = False
+                asked = self._sync_asked.is_set()  # SUDARSHAN M6.9: by a request, not by its own wait
                 self._sync_asked.clear()  # SUDARSHAN M6.9
             watched = False
             try:
-                watched = self.sync()
+                # SUDARSHAN M6.9: its own next try asks the feed only. The table is not read again,
+                # so a trail that has moved since it was last written stays where it is.
+                watched = self.sync() if asked or not self._stops_read else self._feed_again()
             except Exception as e:
                 logger.exception("Scalping risk monitor sync error: %s", e)
             missed = missed + 1 if watched is False else 0  # SUDARSHAN M6.9
+            if missed == 1:
+                unwatched_since = time.monotonic()
             if missed:
+                if time.monotonic() - unwatched_since >= UNWATCHED_TOLD_AFTER_SEC:
+                    self._tell_unwatched()
                 self._wait_for_next_sync(missed)
+            else:
+                self._unwatched_told.clear()
+
+    def _feed_again(self) -> bool:
+        """SUDARSHAN M6.9: ask the feed once more for the symbols it has not taken. What is watched
+        stays as it is in memory; whether every stop is watched now."""
+        with self._lock:
+            wanted = {_symkey(s["symbol"], s["exchange"]) for s in self._states.values()}
+        if not wanted:
+            return True
+        if not self._ensure_ws():
+            return False
+        with self._lock:
+            missing = wanted - self._subscribed
+        if missing:
+            self._subscribe(missing)
+        with self._lock:
+            return wanted <= self._subscribed
+
+    def _tell_unwatched(self) -> None:
+        """SUDARSHAN M6.9: stops are set that nothing has watched for a minute: the owner is told,
+        once a stop, while its market is open (sudarshan/books/stop_told.py, ``unwatched``)."""
+        try:
+            from sudarshan.books import stop_told
+
+            with self._lock:
+                unwatched = [
+                    dict(state)
+                    for state in self._states.values()
+                    if _symkey(state["symbol"], state["exchange"]) not in self._subscribed
+                ]
+                read = self._stops_read
+            self._unwatched_told &= {_symkey(s["symbol"], s["exchange"]) for s in unwatched} | {""}
+            new = [
+                s for s in unwatched if _symkey(s["symbol"], s["exchange"]) not in self._unwatched_told
+            ]
+            if read and not new or (not read and "" in self._unwatched_told):
+                return
+            told = stop_told.unwatched(new, read)
+            self._unwatched_told |= {_symkey(s["symbol"], s["exchange"]) for s in told or []}
+            if not read and told is not None:
+                self._unwatched_told.add("")
+        except Exception:
+            logger.exception("The owner could not be told that a scalping stop is not watched")
+        finally:
+            self._remove_session("database.market_calendar_db")
+            self._remove_sessions()
 
     def _wait_for_next_sync(self, missed: int) -> None:
         """SUDARSHAN M6.9: after a sync that left a stop set and not watched (the app has just
@@ -315,6 +396,7 @@ class ScalpingRiskMonitor:
             rows = None if mode is None else get_active_sl_states(mode=mode)
         finally:
             self._remove_session("database.scalping_db")
+        self._stops_read = rows is not None  # SUDARSHAN M6.9
         if rows is None:  # SUDARSHAN M6.9: not read is not "none is set": what is watched stays
             logger.error("Scalping risk monitor: the stops could not be read; what it watches stays")
             return False
@@ -395,9 +477,14 @@ class ScalpingRiskMonitor:
             return
         symbols = [{"exchange": k.split(":", 1)[0], "symbol": k.split(":", 1)[1]} for k in symkeys]
         try:
-            self._ws.subscribe(symbols, mode=SUBSCRIBE_MODE)  # blocking (off-lock)
+            answer = self._ws.subscribe(symbols, mode=SUBSCRIBE_MODE)  # blocking (off-lock)
+            taken = _taken(answer, symkeys)  # SUDARSHAN M6.9: only what the feed took is marked
             with self._lock:
-                self._subscribed |= symkeys
+                self._subscribed |= taken
+            if taken != symkeys:
+                logger.warning(
+                    "Scalping risk monitor: the feed did not take %s", sorted(symkeys - taken)
+                )
         except Exception as e:
             logger.warning("Scalping risk monitor subscribe failed: %s", e)
 

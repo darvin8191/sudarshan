@@ -431,6 +431,65 @@ class Hit:
         )
 
 
+#: A stop that is set and that nothing watches, and the same when the stops could not be read.
+_UNWATCHED = (
+    "{0} set, but the app gets no prices for {1} just now: the price feed is not connected, or has "
+    "not taken {2}. Until it does, nothing watches {1} and {3} nothing. The app keeps asking. Look "
+    "after the position yourself, or use Exit in Positions to be out."
+)
+_STOPS_UNREAD = (
+    "The app has not been able to read your scalping stops for a minute, so a stop you set in the "
+    "terminal may be watched by nobody. Look after your positions yourself until this passes, or "
+    "use Exit in Positions to be out."
+)
+
+
+def unwatched(states: list[dict[str, Any]], read: bool = True) -> list[dict[str, Any]] | None:
+    """Tell the owner that stops are set which nothing watches (the watch asks after about a minute
+    of it, once a stop), by the channels a hit is told by. Only for the ones whose market is open
+    now: at night nothing has to watch them.
+
+    Args:
+        states: The stops the price feed has not taken.
+        read: False when the stops' table itself could not be read, so which are set is not known.
+
+    Returns:
+        The stops he was told of; for ``read`` False an empty list when he was told, None when
+        the market is closed.
+    """
+    from database.market_calendar_db import is_market_open
+    from extensions import emit_from_any_thread
+    from sudarshan.guard import gate
+
+    if not read:
+        if not is_market_open():
+            return None
+        gate._tell_owner(_STOPS_UNREAD)
+        emit_from_any_thread(STOP_EVENT, {"cleared": False, "says": _STOPS_UNREAD, "tone": "warning"})
+        return []
+    told = [state for state in states if is_market_open(str(state.get("exchange") or ""))]
+    if not told:
+        return told
+    names = [
+        f"{exit_guard.trader_name(scalp_stops.position_of(state))} as {state['product']}"
+        for state in told
+    ]
+    listed = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    one = len(told) == 1
+    said = _UNWATCHED.format(
+        f"Your stop on {listed} is" if one else f"Your stops on {listed} are",
+        "it" if one else "them",
+        "this contract" if one else "these contracts",
+        "it closes" if one else "they close",
+    )
+    if scalp_stops.mode_of(told[0]) != expected_mode.LIVE:
+        said = f"Sandbox: {said}"
+    gate._tell_owner(said)
+    where = {name: told[0][name] for name in ("symbol", "exchange", "product")}
+    emit_from_any_thread(STOP_EVENT, {**where, "cleared": False, "says": said, "tone": "warning"})
+    return told
+
+
 def _unread(book: Book) -> str:
     """What could not be read of a Live position, or does not add up."""
     if book.unlisted:

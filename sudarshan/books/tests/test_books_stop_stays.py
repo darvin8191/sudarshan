@@ -15,7 +15,7 @@ import types
 import approvals_world
 import httpx
 import pytest
-from approvals_world import CONTRACT, KEY, LOT, WORLDS, refusal
+from approvals_world import CONTRACT, KEY, LOT, NAME, WORLDS, refusal
 from stop_watch import KINDS, WHERE, Watch, hold_and_watch, together, waiting
 
 from sudarshan.books import compared, exit_guard, order_flags, scalp_stops, surface_exits
@@ -661,18 +661,114 @@ def test_after_a_restart_it_asks_until_the_feed_is_there(started):
     assert started.set()
 
 
-def test_a_symbol_the_feed_did_not_take_is_asked_for_again(started, monkeypatch):
-    real, refusals = started.feed.subscribe, [TimeoutError("no answer"), TimeoutError("no answer")]
-
-    def subscribe(symbols, mode="LTP"):
-        if refusals:
-            raise refusals.pop()
-        real(symbols, mode)
-
-    monkeypatch.setattr(started.feed, "subscribe", subscribe)
+def test_a_symbol_the_feed_did_not_take_is_asked_for_again(started):
+    """The real client never raises (services/websocket_client.py): an answer that did not come in
+    time, and a client that is between two connects, are answers that say "error"."""
+    started.feed.says = [
+        {"status": "error", "message": "Timed out waiting for proxy subscribe response", "mode": "LTP"},
+        {"status": "error", "message": "Not connected or authenticated"},
+    ]
     started.monitor.start()
     _ended(started.monitor)
-    assert started.feed.on == {CONTRACT}
+    assert (started.feed.on, started.feed.says) == ({CONTRACT}, [])
+
+
+def _taken_at(started, monkeypatch, call: int, before=lambda: None) -> list[int]:
+    """The feed refuses the contract until the ``call``-th time it is asked; ``before`` runs then."""
+    started.feed.refuses, calls, real = {CONTRACT}, [], started.feed.subscribe
+
+    def subscribe(symbols, mode="LTP"):
+        calls.append(1)
+        if len(calls) == call:
+            before()
+            started.feed.refuses = set()
+        return real(symbols, mode)
+
+    monkeypatch.setattr(started.feed, "subscribe", subscribe)
+    return calls
+
+
+def test_a_symbol_the_feed_refuses_is_asked_for_until_it_is_taken(started, monkeypatch):
+    calls = _taken_at(started, monkeypatch, 4)
+    started.monitor.start()
+    _ended(started.monitor)
+    assert (len(calls), started.feed.on, started.monitor._subscribed) == (
+        4, {CONTRACT}, {f"NFO:{CONTRACT}"},
+    )  # fmt: skip
+
+
+def test_the_real_client_s_error_is_no_subscription(started, monkeypatch):
+    """With the client itself: marked as subscribed, the symbol was never asked for again, and its
+    stop was watched by nobody (v0.29.0 review, 2)."""
+    from services.websocket_client import WebSocketClient
+
+    class Between(WebSocketClient):
+        alive = True  # between two connects: nothing reaches the proxy
+
+    client = Between(KEY)
+    monkeypatch.setattr(started.monitor, "_ws", client)
+    assert started.monitor.sync() is False
+    assert (started.monitor._subscribed, client.active_subscriptions) == (set(), {})
+
+
+def test_its_own_next_try_asks_the_feed_and_does_not_read_the_table_again(started, monkeypatch):
+    """A trail that has moved since it was last written stays where it is."""
+    from database import scalping_db
+
+    reads, real = [], scalping_db.get_active_sl_states
+    monkeypatch.setattr(
+        scalping_db, "get_active_sl_states", lambda mode=None: reads.append(mode) or real(mode=mode)
+    )
+    monitor = started.monitor
+
+    def trailed() -> None:
+        monitor._states[started.key]["current_sl"] = 123.0
+
+    calls = _taken_at(started, monkeypatch, 3, trailed)
+    monitor.start()
+    _ended(monitor)
+    assert (len(calls), len(reads), started.feed.on) == (3, 1, {CONTRACT})
+    assert monitor._states[started.key]["current_sl"] == 123.0
+
+
+@pytest.mark.parametrize("market", ["open", "closed"])
+def test_a_stop_nothing_watches_is_told_once_while_its_market_is_open(started, monkeypatch, market):
+    from services import scalping_risk_monitor_service as service
+
+    monkeypatch.setattr(service, "UNWATCHED_TOLD_AFTER_SEC", 0.0)
+    monkeypatch.setattr(
+        "database.market_calendar_db.is_market_open", lambda exchange=None: market == "open"
+    )
+    calls = _taken_at(started, monkeypatch, 5)
+    started.monitor.start()
+    _ended(started.monitor)
+    assert (len(calls), started.feed.on) == (5, {CONTRACT})
+    said = (
+        f"Your stop on {NAME} as NRML is set, but the app gets no prices for it just now: the price "
+        "feed is not connected, or has not taken this contract. Until it does, nothing watches it "
+        "and it closes nothing. The app keeps asking. Look after the position yourself, or use "
+        "Exit in Positions to be out."
+    )
+    assert started.told == ([said] if market == "open" else [])
+    assert [event[1]["says"] for event in started.events if "says" in event[1]] == started.told
+
+
+def test_stops_that_cannot_be_read_are_told_once_too(started, monkeypatch):
+    from services import scalping_risk_monitor_service as service
+    from sudarshan.books import stop_told
+
+    monkeypatch.setattr(service, "UNWATCHED_TOLD_AFTER_SEC", 0.0)
+    monkeypatch.setattr("database.market_calendar_db.is_market_open", lambda exchange=None: True)
+    real, reads = service.ScalpingRiskMonitor._mode, []
+
+    def mode(self):
+        reads.append(1)
+        return None if len(reads) < 4 else real(self)  # the mode cannot be read, three times
+
+    monkeypatch.setattr(service.ScalpingRiskMonitor, "_mode", mode)
+    started.monitor.start()
+    _ended(started.monitor)
+    assert (started.told, started.feed.on) == ([stop_told._STOPS_UNREAD], {CONTRACT})
 
 
 @pytest.mark.parametrize("then", ["a stop is saved", "the app stops"])

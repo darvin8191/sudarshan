@@ -292,6 +292,12 @@ and sends its close.
 - **Not covered:** an order that Upstox takes and rejects a moment later. The stop is done with the order's
   number, and it is the order alert that tells him. And a try, or a word about one, comes with a price: for a
   contract that does not trade there is neither.
+  Only what the feed's answer names as taken counts as watched: OpenAlgo's client never raises, and "not
+  connected", an answer that came too late and a refused contract were all marked as subscribed and never
+  asked for again. The watch's own next tries ask the feed only and read no table, so a trail that moved
+  since it was last written stays; they go on, a minute apart at most, for as long as the stop is set.
+  A stop that nothing has watched for about a minute while its market is open is told to him once, on
+  Telegram and on the open page (`stop_told.unwatched`).
 
 ## One exit at a time: what the review of v0.27.0 changed
 
