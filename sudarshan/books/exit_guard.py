@@ -657,6 +657,11 @@ def _busy_said(position: Position, since: float, rests: bool, order: bool = Fals
     return (close_being_placed if rests else on_its_way)(position, since, order)
 
 
+#: Where an Exit all is counted, in the place of a position; and how many counts are kept.
+_ALL: Position = ("", "", "")
+_PRESSES_KEPT = 512
+
+
 class ExitsInFlight:
     """The exits this process is placing and has placed just now, by book."""
 
@@ -666,6 +671,9 @@ class ExitsInFlight:
         self._positions: dict[tuple[str, str, str, str], float] = {}
         # Those of them whose order only rests once it is placed (``one``, ``rests``).
         self._resting: set[tuple[str, str, str, str]] = set()
+        # How often an exit was asked for each position, or for the whole book under ``_ALL``
+        # (``presses``): a scalping stop that waits between its tries goes at once after one.
+        self._presses: dict[tuple[str, str, str, str], int] = {}
         self._every: set[str] = set()
         # Per book, the exits Upstox answered (or may have answered), until their orders end.
         self._placed: dict[str, dict[Position, Hold]] = {}
@@ -854,6 +862,7 @@ class ExitsInFlight:
         moving = None
         self._look_again(book, position)
         with self._lock:
+            self._pressed(key)
             resting = key in self._resting
             if book in self._every:
                 busy, since = EXIT_ALL_BEING_PLACED, None
@@ -886,6 +895,7 @@ class ExitsInFlight:
             being placed (the claim is then not taken). It never waits.
         """
         with self._lock:
+            self._pressed((book, *_ALL))
             if book in self._every:
                 busy = EXIT_ALL_BEING_PLACED
             else:
@@ -1096,6 +1106,25 @@ class ExitsInFlight:
         """Whether an Exit all holds ``book`` now (M5.13: the kill switch's resume waits)."""
         with self._lock:
             return book in self._every
+
+    def _pressed(self, key: tuple[str, str, str, str]) -> None:
+        """Count one more exit asked for ``key``; under the lock. Emptied when it has grown large:
+        every count then reads as changed once, which costs a waiting stop one early try."""
+        if len(self._presses) > _PRESSES_KEPT:
+            self._presses.clear()
+        self._presses[key] = self._presses.get(key, 0) + 1
+
+    def pressed(self, book: str, position: Position) -> None:
+        """An exit of ``position`` was asked for on a surface that takes no claim (the scalping
+        terminal's Close in the sandbox)."""
+        with self._lock:
+            self._pressed((book, *position))
+
+    def presses(self, book: str, position: Position) -> int:
+        """How often an exit of ``position`` was asked for in ``book`` so far, by anyone and
+        whatever came of it, Exit all included. Only whether it has changed means something."""
+        with self._lock:
+            return self._presses.get((book, *position), 0) + self._presses.get((book, *_ALL), 0)
 
     def __len__(self) -> int:
         """How many claims are held right now."""

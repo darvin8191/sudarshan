@@ -1,7 +1,8 @@
 """What the owner is told of a scalping stop that was hit, and how often (M6.9, v0.29.0).
 
 A stop, a target or a trail of the scalping terminal stays set until its work is done
-(``scalp_stops.lets_go``), and tries again every three seconds while the price is past it. He is told, in
+(``scalp_stops.lets_go``), and tries again while the price is past it, every three seconds at first
+(``scalp_stops.Pace``). He is told, in
 every order mode, on Telegram (by the path the risk guard's messages take) and on every open screen (by
 the event the terminal's stops have):
 

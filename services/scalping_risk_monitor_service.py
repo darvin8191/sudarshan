@@ -60,6 +60,8 @@ MIN_TRAIL_PROFIT = 1.0  # don't trail until >= 1 in profit (matches the UI engin
 PERSIST_THROTTLE_SEC = 1.5  # rate-limit trailing-SL writes (latest value, bounds restart staleness)
 EMIT_THROTTLE_SEC = 1.0  # debounce browser SL-update pushes
 EXIT_RETRY_COOLDOWN_SEC = 3.0  # throttle retries for a leg whose exit keeps failing
+# SUDARSHAN M6.9: that is the pause of the first half minute; then 10 s, after five minutes 30 s
+# (sudarshan/books/scalp_stops.py, ``Pace``): each try reads Upstox's books.
 # SUDARSHAN M6.9: a sync that left a stop unwatched is made again after this long, then after twice
 # as long each time, up to the most.
 SYNC_AGAIN_SEC, SYNC_AGAIN_AT_MOST_SEC = 5.0, 60.0
@@ -534,7 +536,8 @@ class ScalpingRiskMonitor:
                 return
             if key in self._exit_inflight:
                 return
-            if now - self._last_exit_attempt.get(key, 0.0) < EXIT_RETRY_COOLDOWN_SEC:
+            # SUDARSHAN M6.9: less often the longer its close has not gone (scalp_stops.Pace)
+            if now - self._last_exit_attempt.get(key, 0.0) < self._pause(state, now):
                 return
             self._last_exit_attempt[key] = now
             self._exit_inflight.add(key)
@@ -581,6 +584,7 @@ class ScalpingRiskMonitor:
         exchange = state["exchange"]
         product = state["product"]
         hit = None  # SUDARSHAN M6.9
+        why = None  # SUDARSHAN M6.9: why this try left the stop set, for the pace of the next
         try:
             from sudarshan.books import scalp_stops, stop_told
 
@@ -608,6 +612,7 @@ class ScalpingRiskMonitor:
                     "Scalping auto-exit for %s: no auth (not logged in) — will retry", symbol
                 )
                 hit.no_key()  # SUDARSHAN M6.9
+                why = "no key"
                 return
             exit_api_key, auth_token, broker = auth
             # SUDARSHAN M6.9: the book of the mode the stop was set in, sized as the close will be.
@@ -630,6 +635,7 @@ class ScalpingRiskMonitor:
                     symbol,
                 )
                 hit.not_known(book, exit_api_key)
+                why = "not known"
                 return
             if net_qty == 0:
                 hit.nothing_held(book)  # SUDARSHAN M6.9
@@ -670,17 +676,45 @@ class ScalpingRiskMonitor:
             else:
                 msg = resp.get("message") if isinstance(resp, dict) else resp
                 msg = msg or "not all that is held went out"  # SUDARSHAN M6.9
+                why = scalp_stops.why_not(answer)
                 logger.error(
                     "Scalping auto-exit FAILED for %s — still OPEN, will retry: %s", symbol, msg
                 )
         except Exception as e:
             logger.exception("Scalping auto-exit error for %s: %s", symbol, e)
+            why = "broke"
             if hit is not None:  # SUDARSHAN M6.9
                 hit.broke()
         finally:
             with self._lock:
                 self._exit_inflight.discard(key)
+            self._tried(state, why)  # SUDARSHAN M6.9
             self._remove_sessions()
+
+    def _pause(self, state: dict, now: float) -> float:
+        """SUDARSHAN M6.9: how long after its last try this stop is tried again: 3 seconds at first,
+        then less often, at once when an exit was asked for its position (scalp_stops.Pace). Asked
+        with a price, on the feed's thread: memory only."""
+        try:
+            from sudarshan.books import scalp_stops
+
+            return scalp_stops.PACE.pause(
+                scalp_stops.identity(state), now, scalp_stops.presses(state), EXIT_RETRY_COOLDOWN_SEC
+            )
+        except Exception:  # the pace never costs a try
+            logger.exception("How long a scalping stop waits for its next try could not be told")
+            return EXIT_RETRY_COOLDOWN_SEC
+
+    def _tried(self, state: dict, why: str | None) -> None:
+        """SUDARSHAN M6.9: one try ended: ``why`` its close did not go, None when the stop is done."""
+        try:
+            from sudarshan.books import scalp_stops
+
+            scalp_stops.PACE.tried(
+                scalp_stops.identity(state), why, time.monotonic(), scalp_stops.presses(state)
+            )
+        except Exception:
+            logger.exception("The pace of a scalping stop's tries could not be kept")
 
     def _still_set(self, key: str, state: dict) -> bool:
         """SUDARSHAN M6.9: whether this very stop is the one set now. What is saved decides, which

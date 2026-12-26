@@ -18,7 +18,7 @@ held, or the reverse, and it sends nothing, is done, and the owner is told.
 **In every order mode, a stop is let go only when the book says that nothing is held, or its close went
 out or waits.** What is held is read from the book of the mode the stop was set in, as the close itself is
 sized (``held_now``). A book that could not be read is not a flat position: the stop stays set and is tried
-again with the next price, three seconds on.
+again with the next price, three seconds on at first and then less often (``Pace``).
 
 A close goes in the mode its stop was set in, or not at all (``close``). The app can be switched between
 the tick that hit the stop and the order, and what the watch read of the position is one book's. Nor does
@@ -31,11 +31,12 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sudarshan.books import approval, exit_guard, expected_mode, order_flags, surface_exits
 from sudarshan.books.surface_exits import Answer, Book
+from utils import real_threading
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -174,6 +175,96 @@ def lets_go(answer: Answer) -> bool:
     if surface_exits.placed_whole(answer):
         return not response.get(surface_exits.MORE_HELD)
     return surface_exits.held(response, status) and response.get("why") == surface_exits.NO_POSITION
+
+
+# -- how often a stop that stays set is tried ----------------------------------------------------------
+
+#: Until this long after a close first did not go for one reason, a try this far from the last. Each
+#: try reads Upstox's positions and orders, two or three reads. Every 3 seconds for as long as the
+#: price stayed past the stop, one refused stop used about 1,800 of the 2,000 reads Upstox allows in
+#: half an hour, and his own Exit needs those reads too.
+PACES = ((30.0, 3.0), (300.0, 10.0))
+SLOWEST_S = 30.0
+#: A hit is over when no try has failed for this long (``stop_told.OVER_S``): the next begins quick.
+PACE_OVER_S = 300.0
+
+
+@dataclass
+class _Tries:
+    since: float  # monotonic: when the close first did not go for this reason, or he pressed
+    why: str
+    last: float  # the last try that failed
+    pressed: int  # ``presses`` as that try ended
+
+
+class Pace:
+    """When a stop that stays set is tried again: every 3 seconds for the first half minute, then
+    every 10, after five minutes every 30. It begins again when the reason its close did not go for
+    changes, and the next price is tried at once when an exit was asked for that position meanwhile,
+    by him or by anything else (``presses``). No I/O; the clock is passed in. Asked with every price
+    on the feed's thread and told by the exit's worker, so under one real lock held for dict work."""
+
+    def __init__(self) -> None:
+        self._lock = real_threading.Lock()
+        self._kept: dict[tuple, _Tries] = {}
+
+    def pause(self, stop: tuple, now: float, pressed: int, quickest: float) -> float:
+        """How long after its last try ``stop`` may be tried again. ``quickest``: the pause of the
+        first half minute, and of a stop no try of which has failed."""
+        with self._lock:
+            tries = self._kept.get(stop)
+            if tries is None or now - tries.last > PACE_OVER_S:
+                return quickest
+            if pressed != tries.pressed:
+                tries.since, tries.pressed = now, pressed
+                return 0.0
+            lasted = now - tries.since
+        if lasted < PACES[0][0]:
+            return quickest
+        return next((every for until, every in PACES if lasted < until), SLOWEST_S)
+
+    def tried(self, stop: tuple, why: str | None, now: float, pressed: int) -> None:
+        """One try of ``stop`` ended. ``why``: the reason its close did not go, None when the stop
+        is done with it or was not acted on."""
+        with self._lock:
+            for each, tries in list(self._kept.items()):
+                if now - tries.last > PACE_OVER_S:
+                    del self._kept[each]
+            if why is None:
+                self._kept.pop(stop, None)
+                return
+            tries = self._kept.get(stop)
+            if tries is None or tries.why != why:
+                tries = self._kept[stop] = _Tries(now, why, now, pressed)
+            tries.last, tries.pressed = now, pressed
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._kept)
+
+
+PACE = Pace()
+
+
+def identity(state: dict[str, Any]) -> tuple:
+    """A stop as it is set: its mode, its position, and what he set. Moved, it is another one."""
+    from database.scalping_db import SL_SET_FIELDS
+
+    return (mode_of(state), *position_of(state), *(state.get(name) for name in SL_SET_FIELDS))
+
+
+def presses(state: dict[str, Any]) -> int:
+    """How often an exit was asked for the position of a stop, in the book of its mode."""
+    book = order_flags.LIVE_BOOK if mode_of(state) == expected_mode.LIVE else order_flags.SANDBOX_BOOK
+    return exit_guard.EXITS.presses(book, position_of(state))
+
+
+def why_not(answer: Answer) -> str:
+    """The reason a close did not go, as one word or sentence that stays the same from try to try:
+    ``exit_once``'s own reason where it has one (its sentences carry a time), else what was said."""
+    _ok, response, status = answer
+    body = response if isinstance(response, dict) else {}
+    return f"{status}: {body.get('why') or body.get('message') or ''}"
 
 
 def mode_switched() -> None:

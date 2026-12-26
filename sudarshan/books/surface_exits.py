@@ -553,9 +553,10 @@ def exit_once(
         ``(False, {"status": "error", "message": <why>, ...}, 409 or 424)`` without calling it
         while the position is busy or held, or its size is not confirmed (``held``).
     """
-    if book != "live":
-        return send()
     position = exit_guard.position_of(exchange, symbol, product)
+    if book != "live":
+        exit_guard.EXITS.pressed(book, position)  # no claim there; a stop that waits hears of it
+        return send()
     with exit_guard.EXITS.one(book, position, rests=rests) as busy:
         if busy:
             logger.warning(f"Exit for {position[1]} not sent: an exit for it is on its way")
