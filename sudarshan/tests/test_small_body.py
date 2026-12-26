@@ -91,8 +91,16 @@ def test_with_the_body_read_first_the_next_request_is_still_there(kept, gthread)
     assert next(kept.parser).path == "/next"
 
 
-def test_importing_gunicorns_reader_does_not_make_this_process_a_worker(kept):
-    assert "gunicorn.workers.base" not in sys.modules or runtime.under_gunicorn()
+def test_gunicorns_reader_alone_does_not_turn_a_process_into_a_worker():
+    """The tests above load it in the process every other test runs in, and utils/runtime.py tells a
+    gunicorn worker by the module of its base class."""
+    pytest.importorskip("gunicorn", reason="gunicorn is installed by the production installer")
+    loads = "import sys, gunicorn.config, gunicorn.http.parser, gunicorn.http.wsgi; "
+    said = subprocess.run(
+        [sys.executable, "-c", f"{loads}print('gunicorn.workers.base' in sys.modules)"],
+        capture_output=True, text=True, timeout=60, check=True,
+    )  # fmt: skip
+    assert said.stdout.strip() == "False"
 
 
 class Counted(io.BytesIO):
