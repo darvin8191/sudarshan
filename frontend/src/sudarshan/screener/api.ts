@@ -7,6 +7,8 @@ import {
   type Breadth,
   type Dashboard,
   type DashboardWritten,
+  type GivenList,
+  type ListCheck,
   type PresetCard,
   type Preview,
   type ResultRow,
@@ -345,7 +347,20 @@ export const screenerApi = {
   presets: () =>
     call<{ presets: PresetCard[] }>(webClient.get(`${BASE}/presets`, { timeout: READ_MS })),
   universes: () =>
-    call<{ universes: UniverseOption[] }>(webClient.get(`${BASE}/universes`, { timeout: READ_MS })),
+    call<{ universes: UniverseOption[]; given?: GivenList[] }>(
+      webClient.get(`${BASE}/universes`, { timeout: READ_MS })
+    ),
+  /** The owner's file of a NIFTY list, as its bytes: the server reads it. Nothing is kept yet. */
+  listCheck: (list: string, file: Blob) =>
+    call<ListCheck>(
+      webClient.post(`${BASE}/lists/check`, file, {
+        params: { list },
+        headers: { 'Content-Type': 'application/octet-stream' },
+        timeout: CHANGE_MS,
+      })
+    ),
+  listKeep: (body: { list: string; symbols: string[]; as_of: string }) =>
+    call<{ given: GivenList[] }>(webClient.post(`${BASE}/lists`, body, { timeout: CHANGE_MS })),
   today: () => call<Today>(webClient.get(`${BASE}/today`, { timeout: READ_MS })),
   /** How many F&O stocks are above VWAP, above yesterday's close or in a build-up, last minute. */
   breadth: (signal?: AbortSignal) =>

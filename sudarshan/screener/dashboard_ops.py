@@ -359,7 +359,7 @@ def _when(ctx, tx: Tx, screen: Mapping[str, Any], choice: str, now: int) -> Mapp
         return screen
     if screen["status"] == "active" and run["on"] == "close":
         _within_limit(ctx, tx, screen["id"])  # it would start checking through the day
-    edited = _spec({**stored, "run": run})[0]
+    edited = _spec({**stored, "run": run}, ctx)[0]
     return tx.screen_change(
         screen["id"], screen["version"], {"spec": edited, "name": edited["name"]}, now
     )

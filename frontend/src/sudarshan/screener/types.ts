@@ -278,6 +278,34 @@ export interface Preview {
   spec?: ScreenSpec
 }
 
+/** NIFTY 100, 200 or 500 as the screener holds it: its list is the owner's to give (M9.2 D4). */
+export interface GivenList {
+  id: string
+  name: string
+  /** The day the list is of (YYYY-MM-DD); null while there is none. */
+  as_of: string | null
+  shares: number | null
+  /** Older than 200 days: the index has changed since. */
+  old: boolean
+  line: string
+}
+
+/** What the server found in the file of a list; nothing is kept yet. */
+export interface ListCheck {
+  list: string
+  name: string
+  symbols: string[]
+  found: number
+  missing: string[]
+  lines: string[]
+  /** What a screen on the list costs, in words. */
+  cost: string[]
+  /** Today in India (YYYY-MM-DD): the last day the list may be of. */
+  today: string
+  /** The list there is now. */
+  kept: GivenList
+}
+
 export interface PresetCard {
   key: string
   name: string
@@ -286,6 +314,8 @@ export interface PresetCard {
   where: string | null
   spec: ScreenSpec | null
   reason: string | null
+  /** The NIFTY list the preset waits for, when that is all it waits for. */
+  list?: string | null
 }
 
 export interface UniverseOption {

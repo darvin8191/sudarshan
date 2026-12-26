@@ -92,6 +92,16 @@ WORDS = {
     "unreadable": "That request could not be read. Open the page again, then repeat it.",
 }
 
+#: The NIFTY lists the owner gives as a file (M9.2 D4): the catalog's id -> (name, about how many
+#: shares it holds). NIFTY 50 and NIFTY BANK come with the release.
+GIVEN_LISTS = {
+    "NIFTY100": ("NIFTY 100", 100),
+    "NIFTY200": ("NIFTY 200", 200),
+    "NIFTY500": ("NIFTY 500", 500),
+}
+#: A list older than this many days says so: NSE changes the indices in March and September.
+LIST_OLD_DAYS = 200
+
 #: How an op's query string is read: a whole number, text, a flag (1, true, yes).
 QUERY_TYPES = ("int", "str", "flag")
 
@@ -101,7 +111,8 @@ class OpSpec(NamedTuple):
 
     ``query`` lists the GET parameters the bridge reads into ``args`` and how (``QUERY_TYPES``);
     a POST or PATCH takes its args from the JSON body, and ``<id>`` in the route is always
-    ``args["id"]``, whatever the body says.
+    ``args["id"]``, whatever the body says. ``list_file``: the body is the owner's file of a NIFTY
+    list (listfile.py), which the bridge reads itself; the op gets the symbols, never the file.
     """
 
     name: str
@@ -109,6 +120,7 @@ class OpSpec(NamedTuple):
     route: str
     cls: str
     query: tuple[tuple[str, str], ...] = ()
+    list_file: bool = False
 
 
 OPS = (
@@ -129,6 +141,9 @@ OPS = (
     OpSpec("membership_update", "PATCH", "/membership/<id>", "write"),
     OpSpec("presets", "GET", "/presets", "read"),
     OpSpec("universes", "GET", "/universes", "read"),
+    # A NIFTY list from the owner's own file (M9.2 D4): looked at, then kept once he agrees.
+    OpSpec("list_check", "POST", "/lists/check", "write", query=(("list", "str"),), list_file=True),
+    OpSpec("list_keep", "POST", "/lists", "write"),
     OpSpec("today", "GET", "/today", "read"),
     # The owner opened his alerts (M3.8, GA7.6): ``{screen_id?, through?}``.
     OpSpec("alerts_seen", "POST", "/alerts/seen", "write"),

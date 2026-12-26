@@ -312,7 +312,7 @@
     },
     {
       "key": "volume_spike",
-      "waits": "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which this release does not carry.",
+      "waits": "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which you give below, under NIFTY lists.",
       "name": "Volume spike",
       "about": "NIFTY 500 stocks whose volume for the day is at least twice its 20-day average and that closed above the previous close. Checked after the close.",
       "line": "NIFTY 500 · after the close",

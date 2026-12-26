@@ -4,7 +4,9 @@
                  the book is empty and nothing is asked; the days in the store stay for the day it
                  is on again. A feed that does not answer changes nothing.
     who          ``wanted_of``: the indices, every F&O stock, the shares the active screens look
-                 at, and those an entry was made on in the last sessions; at most LIMIT.
+                 at, those an entry was made on in the last sessions, and the shares of a NIFTY
+                 100, 200 or 500 an active screen checks after the close; at most LIMIT. The last
+                 two are read by the day only (``Want.days_only``).
     when         slots.py: from 16:10 up to today, from 06:30 for what is missing up to yesterday.
     how          NIFTY 50 first: while Upstox has not published the session for it, nobody else is
                  asked. Then one instrument after the other, PACE_S apart (at most 100 a minute of
@@ -47,8 +49,9 @@ log = logging.getLogger("sudarshan.screener.history")
 #: The indices past days are kept for; the first one that has them leads every pass.
 INDICES = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", chains.VIX)
 CASH = frozenset({"NSE_EQ", "BSE_EQ"})
-#: The most instruments past days are kept for: 215 F&O stocks, the indices and 80 more.
-LIMIT = 300
+#: The most instruments past days are kept for: 215 F&O stocks, the indices, the 300 or so shares of
+#: NIFTY 500 that are neither, and 120 more.
+LIMIT = 640
 #: Sessions an entry's instrument is still read for (its exits are measured over 5).
 ENTRY_SESSIONS = 9
 #: Calendar days asked for: KEEP_SESSIONS sessions and the holidays among them.
@@ -79,10 +82,17 @@ class Want(NamedTuple):
     index: bool = False
     #: It trades in every session (an index, a share with derivatives).
     steady: bool = False
+    #: Its 15-minute candles are not kept: nothing reads them (an entry measured by the day, a
+    #: share only a NIFTY 100, 200 or 500 screen looks at).
+    days_only: bool = False
 
 
 def wanted_of(
-    master: Any, day, members: Iterable[Any], entries: Iterable[tuple[str, str]]
+    master: Any,
+    day,
+    members: Iterable[Any],
+    entries: Iterable[tuple[str, str]],
+    listed: Iterable[Any] = (),
 ) -> list[Want]:
     """Who past days are kept for, the most needed first (LIMIT cuts the end), from the master
     contract; ``universe.MasterUnavailable`` while it is being downloaded, after a download that
@@ -91,13 +101,13 @@ def wanted_of(
     download = master.download()
     if download is not None and download[0] != "success":
         raise universe.MasterUnavailable  # being downloaded, or the download failed
-    listed = {row.symbol: row for row in master.rows("NSE_INDEX")}
-    if not any(name in listed for name in INDICES):
+    indices = {row.symbol: row for row in master.rows("NSE_INDEX")}
+    if not any(name in indices for name in INDICES):
         raise universe.MasterUnavailable  # an emptied table lists nobody: nobody is forgotten for it
     found = {
-        listed[name].key: Want(listed[name].key, name, True, True)
+        indices[name].key: Want(indices[name].key, name, True, True)
         for name in INDICES
-        if name in listed
+        if name in indices
     }
     stocks = universe.fno_stocks(master.cash("NSE"), master.rows("NFO", ["FUT"]), day)
     for member in stocks:
@@ -107,7 +117,9 @@ def wanted_of(
             found.setdefault(member.key, Want(member.key, member.symbol, steady=member.cas))
     for key, symbol in entries:
         if key.partition("|")[0] in CASH:
-            found.setdefault(key, Want(key, symbol))
+            found.setdefault(key, Want(key, symbol, days_only=True))
+    for member in listed:
+        found.setdefault(member.key, Want(member.key, member.symbol, days_only=True))
     return list(found.values())
 
 
@@ -124,12 +136,15 @@ class Reader:
         clock: Callable[[], int],
         master: Any = None,
         members: Callable[[], Iterable[Any]] = tuple,
+        listed: Callable[[], Iterable[Any]] = tuple,
         events: Callable[[str, int], Sequence[tuple[str, int]] | None] | None = None,
         changed: Callable[[], None] = lambda: None,
     ):
         self.store, self.governor = store, governor
         self.calendar, self.hours, self.clock = calendar, hours, clock
         self.master, self.members, self.events = master, members, events
+        #: The shares only a NIFTY 100, 200 or 500 screen looks at (M9.2 D4).
+        self.listed = listed
         #: Called when the switch turned: the screens say so at once.
         self.changed = changed
         self.book = past_book.Book()
@@ -254,10 +269,10 @@ class Reader:
             return
         today = datetime.fromtimestamp(now / 1000, IST).date()
         since = day_key(today - timedelta(days=2 * ENTRY_SESSIONS))
-        members = list(self.members())
+        members, listed = list(self.members()), list(self.listed())
         entries = await self.store.aread(OWNER, lambda tx: rows.entry_keys(tx, since))
         try:
-            found = await asyncio.to_thread(wanted_of, self.master, today, members, entries)
+            found = await asyncio.to_thread(wanted_of, self.master, today, members, entries, listed)
         except universe.MasterUnavailable:
             return  # the list held stays; asked again in ten minutes
         self.wanted = found[:LIMIT]
@@ -446,8 +461,10 @@ class Reader:
 
     def sessions_ready(self) -> int:
         """How many past sessions a screen can count on: those of the leading index, once nine in
-        ten of the instruments are complete; 0 while they are still being read."""
-        lead, facts = self._lead(), past_book.facts(self.book.reads(), self.wanted, self.target())
+        ten of the instruments are complete; 0 while they are still being read. A NIFTY 500 screen
+        just switched on, whose shares are read tonight, says nothing about the others."""
+        base = [want for want in self.wanted if not want.days_only]
+        lead, facts = self._lead(), past_book.facts(self.book.reads(), base, self.target())
         if lead is None or facts["ready"] * 10 < facts["wanted"] * 9:
             return 0
         return len(self.book.sessions(lead.key))
@@ -501,7 +518,11 @@ def _made(service: Any) -> Reader:
         source = service.parts.get("source")
         return source.followed() if source is not None else ()
 
-    listed = service.parts.get("exdates")
+    def listed() -> Iterable[Any]:
+        source = service.parts.get("source")
+        return source.listed() if source is not None else ()
+
+    dates = service.parts.get("exdates")
     return Reader(
         service.store,
         gov.Governor(settings.feed_url),
@@ -510,7 +531,8 @@ def _made(service: Any) -> Reader:
         clock=lambda: service.clock(),
         master=universe.Master(settings.openalgo_db) if settings.openalgo_db else None,
         members=members,
-        events=listed.of_key if listed is not None else None,
+        listed=listed,
+        events=dates.of_key if dates is not None else None,
         changed=service.screens_changed,
     )
 

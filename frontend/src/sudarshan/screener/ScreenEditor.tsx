@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, FlaskConical, LoaderCircle, Save, TriangleAlert } from 'lucide-react'
+import { ChevronRight, FileUp, FlaskConical, LoaderCircle, Save, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { ACTION, OUTLINED } from '@/sudarshan/books/cards/parts'
@@ -266,6 +266,17 @@ export function ScreenEditor({
             </span>
           )}
         </label>
+        {universes.data?.given?.some((list) => list.old || !list.as_of) && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => openSheet('lists')}
+            className={cn(OUTLINED, 'self-start')}
+          >
+            <FileUp aria-hidden="true" className="size-5" />
+            Give a NIFTY list
+          </button>
+        )}
         <fieldset className="flex flex-col gap-1.5">
           <legend className="pb-1 text-sm font-semibold">When it checks</legend>
           <div className="flex flex-wrap gap-1.5">

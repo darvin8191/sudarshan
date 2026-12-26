@@ -11,7 +11,10 @@ list stands.
 Where a file comes from: the server folder first (``/etc/sudarshan/universes/``, or the folder
 named by ``SUDARSHAN_UNIVERSES_DIR``), then, for the two lists the repository ships (NIFTY 50 and
 NIFTY BANK, the screener's files), ``sudarshan/screener/universes/``. The server copy of a name
-wins. A list whose file is in neither place is not offered at all. A folder that cannot be read is
+wins. NIFTY 100, 200 and 500 are looked for first where the screener keeps what the owner gave on
+the Screener page (M9.2 D4, ``sudarshan/screener/lists.py``: its state folder, read as the ring's
+own user), so the watchlist and the screener look at one list; one older than 200 days says so. A
+list whose file is in none of these places is not offered at all. A folder that cannot be read is
 treated as absent and logged once (a folder that is simply not there is the normal state before the
 owner makes it, and is not logged).
 
@@ -31,11 +34,12 @@ import errno
 import os
 import re
 import stat
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
+from sudarshan.screener.contract import GIVEN_LISTS, LIST_OLD_DAYS
 from sudarshan.watchlists import search
 from sudarshan.watchlists.presets import Built, Entry, Prepared, master_lists
 from sudarshan.watchlists.words import presets as words
@@ -49,6 +53,9 @@ ENV = "SUDARSHAN_UNIVERSES_DIR"
 SERVER_DIR = "/etc/sudarshan/universes"
 #: The repository's own typed files: the screener's (it reads the same two).
 REPO_DIR = Path(__file__).resolve().parents[2] / "screener" / "universes"
+#: Where the screener keeps the lists the owner gave on its page (lists.py, M9.2 D4).
+GIVEN_ENV, GIVEN_DIR = "SUDARSHAN_SCREENER_STATE_DIR", "/var/lib/sudarshan-screener"
+IST = timezone(timedelta(hours=5, minutes=30))
 #: A file larger than this is not a list somebody typed (NIFTY 500 is about 5 KB).
 MAX_BYTES = 1_000_000
 
@@ -147,6 +154,14 @@ def server_dir() -> Path:
     return Path(os.environ.get(ENV) or SERVER_DIR)
 
 
+def given_dir() -> Path:
+    return Path(os.environ.get(GIVEN_ENV) or GIVEN_DIR) / "universes"
+
+
+def _given(spec: Spec) -> bool:
+    return spec.file.removesuffix(".txt") in GIVEN_LISTS
+
+
 def _unreadable(folder: Path) -> None:
     key = str(folder)
     if key not in _logged:
@@ -159,10 +174,14 @@ def _fine(folder: Path) -> None:
 
 
 def load(spec: Spec) -> Loaded | None:
-    """The file of a list: the server folder's, else (for NIFTY 50 and NIFTY BANK) the
-    repository's. None when it is in neither place, or cannot be read. One ``stat`` when the file
-    has not changed since it was read."""
-    folders = [server_dir(), *([REPO_DIR] if spec.repo else [])]
+    """The file of a list: for NIFTY 100, 200 and 500 the one the owner gave the screener, then the
+    server folder's, else (for NIFTY 50 and NIFTY BANK) the repository's. None when it is in none
+    of them, or cannot be read. One ``stat`` when the file has not changed since it was read."""
+    folders = [
+        *([given_dir()] if _given(spec) else []),
+        server_dir(),
+        *([REPO_DIR] if spec.repo else []),
+    ]
     for folder in folders:
         path = folder / spec.file
         try:
@@ -216,6 +235,17 @@ def members(prepared: Prepared, now_ms: int, closes: dict) -> Built:
     return Built(rows=prepared.rows, missing=prepared.missing, notes=prepared.notes)
 
 
+def given_members(prepared: Prepared, now_ms: int, closes: dict) -> Built:
+    """A list the owner gives: the same, and its age when it is an old one."""
+    built, notes = members(prepared, now_ms, closes), prepared.notes
+    if prepared.as_of:
+        today = datetime.fromtimestamp(now_ms / 1000, IST).date()
+        days = (today - date.fromisoformat(prepared.as_of)).days
+        if days > LIST_OLD_DAYS:
+            notes = (words.old_line(days), *notes)
+    return built._replace(notes=notes)
+
+
 def _offered(spec: Spec) -> bool:
     return load(spec) is not None
 
@@ -227,7 +257,8 @@ def _stamp(spec: Spec):
 
 ENTRIES = tuple(
     Entry(
-        s.id, s.name, "typed", s.file, partial(prepare, s), members, review=True,
+        s.id, s.name, "typed", s.file, partial(prepare, s),
+        given_members if _given(s) else members, review=True,
         offered=partial(_offered, s), stamp=partial(_stamp, s),
     )
     for s in SPECS

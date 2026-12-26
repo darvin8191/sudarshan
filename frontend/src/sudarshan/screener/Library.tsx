@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, LoaderCircle, Plus, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Ban, FileUp, LoaderCircle, Plus, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { ACTION, CARD, EmptyCard, LoadingCards, OUTLINED } from '@/sudarshan/books/cards/parts'
 import { toast } from '@/utils/toast'
 import { type ScreenerError, screenerApi } from './api'
 import { PRESETS_KEY, STATE_KEY } from './keys'
+import { NiftyListsCard } from './NiftyLists'
 import { putRow } from './stateCache'
 import type { PresetCard, ScreenerState, ScreenRow } from './types'
 import { WORDS } from './types'
@@ -29,7 +30,15 @@ export function usePresets() {
  * returns the screen already made. A preset that cannot be used says why, with an icon, and has no
  * button.
  */
-function Card({ card, onMade }: { card: PresetCard; onMade: (row: ScreenRow) => void }) {
+function Card({
+  card,
+  onMade,
+  onLists,
+}: {
+  card: PresetCard
+  onMade: (row: ScreenRow) => void
+  onLists: () => void
+}) {
   const client = useQueryClient()
   const send = useSend()
   const requestId = useRef(crypto.randomUUID())
@@ -100,20 +109,40 @@ function Card({ card, onMade }: { card: PresetCard; onMade: (row: ScreenRow) => 
           )}
         </>
       ) : (
-        <p
-          data-unavailable="true"
-          className="flex items-start gap-1.5 text-[0.8125rem] font-semibold text-[color:var(--warning-text)]"
-        >
-          <Ban aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {card.reason ?? 'Not available yet.'}
-        </p>
+        <>
+          <p
+            data-unavailable="true"
+            className="flex items-start gap-1.5 text-[0.8125rem] font-semibold text-[color:var(--warning-text)]"
+          >
+            <Ban aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {card.reason ?? 'Not available yet.'}
+          </p>
+          {card.list && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={onLists}
+              className={cn(OUTLINED, 'self-start')}
+            >
+              <FileUp aria-hidden="true" className="size-5" />
+              Give the list
+            </button>
+          )}
+        </>
       )}
     </li>
   )
 }
 
 /** The Library tab (design 4.6): ready-made screens, each one tap from a Paused copy of your own. */
-export function Library({ onMade }: { onMade: (row: ScreenRow) => void }) {
+export function Library({
+  onMade,
+  onLists,
+}: {
+  onMade: (row: ScreenRow) => void
+  /** Opens the sheet that takes the file of a NIFTY list. */
+  onLists: () => void
+}) {
   const query = usePresets()
   const cards = query.data?.presets
   if (!cards) {
@@ -140,10 +169,13 @@ export function Library({ onMade }: { onMade: (row: ScreenRow) => void }) {
   if (cards.length === 0)
     return <EmptyCard title="The library is empty" hint="Ready-made screens will be listed here." />
   return (
-    <ul className="flex flex-col gap-2">
-      {cards.map((card) => (
-        <Card key={card.key} card={card} onMade={onMade} />
-      ))}
-    </ul>
+    <div className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2">
+        {cards.map((card) => (
+          <Card key={card.key} card={card} onMade={onMade} onLists={onLists} />
+        ))}
+      </ul>
+      <NiftyListsCard onOpen={onLists} />
+    </div>
   )
 }

@@ -25,7 +25,7 @@ checked at every 15-minute close instead. Nothing else about a preset depends on
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from sudarshan.screener import catalog as cat
@@ -51,12 +51,12 @@ WAITS_SUPERTREND = (
 )
 WAITS_THREE_DAYS = "Needs past days, which are switched off: 3 day candles, and today gives 1."
 WAITS_HISTORY_DAYS = (
-    "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which this "
-    "release does not carry."
+    "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which you give "
+    "below, under NIFTY lists."
 )
 PAST_COMING = "Waits for its past days: they are read after the close and before 08:30."
 WAITS_LIST = (
-    "Waits for the NIFTY 500 list of stocks, which this release does not carry. The same rule "
+    "Waits for the NIFTY 500 list of stocks: give its file below, under NIFTY lists. The same rule "
     "works on F&O stocks in a screen of your own."
 )
 WAITS_OI = "Waits for yesterday's open interest: the day's record keeps it from the next close."
@@ -527,7 +527,15 @@ def use(key: str, *, futures_followed: bool = False, past_sessions: int = 0) -> 
     return {"name": stored["name"], "spec": stored, "status": PAUSED}
 
 
-def waits_now(item: Preset, recorded: Mapping[str, int] | None = None) -> str | None:
+def _list_there(item: Preset, lists: Collection[str]) -> bool:
+    """Whether the NIFTY list the preset looks at is here: shipped, or given by the owner."""
+    universe = (item.spec or {}).get("universe") or {}
+    return universe.get("kind") != "index_list" or universe.get("id") in lists
+
+
+def waits_now(
+    item: Preset, recorded: Mapping[str, int] | None = None, lists: Collection[str] = ()
+) -> str | None:
     """What a preset waits for now. One that reads yesterday's open interest is usable once the
     day's record holds a session (M9.25); one that reads the IV history once it holds
     ``IV_SESSIONS``; until then each says how far the record has come. One that reads past days
@@ -541,6 +549,8 @@ def waits_now(item: Preset, recorded: Mapping[str, int] | None = None) -> str | 
             recorded["past_sessions"] >= item.past_days
             and recorded.get("sessions_15", 0) >= item.past_15
         )
+        if there and item.then_waits == WAITS_LIST and _list_there(item, lists):
+            return None
         return item.then_waits if there else PAST_COMING
     if item.waits == WAITS_OI:
         return None if recorded.get("oi_sessions", 0) >= 1 else WAITS_OI
@@ -551,12 +561,15 @@ def waits_now(item: Preset, recorded: Mapping[str, int] | None = None) -> str | 
 
 
 def library(
-    *, futures_followed: bool = False, recorded: Mapping[str, int] | None = None
+    *,
+    futures_followed: bool = False,
+    recorded: Mapping[str, int] | None = None,
+    lists: Collection[str] = (),
 ) -> tuple[dict, ...]:
-    """The cards of the Library tab, in the order shown."""
+    """The cards of the Library tab, in the order shown. ``lists``: the NIFTY lists there are."""
     cards, past = [], (recorded or {}).get("past_sessions", 0)
     for item in PRESETS:
-        waits = waits_now(item, recorded)
+        waits = waits_now(item, recorded, lists)
         card = {
             "key": item.key,
             "name": item.name,
@@ -568,5 +581,7 @@ def library(
         else:
             stored = _stored(item, futures_followed, past)
             card.update(where=where(stored), spec=stored, reason=waits)
+            if waits == WAITS_LIST:  # the page offers to take its file (M9.2 D4)
+                card["list"] = stored["universe"]["id"]
         cards.append(card)
     return tuple(cards)

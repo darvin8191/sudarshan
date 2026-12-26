@@ -1,6 +1,7 @@
 """The reader's second pass (reader.py): the 15-minute candles of earlier days.
 
-    who      every instrument the daily candles are kept for, but India VIX
+    who      every instrument the daily candles are kept for, but India VIX and those only read by
+             the day (``reader.Want.days_only``)
     when     in the same slots, once no daily candle is due: the daily candles say which sessions an
              instrument traded in, and hold each session's candles to today's footing (m15.agrees)
     what     the newest session that is missing or on another footing, and the missing ones of the 28
@@ -139,7 +140,7 @@ class Reader15:
         return None if found is None else m15.Hours(*found)
 
     def follow(self, wanted: Sequence[Any]) -> None:
-        self.wanted = [w for w in wanted if w.symbol != chains.VIX]
+        self.wanted = [w for w in wanted if w.symbol != chains.VIX and not w.days_only]
 
     async def load(self) -> None:
         """The candles kept, one instrument a read, so the loop runs on in between."""
