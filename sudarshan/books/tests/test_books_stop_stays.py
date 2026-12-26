@@ -763,13 +763,13 @@ def test_stops_that_cannot_be_read_are_told_once_too(started, monkeypatch):
 
     monkeypatch.setattr(service, "UNWATCHED_TOLD_AFTER_SEC", 0.0)
     monkeypatch.setattr("database.market_calendar_db.is_market_open", lambda exchange=None: True)
-    real, reads = service.ScalpingRiskMonitor._mode, []
+    real, reads = started.monitor._mode, []
 
-    def mode(self):
+    def mode():
         reads.append(1)
-        return None if len(reads) < 4 else real(self)  # the mode cannot be read, three times
+        return None if len(reads) < 4 else real()  # the mode cannot be read, three times
 
-    monkeypatch.setattr(service.ScalpingRiskMonitor, "_mode", mode)
+    monkeypatch.setattr(started.monitor, "_mode", mode)
     started.monitor.start()
     _ended(started.monitor)
     assert (started.told, started.feed.on) == ([stop_told._STOPS_UNREAD], {CONTRACT})

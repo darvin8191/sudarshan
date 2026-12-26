@@ -82,6 +82,7 @@ class Watch:
             ("_states", {self.key: saved}), ("_exit_inflight", set()), ("_last_exit_attempt", {}),
             ("_last_persist", {}), ("_last_emit", {}), ("_ws", self.feed), ("_subscribed", set()),
             ("_cleared", {}), ("_syncs_in_flight", {}), ("_sync_again", False),
+            ("_unwatched_told", set()), ("_stops_read", True),
         ):  # fmt: skip
             patch(self.monitor, name, value)
         patch(service, "EXIT_RETRY_COOLDOWN_SEC", 0.0)
