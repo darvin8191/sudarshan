@@ -717,6 +717,9 @@ same time, and an entry's line goes on with Day 1, 2, 3 and 5.
 
 ## Not built yet
 
+What only a live read can show, and where to look for it: `history/README.md`, "What the first live
+reads must show".
+
 - Candles of 1, 2, 3, 5, 10 and 20 minutes of earlier days: only 15-minute ones are kept, so a line
   on a smaller size (or 20) starts afresh each morning. One that needs more than a day gives reads
   "Not checked: needs 151 candles of 5 minutes; a day gives 75, and of earlier days only candles of 15

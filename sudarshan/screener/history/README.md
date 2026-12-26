@@ -112,7 +112,8 @@ which is 86 sessions of 60-minute candles.
 - **Volumes**: when Upstox adjusted the prices for a split and not the volumes, the volumes from before
   it are not read; the prices are.
 - **The closing auction**: a candle that starts at the close belongs to the day's last one, as today's
-  own bars have it. Whether Upstox writes the auction's price so is to be seen on the first live read.
+  own bars have it. Whether Upstox writes the auction's price so is to be seen ("What the first live
+  reads must show" below).
 - **A day not watched from its open**: when a stretch of today that nobody watched holds a whole
   candle of a size (a share first followed at 11:00, a screen resumed during the day, the prices
   paused for an hour), the earlier days are not put in front of that size today
@@ -248,6 +249,23 @@ should reach), `wanted`, `ready`, `waiting`, `failed`, `none`, `to_read`, `left_
 limit), `in_trouble` (the first five names), `requests` since the start, `candles_15` (`wanted`,
 `ready`: how many lack nothing, `sessions`: how many earlier sessions nine in ten of them hold,
 `in_trouble`, `requests`), `option_chains` (`sessions`, `last`, `to_keep`, `failed`).
+
+## What the first live reads must show
+
+Everything here was built and tested on made-up answers in Upstox's documented shape. What the
+documents do not say is written below with where it shows; each has a rule that holds until then. To
+be looked at on the first two trading evenings after v0.29.0, and the next morning, in `/health`
+(`screener_state.parts`), the journal and on a run.
+
+| to be seen | where | what holds until then |
+|---|---|---|
+| **Whether `prev_close_price` is still yesterday's close at 16:05**, when a NIFTY 100, 200 or 500 screen reads its closing prices, or already today's | `closes.previous_differs`: 0 to 3 is yesterday's, dozens is not | more than one share in 50 that differ from the stored close (and at least 3) are taken for another day's: one journal line, and the stored close is used for all. Otherwise every share that moved over 2% would read "Not checked: today's previous close and the stored close do not match", and one that opened over 2% off as well would lose its earlier days for good. A small bonus on such an evening is not seen |
+| Whether the full quote gives `last_trade_time` or `ohlc.ts` | a share that had no trade today reads "did not trade today", and `closes.candles` is lower than `closes.shares` | without either, a share with volume counts as traded today, so an untraded one would be judged on its last day again |
+| Whether today's 15-minute candles are there from 16:10 | `past.candles_15.ready` during the evening | NIFTY 50 is asked first, again after 2 hours, and the rest is read from 06:30 |
+| Whether every F&O share has all 25 quarter hours of an ordinary day | `past.candles_15.ready` against `wanted` once an evening is through: a handful apart at most, the first names in `in_trouble` | a missing one is a hole: asked for three times more, then the sessions before it are left for a week. If Upstox leaves out a quarter hour without a trade, thin F&O shares would lose theirs, and the rule must be the other shares' (volume) |
+| How the closing auction is written: in the 15:15 candle, in one of its own from 15:30, or not at all, and whether its volume is in the day's only | a session's last candle against the day's close, and the sum of the quarter hours against the day's volume | a candle that starts at the close joins the last one; prices agree within 2%; for shares without derivatives 80% of the volume is enough |
+| Whether 15-minute prices **and** volumes follow a split as the day candles do | the first split among the followed shares: its 15-minute sessions are read again that evening | sessions that do not agree with their day candle are not used; volumes from before the ex-date are not read while they count the old shares |
+| Whether 28 days a request pass, and how long the first evening takes | `past.candles_15.requests`, about 5 an instrument; a refusal of the range shows as every instrument in trouble | nothing is shown that was not read; the pass goes on the next morning |
 
 ## Tests
 
