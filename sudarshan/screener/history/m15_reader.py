@@ -7,8 +7,8 @@
     what     the newest session that is missing or on another footing, and the missing ones of the 28
              days before it, in one request; then the next instrument. So everybody has the latest
              month before anybody has the one before it, and a later evening asks for one session.
-    answer   ``answered``: each session of it counts on its own. One that is not there, not whole or
-             not on the day candle's footing is asked again after 5 and 15 minutes and half a day;
+    answer   ``answered``: each session of it counts on its own. One that is not there, not whole
+             (``m15.whole``, ``m15.short``) or not on the day candle's footing is asked again after 5 and 15 minutes and half a day;
              after the fourth answer without it nothing before it is asked for a week (``floor``),
              and the candles after it are used. The latest session is given up only once there is a
              later one.
@@ -21,7 +21,7 @@ Every answer is in the store before the next request, so the pass goes on where 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import timedelta
 from typing import Any, NamedTuple
 
@@ -41,6 +41,8 @@ from .slots import Slot, special
 
 #: A session Upstox had nothing usable of is asked for again after this long.
 FLOOR_MS = 7 * 24 * 60 * MIN_MS
+#: Fewer sessions than this say nothing of how the volumes are counted.
+FEW = 5
 #: How many of the instruments in trouble /health names.
 NAMED = 5
 
@@ -64,6 +66,24 @@ class Answered(NamedTuple):
     read: Read15
     #: The sessions that are good now; no candle at all: a special one Upstox has none of.
     good: dict[int, tuple[m15.Quarter, ...]]
+
+
+def _short(
+    got: Mapping[int, tuple[m15.Quarter, ...]],
+    days: Mapping[int, Day],
+    after: int,
+    hours_of: Callable[[int], m15.Hours | None],
+) -> set[int]:
+    """The sessions a share without derivatives lost a part of (``m15.short``). None up to ``after``,
+    where the volumes count the shares of before a split; and none at all when most of the sessions
+    look so: then the day and the quarter hours are counted differently, and it is no hole."""
+    told = {
+        session: m15.short(rows_, days[session], hours)
+        for session, rows_ in got.items()
+        if rows_ and session > after and session in days and (hours := hours_of(session))
+    }
+    found = {session for session, lost in told.items() if lost}
+    return found if len(told) < FEW or len(found) * 2 <= len(told) else set()
 
 
 def failed(
@@ -95,15 +115,35 @@ def answered(
     is_special: Callable[[int], bool],
     slot: Slot,
     now: int,
+    index: bool = False,
+    quarters_of: Callable[[int], Collection[int]] = lambda session: (),
+    old_shares_to: int = 0,
 ) -> Answered:
     """What an answer means for the sessions asked for (``lacking``). ``days``: their day candles;
-    ``held``: the sessions held before, as days; ``steady``: it trades in every session. Pure."""
+    ``held``: the sessions held before, as days; ``steady``: it trades in every session;
+    ``quarters_of``: the quarter hours the leading index has of a session (none: not held);
+    ``old_shares_to``: the last session whose volumes count the shares of before a split. Pure."""
     good: dict[int, tuple[m15.Quarter, ...]] = {}
     stuck: list[int] = []  # what is still missing, the newest first
+    lost = set() if steady else _short(got, days, old_shares_to, hours_of)
+
+    def all_there(session: int, candles: tuple[m15.Quarter, ...]) -> bool:
+        if not steady:
+            return session not in lost
+        hours = hours_of(session)
+        if hours is None:
+            return False
+        if m15.whole(candles, hours, quarters_of(session) or None):
+            return True
+        # an index has nobody to be held to: the same hole in its middle to the last try is the
+        # exchange's own, and with it accepted the shares' holes at that hour are none
+        last_try = (read.trouble, read.stuck_at) == (CUT, session) and read.tries + 1 >= CUT_TRIES
+        return index and last_try and m15.ends(candles, hours)
+
     for session in sorted(lacking, reverse=True):
-        candles, hours, odd = got.get(session, ()), hours_of(session), is_special(session)
+        candles, odd = got.get(session, ()), is_special(session)
         fits = bool(candles) and m15.agrees(m15.as_day(session, candles), days[session])
-        if fits and (odd or not steady or (hours is not None and m15.whole(candles, hours))):
+        if fits and (odd or all_there(session, candles)):
             good[session] = candles
         elif odd and (slot.final or session < slot.target):
             good[session] = ()  # Upstox had the night: it has none of that session
@@ -219,8 +259,18 @@ class Reader15:
             held=self.book.held_m15(want.key, ask.lacking),
             steady=want.steady, hours_of=self.hours_of,
             is_special=lambda session: special(self.calendar, session), slot=slot, now=clock(),
+            index=want.index, quarters_of=lambda session: self._leading(want, session),
+            old_shares_to=self.book.old_shares(want.key),
         )  # fmt: skip
         await self._keep(found.read, {s: m15.pack(rows_) for s, rows_ in found.good.items()})
+
+    def _leading(self, want: Any, session: int) -> Collection[int]:
+        """The quarter hours of a session the first other index that holds it has."""
+        for other in self.wanted:
+            if other.index and other.key != want.key:
+                if found := self.book.quarters_m15(other.key, session):
+                    return found
+        return ()
 
     async def no_answer(self, ask: Ask, kind: str, now: int) -> None:
         read = self.reads.get(ask.want.key) or Read15(ask.want.key, ask.want.symbol)

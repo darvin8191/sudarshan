@@ -287,6 +287,18 @@ class Book:
         self._lacking[key] = (held, own, found)
         return found
 
+    def quarters_m15(self, key: str, session: int) -> frozenset[int]:
+        """The quarter hours an instrument has a candle in on a session; none: it is not held."""
+        own = self._m15.get(key)
+        return own.quarters(session) if own is not None else frozenset()
+
+    def old_shares(self, key: str) -> int:
+        """The last session whose volumes, by the day or by the quarter hour, still count the shares
+        of before a split (0: none)."""
+        held = self._held.get(key)
+        days = held.read.old_shares_to if held is not None else None
+        return max(self._m15_shares.get(key, 0), days or 0)
+
     def usable_m15(self, key: str) -> int:
         """How many sessions of candles stand together up to the last one read: the latest day may
         still be missing in the evening."""
@@ -316,8 +328,7 @@ class Book:
             if not ended:
                 return Why(PAST_DAYS, (UNREAD_15,))
             return Why(PAST_DAYS, (BEHIND_15, int(own.sessions[ended - 1])))
-        shares = max(self._m15_shares.get(key, 0), held.read.old_shares_to or 0)
-        return own.in_front(tf, first, end, today, most, shares)
+        return own.in_front(tf, first, end, today, most, self.old_shares(key))
 
     # ---- a run ---------------------------------------------------------------------------------
     def join(self, key: str, today: Series, now: Today) -> Joined | Why:

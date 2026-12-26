@@ -141,12 +141,37 @@ def test_all_sessions_at_once_are_held_to_the_same_rule():
     assert m15.Sessions([], span).missing(np.array([1, 2]), np.zeros((2, 3))).tolist() == [True] * 2
 
 
-def test_a_whole_session_has_its_first_and_its_last_candle():
+def test_a_whole_session_has_every_quarter_hour_but_the_last():
+    """An index's, or an F&O share's: one with a hole in the middle was kept as whole (review of
+    v0.29.0, 4)."""
     full = [Quarter(k, 1, 1, 1, 1, 1) for k in range(25)]
     assert m15.whole(full, USUAL) and m15.whole(full[:24], USUAL), "until Dec 2026 none at 15:15"
-    assert m15.whole(full[:5] + full[9:], USUAL), "a halt in the middle is no missing part"
-    assert not m15.whole(full[1:], USUAL) and not m15.whole(full[:23], USUAL)
-    assert not m15.whole([], USUAL)
+    for k in range(24):
+        assert not m15.whole(full[:k] + full[k + 1 :], USUAL), k
+    assert not m15.whole(full[:23], USUAL) and not m15.whole([], USUAL)
+    # the exchange stood still when the leading index has no candle either
+    halted, index = full[:5] + full[9:], frozenset(range(25)) - {5, 6, 7, 8}
+    assert m15.whole(halted, USUAL, index) and not m15.whole(halted[:-2], USUAL, index)
+    assert not m15.whole([], USUAL, index)
+    assert m15.ends(halted, USUAL) and not m15.ends(full[1:], USUAL) and not m15.ends(full[:23], USUAL)
+
+
+def test_another_share_may_rest_for_an_hour_but_not_lose_a_fifth_of_the_day():
+    full = [Quarter(k, 1, 1, 1, 1, 40) for k in range(25)]
+    day = Day(20261221, 1, 1, 1, 1, 1_000)
+    assert not m15.short(full, day, USUAL) and not m15.short(full[:4], day._replace(v=160), USUAL)
+    assert not m15.short(full[:20], day, USUAL), "800 of 1,000: a quiet end of the day"
+    assert m15.short(full[:19], day, USUAL) and m15.short(full[:15], day, USUAL)
+    # every quarter hour is there: a block of shares counted in the day alone is no hole
+    assert not m15.short(full, day._replace(v=5_000), USUAL)
+    assert not m15.short(full[:24], day._replace(v=5_000), USUAL)
+
+
+def test_the_quarter_hours_of_a_session_held():
+    held = made_up(6, SESSIONS)
+    own = m15.Sessions([(s, m15.unpack(m15.pack(r))) for s, r in held.items()], span)
+    assert {s: own.quarters(s) for s in SESSIONS} == {s: {q.k for q in r} for s, r in held.items()}
+    assert own.quarters(20261220) == own.quarters(20270101) == m15.Sessions([], span).quarters(1) == set()
 
 
 def test_a_session_comes_back_as_it_was_packed():

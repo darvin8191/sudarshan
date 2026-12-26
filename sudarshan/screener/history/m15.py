@@ -18,14 +18,17 @@ month a request at most is upstream's own table (broker/upstox/api/data.py, ``ch
   basis.py keeps on today's: two of its high, low and close must be the day's (``agrees``). After a
   split or a bonus the day candles change first, so the candles read before it stop agreeing, are
   not used, and are asked for again.
-- A share that trades every session has a candle in the first and in the last quarter hours; one
-  without them is a part of the session (``whole``).
+- An index, or a share with derivatives, has a candle in every quarter hour of the session but the
+  last; one without is a part of it (``whole``). In a quarter hour the leading index has none of
+  either, the exchange stood still.
+- Another share may not trade for an hour. It lost a part of the session when quarter hours are
+  missing and the others hold clearly less than the day's volume (``short``).
 """
 
 from __future__ import annotations
 
 import zlib
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import NamedTuple
 
@@ -48,6 +51,9 @@ TFS = (15, 30, 60, 120, 240)
 KEEP_SESSIONS = 90
 #: Calendar days asked for at once: under a month, whichever month it is.
 CHUNK_DAYS = 28
+#: Under this much of the day's volume, in percent, a session with quarter hours missing has a hole:
+#: the pre-open's trades, which may be in the day and in no candle, stay well inside the rest.
+VOLUME_PCT = 80
 #: More rows than two months of quarter hours is no answer to anything asked here.
 ROWS_MAX = 2_000
 PRICE_MAX = (1 << 31) - 1
@@ -172,10 +178,24 @@ def agrees(own: Day, day: Day) -> bool:
     return sum(same_close(a, b) for a, b in pairs) >= 2
 
 
-def whole(rows: Sequence[Quarter], hours: Hours) -> bool:
-    """Whether a share that trades every session has all of it: its first quarter hour, and its last
-    or the one before (the last holds only the closing auction's price until December 2026)."""
+def ends(rows: Sequence[Quarter], hours: Hours) -> bool:
+    """Whether the session's first quarter hour is there, and its last or the one before (the last
+    holds only the closing auction's price until December 2026)."""
     return bool(rows) and rows[0].k == 0 and rows[-1].k >= hours.last - 1
+
+
+def whole(rows: Sequence[Quarter], hours: Hours, needed: Collection[int] | None = None) -> bool:
+    """Whether an index, or a share with derivatives, has all of the session: every quarter hour but
+    the last. ``needed``: the quarter hours the leading index has of it, when it has the session."""
+    have = {row.k for row in rows}
+    asked = range(hours.last) if needed is None else needed
+    return bool(have) and all(k in have for k in asked if k < hours.last)
+
+
+def short(rows: Sequence[Quarter], day: Day, hours: Hours) -> bool:
+    """Whether another share lost a part of the session: see the module notes."""
+    have = {row.k for row in rows if row.k < hours.last}
+    return len(have) < hours.last and sum(row.v for row in rows) * 100 < day.v * VOLUME_PCT
 
 
 # ---- packed, as screener.db keeps it ------------------------------------------------------------------
@@ -239,6 +259,13 @@ class Sessions:
             return None
         found = self.whole_days[at].tolist()
         return Day(session, *found) if found[1] else None
+
+    def quarters(self, session: int) -> frozenset[int]:
+        """The quarter hours a session has a candle in; none: it is not held."""
+        at = int(np.searchsorted(self.sessions, session))
+        if at == len(self.sessions) or int(self.sessions[at]) != session:
+            return frozenset()
+        return frozenset(self.k[int(self.first[at]) : int(self.first[at + 1])].tolist())
 
     def missing(self, sessions: np.ndarray, days: np.ndarray) -> np.ndarray:
         """Which of ``sessions`` (ascending) are not held, or are held on another footing than their
@@ -314,5 +341,5 @@ def _day_of(columns: np.ndarray) -> tuple[int, int, int, int, int]:
 
 __all__ = [
     "CHUNK_DAYS", "KEEP_SESSIONS", "SIZE", "TFS", "Hours", "Quarter", "Sessions", "agrees", "as_day",
-    "pack", "read", "unpack", "whole",
+    "ends", "pack", "read", "short", "unpack", "whole",
 ]  # fmt: skip

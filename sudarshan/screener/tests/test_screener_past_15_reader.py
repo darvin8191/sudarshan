@@ -5,6 +5,7 @@ loses nothing, and that no half hour holds more than its requests."""
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 
 import past_fakes as pf
 import pytest
@@ -188,6 +189,76 @@ def test_niftys_own_trouble_keeps_nobody_from_the_newest_session(store, calendar
     go(scenario)
 
 
+def without(feed, hours: tuple[str, str], session: str, *keys: str):
+    """The feed's answers, one session of ``keys`` (none named: of everybody) without its candles
+    from ``hours[0]`` up to ``hours[1]``."""
+
+    def answer(key, first, last):
+        rows = feed.candles_15(key, first, last)
+        if not keys or key in keys:
+            rows = [r for r in rows
+                    if r[0][:10] != session or not hours[0] <= r[0][11:16] < hours[1]]  # fmt: skip
+        return upstox_says(200, {"status": "success", "data": {"candles": rows}})
+
+    return answer
+
+
+def test_a_hole_in_an_fno_shares_session_is_asked_for_again_and_then_given_up(store, calendar):  # noqa: F811
+    share = SHARES[0]
+
+    async def scenario():
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
+            feed.answer_15 = without(feed, ("10:30", "14:00"), "2026-12-10", share)
+            await run.until(ms(2026, 12, 22, 17, 0))
+            read = run.reader.m15.reads[share]
+            assert (read.trouble, read.stuck_at) == (settle.CUT, 20261210)
+            assert 20261210 not in held_15(store, share), "it was kept as whole"
+            assert run.reader.book.usable_m15(SHARES[1]) == 90, "nobody waits for it"
+            await run.until(ms(2026, 12, 23, 8, 29))
+            assert sum(ask[0] == share for ask in feed.asked_15) == settle.CUT_TRIES
+            assert run.reader.m15.reads[share].floor == 20261210
+            assert run.reader.book.usable_m15(share) == 8, "the sessions after it are used"
+
+    go(scenario)
+
+
+def test_a_halt_of_the_exchange_is_no_hole_of_anybodys(store, calendar):  # noqa: F811
+    """Nobody has a candle from 11:15 to 12:45 on the 10th, NIFTY neither: after its last try it is
+    taken as it is, and every share with it; nobody loses the sessions before."""
+
+    async def scenario():
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
+            feed.answer_15 = without(feed, ("11:15", "12:45"), "2026-12-10")
+            await run.until(ms(2026, 12, 23, 8, 29))
+            for key in FIVE:
+                assert run.reader.book.usable_m15(key) == 90 and not run.reader.m15.reads[key].floor
+                assert len(run.reader.book.quarters_m15(key, 20261210)) == 19
+            # the months before were not asked for until then: 4 more each, and the four tries
+            assert len(feed.asked_15) == len(FIVE) * (settle.CUT_TRIES + 4)
+
+    go(scenario)
+
+
+def test_a_share_without_derivatives_that_lost_its_afternoon_is_asked_for_again(store, calendar):  # noqa: F811
+    other = SimpleNamespace(key="NSE_EQ|INE900A01010", symbol="OTHER", segment="NSE_EQ", cas=False)
+
+    async def scenario():
+        async with (
+            FakeFeed(calendar) as feed,
+            Run(store, feed, calendar, members=lambda: [other]) as run,
+        ):
+            feed.answer_15 = without(feed, ("13:00", "15:30"), "2026-12-22", other.key)
+            await run.until(ms(2026, 12, 22, 16, 25))
+            read = run.reader.m15.reads[other.key]
+            assert (read.trouble, read.stuck_at, read.tries) == (settle.CUT, 20261222, 2)
+            assert held_15(store, other.key)[-1] == 20261221
+            feed.answer_15 = feed.whole_15
+            await run.until(ms(2026, 12, 22, 17, 0))
+            assert run.reader.book.usable_m15(other.key) == 90
+
+    go(scenario)
+
+
 def test_half_an_answer_is_kept_and_the_rest_asked_again(store, calendar):  # noqa: F811
     async def scenario():
         async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
@@ -345,6 +416,45 @@ def test_the_newest_session_is_never_given_up_and_an_older_one_beside_it_is_coun
     assert (read.trouble, read.floor, read.next_at) == (None, 20261215, 0)
     read = answered(read, [20261222], {}, now=now).read
     assert (read.trouble, read.stuck_at) == (settle.LATE, 20261222), "then it is only late"
+
+
+HOLE = (*FULL[:5], *FULL[9:])  # 10:30 to 11:30 is missing
+FEW_DAYS = [20261214, 20261215, 20261216, 20261217, 20261218]
+
+
+def test_a_quarter_hour_the_leading_index_lacks_too_is_no_hole():
+    index = frozenset(q.k for q in HOLE)
+    kept = lambda **more: 20261215 in answered(  # noqa: E731
+        Read15("k", "K"), [20261215], {20261215: HOLE}, **more
+    ).good
+    assert not kept() and kept(quarters_of=lambda s: index)
+    assert not kept(quarters_of=lambda s: frozenset(range(25)))
+
+
+def test_an_index_is_taken_with_the_same_hole_at_its_last_try_and_a_share_is_not():
+    for index, end in ((True, HOLE), (False, None)):
+        read = Read15("k", "K")
+        for _ in range(settle.CUT_TRIES):
+            found = answered(read, [20261215], {20261215: HOLE}, index=index)
+            read = found.read
+        assert found.good.get(20261215) == end and read.floor == (0 if index else 20261215)
+    # not when its end is missing: that is no halt
+    read = Read15("k", "K", trouble=settle.CUT, stuck_at=20261215, tries=settle.CUT_TRIES - 1)
+    assert answered(read, [20261215], {20261215: FULL[:15]}, index=True).good == {}
+
+
+def test_a_share_without_derivatives_is_held_to_the_days_volume():
+    got = dict.fromkeys(FEW_DAYS, HOLE)  # 21 of 25 parts of the day's volume: it only rested
+    assert set(answered(Read15("k", "K"), FEW_DAYS, got, steady=False).good) == set(FEW_DAYS)
+    got[20261216] = FULL[:15]
+    found = answered(Read15("k", "K"), FEW_DAYS, got, steady=False)
+    assert set(found.good) == set(FEW_DAYS) - {20261216} and found.read.stuck_at == 20261216
+    # nor a session whose volumes, by the day or by the quarter hour, count the shares of before a split
+    found = answered(Read15("k", "K"), FEW_DAYS, got, steady=False, old_shares_to=20261216)
+    assert set(found.good) == set(FEW_DAYS)
+    # and when most sessions look so, the two are counted differently: no hole in any
+    most = {s: FULL[:15] if n < 3 else HOLE for n, s in enumerate(FEW_DAYS)}
+    assert set(answered(Read15("k", "K"), FEW_DAYS, most, steady=False).good) == set(FEW_DAYS)
 
 
 @pytest.mark.parametrize(("kind", "wait"), [(EVENING, 120), (MORNING, 20)])

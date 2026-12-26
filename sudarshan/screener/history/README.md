@@ -98,7 +98,12 @@ which is 86 sessions of 60-minute candles.
   its day candle's (within 2%), and the day candles are kept on today's footing by the rules below. A
   split or a bonus moves the day candles that evening, so the candles from before it stop agreeing, are
   not used, and are read again whole. On the day itself nothing from before it is used at all.
-- **Whole**: a share that trades every session must have the first and the last quarter hours. A
+- **Whole**: an index and an F&O share must have every quarter hour of a session but the last, or
+  those the leading index has of it: in the others the exchange stood still. (An index with the same
+  hole in its middle at its fourth try is taken as it is, so a halt costs nobody the sessions before
+  it.) Another share may not trade for an hour: it has a hole when quarter hours are missing and the
+  others hold under 80% of the day's volume; not compared up to a split whose volumes count the old
+  shares, nor when most sessions of an answer look so. A
   session that is not there, not whole or on another footing is asked for again after 5 and 15 minutes
   and half a day; after the fourth answer without it the ones before it are left for a week and only
   the ones after it are used. The latest session is late while Upstox has none of it (asked again
@@ -108,7 +113,6 @@ which is 86 sessions of 60-minute candles.
   it are not read; the prices are.
 - **The closing auction**: a candle that starts at the close belongs to the day's last one, as today's
   own bars have it. Whether Upstox writes the auction's price so is to be seen on the first live read.
-
 - **A day not watched from its open**: when a stretch of today that nobody watched holds a whole
   candle of a size (a share first followed at 11:00, a screen resumed during the day, the prices
   paused for an hour), the earlier days are not put in front of that size today
