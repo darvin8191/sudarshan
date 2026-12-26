@@ -562,7 +562,7 @@ class LiveSource:
 
     def _lacks_closes(self, universe_spec: Mapping[str, Any]) -> list[str]:
         """The shares of a screen's list whose day its closing candle says."""
-        if not _after_the_close(universe_spec):
+        if not universe.after_the_close(universe_spec):
             return []
         return [m.key for m in self.members(universe_spec) if m.key in self._listed]
 
@@ -1259,7 +1259,8 @@ class LiveSource:
             if name not in outside_names and index_key is not None and index_key not in seen:
                 seen.add(index_key)
                 keys.append(index_key)
-        closed = {n for n, s in wanted.items() if _after_the_close(s)}  # M9.2 D4: not followed
+        # a list checked after the close is not followed (M9.2 D4)
+        closed = {n for n, s in wanted.items() if universe.after_the_close(s)}
         for name, members in found.items():
             for member in members if name not in outside_names and name not in closed else ():
                 if member.key not in seen:
@@ -1512,7 +1513,7 @@ class LiveSource:
         counted: dict[str, Sequence[Member]] = {}  # a rollover line's futures are its rows'
         for name, kind_spec in wanted.items():
             kind = kind_spec["kind"]
-            unfollowed = _after_the_close(kind_spec)  # its shares take no key (M9.2 D4)
+            unfollowed = universe.after_the_close(kind_spec)  # its shares take no key (M9.2 D4)
             if kind in ("options", chains.MONTHLY):
                 index_key = self._index_key(kind_spec["underlying"])
                 keys.add(index_key or f"index:{kind_spec['underlying']}")
@@ -1741,14 +1742,6 @@ class LiveSource:
             await self.store.awrite(OWNER, lambda tx: tx.bars_put(rows))
         except StoreError:
             log.exception("%d sealed bars could not be written", len(rows))
-
-
-def _after_the_close(kind_spec: Mapping[str, Any]) -> bool:
-    """Whether the universe is a list checked after the close only: its shares are not followed
-    tick by tick (the catalog says which; M9.2 D4)."""
-    if kind_spec.get("kind") != "index_list":
-        return False
-    return not cat.INDEX_LISTS.get(kind_spec.get("id"), ("", True))[1]
 
 
 def _record_label(spec: Mapping[str, Any]) -> str:

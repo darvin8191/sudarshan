@@ -32,8 +32,9 @@ Special sessions are read after their own hours. Every request goes to `127.0.0.
 as `sudarshan-screener`, priority `bulk`, with the screener's own key; never to Upstox itself.
 
 - **Who**: NIFTY 50, NIFTY BANK, FINNIFTY, MIDCPNIFTY and India VIX, every F&O stock, the shares of
-  the active screens' other universes, and those a screen's entry was made on in the last sessions;
-  at most 300. No futures and no options. One nobody asks for any more keeps its days 130 days.
+  the active screens' other universes, those a screen's entry was made on in the last sessions, and
+  last the shares of a NIFTY 100, 200 or 500 an active screen checks after the close; at most 640. No
+  futures and no options. One nobody asks for any more keeps its days 130 days.
   The list comes from OpenAlgo's master contract. While that is being downloaded, after a
   download that did not end in `success`, and while it lists none of the indices (the table
   emptied and not filled again), the list held stays as it is and nobody's days are removed; it
@@ -83,8 +84,9 @@ day gives 25. So once the daily candles are in, the same pass reads the 15-minut
 120 and 240 minutes are made of them. 90 sessions, because an EMA of 200 candles is ready after 600,
 which is 86 sessions of 60-minute candles.
 
-- **Who**: everybody the daily candles are kept for, but India VIX. No futures and no options: a line
-  on those starts afresh each morning.
+- **Who**: everybody the daily candles are kept for, but India VIX and the last two groups above, of
+  which only days are read (`Want.days_only`). No futures and no options: a line on those starts
+  afresh each morning.
 - **How**: Upstox gives a month of them a request, so 28 days are asked for at a time, the latest
   month of everybody before the month before it. The first evening is 5 requests an instrument, about
   1,300 for 260 instruments and an hour and a half at 500 in half an hour (it goes on in the morning, or
@@ -169,7 +171,8 @@ Day and week candles for every field and indicator (up to 620 sessions, about 12
 | Opening gap % | today's open against the exchange's previous close |
 
 A week candle is "forming" until the week's last session is over. A run never reads a day after its
-own. The days are held in memory (about 45 KB an instrument, 13 MB at the limit of 300) and joined
+own. The days are held in memory (about 45 KB an instrument, 13 MB for 300 of them, 28 MB at the
+limit of 640) and joined
 with today's candle there: a slice of 25 shares with six lines each takes 15 to 25 ms of the loop
 (`test_screener_past_conditions.py` holds it under 50).
 

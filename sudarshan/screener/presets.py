@@ -54,6 +54,8 @@ WAITS_HISTORY_DAYS = (
     "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which you give "
     "below, under NIFTY lists."
 )
+#: The same once the owner has given the list.
+WAITS_PAST_ONLY = "Needs past days, which are switched off."
 PAST_COMING = "Waits for its past days: they are read after the close and before 08:30."
 WAITS_LIST = (
     "Waits for the NIFTY 500 list of stocks: give its file below, under NIFTY lists. The same rule "
@@ -557,6 +559,8 @@ def waits_now(
     if item.waits.startswith(WAITS_IV.split("{")[0]):
         have = recorded.get("iv_sessions", 0)
         return None if have >= IV_SESSIONS else WAITS_IV.format(have=have, need=IV_SESSIONS)
+    if item.waits == WAITS_HISTORY_DAYS and _list_there(item, lists):
+        return WAITS_PAST_ONLY
     return item.waits
 
 

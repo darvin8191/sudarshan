@@ -8,6 +8,7 @@ import asyncio
 import pytest
 
 from sudarshan.alerts.market.sessions import epoch_ms, key_day
+from sudarshan.feed import rest
 from sudarshan.screener import closes, words
 from sudarshan.screener.closes import Close, Closes
 from sudarshan.screener.history import governor as gov
@@ -98,6 +99,25 @@ def test_500_shares_are_one_call_and_nothing_is_asked_twice():
     assert book.status() == {"session": SESSION, "shares": 504, "candles": 504, "requests": 2}
     ask(book, keys[:2], session=20261223)
     assert len(upstox.asked) == 3 and book.of("K503", 20261223) == Why(NO_CLOSE, ("unread",))
+
+
+def test_the_feeds_governor_takes_500_shares_in_one_request():
+    asked = []
+
+    class Feed(gov.Governor):
+        async def _get(self, path):
+            asked.append(path)
+            return answer()
+
+    async def scenario():
+        feed = Feed("http://127.0.0.1:5580")
+        await feed.quotes([f"NSE_EQ|INE{n:03d}A01010" for n in range(closes.MOST)])
+        await feed.aclose()
+
+    asyncio.run(scenario())
+    (path,) = asked
+    assert rest.resolve(*path.split("?"))[0] == "full-quote" and closes.MOST == rest.MAX_KEYS
+    assert len(path) < 16_000, "the feed reads a request's head up to 64 KB"
 
 
 def test_a_refused_call_is_asked_again_a_minute_later_and_the_check_waits_for_it():

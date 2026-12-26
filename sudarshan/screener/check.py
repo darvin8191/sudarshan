@@ -24,7 +24,8 @@ What a recording cannot hold is left out, as the service would in replay (``repl
 exchange's status and the feed's health are not recorded, so the feed counts as healthy within
 the session and no pause is marked; the auction print is judged as recorded. Nor are the
 portfolio's ex-dates (M9.13): days to an ex-date are "Not checked" in a replay, and a difference
-on a run of a screen that counts them is listed as explained. Days to an expiry come from the
+on a run of a screen that counts them is listed as explained. So is one of a screen on NIFTY 100,
+200 or 500 (M9.2 D4), whose closing prices the service read from Upstox after the close. Days to an expiry come from the
 contract's own symbol and the calendar, as in the service, and are judged.
 
 With ``--from-db`` the days before the recorded one are read from the same file while past days
@@ -72,6 +73,7 @@ from . import (
     rollover,
     scheduler,
     spec,
+    universe,
     unusual,
     words,
 )
@@ -561,6 +563,11 @@ def line_words(line: RunLine) -> str:
 EX_DATES = (
     "the screen counts days to an ex-date, from the portfolio, which a recording does not hold"
 )
+#: Why a run of a screen on NIFTY 100, 200 or 500 may (M9.2 D4).
+LISTED = (
+    "its shares are not followed tick by tick, so a recording does not hold them: the service read "
+    "their closing prices from Upstox after the close"
+)
 
 
 def _paused_before(pauses: Sequence[tuple[int, int | None]], at: int) -> int | None:
@@ -590,8 +597,10 @@ def compare(
     carried: frozenset[int] = frozenset(),
     pauses: Sequence[tuple[int, int | None]] = (),
     gaps: Mapping[int, Sequence[tuple[int, int | None]]] | None = None,
+    listed: frozenset[int] = frozenset(),
 ) -> tuple[list[str], list[str]]:
-    """(explained, unexplained) differences between the replay and the live run rows; ``ex_dates``
+    """(explained, unexplained) differences between the replay and the live run rows; ``listed``
+    are the screens whose shares no tick was recorded of (``universe.after_the_close``), ``ex_dates``
     are the screens whose lines count days to an ex-date, ``carried`` those with members from
     earlier days: for these a difference in who entered or left, with the same number matched,
     is explained (the replay starts each such member as matching, with no miss counted; the
@@ -635,6 +644,8 @@ def compare(
         in_run = f", {row['not_checked']} in this run)" if row.get("not_checked") else ")"
         if screen in ex_dates:
             explained.append(f"{text} ({EX_DATES})")
+        elif screen in listed:
+            explained.append(f"{text} ({LISTED})")
         elif screen in carried and row["matched"] == line.matched:
             explained.append(f"{text} ({CARRIED})")
         elif (began := _paused_before(pauses, line.at)) is not None and unseen:
@@ -792,6 +803,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
             lines, live, counting, _carried_screens(engine, screens, start),
             _pauses_from_db(engine, day_key(day)),
             _screen_gaps(engine, screens, universes, day_key(day)),
+            frozenset(r["id"] for r in screens if universe.after_the_close(r["spec"]["universe"])),
         )  # fmt: skip
         for text in explained:
             say("explained: " + text)

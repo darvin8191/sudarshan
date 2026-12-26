@@ -208,6 +208,8 @@ def test_the_volume_spike_waits_for_its_list_and_for_nothing_else(world):
     assert card(world.lists.there())["reason"] == presets.WAITS_LIST
     give(world)
     assert card(world.lists.there())["usable"] and card(world.lists.there())["reason"] is None
+    off = {c["key"]: c for c in presets.library(recorded={}, lists=("NIFTY500",))}
+    assert off["volume_spike"]["reason"] == presets.WAITS_PAST_ONLY
     none = {
         c["key"]: c for c in presets.library(recorded={"past_sessions": 5}, lists=("NIFTY500",))
     }

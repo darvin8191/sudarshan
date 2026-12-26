@@ -100,6 +100,8 @@ then forwards one sealed request to the service and passes its answer back. The 
 | `/membership` | GET | `membership` | `?list=&screen=` (one at least) |
 | `/membership/<id>` | PATCH | `membership_update` | `{version, action: "pin", "unpin", "dismiss", "restore"}` |
 | `/presets`, `/universes`, `/today` | GET | `presets`, `universes`, `today` | - |
+| `/lists/check` | POST | `list_check` | `?list=NIFTY500`, the file's bytes; the op gets `{list, symbols, bad_lines, bad, repeated}` |
+| `/lists` | POST | `list_keep` | `{list, symbols, as_of}` |
 | `/screens/<id>/returns` | GET | `returns` | `?days=10\|30\|100&all=1` |
 | `/breadth` | GET | `breadth` | - |
 
@@ -159,9 +161,13 @@ What the data carries (the shapes of `types.ts`):
   `membership_update`: the row.
 - `presets`: `presets` (the Library cards: `key`, `name`, `about`, `usable`, `where`, `spec`,
   `reason`; seven are always usable, the others say what they wait for: the day's closing record,
-  the past days and their 15-minute candles (`history/README.md`), the NIFTY 500 list, or
+  the past days and their 15-minute candles (`history/README.md`), the NIFTY 500 list (the card then
+  has `list`, and the page offers to take its file), or
   the daily delivery file); `universes`: `universes` (each `kind`, `label`, `note`, plus `id`,
-  `underlying` or `list_id`; the owner's own watchlists are not listed, the page has them);
+  `underlying` or `list_id`; the owner's own watchlists are not listed, the page has them) and
+  `given`: NIFTY 100, 200 and 500, each `id`, `name`, `as_of`, `shares`, `old` and its `line`;
+  `list_check`: `found`, `missing`, `lines` and `cost` in words, `symbols`, `today` and `kept` (the
+  list there is now); `list_keep`: `given` again;
   `today`: `screens` (`id`, `name`, `entered`, `exited`, `matches`),
   `recent` (`symbol`, `exchange`, `kind`, `at`, `screen`: the day's real entries and exits, from
   the membership), `unseen_alerts` (runs that raised an alert and were not opened since, of the
@@ -475,12 +481,12 @@ straddle, PCR and max pain stay the nearest expiry's.
   outermost strike, unless the chain ends there. The strikes left behind are let go and the new
   ones are followed from then (their first candle reads "Not checked"). A window that cannot be
   read again (the master being downloaded) stays where it was and is tried again after a minute.
-- A NIFTY list is offered only when this release carries its file (`universes/<id>.txt`: NIFTY 50
-  and NIFTY BANK today; NIFTY 100, 200 and 500 are named in the catalog and have none yet). A
-  screen on a list without a file is refused when it is saved, previewed or resumed ("NIFTY 500
-  cannot be used yet: this release does not carry its list of stocks. ..."), and a stored one
-  costs only itself: its universe is left out with one line in the journal, and every other
-  screen is checked as usual.
+- A NIFTY list is offered only when it is here: NIFTY 50 and NIFTY BANK come with the release
+  (`universes/<id>.txt`), NIFTY 100, 200 and 500 from the owner's own file (below). A screen on a
+  list that is not here is refused when it is saved, previewed or resumed ("NIFTY 500 cannot be
+  used yet: its list of stocks is not here. Give its file on the Library tab, under NIFTY lists, or
+  choose ..."), and a stored one costs only itself: its universe is left out with one line in the
+  journal, and every other screen is checked as usual.
 - A screen that would take the screener past `SUDARSHAN_SCREENER_MAX_KEYS` is refused when it is
   saved Active, resumed, or edited to another universe: "With this screen the screener would
   follow 350 instruments tick by tick, 30 over its limit of 320. Pause another screen, or choose
@@ -523,6 +529,37 @@ straddle, PCR and max pain stay the nearest expiry's.
   A share the portfolio has not read is "Not checked: ex-dates come from the portfolio's nightly
   read, ...", never a miss; one read with nothing listed counts "none listed". `/health` shows
   the read's state, when the portfolio last read and how many shares (`parts.exdates`).
+
+## NIFTY 100, 200 and 500: the owner's own file (M9.2 D4)
+
+The owner downloads an index's constituents (a CSV) from the index's own page and gives the file on
+the Library tab, under NIFTY lists, from the preset that waits for it, or where a screen says where
+it looks. SUDARSHAN never fetches it.
+
+1. **The file** is somebody else's bytes. The bridge reads it (`listfile.py`) and passes on symbols
+   only: at most 200 KB whatever length is claimed, UTF-8 without a NUL, a header with a column
+   called Symbol, symbols of capitals, digits, `&`, `_` and `-`, and within a tenth of as many shares
+   as the list has. A workbook, a web page or the file of another index is refused for what it is.
+   No other column and no line of the file is passed on, kept or shown; an unreadable line is counted
+   and named by its number.
+2. **The look** (`list_check`): each symbol in today's contract list; how many are there, which are
+   not, and what a screen on the list costs. Nothing is kept.
+3. **Keep this list** (`list_keep`), with the day it was downloaded (the file's own date, which he can
+   change): everything is checked again and kept in `screener.db` (`meta`, no table of its own), so
+   the nightly backup has it. A copy as a typed file in the state folder's `universes/` is what the
+   watchlist's built-in lists of the same names read. A list older than 200 days says so everywhere
+   it is shown. A share the contract list lacks stays in the list and is looked for each morning.
+
+What 500 shares cost, measured on made-up data of the real size (500 shares, 620 sessions of days;
+the server's own processor takes about twice the time):
+
+| | |
+|---|---|
+| Subscriptions | none, and none of `SUDARSHAN_SCREENER_MAX_KEYS`. A screen on these lists checks once a day, after the close, on day and week candles, so its shares are not followed tick by tick (`LiveSource.listed`); one that another screen follows is judged on its ticks |
+| Today's prices | one call of the feed's governor (`/v3/market-quote/quotes`, bulk) for up to 500 shares, at the first check after 16:05 (`closes.py`): 0.5 MB, 6 ms to parse and 2 ms to read. When it does not come the check waits and it is asked again every minute, for 25 minutes; then the check is made and says why these shares are not checked |
+| Memory | 13 MB for the earlier days of the 290 or so that are no F&O stocks (45 KB each); no 15-minute candles, which nothing on these lists reads |
+| A run | Volume spike over 500 shares 0.15 s; four lines with averages of 50 and 200 days, RSI and ATR 0.16 s; never more than 9 ms before the loop has its turn |
+| The evening | one request a share after everybody else's days: about 290 more, which takes the reading past the 500 it may ask in half an hour, so it ends up to half an hour later. Only while an Active screen uses the list |
 
 ## Figures on options, open interest and the market
 
@@ -681,6 +718,6 @@ same time, and an entry's line goes on with Day 1, 2, 3 and 5.
   on a smaller size (or 20) starts afresh each morning. One that needs more than a day gives reads
   "Not checked: needs 151 candles of 5 minutes; a day gives 75, and of earlier days only candles of 15
   minutes are kept: use 15, 30 or 60 minutes, or a shorter length".
-- The NIFTY 100, 200 and 500 lists: Volume spike looks at NIFTY 500 and waits for its file. The same
-  rule works on F&O stocks in a screen of the owner's own.
+- NIFTY 100, 200 and 500 at each candle close: their screens check after the close only. The same
+  rules work through the day on F&O stocks.
 - A screen for the day's option chains (`history/README.md`): they are kept and not shown.
