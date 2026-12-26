@@ -163,19 +163,60 @@ def test_a_part_that_fills_between_the_two_reads_is_counted(live):
     assert (live.net(), live.resting()) == (LOT, [("SELL", LOT, "SL")])
 
 
-def test_beside_an_exit_that_is_placed_or_not_seen_ended_nothing_is_left_resting(live):
+def test_beside_an_exit_that_is_placed_or_not_seen_ended_it_waits_on_and_says_what_it_is(live):
+    """Nothing is left resting beside an exit, and the stop is not lost either: it waits, to be
+    approved again when the exit has ended, and the words are about the stop, not about an exit."""
     live.hold(LOT)
-    first, second, third = (live.leave("app", kind="SL") for _ in range(3))
+    first, second, third = (live.leave("app", kind=kind) for kind in ("SL", "SL-M", "LIMIT"))
+    not_yet = "is not placed yet: "
     with exit_guard.EXITS.one("live", POSITION) as busy:
         assert busy is None
-        assert "already on its way" in live.approve(first)["message"]
+        said = f"Your stop on {NAME} {not_yet}another order for it was being placed at that moment."
+        _waits_on(live, first, live.approve(first), f"{said} Approve this one again.")
     working = live.upstox._order("SELL", LOT, CONTRACT, "D", "MARKET", 0)
     exit_guard.EXITS.placed("live", POSITION, (working["order_id"],))
-    assert "still working" in live.approve(second)["message"]  # an exit the app sent
+    answer = live.approve(second)  # an exit the app sent, still working
+    assert answer["message"].startswith(
+        f"{WAITS}Your stop on {NAME} {not_yet}an exit of it that went out a moment ago has not ended"
+    )
     exit_guard.EXITS.__init__()
-    assert "still working" in live.approve(third)["message"]  # one placed in the Upstox app
+    answer = live.approve(third)  # a market order placed in the Upstox app
+    assert answer["message"].startswith(
+        f"{WAITS}Your target or limit order on {NAME} {not_yet}a market order that closes it is "
+        "still working."
+    )
     assert live.sent_now() == []
-    assert [live.state(n) for n in (first, second, third)] == [("approved", "no_action")] * 3
+    assert [live.state(n) for n in (first, second, third)] == [("pending", None)] * 3
+    # The exit ends without a fill: approved again, each is placed for what is still held.
+    working.update(status="cancelled")
+    assert [live.approve(n)["code"] for n in (first, second, third)] == [200] * 3
+    assert sorted(live.resting()) == [
+        ("SELL", LOT, "LIMIT"), ("SELL", LOT, "SL"), ("SELL", LOT, "SL-M"),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("late", ["it is listed a read late", "it still works"])
+def test_a_stop_for_the_rest_outlives_a_part_close_that_upstox_is_late_with(live, late):
+    """Approve all on a part close at market and a stop for the rest (v0.29.0 review, 1): with the
+    first a moment late at Upstox the stop's row ended with nothing placed, and one lot was held
+    with no stop and none waiting."""
+    live.hold(2 * LOT)
+    part, stop = live.leave("app"), live.leave("app", kind="SL-M")
+    if late == "it still works":
+        live.upstox.fills = [0]
+    else:
+        live.upstox.unlisted_for = 1
+    said = live.approve_all()
+    assert f"Your stop on {NAME} is not placed yet" in said["message"], said
+    assert "exit it again" not in said["message"]
+    assert (live.state(part)[0], live.state(stop)) == ("approved", ("pending", None))
+    assert live.resting() == ([("SELL", LOT, "MARKET")] if late == "it still works" else [])
+    for order in live.upstox.orders:  # the part close is seen filled
+        order["hidden"] = 0
+        if order["status"] == "open":
+            order.update(status="complete", filled_quantity=LOT, pending_quantity=0)
+    assert live.approve(stop)["code"] == 200
+    assert (live.net(), live.resting()) == (LOT, [("SELL", LOT, "SL-M")])
 
 
 def test_while_it_is_being_placed_an_exit_reads_what_is_going_on(live):

@@ -187,6 +187,7 @@ byte for byte as before.
 |---|---|
 | A stop, a target or a limit order that closes | placed for no more than is still held, in whole lots; nothing held, and it ends with "nothing was sent" |
 | the same, when what is held cannot be read | nothing, and it **waits on**: approve it again in a moment |
+| the same, while an exit of the position is being placed, is not seen ended, or a market order that closes it still works | nothing, and it **waits on**, with words that name the stop, the target or the Protect: approved again once that exit has ended, it is sized on what is left. Ended there, a stop for what a part close leaves was gone with nothing placed |
 | A Protect | set for no more than stands in Holdings, less what was sold today |
 | One not compared | it goes only if it closes what is held now; where it would open, add to or turn a position, nothing goes and it waits on, with what to do |
 

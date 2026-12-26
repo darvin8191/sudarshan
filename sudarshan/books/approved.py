@@ -17,7 +17,8 @@ a strategy got a moment ago is not its answer (``fresh``).
   waits at its price: it leaves no hold that would refuse Exit or the server's own stop, his other
   resting orders do not make it smaller (each stands for the whole, as when it is placed in Auto), and
   one made smaller stays in whole lots. When what is held cannot be read it waits on, to be approved
-  again: his stop is not lost to a slow Upstox.
+  again: his stop is not lost to a slow Upstox. So it does while an exit of the position is in its
+  way (being placed, not seen ended, or a market order still working), and the words name it.
 - **A Protect** is the same for shares: what is still in Holdings, less what was sold today.
 - **One that was never compared** (``NOT_COMPARED``) goes only if it closes what is held now. It could
   be an entry, so where it would open, add to or turn a position nothing is sent and it waits on, with
@@ -142,6 +143,19 @@ _NOT_SEEN = (
     "Upstox's order list does not show an order for {0} that you approved a moment ago yet, so how "
     "much you still hold is not known. Approve this one again in a moment."
 )
+#: A stop, a target, a limit order or a Protect that could not be placed because an exit of its
+#: position is in the way just now: ``{0}`` what it is, ``{1}`` the contract. It is not his exit
+#: that was held back, so the sentence it came with ("exit again") is not said of it.
+_NOT_PLACED_YET = {
+    surface_exits.BUSY: "Your {0} on {1} is not placed yet: another order for it was being placed at "
+    "that moment. Approve this one again.",
+    surface_exits.EARLIER: "Your {0} on {1} is not placed yet: an exit of it that went out a moment "
+    "ago has not ended yet. Look at Orders, then approve this one again: it is sized on what is left "
+    "then.",
+    WORKING: "Your {0} on {1} is not placed yet: a market order that closes it is still working. "
+    "When that has ended in Orders, approve this one again: it is sized on what is left then.",
+}
+_WHAT_RESTS = {"SL": "stop", "SL-M": "stop", "LIMIT": "target or limit order"}
 
 #: Approve all names this many of the orders that did not go as asked; the page lists every one.
 NAMED_AT_MOST = 3
@@ -286,6 +300,13 @@ class _Asked:
     def _name(self) -> str:
         return exit_guard.trader_name(self.position)
 
+    def _what(self) -> str:
+        """What a resting order is, in the owner's words."""
+        if self.kind == kept.GTT:
+            return "Protect"
+        kind = str(self.order.get("pricetype") or "").strip().upper()
+        return _WHAT_RESTS.get(kind, "order")
+
     def _in_whole_lots(self, goes: int, lot: int | None) -> tuple[int, tuple | None]:
         whole = goes - goes % lot if lot else 0
         if whole:
@@ -314,10 +335,20 @@ class _Asked:
         words, and with ``kept.STILL_WAITS`` when the order waits on."""
         _ok, response, _status = answer
         why = response.get("why")
-        waits = self.held_to != CLOSE or why == _UNSEEN or (self.rests and why == UNCONFIRMED)
+        # One that rests waits on while an exit is in its way, too: ended there, a stop for what a
+        # part close leaves was gone with nothing placed (v0.29.0 review, 1).
+        in_the_way = self.rests and why in _NOT_PLACED_YET
+        waits = (
+            self.held_to != CLOSE
+            or why == _UNSEEN
+            or (self.rests and why == UNCONFIRMED)
+            or in_the_way
+        )
         ours = self._why_not(why, listed, waits)
         name, product = self._name(), self.position[2]
         said = ours.format(name, product) if ours else str(response.get("message") or "")
+        if in_the_way:
+            said = _NOT_PLACED_YET[why].format(self._what(), name)
         body = {**response, "message": said}
         if waits:
             body[kept.STILL_WAITS] = (
