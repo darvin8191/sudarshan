@@ -269,13 +269,8 @@ WOULD = [
 
 def _not_compared(world, quantity: int = LOT, kind: str = "MARKET", **more) -> int:
     """One left waiting while the books could not be read, or by v0.28.0, which looked at none."""
-    from database.action_center_db import PendingOrder, db_session
-
     number = world.leave("app", quantity=quantity, kind=kind, **more)
-    row = PendingOrder.query.filter_by(id=number).one()
-    order = {**json.loads(row.order_data), kept.KEY: {"decided_in": world.pipe}}
-    row.order_data = json.dumps(order)
-    db_session.commit()
+    world.rewrite(number, {"decided_in": world.pipe})
     return number
 
 

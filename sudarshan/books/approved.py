@@ -22,7 +22,7 @@ a strategy got a moment ago is not its answer (``fresh``).
 - **One that was never compared** (``NOT_COMPARED``) goes only if it closes what is held now. It could
   be an entry, so where it would open, add to or turn a position nothing is sent and it waits on, with
   what to do.
-- **Someone else's resting order beside a market close** in one Approve all (``BESIDE``,
+- **An alert's resting order beside a close of its contract** in one Approve all (``BESIDE``,
   ``kept.beside_a_close``) is held to the same: sent as it is, it would rest on for a position the same
   press closed.
 
@@ -108,7 +108,10 @@ CLOSE, NOT_COMPARED, BESIDE = "close", "not_compared", "beside_a_close"
 _LESS_THAN_A_LOT, _UNSEEN, _NOT_ONE_ORDER = "less_than_a_lot", "unseen", "not_one_order"
 
 _WAITS_ON = "Nothing was sent, and this order still waits here."
-_LEFT_BESIDE = "This order was left waiting, because a close of the same contract went with it."
+_LEFT_BESIDE = (
+    "Nothing was sent, and this order still waits here, because a close of the same contract went "
+    "with it."
+)
 #: What it would do instead of closing: ``{0}`` the contract, ``{1}`` its product, ``{2}`` long or
 #: short, ``{3}`` how much, ``{4}`` what the order is for, ``{5}`` its side in words.
 _WOULD = {
@@ -151,15 +154,18 @@ def terms(kind: str, order: dict[str, Any], note: kept.Note, beside: bool = Fals
 
 
 def went(order: dict[str, Any], answer: Answer) -> None:
-    """Note the orders an approval just sent to Upstox (``compared.SENT``). The sandbox shows its own
-    at once."""
+    """Note the orders an approval sent to Upstox, or may have sent (``compared.SENT``). The sandbox
+    shows its own at once."""
     ok, response, _status = answer
-    if not ok or not isinstance(response, dict) or response.get("mode") == expected_mode.ANALYZE:
+    if not isinstance(response, dict) or response.get("mode") == expected_mode.ANALYZE:
         return
+    if not ok and not surface_exits.refused(answer) and order.get("symbol"):
+        compared.SENT.note(order["symbol"])
     for each in (response, *_parts(response)):
         symbol = each.get("symbol") or response.get("symbol") or order.get("symbol")
-        if symbol and each.get("orderid"):
-            compared.SENT.note(symbol, each["orderid"])
+        lost = each.get("message") == UNANSWERED_ORDER_MESSAGE
+        if symbol and (each.get("orderid") or lost):
+            compared.SENT.note(symbol, each.get("orderid"))
 
 
 def close(
@@ -194,7 +200,7 @@ def close(
         return switched
     asked = _Asked.of(kind, order, held_to)
     if kind != kept.GTT and kind not in kept.SINGLE:
-        said = f"{_LEFT_BESIDE} Approve it by itself if you still want it, or reject it."
+        said = "Approve it by itself if you still want it, or reject it."
         return asked.not_sent(surface_exits.held_answer(said, 424, _NOT_ONE_ORDER), listed=True)
     # The book read below and the pipe the order takes are one: a request that named no mode is held
     # to the mode it was judged in.
@@ -295,8 +301,9 @@ class _Asked:
         said = ours.format(name, product) if ours else str(response.get("message") or "")
         body = {**response, "message": said}
         if waits:
-            beside = f" {_LEFT_BESIDE}" if self.held_to == BESIDE and why != _NOT_ONE_ORDER else ""
-            body[kept.STILL_WAITS] = f"{_WAITS_ON}{beside} {said}"
+            body[kept.STILL_WAITS] = (
+                f"{_LEFT_BESIDE if self.held_to == BESIDE else _WAITS_ON} {said}"
+            )
         # Not 409: the approve routes read that as "another request is sending this very order".
         return False, body, 424
 
@@ -539,8 +546,11 @@ def all_said(orders: Iterable[tuple[str, Answer]]) -> str | None:
         return None
     went = sum(1 for _name_, answer, _sentence in answered if answer[0])
     lead = f"{went} of {len(answered)} approved {'order' if len(answered) == 1 else 'orders'} went out."
+    # One that waits on begins with "this order", so it is named first whatever follows.
     lines = [
-        sentence if not name or name in sentence else f"{name}: {sentence}"
+        sentence
+        if not name or (name in sentence and not sentence.startswith(_WAITS_ON[:-1]))
+        else f"{name}: {sentence}"
         for name, sentence in told[:NAMED_AT_MOST]
     ]
     more = len(told) - len(lines)

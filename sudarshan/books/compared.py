@@ -45,19 +45,22 @@ CLOSES, OPENS, ADDS, TURNS = "closes", "opens", "adds", "turns"
 
 
 class _Sent:
-    """The orders approvals sent to Upstox a moment ago, by contract, until its order book lists them.
-    Kept under a real lock held for dict work only: two approvals can run on two threads."""
+    """The orders approvals sent to Upstox a moment ago, by contract, until its order book lists them;
+    one whose answer named none, as long as such an exit counts as placed just now
+    (``exit_guard.EXIT_SHOWS_WITHIN_S``). Kept under a real lock held for dict work only: two
+    approvals can run on two threads."""
 
     def __init__(self) -> None:
         self._lock = real_threading.Lock()
         self._ids: dict[str, dict[str, float]] = {}
 
-    def note(self, symbol: object, order_id: object) -> None:
+    def note(self, symbol: object, order_id: object = None) -> None:
+        """``order_id``: None when the answer named none and the order may have gone."""
         now = time.monotonic()
         with self._lock:
             for each in list(self._ids):
                 self._forget_old(each, now)
-            self._ids.setdefault(str(symbol).upper(), {})[str(order_id)] = now
+            self._ids.setdefault(str(symbol).upper(), {})[str(order_id or "")] = now
 
     def unlisted(self, symbol: object, statuses: dict[str, str] | None) -> bool:
         """Whether ``statuses`` (Upstox's order book) misses one of them. One it lists is forgotten;
@@ -75,8 +78,9 @@ class _Sent:
     def _forget_old(self, name: str, now: float) -> None:
         """Drop what is older than an order may stay unlisted, and an empty name; under the lock."""
         ids = self._ids.get(name, {})
+        named, unnamed = exit_guard.EXIT_HOLD_UNCONFIRMED_S, exit_guard.EXIT_SHOWS_WITHIN_S
         for order_id, at in list(ids.items()):
-            if now - at > exit_guard.EXIT_HOLD_UNCONFIRMED_S:
+            if now - at > (named if order_id else unnamed):
                 del ids[order_id]
         if not ids:
             self._ids.pop(name, None)

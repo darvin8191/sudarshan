@@ -1,0 +1,929 @@
+[
+ {
+  "what": "two parts",
+  "held": 130,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a part and the whole",
+  "held": 130,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a part and the terminal's Close",
+  "held": 130,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "close",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "the whole, twice",
+  "held": 130,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a stop and the whole close",
+  "held": 130,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "SL"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a target and the whole close",
+  "held": 130,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a stop, a target and the whole close",
+  "held": 130,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "SL"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a stop and a part",
+  "held": 130,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "SL"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 65,
+  "resting": [
+   [
+    "SELL",
+    65,
+    "SL"
+   ]
+  ],
+  "waits": []
+ },
+ {
+  "what": "a stop and a target",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT"
+   }
+  ],
+  "net": 65,
+  "resting": [
+   [
+    "SELL",
+    65,
+    "LIMIT"
+   ],
+   [
+    "SELL",
+    65,
+    "SL"
+   ]
+  ],
+  "waits": []
+ },
+ {
+  "what": "a target the price has reached, and a stop",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT",
+    "price": 95
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a target the price has reached, and a higher one",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT",
+    "price": 95
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's sell and a part",
+  "held": 130,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's sell of all and a part",
+  "held": 130,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's sell and the whole close",
+  "held": 130,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's sell and a stop",
+  "held": 130,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "SL"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's sell of a part and a stop",
+  "held": 130,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "SL"
+   }
+  ],
+  "net": 65,
+  "resting": [
+   [
+    "SELL",
+    65,
+    "SL"
+   ]
+  ],
+  "waits": []
+ },
+ {
+  "what": "an alert's sell and a target",
+  "held": 130,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "LIMIT"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's limit sell and the whole close",
+  "held": 65,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "an alert's stop and the whole close",
+  "held": 65,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "an alert's limit sell and a part",
+  "held": 130,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 65,
+  "resting": [
+   [
+    "SELL",
+    65,
+    "LIMIT"
+   ]
+  ],
+  "waits": []
+ },
+ {
+  "what": "an alert's limit sell of all and a part",
+  "held": 130,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 65,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "an alert's limit sell and a stop",
+  "held": 65,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   }
+  ],
+  "net": 65,
+  "resting": [
+   [
+    "SELL",
+    65,
+    "LIMIT"
+   ],
+   [
+    "SELL",
+    65,
+    "SL"
+   ]
+  ],
+  "waits": []
+ },
+ {
+  "what": "an alert's limit sell the price has reached, and a stop",
+  "held": 65,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT",
+    "price": 95
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's stop and a target the price has reached",
+  "held": 65,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT",
+    "price": 95
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "an alert's sell, its limit sell and a stop",
+  "held": 65,
+  "rows": [
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   1
+  ]
+ },
+ {
+  "what": "an alert's exit to size 0 and the whole close",
+  "held": 130,
+  "rows": [
+   {
+    "who": "smart",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's exit to size 0 and a stop",
+  "held": 130,
+  "rows": [
+   {
+    "who": "smart",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "SL"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "an alert's limit exit to size 0 and the whole close",
+  "held": 65,
+  "rows": [
+   {
+    "who": "smart",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "a new buy and the whole close",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "BUY",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 65,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a new buy and a stop",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "BUY",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   }
+  ],
+  "net": 130,
+  "resting": [
+   [
+    "SELL",
+    65,
+    "SL"
+   ]
+  ],
+  "waits": []
+ },
+ {
+  "what": "a new buy, and a close whose position is gone",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "BUY",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 65,
+  "resting": [],
+  "waits": [],
+  "gone": true
+ },
+ {
+  "what": "a new buy, and a stop whose position is gone",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   },
+   {
+    "who": "app",
+    "side": "BUY",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 65,
+  "resting": [],
+  "waits": [],
+  "gone": true
+ },
+ {
+  "what": "a new buy, and a target whose position is gone",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "BUY",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 65,
+  "resting": [],
+  "waits": [],
+  "gone": true
+ },
+ {
+  "what": "not compared and the whole close",
+  "held": 65,
+  "rows": [
+   {
+    "who": "not compared",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "not compared, resting, and the whole close",
+  "held": 65,
+  "rows": [
+   {
+    "who": "not compared",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "not compared and a new buy",
+  "held": 0,
+  "rows": [
+   {
+    "who": "not compared",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "BUY",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 65,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "not compared and an alert's sell",
+  "held": 65,
+  "rows": [
+   {
+    "who": "not compared",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   },
+   {
+    "who": "alert",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ },
+ {
+  "what": "a sell past the position and the whole close",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": -65,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a sell past the position and a stop",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "MARKET"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "SL"
+   }
+  ],
+  "net": -65,
+  "resting": [],
+  "waits": []
+ },
+ {
+  "what": "a limit sell past the position and the whole close",
+  "held": 65,
+  "rows": [
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 130,
+    "kind": "LIMIT"
+   },
+   {
+    "who": "app",
+    "side": "SELL",
+    "quantity": 65,
+    "kind": "MARKET"
+   }
+  ],
+  "net": 0,
+  "resting": [],
+  "waits": [
+   0
+  ]
+ }
+]

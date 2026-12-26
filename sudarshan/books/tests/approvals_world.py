@@ -225,8 +225,14 @@ class _World(route_world.Routes):
     pipe = ""
 
     def _ends(self) -> None:
+        import services.order_router_service as router
+        from database import auth_db
+
         super()._ends()
         self._list_contract()
+        # Whose key it is, without the slow hash behind it: nothing here is about the key.
+        for module in (auth_db, router):
+            self.monkeypatch.setattr(module, "verify_api_key", {KEY: OWNER}.get)
 
     def _list_contract(self) -> None:
         from database import symbol as master
@@ -306,6 +312,15 @@ class _World(route_world.Routes):
 
         db_session.remove()
         return json.loads(get_pending_order_by_id(number).order_data).get(kept.KEY, {})
+
+    def rewrite(self, number: int, note: dict) -> None:
+        """Put another note of the app's on a waiting order, as an earlier version kept it."""
+        from database.action_center_db import PendingOrder, db_session
+
+        row = PendingOrder.query.filter_by(id=number).one()
+        row.order_data = json.dumps({**json.loads(row.order_data), kept.KEY: note})
+        db_session.commit()
+        db_session.remove()
 
     def approve(self, number: int) -> dict:
         """The app's own page approves one: its answer, with the code."""

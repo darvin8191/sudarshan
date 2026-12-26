@@ -42,6 +42,7 @@ UNREAD = "not_compared"  # said to the page only; never written
 
 #: OpenAlgo's kinds of a waiting order that hold one order for one contract, and its GTT.
 SINGLE, GTT = ("placeorder", "splitorder"), "placegttorder"
+MARKET = "MARKET"
 #: Marks an approval that sent nothing and left the order waiting: the sentence that says why.
 STILL_WAITS = "still_waits"
 #: What makes another waiting order one that closes the same position as a close does.
@@ -140,9 +141,13 @@ class Note:
         return str(response["message"]) if self.decided_in is None else still_waits(self.decided_in)
 
 
+def _kind(order: dict[str, Any]) -> str:
+    return str(order.get("pricetype") or MARKET).strip().upper()
+
+
 def rests(order: dict[str, Any], kind: str = SINGLE[0]) -> bool:
     """Whether an order waits at its price once it is placed: LIMIT, SL or SL-M, or a GTT."""
-    return kind == GTT or str(order.get("pricetype") or "MARKET").strip().upper() != "MARKET"
+    return kind == GTT or _kind(order) != MARKET
 
 
 def taken(order_data: dict[str, Any]) -> tuple[dict[str, Any], Note]:
@@ -164,8 +169,15 @@ class _Row:
     """One waiting order, as its turn in Approve all is decided."""
 
     what: tuple[str, ...] = ()  # its contract, product and side; empty when it cannot be read
-    closes: bool = False  # one that is sized when its turn comes
-    rests: bool = False  # it waits at its price once placed
+    ours: bool = False  # a close of the app's own, sized when its turn comes
+    sure: bool = True  # False: not compared, so it may be an entry
+    kind: str = MARKET  # MARKET, LIMIT, SL, SL-M, or a GTT
+    price: float = 0.0
+
+
+#: When an order could fill once it is placed: at once, as soon as its price is there, after a trigger.
+_WHEN = {MARKET: 1, "LIMIT": 2, "SL": 3, "SL-M": 3, GTT: 4}
+_LAST = 9
 
 
 def _read(row: Any) -> _Row:
@@ -174,51 +186,68 @@ def _read(row: Any) -> _Row:
         kind = getattr(row, "api_type", None) or SINGLE[0]
         what = tuple(str(order.get(name) or "").strip().upper() for name in _SAME_CLOSE)
         protects = kind == GTT and note.decided_in is not None and protect_check.is_protect(order)
-        sized = protects or note.closes or (kind in SINGLE and note.not_compared)
-        return _Row(what if all(what) else (), sized, rests(order, kind))
+        unsure = kind in SINGLE and note.not_compared
+        return _Row(
+            what if all(what) else (),
+            ours=protects or note.closes or unsure,
+            sure=not unsure,
+            kind=GTT if kind == GTT else _kind(order),
+            price=float(order.get("price") or 0),
+        )
     except (TypeError, ValueError, AttributeError):  # its own approval says why
         return _Row()
 
 
 def closes_first(rows: Iterable[Any]) -> list[Any]:
-    """The waiting orders as Approve all sends them, the newest first among equals (``_turns``)."""
+    """The waiting orders as Approve all sends them (``_turns``)."""
     return [row for row, _beside in _turns(rows)]
 
 
 def beside_a_close(rows: Iterable[Any]) -> set[Any]:
     """The ids of the orders in ``rows`` that may only close what is still held when their turn comes:
-    an alert's limit or stop order for a contract that a market close goes for in the same press. Sent
-    as it is, it would rest on after the position is gone, and open one the other way later."""
+    an alert's limit or stop order for a contract that a close waits for too, after another order in the
+    same press that may have closed it. Sent as it is, it would rest on for a position that is gone,
+    and open one the other way later."""
     return {row.id for row, beside in _turns(rows) if beside}
 
 
 def _turns(rows: Iterable[Any]) -> list[tuple[Any, bool]]:
     """Each row in its turn, and whether it is ``beside_a_close``.
 
-    A close is sized when its turn comes and sends what is left, so the order of the rest around it
-    is what keeps one press from turning a position, or from leaving an order for one it closed:
+    A close is sized when its turn comes and sends what is left, so what goes before it is what keeps
+    one press from turning a position, and what goes after it is what may be left resting for one it
+    closed. So the orders on a close's own contract, product and side go in the order in which each
+    could fill, the newest first among equals:
 
-    0. an alert's market order for a close's own contract and side: after the close it would open a
-       position, before it the close finds what is left;
-    1. the closes that go at market;
-    2. an alert's resting order for such a contract and side, held to what is left (above). With no
-       market close beside it, it goes as it always did, before the closes that rest;
-    3. the closes that rest, a Protect too: they find what the market closes left, or nothing;
-    4. everything else. An entry before an old close of its contract would be what that close sells.
+    - an alert's market order: after the close it would open a position, before it the close finds
+      what is left. Then the closes at market, and after them one that was never compared: it is an
+      entry, perhaps, and is judged on what they leave;
+    - limit orders, the one nearest to the price first: it can fill as it is placed, and the next then
+      finds nothing. Then stops, and a Protect;
+    - an alert's resting order that comes after one which may have filled is held to what is left.
+
+    Everything else goes last, in the order it came: an entry sent before an old close of its contract
+    would be what that close sells.
     """
     read = [(row, _read(row)) for row in rows]
-    closed = {each.what for _row, each in read if each.closes and each.what}
-    at_market = {each.what for _row, each in read if each.closes and not each.rests and each.what}
+    closed = {each.what for _row, each in read if each.ours and each.what}
 
-    def turn(each: _Row) -> int:
-        if each.closes:
-            return 3 if each.rests else 1
-        if each.what not in closed:
-            return 4
-        return 2 if each.rests and each.what in at_market else 0
+    def turn(each: _Row) -> tuple[int, float, bool]:
+        if not each.ours and each.what not in closed:
+            return _LAST, 0.0, False
+        if each.kind == MARKET:
+            return int(each.ours), 0.0, not each.sure
+        nearest = 0.0 if each.kind != "LIMIT" else each.price * (1 if "SELL" in each.what else -1)
+        return _WHEN.get(each.kind, _WHEN["SL"]), nearest, not each.sure
 
-    in_turn = sorted(((turn(each), row) for row, each in read), key=lambda one: one[0])
-    return [(row, at == 2) for at, row in in_turn]
+    in_turn = sorted(read, key=lambda one: turn(one[1]))
+    may_have_filled: set[tuple[str, ...]] = set()
+    found = []
+    for row, each in in_turn:
+        found.append((row, not each.ours and each.what in may_have_filled))
+        if each.what in closed and each.kind in (MARKET, "LIMIT"):
+            may_have_filled.add(each.what)
+    return found
 
 
 def shown(order_data: dict[str, Any], kind: str = "") -> dict[str, Any]:
