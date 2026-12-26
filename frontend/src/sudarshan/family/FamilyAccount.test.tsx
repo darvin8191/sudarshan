@@ -575,15 +575,18 @@ describe('Settings', () => {
     )
   })
 
-  it('changes the language with the settings version it read', async () => {
+  it.each([
+    ['ગુજરાતી', 'gu'],
+    ['Hinglish', 'hi'],
+  ])('changes the language to %s with the settings version it read', async (name, language) => {
     const router = service()
     const user = userEvent.setup()
     mountFamily('/family/settings', <FamilySettings />)
-    await user.click(await screen.findByRole('button', { name: 'ગુજરાતી' }))
+    await user.click(await screen.findByRole('button', { name }))
     await waitFor(() => expect(router.calls.some((call) => call.method === 'PUT')).toBe(true))
     expect(router.calls.find((call) => call.method === 'PUT')?.body).toEqual({
       version: 4,
-      language: 'gu',
+      language,
     })
     expect(screen.getByText(LANGUAGE_LINE)).toBeTruthy()
   })

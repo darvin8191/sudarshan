@@ -531,13 +531,15 @@ describe('adding a member', () => {
       'aria-checked',
       'false'
     )
+    expect(screen.getByRole('radio', { name: 'English' })).toBeChecked()
+    await userEvent.click(screen.getByRole('radio', { name: 'Hinglish' }))
     await userEvent.click(screen.getByRole('button', { name: 'Add member' }))
     expect(api.memberCreate).toHaveBeenCalledTimes(1)
     const body = api.memberCreate.mock.calls[0][0]
     expect(body).toMatchObject({
       display_name: 'Test Two',
       role: 'child',
-      language: 'en',
+      language: 'hi',
       privacy: { pnl: false, qty: false, funds: false, orders: false },
     })
     expect(body.request_id).toBeTruthy()

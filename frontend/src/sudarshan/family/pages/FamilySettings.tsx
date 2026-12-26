@@ -16,6 +16,7 @@ import { FamilyError, familyApi } from '../api'
 import { getFamilyManager } from '../familyManager'
 import { DANGER, Field, OUTLINE, PRIMARY, Problem, Saved, Section } from '../forms'
 import { DEVICES_KEY, FAILING_WORDS, SETTINGS_KEY } from '../keys'
+import { LANGUAGES } from '../lang'
 import { Notifications } from '../Notifications'
 import { clearSignedIn, forgetMember, ME_KEY } from '../session'
 import type { Device, Language } from '../types'
@@ -344,11 +345,6 @@ function TelegramCard({ linked, onChanged }: { linked: boolean; onChanged: () =>
   )
 }
 
-const LANGUAGES: Array<{ value: Language; label: string }> = [
-  { value: 'en', label: 'English' },
-  { value: 'gu', label: 'ગુજરાતી' },
-]
-
 function LanguageCard({
   language,
   version,
@@ -378,7 +374,7 @@ function LanguageCard({
   }
   return (
     <Section title="Language">
-      <fieldset className="flex gap-2">
+      <fieldset className="flex flex-wrap gap-2">
         <legend className="sr-only">Language</legend>
         {LANGUAGES.map((each) => (
           <button

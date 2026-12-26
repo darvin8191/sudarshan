@@ -29,6 +29,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { SharesList } from '@/sudarshan/portfolio/types'
 import { BottomSheet } from '@/sudarshan/watchlist/BottomSheet'
+import { LANGUAGES } from '../lang'
 import { newRequestId, OwnerError, ownerApi, ownerProblem } from '../ownerApi'
 import { seePath } from '../preview/look'
 import {
@@ -145,11 +146,6 @@ function FloorNotice({ text }: { text: string | null }) {
     </p>
   )
 }
-
-const LANGUAGES: ReadonlyArray<{ value: Language; label: string }> = [
-  { value: 'en', label: 'English' },
-  { value: 'gu', label: 'ગુજરાતી' },
-]
 
 type Asking =
   | { kind: 'remove' }
@@ -284,7 +280,7 @@ function Fields({
         <legend className="mb-1 text-sm font-semibold">
           Language for Telegram and notifications
         </legend>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {LANGUAGES.map((option) => (
             <label
               key={option.value}
