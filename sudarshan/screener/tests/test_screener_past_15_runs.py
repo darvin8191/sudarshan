@@ -86,6 +86,19 @@ def hold(source, member: Member, earlier: dict[int, list[Quarter]], *, with_15: 
         source.book.put_m15(member.key, packed, 0)
 
 
+def falling(short: int | None = None) -> tuple[dict[int, list[Quarter]], int]:
+    """90 sessions of a slow fall, one of them (its place) a Muhurat session of five candles, and
+    the last price."""
+    out, price = {}, 14_000
+    for n, session in enumerate(EARLIER):
+        rows = []
+        for k in range(5 if n == short else 25):
+            price -= 2
+            rows.append(Quarter(k, price + 2, price + 4, price - 2, price, 100))
+        out[session] = rows
+    return out, price
+
+
 def follow(source, *members: Member, cp: int = 9_990) -> None:
     source._universes = {"fno_stocks": [m for m in members if m is not NIFTY],
                          "bench:NIFTY": [m for m in members if m is NIFTY]}  # fmt: skip
@@ -131,17 +144,13 @@ def test_the_15_minute_cross_is_judged_at_the_close_of_the_days_first_candle(sou
     assert judged(source, CROSS).kind == MISS
 
 
-def test_the_supertrend_turn_is_judged_at_the_close_of_the_days_first_candle(source):
+@pytest.mark.parametrize("short", [None, 12])
+def test_the_supertrend_turn_is_judged_at_the_close_of_the_days_first_candle(source, short):
     """Falling for three weeks, then a wide day up on three times the volume: the day turns above its
-    Supertrend at once, and so does the hour that is still forming."""
+    Supertrend at once, and so does the hour that is still forming. A Muhurat session among the 90
+    changes nothing of it (review of v0.29.0, 1)."""
     stored = presets.preset("supertrend_turn").spec
-    earlier, price = {}, 14_000
-    for session in EARLIER:
-        rows = []
-        for k in range(25):
-            price -= 2
-            rows.append(Quarter(k, price + 2, price + 4, price - 2, price, 100))
-        earlier[session] = rows
+    earlier, price = falling(short)
     follow(source, SHARE, cp=price)
     hold(source, SHARE, earlier)
     source.today_is[SHARE.key] = [Quarter(0, price, price + 900, price, price + 900, 7_500)]

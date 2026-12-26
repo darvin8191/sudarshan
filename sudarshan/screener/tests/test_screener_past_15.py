@@ -10,7 +10,10 @@ from datetime import date
 import numpy as np
 import pytest
 
+from test_screener_past_figures import weekdays
+
 from sudarshan.alerts.market.sessions import epoch_ms, key_day
+from sudarshan.screener.catalog import KEPT
 from sudarshan.screener.history import m15
 from sudarshan.screener.history.days import Day, Unusable
 from sudarshan.screener.history.m15 import Hours, Quarter
@@ -222,6 +225,37 @@ def test_candles_of_every_size_are_the_quarter_hours_put_together(tf, seed):
     most = own.in_front(tf, 0, len(own), Series.of(tf, today), 4, 0)
     assert rows_of(most) == by_hand(held, tf)[-3:] + today
     assert rows_of(own.in_front(tf, 0, len(own), Series.of(tf, today), 1, 0)) == today
+
+
+@pytest.mark.parametrize("tf", m15.TFS)
+def test_the_cap_counts_from_the_newest_candle_whatever_is_held(tf):
+    """A cap a little above what is held gave a handful of candles instead of all of them (review
+    of v0.29.0, 1): every cap from one to well past the count."""
+    held = made_up(4, SESSIONS)
+    own = m15.Sessions([(s, m15.unpack(m15.pack(r))) for s, r in held.items()], span)
+    opens = epoch_ms(date(2026, 12, 22), 555)
+    today = [Candle(opens, opens + tf * 60_000, 20261222, 1, 2, 1, 2, 5, 7, 9, 0)]
+    before = by_hand(held, tf)
+    for most in range(1, 2 * len(before) + 20):
+        got = rows_of(own.in_front(tf, 0, len(own), Series.of(tf, today), most, 0))
+        want = before[len(before) - (most - 1) :] if most - 1 < len(before) else before
+        assert got == want + today, most
+
+
+@pytest.mark.parametrize("tf", m15.TFS)
+@pytest.mark.parametrize("sessions,short", [(90, 5), (90, 25), (89, 25), (60, 25), (3, 25)])
+def test_a_short_session_or_too_few_of_them_leaves_every_candle_there(tf, sessions, short):
+    """One Muhurat session of five candles among the 90 left 4 of 625 hourly candles."""
+    held = {s: [Quarter(k, 10_000, 10_010, 9_990, 10_000 + k, 5) for k in range(25)]
+            for s in weekdays(20261221, sessions)}  # fmt: skip
+    muhurat = list(held)[sessions // 2]
+    held[muhurat] = held[muhurat][:short]
+    own = m15.Sessions([(s, m15.unpack(m15.pack(r))) for s, r in held.items()], span)
+    opens = epoch_ms(date(2026, 12, 22), 555)
+    today = [Candle(opens, opens + tf * 60_000, 20261222, 1, 2, 1, 2, 5, 7, 9, 0)]
+    got = own.in_front(tf, 0, len(own), Series.of(tf, today), KEPT[tf], 0)
+    there = sum(-(-len(rows) * 15 // tf) for rows in held.values())
+    assert len(got) == min(there + 1, KEPT[tf]) and rows_of(got)[-1] == today[0]
 
 
 def test_sessions_are_taken_apart_and_put_together_again():

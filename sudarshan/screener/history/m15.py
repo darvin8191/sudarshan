@@ -278,7 +278,7 @@ class Sessions:
         group = self.k[a:b].astype(np.int64) // (tf // SIZE)
         lead = np.flatnonzero(np.diff(at, prepend=-1) | np.diff(group, prepend=-1))
         keep = max(most - len(today), 0)
-        lead = lead[len(lead) - keep :] if keep else lead[:0]
+        lead = lead[max(len(lead) - keep, 0) :] if keep else lead[:0]
         if not len(lead):
             return today
         base = int(lead[0])
