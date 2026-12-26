@@ -9,7 +9,6 @@ from datetime import date
 
 import numpy as np
 import pytest
-
 from test_screener_past_figures import weekdays
 
 from sudarshan.alerts.market.sessions import epoch_ms, key_day

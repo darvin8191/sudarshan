@@ -188,6 +188,7 @@ class ReplaySource:
         return past_live.join_15(
             self.past, key, own, day, self.market, self.trading_days, boundary, cp, None,
             needs=needs, holds=lambda tf: candles.day_holds(tf, grid),
+            pauses=self.market.pauses + self.bars.gaps(key),
         )  # fmt: skip
 
     def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | Why | None:

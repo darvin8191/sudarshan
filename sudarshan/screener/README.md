@@ -718,6 +718,11 @@ same time, and an entry's line goes on with Day 1, 2, 3 and 5.
   on a smaller size (or 20) starts afresh each morning. One that needs more than a day gives reads
   "Not checked: needs 151 candles of 5 minutes; a day gives 75, and of earlier days only candles of 15
   minutes are kept: use 15, 30 or 60 minutes, or a shorter length".
+- The missed morning of a share first followed during the day (`history/README.md`): its 15, 30 and
+  60-minute lines wait for the next day. The reader's own source cannot fill it in: the feed's
+  governor takes history requests (bulk) from 16:05 to 08:30 only. It would take one interactive
+  request a share as a screen is switched on (215 at once for the F&O stocks), its own queue and a
+  way into the day's bars.
 - NIFTY 100, 200 and 500 at each candle close: their screens check after the close only. The same
   rules work through the day on F&O stocks.
 - A screen for the day's option chains (`history/README.md`): they are kept and not shown.

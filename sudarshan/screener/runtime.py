@@ -543,6 +543,7 @@ class LiveSource:
         return past_live.join_15(
             past, key, own, day, self.market, self._ahead, boundary, cp, ex_dates,
             needs=needs, holds=lambda tf: _day_holds(tf, grid),
+            pauses=self.market.pauses + self.bars.gaps(key),
         )  # fmt: skip
 
     def followed(self) -> list[Member]:

@@ -35,6 +35,8 @@ candles of 15, 30, 60, 120 or 240 minutes. What refuses the days refuses them to
 
     unread15  none of its 15-minute candles have been read yet
     behind15  the last session's are missing: they end before yesterday
+    unseen    (live.unseen_candle) a whole candle of today is missing: it was first followed during
+              the day, or the prices paused; what came before is no longer next to today's candles
 """
 
 from __future__ import annotations
@@ -67,7 +69,7 @@ OPEN_NEAR = 4
 UNREAD, NONE, KIND, LIMIT = "unread", "none", "kind", "limit"
 BEHIND, MOVED, APART, LONG_AGO, VOLUME = "behind", "moved", "apart", "long_ago", "volume"
 OPENED, LISTED = "opened", "listed"
-UNREAD_15, BEHIND_15 = "unread15", "behind15"
+UNREAD_15, BEHIND_15, UNSEEN = "unread15", "behind15", "unseen"
 
 
 class Joined(NamedTuple):
@@ -425,6 +427,6 @@ def facts(reads: Mapping[str, Read], wanted: Sequence[Any], target: int) -> dict
 
 __all__ = [
     "APART", "BEHIND", "BEHIND_15", "KEEP_SESSIONS", "KIND", "LIMIT", "LISTED", "LONG_AGO", "MOVED",
-    "NONE", "OPENED", "UNREAD", "UNREAD_15", "VOLUME",
+    "NONE", "OPENED", "UNREAD", "UNREAD_15", "UNSEEN", "VOLUME",
     "Book", "Joined", "Today", "facts",
 ]  # fmt: skip

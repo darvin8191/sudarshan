@@ -390,7 +390,8 @@ def test_the_replay_judges_a_long_line_on_the_same_15_minute_candles(tmp_path, m
          "session is read so far, of the 90 kept. The rest is read after the close and before "
          "08:30.", None),
         (True, 90, "For shares and indices it goes on from the 15-minute candles of the last 90 "
-         "sessions, so it is ready at the day's first candle.",
+         "sessions, so it is ready at the day's first candle. A share first followed during the day "
+         "starts from that day's own candles.",
          "Candles of this size start afresh each morning: earlier days are kept in candles of 15 "
          "minutes. For a line that is ready at the day's first candle, pick 15, 30 or 60 minutes."),
     ],

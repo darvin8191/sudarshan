@@ -8,11 +8,12 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from typing import Any
 
-from sudarshan.alerts.market.sessions import epoch_ms, key_day, segment_of
+from sudarshan.alerts.market.clock import Pause
+from sudarshan.alerts.market.sessions import Session, epoch_ms, key_day, segment_of
 from sudarshan.screener.catalog import KEPT
-from sudarshan.screener.types import DAY, NO_EXCHANGE_DAY, TF, WEEK, Plan, Series, Why
+from sudarshan.screener.types import DAY, NO_EXCHANGE_DAY, PAST_DAYS, TF, WEEK, Plan, Series, Why
 
-from .book import CLOSE_MIN, Book, Joined, Today
+from .book import CLOSE_MIN, UNSEEN, Book, Joined, Today
 from .figures import monday
 from .m15 import TFS
 
@@ -75,6 +76,30 @@ def join(
     return book.join(key, day, _today(key, day, market, ahead, boundary, cp, events))
 
 
+def unseen_candle(
+    pauses: Sequence[Pause], tf: int, grid: Session, boundary: int
+) -> tuple[int, int] | None:
+    """The first stretch of today nobody watched that holds a whole candle of ``tf`` minutes closed
+    by the boundary: (its start, its end), pauses that meet taken as one; None when there is none.
+
+    With such a candle missing, the ones of earlier days are no longer the ones before today's: a
+    cross of 10:45 in a share first followed at 11:00 would be told at 12:30 as a new one. A stretch
+    inside one candle leaves that candle there, marked (UNVERIFIED)."""
+    size, met = tf * 60_000, []
+    for pause in sorted(pauses, key=lambda p: p.start):
+        start = max(pause.start, grid.start)
+        end = min(grid.end if pause.end is None else pause.end, grid.end, boundary)
+        if met and start <= met[-1][1]:
+            met[-1][1] = max(met[-1][1], end)
+        elif start < end:
+            met.append([start, end])
+    for start, end in met:
+        first = grid.start + -(-(start - grid.start) // size) * size
+        if first < end and min(first + size, grid.end) <= end:
+            return start, end
+    return None
+
+
 def join_15(
     book: Book,
     key: str,
@@ -88,13 +113,20 @@ def join_15(
     *,
     needs: Mapping[TF, int],
     holds: Callable[[int], int | None],
+    pauses: Sequence[Pause] = (),
 ) -> dict[TF, Series] | Why:
     """Today's candles of each size in ``series`` with those of earlier days in front. Where these
     cannot be used, today's own stand alone when they can still be enough for ``needs`` (``holds``:
-    how many of a size one session gives), else the reason."""
+    how many of a size one session gives), else the reason. ``pauses``: the stretches of today the
+    instrument was not watched, its own and everybody's (``unseen_candle``)."""
     now, out = _today(key, day, market, ahead, boundary, cp, events), {}
+    grid = market.sessions.get(segment_of(key)) if pauses else None
     for tf, today in series.items():
-        found = book.m15(key, tf, today, now, KEPT[tf])
+        gap = unseen_candle(pauses, tf, grid, boundary) if grid is not None else None
+        if gap is None:
+            found = book.m15(key, tf, today, now, KEPT[tf])
+        else:
+            found = Why(PAST_DAYS, (UNSEEN, *gap))
         if isinstance(found, Why):
             most = holds(tf)
             if most is not None and needs.get(tf, 0) > most:
@@ -104,4 +136,4 @@ def join_15(
     return out
 
 
-__all__ = ["TFS", "join", "join_15", "reads_past", "sizes_15", "week_end"]
+__all__ = ["TFS", "join", "join_15", "reads_past", "sizes_15", "unseen_candle", "week_end"]

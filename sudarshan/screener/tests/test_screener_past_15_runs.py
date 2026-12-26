@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 from datetime import date
 
 import past_fakes as pf
@@ -14,9 +15,12 @@ import pytest
 from past_fakes import ms
 from test_screener_past_figures import weekdays
 
+from sudarshan.alerts.market.clock import Pause
 from sudarshan.alerts.market.sessions import epoch_ms
 from sudarshan.screener import candles, config, presets, runs, runtime, spec, words
+from sudarshan.screener.bars import UNFOLLOWED
 from sudarshan.screener.catalog import KEPT
+from sudarshan.screener.history import live as past_live
 from sudarshan.screener.history import m15
 from sudarshan.screener.history.book import Book
 from sudarshan.screener.history.days import KEEP_SESSIONS, Day
@@ -157,6 +161,121 @@ def test_the_supertrend_turn_is_judged_at_the_close_of_the_days_first_candle(sou
     assert judged(source, stored).kind == HIT
     source.today_is[SHARE.key] = [Quarter(0, price, price + 5, price, price + 5, 7_500)]
     assert judged(source, stored).kind == MISS
+
+
+# ---- a day not watched from its open (review of v0.29.0, 2) ----------------------------------------
+AT_11 = OPEN + 105 * 60_000
+LATE = Pause(OPEN, AT_11, UNFOLLOWED)
+
+
+def up_from_the_open(source) -> list[Quarter]:
+    """Three weeks of a slow fall, then a day 1.2% up from its open: EMA 20 crosses EMA 50 on the
+    15-minute candle that closes at 10:45. The whole day's quarter hours."""
+    earlier, price = {}, 11_000
+    for session in EARLIER:
+        rows = []
+        for k in range(25):
+            price -= 2 if session >= 20261201 else 0
+            rows.append(Quarter(k, price, price + 2, price - 2, price, 100))
+        earlier[session] = rows
+    follow(source, SHARE, cp=price)
+    hold(source, SHARE, earlier)
+    top = round(price * 1.012)
+    return [Quarter(k, top + k, top + k + 5, top + k - 3, top + k + 2, 1_500) for k in range(25)]
+
+
+def checks(source, stored: dict) -> dict[str, object]:
+    """The outcome at each close of a 15-minute candle today, by its time."""
+    out = {}
+    for k in range(1, 26):
+        minute = 555 + 15 * k
+        out[f"{minute // 60:02d}:{minute % 60:02d}"] = judged(source, stored, OPEN + k * 900_000)
+    return out
+
+
+def test_a_share_first_followed_at_eleven_tells_no_cross_of_the_morning(source):
+    whole = up_from_the_open(source)
+    source.today_is[SHARE.key] = whole
+    assert [at for at, found in checks(source, CROSS).items() if found.kind == HIT] == ["10:45"]
+    source.today_is[SHARE.key] = whole[7:]
+    source.bars.restore_gaps([(SHARE.key, LATE)])
+    after = {at: found for at, found in checks(source, CROSS).items() if at > "11:00"}
+    assert {found.kind for found in after.values()} == {NOT_CHECKED}, "it was told at 12:30 as new"
+    assert said(after["12:30"]) == (
+        "Not checked: the screener has no prices of it from 09:15 to 11:00 today, so this line cannot "
+        "go on from the candles of earlier days; it does again from tomorrow's first candle"
+    )
+
+
+def test_a_line_today_can_carry_warms_up_from_the_first_candle_seen(source):
+    whole = up_from_the_open(source)
+    line = one_line({"ind": "sma", "p": {"length": 10}, "tf": 15})
+    source.today_is[SHARE.key] = whole
+    assert judged(source, line).kind == HIT, "from yesterday's candles, at 09:30"
+    source.today_is[SHARE.key] = whole[7:]
+    source.bars.restore_gaps([(SHARE.key, LATE)])
+    found = checks(source, line)
+    assert said(found["11:15"]) == "Not checked: warming up (1 of 10 candles so far)"
+    assert said(found["13:15"]) == "Not checked: warming up (9 of 10 candles so far)"
+    assert found["13:30"].kind == HIT
+    own = sum(q.c for q in whole[7:17]) / 1000
+    assert float(found["13:30"].values["c1"]["l"]) == pytest.approx(own, abs=0.01)
+
+
+def test_the_night_is_joined_for_a_size_whose_every_candle_was_seen_in_part(source):
+    """Followed from 09:40: the first quarter hour is missing, the first hour only marked."""
+    whole = up_from_the_open(source)
+    source.today_is[SHARE.key] = whole[1:]
+    source.bars.restore_gaps([(SHARE.key, Pause(OPEN, OPEN + 25 * 60_000, UNFOLLOWED))])
+    hourly = one_line({"ind": "sma", "p": {"length": 20}, "tf": 60}, tf=60)
+    assert judged(source, hourly, OPEN + 60 * 60_000).kind == HIT
+    quarter = one_line({"ind": "sma", "p": {"length": 30}, "tf": 15})
+    assert "from 09:15 to 09:40 today" in said(judged(source, quarter, OPEN + 60 * 60_000))
+
+
+@pytest.mark.parametrize(
+    ("pauses", "whole"),
+    [
+        ([(45, 105)], True),  # the prices paused 10:00 to 11:00
+        ([(45, 60)], True),  # exactly one candle
+        ([(46, 74)], False),  # inside two candles, both there and marked
+        ([(46, 60), (60, 75)], True),  # two that meet hold the 10:15 candle
+        ([(50, 58), (45, 52), (57, 60)], True),  # three that overlap hold the 10:00 one
+        ([(-30, 0)], False),  # over before the open
+        ([(0, 5)], False),  # a slow start
+        ([(400, 460)], False),  # after the close
+    ],
+)
+def test_a_pause_of_the_prices_counts_when_it_holds_a_whole_candle(source, pauses, whole):
+    rows = up_from_the_open(source)
+    source.today_is[SHARE.key] = rows
+    made = tuple(Pause(OPEN + a * 60_000, OPEN + b * 60_000) for a, b in pauses)
+    source.market = source.market._replace(pauses=made)
+    found = judged(source, one_line({"ind": "sma", "p": {"length": 30}, "tf": 15}), OPEN + 14 * 900_000)
+    assert (found.kind == NOT_CHECKED) is whole
+
+
+def test_a_pause_that_lasts_counts_up_to_the_check_and_the_next_day_starts_clean(source):
+    grid = source.market.sessions["NSE_EQ"]
+    lasting = [Pause(OPEN + 45 * 60_000, None)]
+    unseen = past_live.unseen_candle
+    assert unseen(lasting, 15, grid, OPEN + 59 * 60_000) is None
+    assert unseen(lasting, 15, grid, OPEN + 60 * 60_000) == (OPEN + 45 * 60_000, OPEN + 60 * 60_000)
+    # the short last candle of 60 minutes, 15:15 to 15:30
+    last = [Pause(OPEN + 360 * 60_000, OPEN + 375 * 60_000)]
+    assert unseen(last, 60, grid, grid.end) is not None and unseen(last, 240, grid, grid.end) is None
+    tomorrow = replace(grid, start=grid.start + 86_400_000, end=grid.end + 86_400_000)
+    assert unseen([LATE], 15, tomorrow, tomorrow.end) is None
+
+
+def test_an_index_line_is_not_joined_across_a_pause_either(source):
+    """What a relative strength line reads of NIFTY 50: today's own candles alone."""
+    follow(source, SHARE, NIFTY)
+    hold(source, NIFTY, {s: [flat(2_600_000, k, 0) for k in range(25)] for s in EARLIER})
+    source.today_is[NIFTY.key] = [flat(2_610_000, k, 0) for k in range(8)]
+    assert len(source._candles(NIFTY.key, 15, OPEN + 8 * 900_000)) > 1_000
+    source.market = source.market._replace(pauses=(Pause(OPEN + 30 * 60_000, OPEN + 60 * 60_000),))
+    assert len(source._candles(NIFTY.key, 15, OPEN + 8 * 900_000)) == 8
 
 
 # ---- the figures --------------------------------------------------------------------------------

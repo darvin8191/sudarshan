@@ -106,6 +106,15 @@ which is 86 sessions of 60-minute candles.
 - **The closing auction**: a candle that starts at the close belongs to the day's last one, as today's
   own bars have it. Whether Upstox writes the auction's price so is to be seen on the first live read.
 
+- **A day not watched from its open**: when a stretch of today that nobody watched holds a whole
+  candle of a size (a share first followed at 11:00, a screen resumed during the day, the prices
+  paused for an hour), the earlier days are not put in front of that size today
+  (`live.unseen_candle`). A cross of 10:45 would otherwise be told at 12:30 as a new one. A line
+  that today's own candles can carry warms up from the first one seen; another says "the screener has
+  no prices of it from 09:15 to 11:00 today, so this line cannot go on from the candles of earlier
+  days; it does again from tomorrow's first candle". A stretch inside one candle leaves that candle
+  there, marked, and it is not judged, as before.
+
 What is said while they are not there: where a condition is built, under the candle chips (the
 service's `past.words`); on a run, "Not checked: its 15-minute candles of earlier days are not read
 yet; they are read after the close and before 08:30", or that they end on a day, or that past days are

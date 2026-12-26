@@ -135,6 +135,8 @@ _PAST = {
     "behind": f"its past days end on {{}}; {_READ_AGAIN}",
     "unread15": f"its 15-minute candles of earlier days are not read yet; {_READ_AGAIN}",
     "behind15": f"its 15-minute candles end on {{}}; {_READ_AGAIN}",
+    "unseen": "the screener has no prices of it from {} to {} today, so this line cannot go on from "
+    "the candles of earlier days; it does again from tomorrow's first candle",
     # only what is known: why the two closes differ is not (v0.27.0 history review 3)
     "moved": "today's previous close and the stored close do not match; earlier days are used "
     "again once they agree",
@@ -172,6 +174,8 @@ def _past_reason(what: str, *detail: int) -> str:
         return _UNKNOWN
     if what == "limit":
         return text.format(quantity(*detail))
+    if what == "unseen":  # moments of today, not sessions
+        return text.format(*(hm(at) for at in detail))
     return text.format(*(_session_words(session) for session in detail))
 
 
@@ -789,7 +793,8 @@ def rests_words(on: bool, sessions: int, kept: int) -> dict[str, str]:
     if sessions >= kept:
         quarter = (
             f"For shares and indices it goes on from the 15-minute candles of the last {kept} "
-            "sessions, so it is ready at the day's first candle."
+            "sessions, so it is ready at the day's first candle. A share first followed during the "
+            "day starts from that day's own candles."
         )
     elif sessions:
         quarter = (
