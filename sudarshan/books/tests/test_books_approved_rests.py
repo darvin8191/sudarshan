@@ -219,7 +219,9 @@ def test_one_upstox_refuses_says_its_reason_and_ends(live):
     number = live.leave("app", kind="LIMIT")
     live.upstox.says = [refusal()]
     answer = live.approve(number)
-    assert answer["message"].startswith("The order was approved, but it was not placed. ")
+    assert answer["message"] == (  # Upstox's own words, without its error code
+        "The order was approved, but it was not placed. Your order price is out of range."
+    )
     assert (live.resting(), live.state(number)) == ([], ("approved", "rejected"))
 
 

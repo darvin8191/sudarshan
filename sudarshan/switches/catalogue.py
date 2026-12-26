@@ -187,6 +187,11 @@ FIXED: dict[str, Fixed] = {
     "convert": Fixed(
         "Convert a position", "SUDARSHAN_CONVERT_POSITION", part="sudarshan/books/order_flags.py"
     ),
+    "scalp_stop": Fixed(
+        "Scalping stops go at once in Semi-Auto",
+        "SUDARSHAN_SCALP_STOP_AT_ONCE",
+        part="sudarshan/books/scalp_stops.py",
+    ),
     "bracket": Fixed(
         "Stop, target and trailing stop kept by the server",
         "SUDARSHAN_BRACKET",

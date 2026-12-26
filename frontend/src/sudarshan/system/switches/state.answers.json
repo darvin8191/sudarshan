@@ -332,6 +332,12 @@
         "state": "Off"
       },
       {
+        "id": "scalp_stop",
+        "title": "Scalping stops go at once in Semi-Auto",
+        "why": "",
+        "state": "Off"
+      },
+      {
         "id": "bracket",
         "title": "Stop, target and trailing stop kept by the server",
         "why": "",
@@ -682,6 +688,12 @@
       {
         "id": "convert",
         "title": "Convert a position",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "scalp_stop",
+        "title": "Scalping stops go at once in Semi-Auto",
         "why": "",
         "state": "Off"
       },
@@ -1073,6 +1085,12 @@
       {
         "id": "convert",
         "title": "Convert a position",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "scalp_stop",
+        "title": "Scalping stops go at once in Semi-Auto",
         "why": "",
         "state": "Off"
       },
@@ -1476,6 +1494,12 @@
         "state": "Off"
       },
       {
+        "id": "scalp_stop",
+        "title": "Scalping stops go at once in Semi-Auto",
+        "why": "",
+        "state": "Off"
+      },
+      {
         "id": "bracket",
         "title": "Stop, target and trailing stop kept by the server",
         "why": "",
@@ -1830,6 +1854,12 @@
         "state": "Off"
       },
       {
+        "id": "scalp_stop",
+        "title": "Scalping stops go at once in Semi-Auto",
+        "why": "",
+        "state": "Off"
+      },
+      {
         "id": "bracket",
         "title": "Stop, target and trailing stop kept by the server",
         "why": "",
@@ -2180,6 +2210,12 @@
       {
         "id": "convert",
         "title": "Convert a position",
+        "why": "",
+        "state": "Off"
+      },
+      {
+        "id": "scalp_stop",
+        "title": "Scalping stops go at once in Semi-Auto",
         "why": "",
         "state": "Off"
       },

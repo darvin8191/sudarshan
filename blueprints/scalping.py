@@ -27,7 +27,13 @@ from services.expiry_service import get_expiry_dates
 from services.history_service import get_history
 from services.option_chain_service import get_option_chain
 from services.option_symbol_service import no_underlying_future_message, resolve_underlying_quote
-from sudarshan.books import approval, expected_mode, kept, split_close  # SUDARSHAN D22, M6.9
+from sudarshan.books import (  # SUDARSHAN D22, M6.9
+    approval,
+    expected_mode,
+    kept,
+    scalp_stops,
+    split_close,
+)
 from utils.latency_monitor import track_latency
 from utils.logging import get_logger
 from utils.session import check_session_validity
@@ -1078,7 +1084,10 @@ def get_sl_states():
     """Return active stop-loss states to rehydrate the terminal on load."""
     from database.scalping_db import get_active_sl_states
 
-    return jsonify({"status": "success", "data": get_active_sl_states(mode=_current_mode())})
+    mode = _current_mode()
+    # SUDARSHAN M6.9: whether the close of a stop here would wait for approval (Semi-Auto)
+    waits = scalp_stops.closes_wait(get_api_key_for_tradingview(session.get("user")), mode)
+    return jsonify({"status": "success", "data": get_active_sl_states(mode=mode), **waits})
 
 
 @scalping_bp.route("/scalping/api/sl", methods=["POST"])
@@ -1137,7 +1146,11 @@ def upsert_sl():
     if result is None:
         return jsonify({"status": "error", "message": "Failed to save SL state"}), 500
     _notify_risk_monitor()
-    return jsonify({"status": "success", "data": result})
+    # SUDARSHAN M6.9: said of the stop just set, too: Semi-Auto can be switched on meanwhile
+    waits = scalp_stops.closes_wait(
+        get_api_key_for_tradingview(session.get("user")), cleaned["mode"]
+    )
+    return jsonify({"status": "success", "data": result, **waits})
 
 
 @scalping_bp.route("/scalping/api/sl", methods=["DELETE"])

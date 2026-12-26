@@ -530,6 +530,9 @@ class ScalpingRiskMonitor:
                 return
             exit_api_key, auth_token, broker = auth
             net_qty = self._live_net_qty(symbol, exchange, product, exit_api_key, auth_token, broker)
+            if self._mode() != cur_mode:  # SUDARSHAN M6.9: it may be the other mode's book, as above
+                logger.info("Scalping auto-exit for %s skipped — mode changed as it was read", symbol)
+                return
             mode = state.get("mode")
             if net_qty == 0:
                 self._clear_state(key, symbol, exchange, product, mode)
@@ -538,11 +541,13 @@ class ScalpingRiskMonitor:
 
             action = "SELL" if net_qty > 0 else "BUY"
             qty = abs(net_qty)
-            from blueprints.scalping import _reducing_exit
+            from sudarshan.books import scalp_stops  # SUDARSHAN M6.9
 
-            ok, resp, _code = _reducing_exit(
-                symbol, exchange, product, action, qty, auth_token, broker, exit_api_key
-            )
+            # SUDARSHAN M6.9: _reducing_exit, in the mode the stop was set in, and at once in
+            # Semi-Auto with the switch for it on; one that waits for approval is told to the owner.
+            answer = scalp_stops.close(state, action, qty, exit_api_key)
+            scalp_stops.tell_if_it_waits(state, reason, action, qty, ltp, answer)
+            ok, resp, _code = answer
             if ok:
                 self._clear_state(key, symbol, exchange, product, mode)
                 logger.info(

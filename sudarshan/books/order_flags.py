@@ -1,4 +1,4 @@
-"""The settings of three order features, each off until the owner turns it on (v0.27.0).
+"""The settings of four order features, each off until the owner turns it on.
 
 - ``SUDARSHAN_LEFTOVER_CANCEL`` (M5.20, N10.4): when a stop or a target fills and closes a
   position, the other order is cancelled by itself (``sudarshan/books/leftover_cancel.py``).
@@ -6,14 +6,16 @@
   confirmation (``sudarshan/books/legs.py``).
 - ``SUDARSHAN_CONVERT_POSITION`` (M6.9): a position is converted from Intraday to Overnight or
   Delivery (``sudarshan/books/convert.py``).
+- ``SUDARSHAN_SCALP_STOP_AT_ONCE`` (M6.9): in Semi-Auto the close of a stop, a target or a trail of the
+  scalping terminal goes at once instead of waiting for approval (``sudarshan/books/scalp_stops.py``).
 
 Each takes one of three stages:
 
-- ``off`` (the default): nothing is sent and no screen shows it.
+- ``off`` (the default): nothing is sent by it and no screen shows it.
 - ``sandbox``: only while the app is in Analyze mode, on the sandbox's own orders and positions.
 - ``on``: in Live too.
 
-They send, change or cancel orders that were not sent before, so they ship off
+They send, change or cancel orders that were not sent, or that waited, before, so they ship off
 (.claude/rules/sudarshan.md, "Feature flags"). A stage is read on every call; any other value
 reads as ``off``, with one warning in the log. The settings live in OpenAlgo's ``.env``, where a
 release writes them (``sudarshan/ops/deploy/openalgo-env.conf``).
@@ -30,7 +32,9 @@ logger = get_logger(__name__)
 LEFTOVER_CANCEL = "SUDARSHAN_LEFTOVER_CANCEL"
 LEGS_TOGETHER = "SUDARSHAN_LEGS_TOGETHER"
 CONVERT_POSITION = "SUDARSHAN_CONVERT_POSITION"
+#: The three that ``LEGS.md`` describes.
 FEATURES = (LEFTOVER_CANCEL, LEGS_TOGETHER, CONVERT_POSITION)
+SCALP_STOP_AT_ONCE = "SUDARSHAN_SCALP_STOP_AT_ONCE"
 
 OFF, SANDBOX, ON = "off", "sandbox", "on"
 STAGES = (OFF, SANDBOX, ON)
@@ -63,6 +67,6 @@ def covers(name: str, book: str) -> bool:
 
 
 def for_page() -> dict[str, str]:
-    """The stages of the two features a screen shows, for the session facts the page reads
+    """The stages of the two features a screen offers, for the session facts the page reads
     (``blueprints/auth.py``). They only decide what is offered: every request is checked again."""
     return {"legs_together": stage(LEGS_TOGETHER), "convert_position": stage(CONVERT_POSITION)}

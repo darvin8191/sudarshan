@@ -99,8 +99,9 @@ nothing, "refused" is 403 in words):
 | Cancel, Cancel all, Modify, a GTT's cancel and change | `/cancel_order`, `/cancel_all_orders`, `/modify_order`, `/cancel_gtt_order`, `/modify_gtt_order` | at once, at once | at once, at once |
 | The scalping terminal's Cancel all | `/scalping/api/cancel_all` | at once, at once (**refused** until v0.28.0; still so for a request that names no mode) | at once, at once |
 | The `/trading` chart's line: x and drag of an order, x of the position | the three routes above (an API key's until v0.28.0: **refused**, **refused**, **waited**) | at once, at once | at once, at once |
-| The order ticket, a basket, a new Protect, the terminal's Buy | `/api/v1/placeorder`, `basketorder`, `placegttorder`, `/scalping/api/order` | at once, waits | at once, waits |
-| The terminal's Close, Close all and its stop | `/scalping/api/close_leg`, `close_all` | at once, waits, and goes at what is held when it is approved | the same |
+| The order ticket, a basket, a new Protect, the terminal's Buy and Sell | `/api/v1/placeorder`, `basketorder`, `placegttorder`, `/scalping/api/order` | at once, waits; one order that closes, and a Protect, go at what is held when it is approved | the same |
+| The terminal's Close, Close all | `/scalping/api/close_leg`, `close_all` | at once, waits, and goes at what is held when it is approved | the same |
+| A stop, a target or a trail of the terminal that is hit | the server's own watch | at once, waits as a Close does (at once with `SUDARSHAN_SCALP_STOP_AT_ONCE`, off) | the same |
 | Quick order's Exit half | `/scalping/api/close_leg` | at once, refused | at once, waits |
 | An alert or a script: an order, a smart order, a basket, a split, options | `/api/v1/...` | at once, waits | at once, waits |
 | An alert or a script: a cancel, a change, a close | `/api/v1/...` | at once, refused | at once, at once |
@@ -154,14 +155,22 @@ as for any refusal, and shows the server's mode from then on.
   first; it read "Failed to approve order". A second phone that approves the same order is told that
   it was approved already (409), under every worker.
 
-## A close that is approved later (M6.9, v0.28.0)
+## A close that is approved later (M6.9, v0.28.0, v0.29.0)
 
-The scalping terminal's Close, Close all and stop still wait in Semi-Auto, as a plain order for what
-was held as they were pressed. Approved after an Exit, a second Close or a stop had already closed the
-position, that order opened one the other way round, outside the claim every exit takes (run on
-v0.27.0: 130 asked, nothing held, SELL 130 sent). Such an order is now kept as a close
-(`kept.a_close`), and its approval goes through that claim and reads what is held under it
-(`approved.close`; `tests/vectors/approved_close.json`, the same cases in Live and in Analyze):
+An order that closes a position waits in Semi-Auto as a plain order for what was held as it was
+pressed. Approved after an Exit, a second Close or a stop had already closed the position, it opened
+one the other way round, outside the claim every exit takes. Such an order is kept as a close
+(`kept.py`), and its approval goes through that claim and reads what is held under it (`approved.py`).
+
+**Which orders.** The scalping terminal's Close, Close all and stops say it themselves
+(`kept.a_close`). For every other single order of the app's own (Exit part, a stop, a target, a Sell in
+the ticket, the chart's) the server looks as it is kept (`compared.at_the_door`): it only closes or
+reduces what is held then, and it is a close; it opens, adds or would turn the position, and it is a
+plain order, approved as it was placed; what is held could not be read, and it is **not compared**. An
+order v0.28.0 kept reads as not compared. An alert's or a script's order is not looked at, and is kept
+byte for byte as before.
+
+**At market** (`tests/vectors/approved_close.json`, the same cases in Live and in Analyze):
 
 | Held when it is approved | What goes | What the page says |
 |---|---|---|
@@ -172,25 +181,59 @@ v0.27.0: 130 asked, nothing held, SELL 130 sent). Such an order is now kept as a
 | Upstox's positions do not list it, though it was traded today | nothing | "... do not list NIFTY 25900 CE just now ... Look in the Upstox app, and close it there with a market order if it is still open." |
 | another exit is being placed, is not seen ended, or a market order works | nothing | that sentence |
 
+**A stop, a target, a limit order, a Protect, and one not compared** (`approved_rests.json`):
+
+| Approved | What goes |
+|---|---|
+| A stop, a target or a limit order that closes | placed for no more than is still held, in whole lots; nothing held, and it ends with "nothing was sent" |
+| the same, when what is held cannot be read | nothing, and it **waits on**: approve it again in a moment |
+| A Protect | set for no more than stands in Holdings, less what was sold today |
+| One not compared | it goes only if it closes what is held now; where it would open, add to or turn a position, nothing goes and it waits on, with what to do |
+
 - **In Live** it is `surface_exits.exit_once`, with the terminal's own reader: the claim, the hold of
   an earlier exit, Upstox's positions corrected by the order book's fills, the hold noted after. In
   the sandbox, which `exit_once` leaves alone, it is the claim the app's Exit takes there and the
-  sandbox's own positions, with a market order still open counted as an exit on its way.
+  sandbox's own positions, with a market order still open counted as an exit on its way. A resting
+  order takes the claim only while it is placed, and leaves no hold.
 - **An approval is one attempt.** Whatever came of it, the row in the Action Center ends (`left`):
-  "Nothing sent" in the Approved list, never waiting again. The claim is let go with it. So each
-  approval reads the books for itself (`exit_once(fresh=True)`): what a close before it was refused
-  for, up to 2 s ago, is never its answer, and its own refusal is nobody else's.
-- **Approve all sends the closes first** (`kept.closes_first`), the rest newest first as before,
-  whoever asks: an old Close whose position was exited by hand since found a newer buy of the
-  contract held, and sold it. With no close waiting its order is v0.27.0's.
-- **Open:** a close larger than one order may be, every part of it refused by Upstox, reads "not
-  confirmed", and Exit is then refused for up to 150 seconds though nothing went. Not new.
+  "Nothing sent" in the Approved list, except where the tables say that it waits on. The claim is let
+  go with it. So each approval reads the books for itself (`exit_once(fresh=True)`): what a close
+  before it was refused for, up to 2 s ago, is never its answer, and its own refusal is nobody else's.
+- **An order approved a moment ago** that Upstox's order book does not list yet (`compared.SENT`) makes
+  the next one for the contract wait on, or the position would be counted twice.
+- **Approve all** sends the orders on one contract and side in the order in which each could fill
+  (`kept._turns`; `approve_all_pairs.json`): an alert's market order before the close, closes at market,
+  limit orders nearest the price first, stops, a Protect. An alert's resting order that comes after one
+  which may have closed the position goes only if it still closes something. Everything else goes last,
+  newest first as before.
+- **A close larger than one order may be** goes as several. Every part refused is a refusal, with
+  Upstox's reason and no hold (`split_close.py`); one part placed, or one whose answer is not known,
+  is held as any close that may have gone.
 - **Approved in the other mode it waits on**, whoever asked: the stop's close, which comes with no
   request, is kept with its mode too.
-- **The stop is left as it was**: the server's watch of a scalping stop counts a close that waits as
-  done and drops the stop (upstream's, `scalping_risk_monitor_service._exit_worker`). In Semi-Auto the
-  position is then watched by nobody until the close is approved. Not changed here: kept, the stop
-  would leave another close waiting on every tick.
+- **The words follow the approval's own rule** (`approved.terms`): the row in the Action Center and the
+  notice after Place say what an approval will do (`tests/vectors/approval_words.json`).
+- **Shares for delivery.** A Sell of a holding stays a plain order: Upstox and the sandbox refuse a
+  delivery sell with nothing behind it, so it can open nothing. Only today's CNC position is compared.
+- **Not matched:** a basket or an options order that holds the same contract as a waiting close.
+
+## A stop of the scalping terminal in Semi-Auto (M6.9, v0.29.0)
+
+The server watches the terminal's stops, targets and trails and sends the close when one is hit
+(`services/scalping_risk_monitor_service.py`). In Semi-Auto that close waits for approval, and the watch
+ends with it: kept, it would leave another close waiting on every tick. So nobody watches the position
+until the owner approves (`scalp_stops.py`):
+
+- **It is said before**: in Semi-Auto the terminal says so above its positions while a stop is set, under
+  the stop and target for every entry, and in the sheet where one is set (`closes_wait` in the answers of
+  `/scalping/api/sl`).
+- **It is said at once when it happens**, on Telegram and on whatever page is open: what was hit, at which
+  price and when, that nothing has gone out, and that Exit in Positions is the way to be out now.
+- **`SUDARSHAN_SCALP_STOP_AT_ONCE`** (`off`, `sandbox`: Analyze mode only, `on`) lets that close go at once,
+  as the owner's own Exit does: with his login, through the same claim, books and hold. Refused or not
+  answered, it is what it is in Auto: the stop stays and tries again. In Auto the switch changes nothing.
+- **In the mode it was set in, or not at all.** Switched at any point between the tick and the order, the
+  stop sends nothing, leaves nothing waiting and stays set.
 
 ## One exit at a time: what the review of v0.27.0 changed
 

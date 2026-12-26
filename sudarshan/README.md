@@ -177,6 +177,11 @@ nothing and answers every request as switched off until it is on, and once on it
 until the letterbox's set-up has been run ("The TRINETRA view" below). The line has no old
 value, so an owner who turns it on keeps it on through later deploys.
 
+`SUDARSHAN_SCALP_STOP_AT_ONCE  off` (M6.9): in Semi-Auto the close of a scalping stop that is hit waits
+for approval, as it always did, and the owner is told at once. `on` lets it go without one, `sandbox`
+only in Analyze mode (`books/README.md`, "A stop of the scalping terminal in Semi-Auto"). It is order
+code, so only the owner turns it on, `sandbox` first; the line has no old value and his own stays.
+
 `SUDARSHAN_BRACKET  off` (M5.20) ships the server watch switched off: `sudarshan-bracket` follows no
 price and opens no record, no screen shows it, and OpenAlgo's routes for it answer that it is
 switched off ("The server watch" below). Its order code closes positions, so only the owner turns

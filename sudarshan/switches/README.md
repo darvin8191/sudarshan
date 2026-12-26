@@ -138,8 +138,9 @@ A switch whose service this release or this server does not have is not shown, o
 
 Anything that can send, change or cancel an order, or that changes a guard: the risk guard's stage,
 automation, Protect, every order placed together or kept by the server (`SUDARSHAN_LEGS_TOGETHER`,
-`SUDARSHAN_LEFTOVER_CANCEL`, `SUDARSHAN_CONVERT_POSITION`, `SUDARSHAN_BRACKET`), Cancel all's wider
-reach, a reversal sized from the fills, the scalping screens, and Live for any of them. Security
+`SUDARSHAN_LEFTOVER_CANCEL`, `SUDARSHAN_CONVERT_POSITION`, `SUDARSHAN_BRACKET`), a scalping stop that
+goes without an approval (`SUDARSHAN_SCALP_STOP_AT_ONCE`), Cancel all's wider reach, a reversal sized
+from the fills, the scalping screens, and Live for any of them. Security
 settings, keys and addresses. The AI assistant. Order alerts on Telegram. The page shows these with
 their state and says they are changed on the server.
 
