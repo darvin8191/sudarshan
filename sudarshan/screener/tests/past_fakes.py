@@ -1,6 +1,6 @@
 """A made-up price feed for the past days' tests: its /health and its request governor, giving
-daily candles of invented shares, and doing what a real one does on a bad day: slow, refusing,
-answering half, cutting the connection, dying. It listens on 127.0.0.1 only."""
+daily and 15-minute candles of invented shares, and doing what a real one does on a bad day: slow,
+refusing, answering half, cutting the connection, dying. It listens on 127.0.0.1 only."""
 
 from __future__ import annotations
 
@@ -82,6 +82,9 @@ class Split:
     old: int
     prices: bool = True
     volumes: bool = True
+    #: Whether its 15-minute candles were adjusted too, prices and volumes.
+    prices_15: bool = True
+    volumes_15: bool = True
 
 
 @dataclass
@@ -118,6 +121,12 @@ class FakeFeed:
         self.replies: deque[Reply] = deque()
         self.answer: Callable[[str, date, date], Reply] = self.whole
         self.asked: list[tuple[str, str, str]] = []
+        #: The same for the 15-minute candles, asked for beside the daily ones.
+        self.replies_15: deque[Reply] = deque()
+        self.answer_15: Callable[[str, date, date], Reply] = self.whole_15
+        self.asked_15: list[tuple[str, str, str]] = []
+        #: Sessions Upstox has no 15-minute candle of, for anybody.
+        self.without_15: set[int] = set()
         self.headers: list[dict[str, str]] = []
         self.polls = 0
         self._server: asyncio.Server | None = None
@@ -180,6 +189,33 @@ class FakeFeed:
         rows = self.candles(key, first, last)
         return upstox_says(200, {"status": "success", "data": {"candles": rows}})
 
+    def candles_15(self, key: str, first: date, last: date) -> list[list]:
+        """The same days in quarter hours, newest first: up from the day's low in the first one to
+        its high in the second, then to the day's close, the volume in 25 parts."""
+        split, out = self.splits.get(key), []
+        for stamp, _o, high, low, close, volume, _oi in self.candles(key, first, last):
+            day, session = stamp[:10], day_key(date.fromisoformat(stamp[:10]))
+            if session in self.without_15:
+                continue
+            up = vol = 1.0
+            if split is not None and session < split.ex:
+                factor = split.new / split.old
+                up = (factor if split.prices else 1.0) / (factor if split.prices_15 else 1.0)
+                vol = (factor if split.volumes_15 else 1.0) / (factor if split.volumes else 1.0)
+            low, high, close = (round(p * up, 2) for p in (low, high, close))
+            each = int(volume * vol) // 25
+            for k in reversed(range(25)):
+                at = 9 * 60 + 15 + 15 * k
+                path = [low, low, low, low] if k == 0 else [close, close, close, close]
+                if k == 1:
+                    path = [low, high, low, close]
+                out.append([f"{day}T{at // 60:02d}:{at % 60:02d}:00+05:30", *path, each, 0])
+        return out
+
+    def whole_15(self, key: str, first: date, last: date) -> Reply:
+        rows = self.candles_15(key, first, last)
+        return upstox_says(200, {"status": "success", "data": {"candles": rows}})
+
     def half(self, key: str, first: date, last: date, newer: bool = True) -> Reply:
         """Whole JSON, half the days: the newer half, or the older one."""
         rows = self.candles(key, first, last)
@@ -222,6 +258,14 @@ class FakeFeed:
         else:
             parts = target.path.split("/")  # /upstox/v3/historical-candle/KEY/days/1/TO/FROM
             key, last, first = unquote(parts[4]), parts[7], parts[8]
+            if parts[5:7] == ["minutes", "15"]:
+                self.asked_15.append((key, first, last))
+                if not self.on:
+                    return governor_says("off")
+                if self.replies_15:
+                    return self.replies_15.popleft()
+                return self.answer_15(key, date.fromisoformat(first), date.fromisoformat(last))
+            assert parts[5:7] == ["days", "1"]
             self.asked.append((key, first, last))
         if not self.on:
             return governor_says("off")

@@ -10,6 +10,8 @@
                  asked. Then one instrument after the other, PACE_S apart (at most 100 a minute of
                  the 150 the governor gives this service), each for its whole range, so what is
                  held always stands on one footing (settle.py says what an answer means).
+                 Then the 15-minute candles of earlier days (m15_reader.py), the same way. At most
+                 HALF_HOUR_MOST requests in any half hour, of the 600 the governor gives.
     failures     one instrument's: counted and tried later (settle.failed); MISSES_MAX in a row,
                  or a failure of the way there (governor.WHOLE): the whole pass rests.
 
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
@@ -36,7 +39,7 @@ from . import book as past_book
 from . import chain as day_chain
 from . import days as past_days
 from . import governor as gov
-from . import rows, settle
+from . import m15_reader, m15_rows, rows, settle
 from .slots import EVENING, Slot, slot_at, special
 
 log = logging.getLogger("sudarshan.screener.history")
@@ -51,6 +54,7 @@ ENTRY_SESSIONS = 9
 #: Calendar days asked for: KEEP_SESSIONS sessions and the holidays among them.
 SPAN_DAYS = 930
 PACE_S = 0.6
+HALF_HOUR_MS, HALF_HOUR_MOST = 30 * 60_000, 500
 IDLE_S = 20.0
 SWITCH_EVERY_MS = 60_000
 WANTED_EVERY_MS = 10 * 60_000
@@ -131,9 +135,13 @@ class Reader:
         self.book = past_book.Book()
         #: The day's option chains, kept in the evening before the daily candles are asked for.
         self.chains = day_chain.Chains(store, governor, master, clock)
+        #: The 15-minute candles of earlier days, asked for once no daily candle is due.
+        self.m15 = m15_reader.Reader15(store, governor, self.book, calendar)
         self.wanted: list[Want] = []
         self.slot: Slot | None = None
         self.requests = 0
+        #: When the candle requests of the last half hour were made.
+        self._sent: deque[int] = deque()
         self._known = False
         self._switch_at = 0
         self._wanted_at = 0
@@ -169,6 +177,7 @@ class Reader:
             await self._load()
         else:
             self.book.clear()
+            self.m15.clear()
             self.slot, self._told = None, None
         self.changed()
 
@@ -178,6 +187,7 @@ class Reader:
         for key, read in reads.items():
             days = await self.store.aread(OWNER, lambda tx, key=key: rows.days_of(tx, key))
             self.book.put(read, days or None)
+        await self.m15.load()
         if reads:
             log.info("past days of %d instruments are loaded", len(reads))
 
@@ -199,12 +209,24 @@ class Reader:
             return IDLE_S
         if slot.kind == EVENING and await self._chain(slot, now):
             return PACE_S
+        if (full := self._full_ms(now)) > 0:
+            return min(full / 1000, IDLE_S)
         want = self._next(slot, now)
-        if want is None:
+        if want is not None:
+            await self._ask(want, slot, now)
+            return PACE_S
+        ask = self.m15.next(slot, now)
+        if ask is None:
             self._say_done(slot)
             return IDLE_S
-        await self._ask(want, slot, now)
+        await self._ask_15(ask, slot)
         return PACE_S
+
+    def _full_ms(self, now: int) -> int:
+        """How long until one more candle request stays within HALF_HOUR_MOST."""
+        while self._sent and now - self._sent[0] >= HALF_HOUR_MS:
+            self._sent.popleft()
+        return 0 if len(self._sent) < HALF_HOUR_MOST else self._sent[0] + HALF_HOUR_MS - now
 
     async def _chain(self, slot: Slot, now: int) -> bool:
         """One of today's option chains, before anything else; whether one was asked for.
@@ -239,6 +261,7 @@ class Reader:
         except universe.MasterUnavailable:
             return  # the list held stays; asked again in ten minutes
         self.wanted = found[:LIMIT]
+        self.m15.follow(self.wanted)
         self.book.over((want.key for want in found[LIMIT:]), LIMIT)
         await self._forget(now)
 
@@ -252,8 +275,11 @@ class Reader:
             if at >= KEEP_MORE or now - (read.read_at or read.updated_at) > KEEP_MS
         ]
         if gone:
-            await self.store.awrite(OWNER, lambda tx: rows.forget(tx, gone))
+            await self.store.awrite(
+                OWNER, lambda tx: rows.forget(tx, gone) + m15_rows.forget(tx, gone)
+            )
             self.book.drop(gone)
+            self.m15.drop(gone)
             log.info("past days of %d instruments no screen uses were removed", len(gone))
 
     def _lead(self) -> Want | None:
@@ -290,6 +316,7 @@ class Reader:
         first = last - timedelta(days=SPAN_DAYS)
         read = self.book.reads().get(want.key) or rows.Read(want.key, want.symbol, rows.WAITING)
         self.requests += 1
+        self._sent.append(now)
         try:
             payload = await self.governor.days(want.key, first, last)
             got = past_days.read(
@@ -338,11 +365,27 @@ class Reader:
         await self.store.awrite(OWNER, write)
         self.book.put(read, days)
 
+    async def _ask_15(self, ask: m15_reader.Ask, slot: Slot) -> None:
+        self._sent.append(self.clock())
+        try:
+            await self.m15.ask(ask, slot, self.clock)
+        except gov.NoAnswer as exc:
+            if not self._missed(exc):
+                await self.m15.no_answer(ask, exc.kind, self.clock())
+            return
+        self._misses, self._said = 0, None
+
     async def _no_answer(self, read: rows.Read, exc: gov.NoAnswer) -> None:
+        if not self._missed(exc):
+            await self._keep(settle.failed(read, exc.kind, self.clock()), None)
+
+    def _missed(self, exc: gov.NoAnswer) -> bool:
+        """A request that gave nothing: whether it was the way there, which rests the whole pass,
+        and so counts against no instrument."""
         now = self.clock()
         if exc.whole:
             self._rest(exc)
-            return
+            return True
         self._misses += 1
         if self._misses >= MISSES_MAX:
             self._misses, self._quiet_until = 0, now + REST_MS
@@ -350,7 +393,7 @@ class Reader:
                 "%d instruments in a row got no past days (the last one: %s); the reading goes on "
                 "in %d minutes", MISSES_MAX, exc, REST_MS // 60_000,
             )  # fmt: skip
-        await self._keep(settle.failed(read, exc.kind, now), None)
+        return False
 
     def _rest(self, exc: gov.NoAnswer) -> None:
         """The way there is closed: nobody is asked for a while."""
@@ -429,6 +472,7 @@ class Reader:
             "left_out": self.book.left_out,
             "in_trouble": trouble[:NAMED],
             "requests": self.requests,
+            "candles_15": self.m15.status(target, self.clock()),
             "option_chains": self.chains.status(),
         }
 
@@ -442,6 +486,12 @@ def past_book_of(service: Any) -> past_book.Book | None:
 def past_sessions(service: Any) -> int | None:
     """``Reader.sessions_ready``; None while past days are switched off."""
     return None if past_book_of(service) is None else service.parts["past"].sessions_ready()
+
+
+def sessions_15(service: Any) -> int | None:
+    """How many earlier sessions of 15-minute candles a screen can count on; None while past days
+    are switched off."""
+    return None if past_book_of(service) is None else service.parts["past"].m15.sessions_ready()
 
 
 def _made(service: Any) -> Reader:
@@ -483,5 +533,6 @@ async def run_past(service: Any) -> None:
 
 
 __all__ = [
-    "INDICES", "LIMIT", "Reader", "Want", "past_book_of", "past_sessions", "run_past", "wanted_of",
+    "INDICES", "LIMIT", "Reader", "Want", "past_book_of", "past_sessions", "run_past", "sessions_15",
+    "wanted_of",
 ]  # fmt: skip

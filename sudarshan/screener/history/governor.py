@@ -1,6 +1,7 @@
 """The only way past days are asked for: the feed's REST governor on this server (M18.9).
 
     GET http://127.0.0.1:5580/upstox/v3/historical-candle/{key}/days/1/{to}/{from}
+    GET http://127.0.0.1:5580/upstox/v3/historical-candle/{key}/minutes/15/{to}/{from}
     GET http://127.0.0.1:5580/upstox/v2/option/chain?instrument_key=..&expiry_date=..
 
 as ``sudarshan-screener``, priority ``bulk``, with this service's own key. Never Upstox itself: the
@@ -129,6 +130,11 @@ class Governor:
     async def days(self, key: str, first: date, last: date) -> Any:
         """The instrument's daily candles from ``first`` to ``last``, as Upstox sends them."""
         path = f"/v3/historical-candle/{quote(key, safe='')}/days/1/{last}/{first}"
+        return await self._get(path)
+
+    async def candles_15(self, key: str, first: date, last: date) -> Any:
+        """The instrument's 15-minute candles from ``first`` to ``last``, under a month of them."""
+        path = f"/v3/historical-candle/{quote(key, safe='')}/minutes/15/{last}/{first}"
         return await self._get(path)
 
     async def chain(self, key: str, expiry: date) -> Any:

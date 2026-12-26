@@ -27,10 +27,19 @@ What a run is refused, each for this instrument alone:
 
 A past day starts at 09:15 and ends at 15:30 of its date, whatever hours it had, so the same day of
 a share and of the index are the same candle.
+
+Beside the days it holds the 15-minute candles of the last ``m15.KEEP_SESSIONS`` sessions (about 60
+KB an instrument). ``lacking`` names the sessions whose candles are not there or no longer stand on
+their day candle's footing; ``m15`` puts the ones after the last of those in front of today's own
+candles of 15, 30, 60, 120 or 240 minutes. What refuses the days refuses them too, and besides:
+
+    unread15  none of its 15-minute candles have been read yet
+    behind15  the last session's are missing: they end before yesterday
 """
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
@@ -41,7 +50,7 @@ from sudarshan.alerts.market.sessions import key_day
 from sudarshan.autologin.schedule import IST
 from sudarshan.screener.types import DAY, OLD_SHARES, PAST_DAYS, Series, Why
 
-from . import basis, figures
+from . import basis, figures, m15
 from .days import KEEP_SESSIONS, Day
 from .rows import EMPTY, REFUSED, Read
 
@@ -58,6 +67,7 @@ OPEN_NEAR = 4
 UNREAD, NONE, KIND, LIMIT = "unread", "none", "kind", "limit"
 BEHIND, MOVED, APART, LONG_AGO, VOLUME = "behind", "moved", "apart", "long_ago", "volume"
 OPENED, LISTED = "opened", "listed"
+UNREAD_15, BEHIND_15 = "unread15", "behind15"
 
 
 class Joined(NamedTuple):
@@ -126,6 +136,11 @@ class Clock:
         self._starts: dict[int, int] = {}
         self._mondays: dict[int, int] = {}
 
+    def span(self, session: int) -> tuple[int, int]:
+        """The start and the end of a session, as its day candle has them."""
+        start = self.start(session)
+        return start, start + (CLOSE_MIN - OPEN_MIN) * 60_000
+
     def start(self, session: int) -> int:
         found = self._starts.get(session)
         if found is None:
@@ -158,6 +173,12 @@ class Book:
         #: ... with the exchange's previous close that day (None: not seen), for the reader to
         #: keep: it takes each note once.
         self.notes: dict[str, tuple[int, int | None]] = {}
+        #: The 15-minute candles of earlier days, and the last session of each instrument whose
+        #: volumes there count the shares of before a split.
+        self._m15: dict[str, m15.Sessions] = {}
+        self._m15_shares: dict[str, int] = {}
+        #: What ``lacking`` found, for the days and the candles it was found on.
+        self._lacking: dict[str, tuple[Held, m15.Sessions | None, list[int]]] = {}
 
     def __len__(self) -> int:
         return len(self._held)
@@ -177,10 +198,14 @@ class Book:
             self._reads.pop(key, None)
             self._moved.pop(key, None)
             self.notes.pop(key, None)
+            self._m15.pop(key, None)
+            self._m15_shares.pop(key, None)
+            self._lacking.pop(key, None)
 
     def clear(self) -> None:
         self._held, self._reads, self._over = {}, {}, frozenset()
         self._moved, self.notes = {}, {}
+        self._m15, self._m15_shares, self._lacking = {}, {}, {}
 
     def over(self, keys: Iterable[str], limit: int) -> None:
         """The instruments left out by the reader's ``limit``."""
@@ -202,6 +227,95 @@ class Book:
         """The sessions held of one instrument, oldest first."""
         held = self._held.get(key)
         return [] if held is None else held.session.tolist()
+
+    # ---- the 15-minute candles of earlier days ---------------------------------------------------
+    def put_m15(self, key: str, sessions: Mapping[int, np.ndarray], since: int) -> None:
+        """Sessions of candles (``m15.unpack``) beside the ones held, in place of the same ones;
+        those before ``since`` go."""
+        own = self._m15.get(key)
+        parts = {**(own.parts() if own is not None else {}), **sessions}
+        kept = sorted((s, columns) for s, columns in parts.items() if s >= since)
+        self._m15[key] = m15.Sessions(kept, self._clock.span)
+
+    def old_shares_m15(self, key: str, session: int) -> None:
+        self._m15_shares[key] = session
+
+    def held_m15(self, key: str, sessions: Iterable[int]) -> dict[int, Day]:
+        """The named sessions of candles, each as one day candle, where any are held."""
+        own = self._m15.get(key)
+        found = {} if own is None else {session: own.day(session) for session in sessions}
+        return {session: day for session, day in found.items() if day is not None}
+
+    def days_of(self, key: str, sessions: Iterable[int]) -> dict[int, Day]:
+        """The day candles of the named sessions."""
+        held, out = self._held[key], {}
+        for session in sessions:
+            at = int(np.searchsorted(held.session, session))
+            if at < len(held.session) and int(held.session[at]) == session:
+                out[session] = _day_at(held, at)
+        return out
+
+    def _window(self, held: Held) -> int:
+        """The place of the first day 15-minute candles are kept for."""
+        since = held.read.usable_from
+        first = int(np.searchsorted(held.session, since)) if since else 0
+        return max(first, len(held.session) - m15.KEEP_SESSIONS)
+
+    def window_m15(self, key: str) -> int:
+        """The first session 15-minute candles are kept for (0: no day is held)."""
+        held = self._held.get(key)
+        return int(held.session[self._window(held)]) if held is not None and len(held.session) else 0
+
+    def lacking(self, key: str) -> list[int]:
+        """The sessions of the last ``m15.KEEP_SESSIONS`` whose 15-minute candles are not held, or
+        are not on their day candle's footing, oldest first."""
+        held, own = self._held.get(key), self._m15.get(key)
+        if held is None or not len(held.session):
+            return []
+        known = self._lacking.get(key)
+        if known is not None and known[0] is held and known[1] is own:
+            return known[2]
+        span = slice(self._window(held), None)
+        sessions = held.session[span]
+        if own is None:
+            found = sessions.tolist()
+        else:
+            days = np.column_stack((held.h[span], held.low[span], held.c[span]))
+            found = sessions[own.missing(sessions, days)].tolist()
+        self._lacking[key] = (held, own, found)
+        return found
+
+    def usable_m15(self, key: str) -> int:
+        """How many sessions of candles stand together up to the last one read: the latest day may
+        still be missing in the evening."""
+        held, own = self._held.get(key), self._m15.get(key)
+        if held is None or own is None or not len(held.session):
+            return 0
+        lacking = [s for s in self.lacking(key) if s != int(held.session[-1])]
+        after = lacking[-1] if lacking else self.window_m15(key) - 1
+        first, end = own.bounds(after, int(held.session[-1]) + 1)
+        return end - first
+
+    def m15(self, key: str, tf: int, today: Series, now: Today, most: int) -> Series | Why:
+        """The instrument's candles of ``tf`` minutes (``m15.TFS``) with those of earlier days in
+        front of today's, at most ``most``, or why they cannot be used."""
+        held = self._usable(key, now)
+        if isinstance(held, Why):
+            return held
+        own = self._m15.get(key)
+        if own is None or not len(own):
+            return Why(PAST_DAYS, (UNREAD_15,))
+        lacking = self.lacking(key)
+        at = bisect_left(lacking, now.session)
+        after = lacking[at - 1] if at else self.window_m15(key) - 1
+        first, end = own.bounds(after, now.session)
+        if first == end:
+            ended = int(np.searchsorted(own.sessions, after))
+            if not ended:
+                return Why(PAST_DAYS, (UNREAD_15,))
+            return Why(PAST_DAYS, (BEHIND_15, int(own.sessions[ended - 1])))
+        shares = max(self._m15_shares.get(key, 0), held.read.old_shares_to or 0)
+        return own.in_front(tf, first, end, today, most, shares)
 
     # ---- a run ---------------------------------------------------------------------------------
     def join(self, key: str, today: Series, now: Today) -> Joined | Why:
@@ -269,6 +383,13 @@ class Book:
         return not (now.cp and now.opened and basis.same_close(close, now.opened, OPEN_NEAR))
 
 
+def _day_at(held: Held, at: int) -> Day:
+    return Day(
+        int(held.session[at]), int(held.o[at]), int(held.h[at]), int(held.low[at]),
+        int(held.c[at]), int(held.v[at]),
+    )  # fmt: skip
+
+
 def _joined(held: Held, first: int, after: int, today: Series) -> Series:
     span = slice(first, after)
     start, size = held.start[span], after - first
@@ -303,7 +424,7 @@ def facts(reads: Mapping[str, Read], wanted: Sequence[Any], target: int) -> dict
 
 
 __all__ = [
-    "APART", "BEHIND", "KEEP_SESSIONS", "KIND", "LIMIT", "LISTED", "LONG_AGO", "MOVED", "NONE", "OPENED",
-    "UNREAD", "VOLUME",
+    "APART", "BEHIND", "BEHIND_15", "KEEP_SESSIONS", "KIND", "LIMIT", "LISTED", "LONG_AGO", "MOVED",
+    "NONE", "OPENED", "UNREAD", "UNREAD_15", "VOLUME",
     "Book", "Joined", "Today", "facts",
 ]  # fmt: skip
