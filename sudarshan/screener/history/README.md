@@ -41,7 +41,9 @@ as `sudarshan-screener`, priority `bulk`, with the screener's own key; never to 
   emptied and not filled again), the list held stays as it is and nobody's days are removed; it
   is looked at again ten minutes later.
 - **NIFTY 50 first.** While Upstox has not published the session for it, nobody else is asked: it is
-  asked again after 2 hours in the evening, 20 minutes in the morning.
+  asked again after 2 hours in the evening, 20 minutes in the morning. In trouble of its own (Upstox
+  refuses it, does not answer for it, or answers with something cut or unreadable) it is stepped
+  over, for the daily and the 15-minute candles alike: the next instrument without trouble leads.
 - **One at a time**, 0.6 s apart: about 100 a minute of the 150 the governor gives the screener, and
   at most 500 in any half hour of its 600. The daily pass is 220 requests and about 3 minutes.
 - **Each request asks for the whole range** (930 days back) and its answer takes the place of what is
@@ -99,8 +101,9 @@ which is 86 sessions of 60-minute candles.
 - **Whole**: a share that trades every session must have the first and the last quarter hours. A
   session that is not there, not whole or on another footing is asked for again after 5 and 15 minutes
   and half a day; after the fourth answer without it the ones before it are left for a week and only
-  the ones after it are used. The latest session is only late in the evening (asked again after 2
-  hours, NIFTY 50 first). A special session Upstox has no candles of is no hole.
+  the ones after it are used. The latest session is late while Upstox has none of it (asked again
+  after 2 hours, NIFTY 50 first); there but not whole it is asked again like the others, and given up
+  only once there is a later one. A special session Upstox has no candles of is no hole.
 - **Volumes**: when Upstox adjusted the prices for a split and not the volumes, the volumes from before
   it are not read; the prices are.
 - **The closing auction**: a candle that starts at the close belongs to the day's last one, as today's

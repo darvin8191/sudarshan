@@ -12,7 +12,18 @@ from types import SimpleNamespace
 
 import past_fakes as pf
 import pytest
-from past_fakes import BANKNIFTY, NIFTY, VIX, FakeFeed, FakeMaster, Reply, Split, governor_says, ms
+from past_fakes import (
+    BANKNIFTY,
+    NIFTY,
+    VIX,
+    FakeFeed,
+    FakeMaster,
+    Reply,
+    Split,
+    governor_says,
+    ms,
+    upstox_says,
+)
 
 from sudarshan.feed.rest import MarketHours
 from sudarshan.screener import store as store_module
@@ -590,6 +601,52 @@ def test_a_split_only_the_portfolio_knows_of(store, calendar):
             feed.published = 20261224
             await run.until(ms(2026, 12, 24, 17, 0))
             assert run.read(share).usable_from is None
+
+    go(scenario)
+
+
+#: What an instrument's own answer can be, that says nothing about the others'.
+OWN_TROUBLE = {
+    "refused": upstox_says(400),
+    "silent": upstox_says(500),
+    "broken": upstox_says(200, {"status": "success", "data": {"candles": [["x"]]}}),
+}
+
+
+@pytest.mark.parametrize("trouble", OWN_TROUBLE)
+def test_niftys_own_trouble_holds_nobody_back(store, calendar, trouble):
+    """It is asked first, to see whether Upstox has published the session: refused it was stepped
+    over, silent or broken it kept everybody waiting all evening (review of v0.29.0, 3)."""
+
+    async def scenario():
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
+            feed.answer = lambda key, first, last: (
+                OWN_TROUBLE[trouble] if key == NIFTY else feed.whole(key, first, last)
+            )
+            await run.until(ms(2026, 12, 22, 17, 0))
+            assert run.read(NIFTY).trouble == trouble
+            others = (BANKNIFTY, VIX, *SHARES)
+            assert all(run.read(key).complete_to == 20261222 for key in others)
+            # it leads again once Upstox answers for it: tomorrow's session is not out yet
+            feed.answer = feed.whole
+            await run.until(ms(2026, 12, 23, 8, 0))
+            assert run.read(NIFTY).complete_to == 20261222 and run.read(NIFTY).trouble is None
+            asked = len(feed.asked)
+            await run.until(ms(2026, 12, 23, 17, 0))
+            assert [ask[0] for ask in feed.asked[asked:]] == [NIFTY]
+
+    go(scenario)
+
+
+def test_after_an_outage_that_took_everybody_each_is_asked_again(store, calendar):
+    async def scenario():
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
+            feed.answer = lambda *_: OWN_TROUBLE["silent"]
+            await run.until(ms(2026, 12, 22, 19, 0))
+            assert {run.read(key).trouble for key in EVERYONE} == {"silent"}
+            feed.answer = feed.whole
+            await run.until(ms(2026, 12, 22, 21, 0))
+            assert all(run.read(key).complete_to == 20261222 for key in EVERYONE)
 
     go(scenario)
 

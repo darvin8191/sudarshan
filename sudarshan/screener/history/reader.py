@@ -9,7 +9,8 @@
                  two are read by the day only (``Want.days_only``).
     when         slots.py: from 16:10 up to today, from 06:30 for what is missing up to yesterday.
     how          NIFTY 50 first: while Upstox has not published the session for it, nobody else is
-                 asked. Then one instrument after the other, PACE_S apart (at most 100 a minute of
+                 asked (in trouble of its own, it is stepped over: the next one leads). Then one
+                 instrument after the other, PACE_S apart (at most 100 a minute of
                  the 150 the governor gives this service), each for its whole range, so what is
                  held always stands on one footing (settle.py says what an answer means).
                  Then the 15-minute candles of earlier days (m15_reader.py), the same way. At most
@@ -299,19 +300,18 @@ class Reader:
             log.info("past days of %d instruments no screen uses were removed", len(gone))
 
     def _lead(self) -> Want | None:
-        """The instrument whose answer says whether Upstox has published the session."""
+        """The instrument whose answer says whether Upstox has published the session: the first with
+        no trouble of its own (refused, empty, silent, broken, cut), so NIFTY 50's holds nobody back."""
         reads = self.book.reads()
         for want in self.wanted:
             read = reads.get(want.key)
-            if read is None or read.state not in (rows.REFUSED, rows.EMPTY):
+            if read is None or (read.state != rows.EMPTY and read.trouble in (None, settle.LATE)):
                 return want
         return None
 
     def _next(self, slot: Slot, now: int) -> Want | None:
-        lead = self._lead()
-        if lead is None:
-            return None
-        if not self._complete(lead, slot):
+        lead = self._lead()  # None: everybody is in trouble, and each is asked when it is due
+        if lead is not None and not self._complete(lead, slot):
             return lead if self._due(lead, now) else None
         for want in self.wanted:
             if not self._complete(want, slot) and self._due(want, now):

@@ -10,8 +10,11 @@
     answer   ``answered``: each session of it counts on its own. One that is not there, not whole or
              not on the day candle's footing is asked again after 5 and 15 minutes and half a day;
              after the fourth answer without it nothing before it is asked for a week (``floor``),
-             and the candles after it are used. The latest session in the evening is only late: 2
-             hours, and NIFTY 50 is asked first, as for the daily candles.
+             and the candles after it are used. The latest session is given up only once there is a
+             later one.
+    lead     NIFTY 50 is asked for the latest session first, as for the daily candles: while Upstox
+             has none of it, it is only late (2 hours) and nobody else is asked for it. A leader in
+             trouble of its own (refused, silent, broken, cut) is stepped over: the next one leads
 
 Every answer is in the store before the next request, so the pass goes on where it stopped.
 """
@@ -63,10 +66,13 @@ class Answered(NamedTuple):
     good: dict[int, tuple[m15.Quarter, ...]]
 
 
-def failed(read: Read15, kind: str, now: int, stuck_at: int = 0) -> Read15:
-    """The reading after a try that gave nothing for ``stuck_at``."""
+def failed(
+    read: Read15, kind: str, now: int, stuck_at: int = 0, *, newest: bool = False
+) -> Read15:
+    """The reading after a try that gave nothing for ``stuck_at``; ``newest``: no later session is
+    there yet, so it is not given up."""
     tries = read.tries + 1 if (read.trouble, read.stuck_at) == (kind, stuck_at) else 1
-    if kind == CUT and tries >= CUT_TRIES:
+    if kind == CUT and tries >= CUT_TRIES and not newest:
         return read.with_(state=OK, trouble=None, stuck_at=0, floor=stuck_at, floor_at=now,
                           tries=0, next_at=0, updated_at=now)  # fmt: skip
     if kind == gov.REFUSED or (kind == CUT and tries >= CUT_TRIES - 1):
@@ -93,7 +99,7 @@ def answered(
     """What an answer means for the sessions asked for (``lacking``). ``days``: their day candles;
     ``held``: the sessions held before, as days; ``steady``: it trades in every session. Pure."""
     good: dict[int, tuple[m15.Quarter, ...]] = {}
-    stuck = 0
+    stuck: list[int] = []  # what is still missing, the newest first
     for session in sorted(lacking, reverse=True):
         candles, hours, odd = got.get(session, ()), hours_of(session), is_special(session)
         fits = bool(candles) and m15.agrees(m15.as_day(session, candles), days[session])
@@ -102,17 +108,19 @@ def answered(
         elif odd and (slot.final or session < slot.target):
             good[session] = ()  # Upstox had the night: it has none of that session
         else:
-            stuck = stuck or session
+            stuck.append(session)
     read = read.with_(read_at=now, updated_at=now, old_shares_to=_old_shares(read, held, good))
     if not stuck:
         if read.trouble == LATE and slot.target not in lacking:
             return Answered(read, good)  # older sessions came; the latest one is still late
         return Answered(read.with_(state=OK, trouble=None, stuck_at=0, tries=0, next_at=0), good)
-    if stuck == slot.target:
-        late = read.with_(state=WAITING, trouble=LATE, stuck_at=stuck, tries=0,
-                          next_at=now + late_ms(slot))  # fmt: skip
-        return Answered(late, good)
-    return Answered(failed(read, CUT, now, stuck), good)
+    if stuck[0] == slot.target and not got.get(slot.target):  # Upstox has none of it yet
+        if len(stuck) == 1:
+            late = read.with_(state=WAITING, trouble=LATE, stuck_at=slot.target, tries=0,
+                              next_at=now + late_ms(slot))  # fmt: skip
+            return Answered(late, good)
+        stuck = stuck[1:]  # an older one is cut: its tries go on being counted
+    return Answered(failed(read, CUT, now, stuck[0], newest=stuck[0] == slot.target), good)
 
 
 def _old_shares(read: Read15, held: Mapping[int, Day], good: Mapping[int, tuple]) -> int:
@@ -165,12 +173,19 @@ class Reader15:
         floor = read.floor if read is not None and now - read.floor_at < FLOOR_MS else 0
         return [s for s in self.book.lacking(want.key) if floor < s <= upto]
 
+    def _lead(self) -> Any | None:
+        """Whose answer says whether Upstox has the newest session's candles: the first in the list
+        with no trouble of its own."""
+        for want in self.wanted:
+            read = self.reads.get(want.key)
+            if read is None or read.trouble in (None, LATE):
+                return want
+        return None
+
     def next(self, slot: Slot, now: int) -> Ask | None:
         """The next request: whoever lacks the newest session, the first in the list among equals."""
-        if not self.wanted:
-            return None
-        lead = self.wanted[0]
-        late = slot.target in self._lacking(lead, slot.target, now)
+        lead = self._lead()
+        late = lead is not None and slot.target in self._lacking(lead, slot.target, now)
         best: Ask | None = None
         for want in self.wanted:
             read, before = self.reads.get(want.key), late and want is not lead

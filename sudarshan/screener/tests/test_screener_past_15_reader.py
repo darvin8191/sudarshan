@@ -143,6 +143,51 @@ def test_a_session_upstox_has_not_published_yet_is_late_for_nifty_alone(store, c
     go(scenario)
 
 
+def in_trouble(feed, how: str, key: str = NIFTY):
+    """The feed's answers, with one instrument's 15-minute ones refused, silent, broken or cut."""
+
+    def answer(asked, first, last):
+        if asked != key:
+            return feed.whole_15(asked, first, last)
+        if how in ("refused", "silent"):
+            return upstox_says(400 if how == "refused" else 500)
+        rows = feed.candles_15(asked, first, last)
+        if how == "broken":
+            rows = [[*r[:5], None, 0] for r in rows]
+        else:  # the last hour of every session is missing
+            rows = [r for r in rows if r[0][11:16] < "14:15"]
+        return upstox_says(200, {"status": "success", "data": {"candles": rows}})
+
+    return answer
+
+
+@pytest.mark.parametrize("how", ["refused", "silent", "broken", "cut"])
+def test_niftys_own_trouble_keeps_nobody_from_the_newest_session(store, calendar, how):  # noqa: F811
+    """Nobody else got the newest session, and the page said the lines were ready (review of
+    v0.29.0, 3). And NIFTY itself is asked a few times a night, not 200 times."""
+
+    async def scenario():
+        async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
+            feed.answer_15 = in_trouble(feed, how)
+            await run.until(ms(2026, 12, 22, 17, 0))
+            assert run.reader.m15.reads[NIFTY].trouble == how
+            for key in (BANKNIFTY, *SHARES):
+                assert run.reader.book.usable_m15(key) == 90 and held_15(store, key)[-1] == 20261222
+            await run.until(ms(2026, 12, 23, 8, 29))
+            assert sum(ask[0] == NIFTY for ask in feed.asked_15) <= 12
+            # Upstox mends it: it has everything that evening, and leads again. Nobody but the
+            # leader of the moment is asked for a session that is not out yet
+            feed.answer_15 = feed.whole_15
+            feed.without_15, feed.published = {20261223}, 20261223
+            await run.until(ms(2026, 12, 23, 22, 0))
+            assert run.reader.m15.reads[NIFTY].trouble == settle.LATE
+            assert 20261222 in held_15(store, NIFTY) and run.reader.book.lacking(NIFTY) == [20261223]
+            asked = {ask[0] for ask in feed.asked_15 if ask[2] == "2026-12-23"}
+            assert NIFTY in asked and asked <= {NIFTY, BANKNIFTY}
+
+    go(scenario)
+
+
 def test_half_an_answer_is_kept_and_the_rest_asked_again(store, calendar):  # noqa: F811
     async def scenario():
         async with FakeFeed(calendar) as feed, Run(store, feed, calendar) as run:
@@ -270,6 +315,36 @@ def test_tries_are_counted_for_one_session_and_end_in_a_floor():
     assert (other.tries, other.stuck_at) == (1, 20261110), "another session starts its own count"
     done = m15_reader.failed(read, settle.CUT, now, 20261201)
     assert (done.floor, done.floor_at, done.tries, done.next_at) == (20261201, now, 0, 0)
+
+
+def answered(read, lacking, got, *, slot=Slot(EVENING, 20261222, 0), now=0, **changed):
+    """One answer of a share that trades every session, its day candles those of ``FULL``."""
+    usual = {
+        "days": {s: m15.as_day(s, FULL) for s in lacking}, "held": {}, "steady": True,
+        "hours_of": lambda s: m15.Hours(555, 930), "is_special": lambda s: False,
+    }  # fmt: skip
+    return m15_reader.answered(read, lacking, got, slot=slot, now=now, **{**usual, **changed})
+
+
+FULL = tuple(m15.Quarter(k, 10_000, 10_100, 9_900, 10_000, 40) for k in range(25))
+
+
+def test_the_newest_session_is_never_given_up_and_an_older_one_beside_it_is_counted():
+    now, read, waits = ms(2026, 12, 22, 17, 0), Read15("k", "K"), []
+    for _ in range(6):  # there, and its end is missing
+        read = answered(read, [20261222], {20261222: FULL[:15]}, now=now).read
+        waits.append((read.next_at - now) // 60_000)
+    assert waits == [5, 15, 720, 720, 720, 720]
+    assert (read.trouble, read.stuck_at, read.floor) == (settle.CUT, 20261222, 0)
+    # the newest is not published and an older one is cut: the older one's tries add up to a floor
+    read, both = Read15("k", "K"), [20261215, 20261222]
+    for tries in range(1, settle.CUT_TRIES):
+        read = answered(read, both, {20261215: FULL[:15]}, now=now).read
+        assert (read.trouble, read.stuck_at, read.tries) == (settle.CUT, 20261215, tries)
+    read = answered(read, both, {20261215: FULL[:15]}, now=now).read
+    assert (read.trouble, read.floor, read.next_at) == (None, 20261215, 0)
+    read = answered(read, [20261222], {}, now=now).read
+    assert (read.trouble, read.stuck_at) == (settle.LATE, 20261222), "then it is only late"
 
 
 @pytest.mark.parametrize(("kind", "wait"), [(EVENING, 120), (MORNING, 20)])
