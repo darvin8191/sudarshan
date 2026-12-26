@@ -211,6 +211,15 @@ def test_on_a_short_is_bought_back(world):
     assert (world.sent_now(), world.net()) == ([("BUY", LOT, "MARKET")], 0)
 
 
+def test_on_one_above_the_freeze_quantity_goes_as_several(world):
+    world.monkeypatch.setenv(SWITCH, "on")
+    freeze = 1755  # in whole lots, as `route_world` gives it
+    watch = _hold_and_watch(world, "semi_auto", held=freeze + LOT)
+    watch.tick()
+    assert world.sent_now() == [("SELL", freeze, "MARKET"), ("SELL", LOT, "MARKET")]
+    assert (world.net(), _waiting(world), watch.set()) == (0, [], False)
+
+
 @pytest.mark.parametrize("on", [True, False])
 def test_in_auto_the_switch_changes_nothing(world, on):
     if on:
@@ -370,6 +379,9 @@ def test_switched_in_the_middle_it_goes_in_neither_mode_and_stays_set(
 def test_the_terminal_is_told_beside_its_stops_whether_a_close_would_wait(
     world, order_mode, stage, says
 ):
+    from blueprints import scalping
+
+    world.monkeypatch.setattr(scalping, "_notify_risk_monitor", lambda: None)  # its thread and feed
     if stage:
         world.monkeypatch.setenv(SWITCH, stage)
     world.switch(world.pipe, order_mode)

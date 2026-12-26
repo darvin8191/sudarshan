@@ -257,8 +257,12 @@ class _World(route_world.Routes):
     @classmethod
     def rest(cls) -> None:
         from database import symbol as master
+        from database.scalping_db import db_session as stops
+        from database.scalping_db import delete_sl_state
 
         super().rest()
+        delete_sl_state(CONTRACT, "NFO", "NRML")  # a stop a test set, in either mode
+        stops.remove()
         master.SymToken.query.filter(master.SymToken.symbol.in_((CONTRACT, SHARE))).delete()
         master.db_session.commit()
         master.db_session.remove()

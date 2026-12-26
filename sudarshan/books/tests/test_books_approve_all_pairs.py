@@ -248,3 +248,16 @@ def test_a_buy_that_closes_a_short_takes_the_higher_limit_first():
     rows = [_row(n, action="BUY", pricetype="LIMIT", price=price, note=CLOSES)
             for n, price in ((1, 80), (2, 105), (3, 90))]  # fmt: skip
     assert [row.id for row in kept.closes_first(rows)] == [2, 3, 1]
+
+
+@pytest.mark.parametrize("mark", [{}, {"opens": True}], ids=["kept by v0.28.0", "by v0.29.0"])
+def test_a_buy_of_shares_closes_nothing_so_it_holds_no_alert_s_back(world, mark):
+    """A Buy for delivery closes nothing whatever is held, though one v0.28.0 kept does not say so: an
+    alert's own Buy of the share beside it goes as it always did."""
+    shares = {"symbol": SHARE, "exchange": "NSE", "product": "CNC", "side": "BUY", "kind": "LIMIT"}
+    ours = world.leave("app", quantity=5, **shares)
+    world.rewrite(ours, {"decided_in": world.pipe, **mark})
+    alert = world.leave("alert", quantity=7, price=70, **shares)  # further off: it goes second
+    assert world.approve_all()["code"] == 200
+    assert [world.state(number)[0] for number in (ours, alert)] == ["approved", "approved"]
+    assert sorted(world.sent_now()) == [("BUY", 5, "LIMIT"), ("BUY", 7, "LIMIT")]

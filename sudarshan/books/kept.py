@@ -29,7 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
-from sudarshan.books import expected_mode, protect_check
+from sudarshan.books import expected_mode
 
 #: The one key of ours in a waiting order's body.
 KEY = "sudarshan"
@@ -186,16 +186,17 @@ _LAST = 9
 
 
 def _read(row: Any) -> _Row:
+    from sudarshan.books import approved  # it reads this module
+
     try:
         order, note = taken(json.loads(row.order_data))
         kind = getattr(row, "api_type", None) or SINGLE[0]
         what = tuple(str(order.get(name) or "").strip().upper() for name in _SAME_CLOSE)
-        protects = kind == GTT and note.decided_in is not None and protect_check.is_protect(order)
-        unsure = kind in SINGLE and note.not_compared
+        held_to = approved.terms(kind, order, note)  # its turn is that of what its approval does
         return _Row(
             what if all(what) else (),
-            ours=protects or note.closes or unsure,
-            sure=not unsure,
+            ours=held_to is not None,
+            sure=held_to != approved.NOT_COMPARED,
             kind=GTT if kind == GTT else _kind(order),
             price=float(order.get("price") or 0),
         )
