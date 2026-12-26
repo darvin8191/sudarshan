@@ -53,6 +53,9 @@ placed.
 
 An order that closes and only rests (an approved stop, target or limit order, ``rests``) passes the
 same claim, the same two checks and the same sizing, and leaves no hold: it is no exit on its way.
+One that fills as it is placed is in no hold either, so while Upstox's order book does not list an
+order an approval sent a moment ago (``compared.SENT``) no close of that contract is sized: nothing
+is sent, and the sentence says to look at Orders (``APPROVED_NOT_LISTED``).
 
 A surface that may send the exit itself after a refusal passes ``tries_again`` (``worded``): a
 refusal that sends the trader to the Upstox app then says to close there with a market order,
@@ -121,6 +124,16 @@ def placed_whole(answer: Answer) -> bool:
         for order in response.get("results") or [response]
     )
 
+
+#: Why a close sends nothing while an order approved a moment ago for its contract is not in
+#: Upstox's order book yet (``compared.SENT``): ``{0}`` the contract. The positions may not show its
+#: fill for a minute, so a close sized now would count the position twice. An approved limit order
+#: that fills as it is placed leaves no hold, and only the next approval looked at this.
+APPROVED_NOT_LISTED = (
+    "An order for {0} that you approved a moment ago is not in Upstox's order list yet, so how much "
+    "you still hold is not known and no exit was sent. Look at Orders, and exit again in a moment if "
+    "the position is still open."
+)
 
 #: Marks an answer of ``exit_once`` that sent nothing because the position is busy or held.
 HELD = "exit_held"
@@ -198,6 +211,9 @@ class Book:
     # taken back (the server watch cancels the owner's own order), and it refused: its sentence.
     # ``exit_once`` answers with it, so the reader and the send never judge one hold two ways.
     earlier: str = ""
+    # An order approved a moment ago for the contract is not in the order book yet
+    # (``compared.SENT``): what is held is not known until it is (``scalp_stops.held_now``).
+    unlisted: bool = False
 
 
 #: ``(exchange, symbol, product, side) -> Book``: what ``exit_once`` sizes a close on.
@@ -466,6 +482,14 @@ def statuses_reader(
     return read
 
 
+def _approved_unlisted(position: tuple[str, str, str], read: Book) -> bool:
+    """Whether an order an approval sent a moment ago for this contract is missing from the order
+    book ``read`` holds (``compared.SENT``). An approval asks it for itself, in its own words."""
+    from sudarshan.books import compared  # it imports this module
+
+    return compared.SENT.unlisted(position[1], read.statuses)
+
+
 def exit_once(
     book: str,
     exchange: object,
@@ -562,6 +586,9 @@ def exit_once(
                 return worded(held_answer(said, why=EARLIER), tries_again)
             if read.sized:
                 send_quantity, refusal = (judge or sized)(position, side, quantity, read)
+                if judge is None and _approved_unlisted(position, read):
+                    said = APPROVED_NOT_LISTED.format(exit_guard.trader_name(position))
+                    refusal = (said, 424, UNCONFIRMED)
                 if refusal is None and send_quantity != int(quantity) and resize is None:
                     refusal = (exit_guard.exit_not_sized(position), 424, UNCONFIRMED)
                 if refusal is not None:

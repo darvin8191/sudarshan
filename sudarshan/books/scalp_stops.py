@@ -89,6 +89,7 @@ def held_now(state: dict[str, Any], api_key: str, positions: Callable[[], int | 
     Upstox's positions with the order book's fills, as the close is sized under its claim a moment
     later, each read cut off after a few seconds: a position opened a moment ago is held before the
     positions list it. ``held`` None: it cannot be told now, which is never "nothing is held".
+    Nor can it be told while an order approved a moment ago is not in the order book yet.
 
     Args:
         positions: The held quantity from the positions alone, None when they could not be read: for
@@ -106,6 +107,9 @@ def held_now(state: dict[str, Any], api_key: str, positions: Callable[[], int | 
         if not book.sized:
             held = positions()
             return Book(held=held, positions_read=held is not None)
+    if compared.SENT.unlisted(position[1], book.statuses):
+        # An order approved a moment ago is not listed yet: its fill is in neither book, perhaps.
+        return replace(book, held=None, unlisted=True)
     return replace(book, held=0) if book.held is None and book.closed_out else book
 
 

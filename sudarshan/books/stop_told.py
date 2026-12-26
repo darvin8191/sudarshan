@@ -432,6 +432,8 @@ class Hit:
 
 def _unread(book: Book) -> str:
     """What could not be read of a Live position, or does not add up."""
+    if book.unlisted:
+        return "an order you approved a moment ago is not in Upstox's order list yet"
     if not book.positions_read:
         return "Upstox's positions could not be read"
     if not book.orders_read:

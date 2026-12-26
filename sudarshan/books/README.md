@@ -202,6 +202,10 @@ byte for byte as before.
   before it was refused for, up to 2 s ago, is never its answer, and its own refusal is nobody else's.
 - **An order approved a moment ago** that Upstox's order book does not list yet (`compared.SENT`) makes
   the next one for the contract wait on, or the position would be counted twice.
+  No other close of that contract is sized meanwhile either: the terminal's Close, a strategy's exit and a
+  scalping stop send nothing and say to look at Orders (`surface_exits.APPROVED_NOT_LISTED`,
+  `scalp_stops.held_now`), because an approved limit order that fills as it is placed leaves no hold.
+  The app's own Exit does not ask this yet (as in v0.28.0).
 - **Approve all** sends the orders on one contract and side in the order in which each could fill
   (`kept._turns`; `approve_all_pairs.json`): an alert's market order before the close, closes at market,
   limit orders nearest the price first, stops, a Protect. An alert's resting order that comes after one

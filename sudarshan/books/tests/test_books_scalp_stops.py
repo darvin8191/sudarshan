@@ -206,6 +206,24 @@ def test_beside_an_exit_being_placed_it_waits_for_its_turn(live):
     assert (live.sent_now(), watch.set()) == ([("SELL", LOT, "MARKET")], False)
 
 
+def test_beside_an_approved_limit_close_upstox_does_not_list_yet_it_sends_nothing(live):
+    """The limit close filled as it was placed and left no hold; the positions still show the lot.
+    The stop is hit in that moment (v0.29.0 review, 3): it sold the lot a second time."""
+    live.monkeypatch.setenv(SWITCH, "on")
+    live.hold(LOT)
+    watch = Watch(live)
+    target = live.leave("app", kind="LIMIT", price=95)
+    live.upstox.unlisted_for = 2  # for the watch's look, and for the close's own
+    assert live.approve(target)["code"] == 200
+    live.sent_now()
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([], 0, True)
+    for order in live.upstox.orders:
+        order["hidden"] = 0
+    watch.tick()  # listed, with its fill: nothing is held, and the stop is done
+    assert (live.sent_now(), live.net(), watch.set()) == ([], 0, False)
+
+
 def test_a_close_that_waited_before_it_finds_nothing_left(world):
     """A Close pressed in Semi-Auto still waits when the stop is hit and goes: approved, it opens nothing."""
     world.monkeypatch.setenv(SWITCH, "on")

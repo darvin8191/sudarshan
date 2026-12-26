@@ -14,9 +14,9 @@ from pathlib import Path
 import approvals_world
 import httpx
 import pytest
-from approvals_world import CONTRACT, LOT, NAME, SHARE, WORLDS, refusal
+from approvals_world import CONTRACT, KEY, LOT, NAME, SHARE, WORLDS, refusal
 
-from sudarshan.books import approved, exit_guard, kept
+from sudarshan.books import approved, exit_guard, kept, surface_exits
 from sudarshan.guard import readers
 
 CASES = json.loads((Path(__file__).parent / "vectors" / "approved_rests.json").read_text())
@@ -281,6 +281,33 @@ def test_an_order_approved_a_moment_ago_that_is_not_listed_yet_holds_the_next_ba
     _waits_on(live, stop, live.approve(stop), says)
     assert live.approve(stop)["message"].endswith("is no longer held as NRML.")
     assert (live.net(), live.resting()) == (0, [])
+
+
+def test_no_other_close_is_sized_either_while_an_approved_order_is_not_listed(live):
+    """A limit close that fills as it is placed leaves no hold (v0.29.0 review, 3): the terminal's
+    Close, a strategy's exit or a stop sized in that moment sold the position a second time."""
+    live.hold(LOT)
+    target = live.leave("app", kind="LIMIT", price=95)  # under the price: it fills as it is placed
+    live.upstox.unlisted_for = 1
+    assert live.approve(target)["code"] == 200
+    assert (live.sent_now(), live.net(), exit_guard.EXITS.placed_lately("live")) == (
+        [("SELL", LOT, "LIMIT")], 0, set(),
+    )  # fmt: skip
+    sent = []
+
+    def close():
+        return surface_exits.exit_once(
+            "live", "NFO", CONTRACT, "NRML",
+            lambda: sent.append("an order") or (True, {"status": "success", "orderid": "1"}, 200),
+            side="SELL", quantity=LOT, read_book=surface_exits.book_reader(KEY),
+            resize=lambda _quantity: None, fresh=True,
+        )  # fmt: skip
+
+    ok, body, status = close()
+    assert (ok, status, body["why"], sent) == (False, 424, surface_exits.UNCONFIRMED, [])
+    assert body["message"] == surface_exits.APPROVED_NOT_LISTED.format(NAME)
+    ok, body, status = close()  # listed now, with its fill: nothing is held
+    assert (ok, status, body["why"], sent) == (False, 409, surface_exits.NO_POSITION, [])
 
 
 def test_a_market_close_waits_on_too_until_the_order_before_it_is_listed(live):
