@@ -493,7 +493,10 @@ export default function Sandbox() {
       <h1 className="sr-only">Sandbox Configuration</h1>
       <SandboxSectionNav />
       <SandboxBand>
-        <SandboxBandText>Configure sandbox environment settings</SandboxBandText>
+        {/* SUDARSHAN M1.11: a trader's words */}
+        <SandboxBandText>
+          What Analyze mode trades with: its capital, its margins and its closing times
+        </SandboxBandText>
         {!phone && resetButton}
       </SandboxBand>
 

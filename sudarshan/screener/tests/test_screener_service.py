@@ -285,6 +285,9 @@ class FakeStore:
     def counts(self, who):
         return {"screens": 2, "active": 1, "outbox_pending": 0}
 
+    def read(self, who, fn):
+        return {}  # no NIFTY list was given (lists.py)
+
     def close(self):
         self.closed = True
 

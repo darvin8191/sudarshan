@@ -30,8 +30,11 @@ language you ask for. And while the assistant is on, every market alert on Teleg
 short number, such as `#482`: send that number, or the whole line, and ask why it came.
 
 **A screen from a sentence.** "Draft a screen: F&O stocks above VWAP with twice their usual volume"
-gives you the screen in words, checked by the screener itself. It is a draft: nothing is saved and
-nothing runs. If you like it, build it on the Screener page (New screen).
+gives you the screen in words, checked by the screener itself, and a link. Tap the link: the
+Screener page opens with the draft filled in, condition by condition. Read it through, change what
+you like, and press Save if you want it; until then nothing is saved and nothing runs. If Claude
+gives no link (SUDARSHAN has no address a phone can open), or the link was copied badly, copy the
+draft itself, open Screener, New, Paste a draft.
 
 ## What it can never do
 
@@ -46,13 +49,17 @@ and no setting opens any of them.
 
 ## What is never in an answer
 
-Keys, tokens, passwords, the server's address, account numbers, and the names of your family
+Keys, tokens, passwords, account numbers, and the names of your family
 members (a tab called "Gold for ..." is read out as "Gold for a family member"). If you write a
 name in a trade's note that SUDARSHAN does not know as a member's, it cannot tell it from any
 other word: leave such names out of your notes. SUDARSHAN knows the names you entered in the
 portfolio and in the family view. While one of these is on but not answering, your notes are left
 out of the answers and a portfolio tab you named yourself is read out only as "a portfolio tab"
 (its figures are still given), and the answer says so.
+
+The server's address is in no answer either, but for one: the link that opens a draft on your own
+Screener page. Claude has that address already, from when you connected it. The draft stands at the
+end of the link, after a `#`, which your browser never sends to anyone, the server included.
 
 **What you should know first.** What Claude reads becomes part of that chat in your Claude
 account, like anything you type there. If you would rather keep some of it to yourself, see "Let
@@ -143,7 +150,7 @@ settings (`revoke_mcp`, on by default).
 | `scrub.py` | the net under every answer |
 | `shortid.py` | the `#482` at the end of an alert's Telegram line |
 | `journal.py`, `portfolio.py`, `risk.py`, `alerts.py`, `screener.py`, `trinetra.py`, `server.py` | the tools, a module an area |
-| `drafts.py`, `screenwords.py` | a draft of a screen, and a screen's conditions in words |
+| `drafts.py`, `draftlink.py`, `screenwords.py` | a draft of a screen, the link that opens it on the Screener page, and a screen's conditions in words |
 
 To add a tool: write it in its area's module with `@tool("Area: what it does")`, name it in
 `policy.TOOLS`, and if it asks a service for something new, name that op in `ring.SERVICES`. The

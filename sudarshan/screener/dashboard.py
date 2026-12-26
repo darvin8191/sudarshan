@@ -24,6 +24,7 @@ from typing import Any
 from . import scheduler, words
 from . import types as T
 from .history.book import KEEP_SESSIONS  # M9.1 D4
+from .history.m15 import TFS as M15_SIZES
 from .store import VALUE_CLAUSES_MAX, WIDGET_KINDS, WIDGET_ORDERS, WIDGET_ROWS, WIDGET_SORTS
 
 #: How long the ``dashboard`` read spends working cards out before the rest answer "rows pending".
@@ -75,13 +76,18 @@ def mode_of(run: Mapping[str, Any], only_day: bool) -> tuple[str, str]:
 
 
 def waits_of(
-    need: Mapping[Any, int], day_ms: int = DAY_MINUTES * 60_000, *, past_days: bool = False
+    need: Mapping[Any, int],
+    day_ms: int = DAY_MINUTES * 60_000,
+    *,
+    past_days: bool = False,
+    sessions_15: int | None = None,
 ) -> str | None:
     """Why the screen cannot judge yet: it needs more candles than today alone gives. Day and week
     candles come from the past days while they are switched on (``past_days``, M9.1 D4), as many
-    as are kept; the minute candles of earlier days are not kept. The day candles first, then the
+    as are kept, and candles of 15 minutes and the sizes made of them from the earlier sessions
+    read so far (``sessions_15``; None while past days are off). The day candles first, then the
     minute sizes. ``day_ms`` is the span of the screen's session today, as the engine counts it
-    (``runtime._day_holds``): the longest of its segments' sessions."""
+    (``candles.day_holds``): the longest of its segments' sessions."""
     for tf, gives, kept in ((T.WEEK, 0, KEPT_WEEKS), (T.DAY, 1, KEEP_SESSIONS + 1)):
         if need.get(tf, 0) > (kept if past_days else gives):
             wanted = need[tf]
@@ -89,8 +95,13 @@ def waits_of(
                     else words.waits_words(tf, wanted, gives))  # fmt: skip
     for tf in sorted(k for k in need if isinstance(k, int)):
         most = T.candles_in(tf, day_ms)
-        if need[tf] > most:
+        if need[tf] <= most:
+            continue
+        if sessions_15 is None or tf not in M15_SIZES:
             return words.waits_words(tf, need[tf], most)
+        have = sessions_15 * T.candles_in(tf, DAY_MINUTES * 60_000)
+        if need[tf] > have + 1:  # the day's first candle is there at its first check
+            return words.coming_words(tf, need[tf], have)
     return None
 
 

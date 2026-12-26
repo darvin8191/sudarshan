@@ -20,11 +20,13 @@ const IDLE: CheckState = { status: 'idle' }
  * preview is limited to six a minute: a refusal for that is shown as the service worded it and
  * is not tried again until the screen changes. `now` checks at once, for "Test on the last
  * candle". An answer belongs to the draft it was asked for: once the draft changes, it is no
- * longer shown as the draft's.
+ * longer shown as the draft's. `known` is the answer the first draft already had (NewScreen).
  */
-export function usePreviewCheck(spec: ScreenSpec, enabled: boolean) {
-  const [held, setHeld] = useState<{ key: string; state: CheckState } | null>(null)
+export function usePreviewCheck(spec: ScreenSpec, enabled: boolean, known?: Preview) {
   const key = JSON.stringify(spec)
+  const [held, setHeld] = useState<{ key: string; state: CheckState } | null>(() =>
+    known ? { key, state: { status: 'ok', preview: known } } : null
+  )
   const inFlight = useRef<AbortController | null>(null)
   const latest = useRef({ spec, key })
   latest.current = { spec, key }

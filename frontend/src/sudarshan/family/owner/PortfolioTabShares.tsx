@@ -403,7 +403,9 @@ export function PortfolioTabShares({ members, now }: { members: MemberCard[]; no
                     {lines.map((line) => (
                       <li key={line.key} className={`${ROW} flex-wrap`}>
                         <div className="flex min-w-0 flex-col gap-1">
-                          <span className="truncate text-[0.9375rem]">{line.label}</span>
+                          <span className="text-[0.9375rem] [overflow-wrap:anywhere]">
+                            {line.label}
+                          </span>
                           <span className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-[color:var(--text-tertiary)]">
                             <LevelChip level={line.level} />
                             {line.ended ? (

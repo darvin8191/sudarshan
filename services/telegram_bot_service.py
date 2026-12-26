@@ -54,6 +54,7 @@ from services.telegram_bot_reconnect import (
 
 # SUDARSHAN M6.9: Exit all's result in the app's own words, never the SDK's "HTTP <code>: <body>".
 from sudarshan.books.telegram_words import exit_all_failed_line, exit_all_failed_reply
+from sudarshan.common import funds_words  # SUDARSHAN M3.1
 from utils import real_threading
 from utils.constants import CRYPTO_BROKERS
 from utils.logging import get_logger
@@ -2422,35 +2423,14 @@ Once paired, any other message goes to your bot.
             await update.message.reply_text("Failed to fetch funds")
             return
 
-        funds = response.get("data", {})
-
-        # Handle funds that might be strings from some brokers
-        try:
-            available = float(funds.get("availablecash", 0))
-        except (ValueError, TypeError):
-            available = 0.0
-
-        try:
-            collateral = float(funds.get("collateral", 0))
-        except (ValueError, TypeError):
-            collateral = 0.0
-
-        try:
-            utilized = float(funds.get("utiliseddebits", 0))
-        except (ValueError, TypeError):
-            utilized = 0.0
-
-        message = (
-            "*FUNDS*\n"
-            "━━━━━━━━━━━━━━━\n\n"
-            f"*Available Cash*\n"
-            f"└ {cs}{available:,.2f}\n\n"
-            f"*Collateral*\n"
-            f"└ {cs}{collateral:,.2f}\n\n"
-            f"*Utilized Margin*\n"
-            f"└ {cs}{utilized:,.2f}\n\n"
-            f"*Total Balance*\n"
-            f"└ {cs}{(available + collateral):,.2f}"
+        # SUDARSHAN M3.1: a figure that was not read is said or left out, never 0.00
+        if said := funds_words.not_given(response):
+            await update.message.reply_text(said)
+            return
+        names = ("Available Cash", "Collateral", "Utilized Margin", "Total Balance")
+        message = "*FUNDS*\n━━━━━━━━━━━━━━━\n\n" + "\n\n".join(
+            f"*{name}*\n└ {cs}{value:,.2f}"
+            for name, value in funds_words.shown(response, funds_words.FUNDS, names)
         )
 
         await update.message.reply_text(message, parse_mode=ParseMode.MARKDOWN)
@@ -2848,20 +2828,13 @@ Once paired, any other message goes to your bot.
         if not response or response.get("status") != "success":
             return "Failed to fetch funds"
 
-        funds = response.get("data", {})
-        try:
-            available = float(funds.get("availablecash", 0))
-            collateral = float(funds.get("collateral", 0))
-            utilized = float(funds.get("utiliseddebits", 0))
-        except Exception:
-            available, collateral, utilized = 0.0, 0.0, 0.0
-
-        return (
-            "*FUNDS*\n━━━━━━━━━━━━━━━\n\n"
-            f"Available: {cs}{available:,.2f}\n"
-            f"Collateral: {cs}{collateral:,.2f}\n"
-            f"Utilized: {cs}{utilized:,.2f}\n"
-            f"Total: {cs}{(available + collateral):,.2f}"
+        # SUDARSHAN M3.1: a figure that was not read is said or left out, never 0.00
+        if said := funds_words.not_given(response):
+            return said
+        names = ("Available", "Collateral", "Utilized", "Total")
+        return "*FUNDS*\n━━━━━━━━━━━━━━━\n\n" + "\n".join(
+            f"{name}: {cs}{value:,.2f}"
+            for name, value in funds_words.shown(response, funds_words.FUNDS, names)
         )
 
     def _format_pnl_funds(self, response: dict, cs: str = "₹") -> str:
@@ -2874,34 +2847,13 @@ Once paired, any other message goes to your bot.
         if not response or response.get("status") != "success":
             return "Failed to fetch P&L"
 
-        funds = response.get("data", {})
-
-        # P&L values may arrive as strings from some brokers
-        try:
-            realized_pnl = float(funds.get("m2mrealized", 0))
-        except (ValueError, TypeError):
-            realized_pnl = 0.0
-
-        try:
-            unrealized_pnl = float(funds.get("m2munrealized", 0))
-        except (ValueError, TypeError):
-            unrealized_pnl = 0.0
-
-        total_pnl = realized_pnl + unrealized_pnl
-
-        realized_emoji = "[+]" if realized_pnl > 0 else "[-]" if realized_pnl < 0 else "[=]"
-        unrealized_emoji = "[+]" if unrealized_pnl > 0 else "[-]" if unrealized_pnl < 0 else "[=]"
-        total_emoji = "[+]" if total_pnl > 0 else "[-]" if total_pnl < 0 else "[=]"
-
-        return (
-            "*PROFIT & LOSS*\n"
-            "━━━━━━━━━━━━━━━\n\n"
-            f"{realized_emoji} *Realized P&L*\n"
-            f"└ {cs}{realized_pnl:,.2f}\n\n"
-            f"{unrealized_emoji} *Unrealized P&L*\n"
-            f"└ {cs}{unrealized_pnl:,.2f}\n\n"
-            f"{total_emoji} *Total P&L*\n"
-            f"└ {cs}{total_pnl:,.2f}"
+        # SUDARSHAN M3.1: a figure that was not read is said or left out, never 0.00
+        if said := funds_words.not_given(response, funds_words.PNL):
+            return said
+        names = ("Realized P&L", "Unrealized P&L", "Total P&L")
+        return "*PROFIT & LOSS*\n━━━━━━━━━━━━━━━\n\n" + "\n\n".join(
+            f"{'[+]' if value > 0 else '[-]' if value < 0 else '[=]'} *{name}*\n└ {cs}{value:,.2f}"
+            for name, value in funds_words.shown(response, funds_words.PNL, names)
         )
 
     async def cmd_closeall(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

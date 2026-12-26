@@ -1,20 +1,36 @@
 /**
  * The parts the owner switches on for one member of the family (v0.27.0), in a real browser at
- * 360 x 800, in English and in Gujarati: each keeps the phone's width, its bottom bar on the
+ * 360 x 800, in English, Gujarati and Hinglish: each keeps the phone's width, its bottom bar on the
  * screen and its controls at 48 dp, speaks the member's language, and has nothing that could
  * send an order. Nothing reaches a server: every answer and every tick is a fixture here, and
  * every value is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-family-parts.spec.ts
  */
-import { expect, type Page, type TestInfo, test, type WebSocketRoute } from '@playwright/test'
+import {
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+  test,
+  type WebSocketRoute,
+} from '@playwright/test'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
 test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true })
 
-type Lang = 'en' | 'gu'
-const LANGS: Lang[] = ['en', 'gu']
+type Lang = 'en' | 'gu' | 'hi'
+const LANGS: Lang[] = ['en', 'gu', 'hi']
+const NAMED: Record<Lang, string> = { en: 'English', gu: 'Gujarati', hi: 'Hinglish' }
 const GUJARATI = /[઀-૿]/
+/** What tells a line of a language from the English one: its letters, or its small words. */
+const SPOKEN: Record<'gu' | 'hi', RegExp> = {
+  gu: GUJARATI,
+  hi: /\b(ka|ke|ki|ko|se|mein|baje|hai|hain|nahi)\b/,
+}
+const speaks = async (lang: Lang, words: Locator) => {
+  if (lang !== 'en') await expect(words).toHaveText(SPOKEN[lang])
+}
 
 const json = (body: unknown, status = 200) => ({
   status,
@@ -164,7 +180,7 @@ async function fits(page: Page, info: TestInfo, name: string, root = 'main') {
 }
 
 for (const lang of LANGS) {
-  test.describe(`in ${lang === 'en' ? 'English' : 'Gujarati'}`, () => {
+  test.describe(`in ${NAMED[lang]}`, () => {
     test('a member\'s own list: found, added, followed, taken off (M8.15)', async ({ page }, info) => {
       const rows = [
         { symbol: 'INFY', exchange: 'NSE', name: 'Infosys Limited' },
@@ -197,13 +213,17 @@ for (const lang of LANGS) {
         ['BAJAJFINSV']
       )
       await page.goto('/family/watchlist')
-      const own = page.getByRole('list', { name: lang === 'en' ? 'My list' : 'મારી યાદી' })
+      const own = page.getByRole('list', {
+        name: { en: 'My list', gu: 'મારી યાદી', hi: 'Meri list' }[lang],
+      })
       await expect(own.locator('[data-symbol="INFY"]')).toContainText('1,523.40')
       await expect(own.locator('[data-symbol="BAJAJFINSV"]')).toContainText('Not real-time')
       await fits(page, info, `own-list-${lang}`)
       if (lang === 'gu') await expect(page.getByTestId('family-title')).toHaveText(GUJARATI)
 
-      const add = page.getByRole('button', { name: lang === 'en' ? 'Add a symbol' : 'સિમ્બોલ ઉમેરો' })
+      const add = page.getByRole('button', {
+        name: { en: 'Add a symbol', gu: 'સિમ્બોલ ઉમેરો', hi: 'Symbol add karein' }[lang],
+      })
       await add.click()
       const sheet = page.getByRole('dialog')
       await sheet.getByRole('searchbox').fill('tata')
@@ -268,9 +288,9 @@ for (const lang of LANGS) {
       await expect(chart).toBeVisible()
       await expect(page.getByTestId('chart-reading')).toContainText('24,541.35')
       await expect(page.getByTestId('chart-note')).toBeVisible()
-      if (lang === 'gu') await expect(page.getByTestId('chart-note')).toHaveText(GUJARATI)
+      await speaks(lang, page.getByTestId('chart-note'))
       await fits(page, info, `chart-line-${lang}`)
-      await page.getByRole('button', { name: lang === 'en' ? 'Candles' : 'કેન્ડલ' }).click()
+      await page.getByRole('button', { name: lang === 'gu' ? 'કેન્ડલ' : 'Candles' }).click()
       await expect(chart.locator('[data-mark="up"], [data-mark="down"]').first()).toBeAttached()
       // a finger near the left edge reads one of the first candles
       const box = (await chart.boundingBox()) as { x: number; y: number }
@@ -278,7 +298,7 @@ for (const lang of LANGS) {
       await page.touchscreen.tap(box.x + 20, box.y + 90)
       await expect(page.getByTestId('chart-reading')).not.toHaveText(last ?? '')
       await fits(page, info, `chart-candles-${lang}`)
-      await page.getByRole('button', { name: lang === 'en' ? '6 months' : '6 મહિના' }).click()
+      await page.getByRole('button', { name: { en: '6 months', gu: '6 મહિના', hi: '6 mahine' }[lang] }).click()
       await expect(chart).toHaveCount(0)
       await fits(page, info, `chart-no-history-${lang}`)
       expect(caught.writes).toEqual([])
@@ -324,7 +344,7 @@ for (const lang of LANGS) {
       const unchecked = page.getByTestId('not-checked')
       await unchecked.locator('summary').click()
       await expect(unchecked).toContainText('ACC, BEL, CIPLA, ...')
-      if (lang === 'gu') await expect(page.getByTestId('scan-facts')).toHaveText(GUJARATI)
+      await speaks(lang, page.getByTestId('scan-facts'))
       await fits(page, info, `scan-${lang}`)
       expect(caught.writes).toEqual([])
     })
@@ -357,7 +377,7 @@ for (const lang of LANGS) {
       await page.goto('/family/journal')
       await expect(page.getByTestId('journal-trades')).toHaveText('1,284')
       await expect(page.getByTestId('journal-money')).toContainText('−₹12,34,567.89')
-      if (lang === 'gu') await expect(page.getByTestId('journal-share')).toHaveText(GUJARATI)
+      await speaks(lang, page.getByTestId('journal-share'))
       await fits(page, info, `journal-${lang}`)
       await page.locator(`[data-day="${days[1].day}"]`).click()
       await expect(page.locator('[data-day]')).toHaveCount(0)
@@ -397,7 +417,7 @@ for (const lang of LANGS) {
       })
       await page.goto('/family/goals')
       await expect(page.getByTestId('goal-amounts')).toContainText('₹98,76,54,321')
-      if (lang === 'gu') await expect(page.getByTestId('goal-amounts')).toHaveText(GUJARATI)
+      await speaks(lang, page.getByTestId('goal-amounts'))
       await fits(page, info, `goals-${lang}`)
       hidden = true
       await page.reload()
@@ -425,7 +445,7 @@ for (const lang of LANGS) {
       })
       await page.goto('/family/portfolio')
       await expect(page.getByTestId('household-total')).toHaveText('₹12,34,56,789.12')
-      if (lang === 'gu') await expect(page.getByTestId('household')).toHaveText(GUJARATI)
+      await speaks(lang, page.getByTestId('household'))
       await fits(page, info, `household-${lang}`)
       await page.setViewportSize({ width: 320, height: 640 })
       await page.evaluate(() => {
@@ -499,10 +519,8 @@ for (const lang of LANGS) {
       await page.goto('/family/')
       await expect(page.locator('[data-regime="BANKNIFTY"]')).toBeVisible()
       await expect(page.getByTestId('funds-free')).toHaveText('₹1,23,45,678.90')
-      if (lang === 'gu') {
-        await expect(page.getByTestId('regime')).toHaveText(GUJARATI)
-        await expect(page.getByTestId('funds')).toHaveText(GUJARATI)
-      }
+      await speaks(lang, page.getByTestId('regime'))
+      await speaks(lang, page.getByTestId('funds'))
       await fits(page, info, `dashboard-parts-${lang}`)
       expect(caught.writes).toEqual([])
     })
@@ -554,10 +572,18 @@ for (const lang of LANGS) {
         .locator('tbody tr')
         .evaluateAll((rows) => rows.map((each) => each.getBoundingClientRect().height))
       expect(Math.min(...heights), 'a row is as tall as a finger').toBeGreaterThanOrEqual(47.5)
-      const cut = await page
-        .locator('td, th')
-        .evaluateAll((cells) => cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).length)
-      expect(cut, 'no figure is cut in its cell').toBe(0)
+      const cut = () =>
+        page
+          .locator('td, th')
+          .evaluateAll((cells) => cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).length)
+      expect(await cut(), 'no figure is cut in its cell').toBe(0)
+      // the smallest phone with Larger text: no price runs into the strike beside it
+      await page.evaluate(() => localStorage.setItem('sudarshan-text', 'large'))
+      await page.setViewportSize({ width: 320, height: 640 })
+      await page.reload()
+      await expect(row).toContainText('1,310.25')
+      expect(await cut(), 'nor at 320 px with Larger text').toBe(0)
+      await info.attach(`chain-320-${lang}`, { body: await page.screenshot(), contentType: 'image/png' })
       expect(caught.writes).toEqual([])
     })
   })

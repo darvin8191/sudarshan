@@ -55,8 +55,9 @@ def _build():
 
     @app.route("/__test__/holds")
     def test_holds():
-        """The instance as it stands: files it holds open, every order it has kept, and what
-        OpenAlgo's log of API calls names (it is called ``order_logs`` and keeps some reads too)."""
+        """The instance as it stands: files it holds open, every order it has kept, what
+        OpenAlgo's log of API calls names (it is called ``order_logs`` and keeps some reads too),
+        and who sees a request first."""
         from sqlalchemy import create_engine, inspect, text
 
         orders, called = {}, []
@@ -71,7 +72,8 @@ def _build():
                         count = link.execute(text(f'SELECT COUNT(*) FROM "{table}"')).scalar()  # noqa: S608
                         orders[table] = count
             engine.dispose()
-        return jsonify(orders=orders, called=called, fds=len(os.listdir("/proc/self/fd")))
+        return jsonify(orders=orders, called=called, fds=len(os.listdir("/proc/self/fd")),
+                       outermost=type(app.wsgi_app).__name__)  # fmt: skip
 
     @app.route("/__test__/token")
     def test_token():

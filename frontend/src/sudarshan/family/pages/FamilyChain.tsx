@@ -321,12 +321,14 @@ export default function FamilyChain() {
                 <caption className="px-3 pb-1 text-left text-xs font-medium text-[color:var(--text-tertiary)]">
                   {say('chainCaption', { name: view.name })}
                 </caption>
+                {/* v0.29.0: at 320 px with Larger text a price of four figures and the strike beside
+                    it ran together ("1,234.5556,300"); the open interest needs less. */}
                 <colgroup>
-                  <col className="w-[21%]" />
-                  <col className="w-[20%]" />
                   <col className="w-[18%]" />
-                  <col className="w-[20%]" />
-                  <col className="w-[21%]" />
+                  <col className="w-[23%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[23%]" />
+                  <col className="w-[18%]" />
                 </colgroup>
                 <thead className="text-[0.6875rem] text-[color:var(--text-tertiary)]">
                   <tr>

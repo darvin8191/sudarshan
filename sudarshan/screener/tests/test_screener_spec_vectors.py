@@ -106,7 +106,8 @@ def test_every_refusal_is_a_sentence_for_a_trader(case):
 
 
 def test_the_design_strings_are_verbatim():
-    """Six messages the design (3.2) quotes; the builder shows them as written."""
+    """Six messages the design (3.2) quotes, the last with the figures of v0.29.0 (90 sessions of
+    15-minute candles kept); the builder shows them as written."""
     by_id = {case["id"]: case["error"] for case in REFUSED}
     assert by_id["SE1"]["message"] == "Turn on at least one condition."
     assert by_id["SE3"]["message"] == (
@@ -117,8 +118,8 @@ def test_the_design_strings_are_verbatim():
     )
     assert by_id["SE5"]["message"] == "Groups can go three levels deep."
     assert by_id["SE7"]["message"] == (
-        "EMA 200 on 60-min candles needs 600 candles of history before it is ready; "
-        "the screener keeps 441. Use a shorter length or a smaller timeframe."
+        "EMA 211 on 60-min candles needs 633 candles of history before it is ready; "
+        "the screener keeps 630. Use a shorter length or a smaller timeframe."
     )
     assert by_id["SE6"]["message"].startswith("NIFTY 500 is checked after the close (16:05).")
 

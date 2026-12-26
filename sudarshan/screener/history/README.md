@@ -1,8 +1,8 @@
 # The days before today (M9.1 D4, M9.20 D4, M9.11 D6)
 
-Daily candles of the indices, every F&O stock and the shares your screens look at, read through the
-price feed's request governor, kept in `screener.db`, and put in front of today's candle when a
-screen is judged. With them come weekly candles, the levels of last week, last month and the last
+Daily candles of the indices, every F&O stock and the shares your screens look at, and their
+15-minute candles of the last 90 sessions, read through the price feed's request governor, kept in
+`screener.db`, and put in front of today's candle when a screen is judged. With them come weekly candles, the levels of last week, last month and the last
 52 weeks, averages over days, how entries moved after 1, 2, 3 and 5 sessions with NIFTY 50 beside
 them, and the option chains of NIFTY and BANKNIFTY kept once a day.
 
@@ -24,7 +24,7 @@ A feed that does not answer changes nothing: the last state known is used, after
 
 | when (IST) | what |
 |---|---|
-| evening, from 5 minutes after the governor takes history requests again (16:10; 16:05 before 7 Dec 2026) to 23:00 | first the day's option chains, then every instrument up to today |
+| evening, from 5 minutes after the governor takes history requests again (16:10; 16:05 before 7 Dec 2026) to 23:00 | first the day's option chains, then every instrument's days up to today, then the 15-minute candles |
 | morning, 06:30 to 08:30 | what is still missing up to the session before |
 | a day the exchange is closed, 06:30 to 23:00 | the same |
 
@@ -32,16 +32,20 @@ Special sessions are read after their own hours. Every request goes to `127.0.0.
 as `sudarshan-screener`, priority `bulk`, with the screener's own key; never to Upstox itself.
 
 - **Who**: NIFTY 50, NIFTY BANK, FINNIFTY, MIDCPNIFTY and India VIX, every F&O stock, the shares of
-  the active screens' other universes, and those a screen's entry was made on in the last sessions;
-  at most 300. No futures and no options. One nobody asks for any more keeps its days 130 days.
+  the active screens' other universes, those a screen's entry was made on in the last sessions, and
+  last the shares of a NIFTY 100, 200 or 500 an active screen checks after the close; at most 640. No
+  futures and no options. One nobody asks for any more keeps its days 130 days (at
+  most 400 of those), so a paused NIFTY 500 screen finds its shares' days again.
   The list comes from OpenAlgo's master contract. While that is being downloaded, after a
   download that did not end in `success`, and while it lists none of the indices (the table
   emptied and not filled again), the list held stays as it is and nobody's days are removed; it
   is looked at again ten minutes later.
 - **NIFTY 50 first.** While Upstox has not published the session for it, nobody else is asked: it is
-  asked again after 2 hours in the evening, 20 minutes in the morning.
-- **One at a time**, 0.6 s apart: about 100 a minute of the 150 (and 300 of the 600 in half an
-  hour) the governor gives the screener. A pass is 220 requests and about 3 minutes.
+  asked again after 2 hours in the evening, 20 minutes in the morning. In trouble of its own (Upstox
+  refuses it, does not answer for it, or answers with something cut or unreadable) it is stepped
+  over, for the daily and the 15-minute candles alike: the next instrument without trouble leads.
+- **One at a time**, 0.6 s apart: about 100 a minute of the 150 the governor gives the screener, and
+  at most 500 in any half hour of its 600. The daily pass is 220 requests and about 3 minutes.
 - **Each request asks for the whole range** (930 days back) and its answer takes the place of what is
   held, in one transaction with the instrument's state. Days of two readings never stand side by
   side, and a restart goes on with the next instrument.
@@ -74,6 +78,64 @@ Four instruments in a row without an answer rest the whole pass for 10 minutes. 
 that says the way there is closed: the governor switched off, its market hours, its share in use,
 a refused token (10 minutes), the feed restarting (1 minute), the screener's key not taken (30
 minutes, an ERROR in the journal).
+
+## The 15-minute candles
+
+A line on 15-minute candles used to warm up for hours each morning: EMA 50 needs 150 of them, and a
+day gives 25. So once the daily candles are in, the same pass reads the 15-minute candles of the last
+90 sessions (`m15.py`, `m15_reader.py`), and a run puts them in front of today's. Candles of 30, 60,
+120 and 240 minutes are made of them. 90 sessions, because an EMA of 200 candles is ready after 600,
+which is 86 sessions of 60-minute candles.
+
+- **Who**: everybody the daily candles are kept for, but India VIX and the last two groups above, of
+  which only days are read (`Want.days_only`). No futures and no options: a line on those starts
+  afresh each morning.
+- **How**: Upstox gives a month of them a request, so 28 days are asked for at a time, the latest
+  month of everybody before the month before it. The first evening is 5 requests an instrument, about
+  1,300 for 260 instruments and an hour and a half at 500 in half an hour (it goes on in the morning, or
+  the next evening, where it stopped). Every evening after it is one request each, for one session.
+- **On today's footing**: a session's candles are used only while two of its high, low and close are
+  its day candle's (within 2%), and the day candles are kept on today's footing by the rules below. A
+  split or a bonus moves the day candles that evening, so the candles from before it stop agreeing, are
+  not used, and are read again whole. On the day itself nothing from before it is used at all.
+- **Whole**: an index and an F&O share must have every quarter hour of a session but the last, or
+  those the leading index has of it: in the others the exchange stood still. (An index with the same
+  hole in its middle at its fourth try is taken as it is, so a halt costs nobody the sessions before
+  it.) Another share may not trade for an hour: it has a hole when quarter hours are missing and the
+  others hold under 80% of the day's volume; not compared up to a split whose volumes count the old
+  shares, nor when most sessions of an answer look so. A
+  session that is not there, not whole or on another footing is asked for again after 5 and 15 minutes
+  and half a day; after the fourth answer without it the ones before it are left for a week and only
+  the ones after it are used. The latest session is late while Upstox has none of it (asked again
+  after 2 hours, NIFTY 50 first); there but not whole it is asked again like the others, and given up
+  only once there is a later one. A special session Upstox has no candles of is no hole.
+- **Volumes**: when Upstox adjusted the prices for a split and not the volumes, the volumes from before
+  it are not read; the prices are.
+- **The closing auction**: a candle that starts at the close belongs to the day's last one, as today's
+  own bars have it. Whether Upstox writes the auction's price so is to be seen ("What the first live
+  reads must show" below).
+- **A day not watched from its open**: when a stretch of today that nobody watched holds a whole
+  candle of a size (a share first followed at 11:00, a screen resumed during the day, the prices
+  paused for an hour), the earlier days are not put in front of that size today
+  (`live.unseen_candle`). A cross of 10:45 would otherwise be told at 12:30 as a new one. A line
+  that today's own candles can carry warms up from the first one seen; another says "the screener has
+  no prices of it from 09:15 to 11:00 today, so this line cannot go on from the candles of earlier
+  days; it does again from tomorrow's first candle". A stretch inside one candle leaves that candle
+  there, marked, and it is not judged, as before.
+
+What is said while they are not there: where a condition is built, under the candle chips (the
+service's `past.words`); on a run, "Not checked: its 15-minute candles of earlier days are not read
+yet; they are read after the close and before 08:30", or that they end on a day, or that past days are
+switched off; on a dashboard card, how many candles are read so far. A line that today's own candles
+can carry (an average of 10 candles at 12:00) is judged on those when the earlier ones cannot be used.
+
+What it costs, measured on made-up data of the real size (300 instruments, 90 sessions of 25
+candles): 18 MB of memory (60 KB an instrument, beside 13 MB for the days), 11 MB in `screener.db`, 0.7 s to
+load at a start, one instrument at a time; 2 ms to read and keep an answer of 37 KB; a run of the
+15-minute EMA cross over 215 shares takes 0.16 s and the Supertrend turn 0.36 s (0.17 s for a
+10-candle average on today's candles alone), never more than 16 ms at a time before the prices have
+their turn. The server's own processor is slower than the one this was measured on: expect about twice
+the time.
 
 ## A split, a bonus or rights
 
@@ -127,7 +189,8 @@ Day and week candles for every field and indicator (up to 620 sessions, about 12
 | Opening gap % | today's open against the exchange's previous close |
 
 A week candle is "forming" until the week's last session is over. A run never reads a day after its
-own. The days are held in memory (about 45 KB an instrument, 13 MB at the limit of 300) and joined
+own. The days are held in memory (about 45 KB an instrument, 13 MB for 300 of them, 28 MB at the
+limit of 640) and joined
 with today's candle there: a slice of 25 shares with six lines each takes 15 to 25 ms of the loop
 (`test_screener_past_conditions.py` holds it under 50).
 
@@ -175,19 +238,39 @@ rest, the same evening.
 ## Storage
 
 Step 8 of `screener.db` (`schema.py`): `day_candle` (at most 620 sessions an instrument, about
-11 MB at the limit of 300), `day_read`, `chain_day` and the nullable `entry.bench`. Nothing is
+11 MB at the limit of 300), `day_read`, `chain_day` and the nullable `entry.bench`. Step 9: `m15_day`
+(a packed row an instrument and session, at most 90, about 11 MB) and `m15_read`. Nothing is
 backfilled.
 
 ## Health
 
 `curl -s 127.0.0.1:5584/health`, `screener_state.parts.past`: `switch`, `up_to` (the session the days
 should reach), `wanted`, `ready`, `waiting`, `failed`, `none`, `to_read`, `left_out` (past the
-limit), `in_trouble` (the first five names), `requests` since the start, `option_chains`
-(`sessions`, `last`, `to_keep`, `failed`).
+limit), `in_trouble` (the first five names), `requests` since the start, `candles_15` (`wanted`,
+`ready`: how many lack nothing, `sessions`: how many earlier sessions nine in ten of them hold,
+`in_trouble`, `requests`), `option_chains` (`sessions`, `last`, `to_keep`, `failed`).
+
+## What the first live reads must show
+
+Everything here was built and tested on made-up answers in Upstox's documented shape. What the
+documents do not say is written below with where it shows; each has a rule that holds until then. To
+be looked at on the first two trading evenings after v0.29.0, and the next morning, in `/health`
+(`screener_state.parts`), the journal and on a run.
+
+| to be seen | where | what holds until then |
+|---|---|---|
+| **Whether `prev_close_price` is still yesterday's close at 16:05**, when a NIFTY 100, 200 or 500 screen reads its closing prices, or already today's | `closes.previous_differs`: 0 to 3 is yesterday's, dozens is not | more than one share in 50 that differ from the stored close (and at least 3) are taken for another day's: one journal line, and the stored close is used for all. Otherwise every share that moved over 2% would read "Not checked: today's previous close and the stored close do not match", and one that opened over 2% off as well would lose its earlier days for good. A small bonus on such an evening is not seen |
+| Whether the full quote gives `last_trade_time` or `ohlc.ts` | a share that had no trade today reads "did not trade today", and `closes.candles` is lower than `closes.shares` | without either, a share with volume counts as traded today, so an untraded one would be judged on its last day again |
+| Whether today's 15-minute candles are there from 16:10 | `past.candles_15.ready` during the evening | NIFTY 50 is asked first, again after 2 hours, and the rest is read from 06:30 |
+| Whether every F&O share has all 25 quarter hours of an ordinary day | `past.candles_15.ready` against `wanted` once an evening is through: a handful apart at most, the first names in `in_trouble` | a missing one is a hole: asked for three times more, then the sessions before it are left for a week. If Upstox leaves out a quarter hour without a trade, thin F&O shares would lose theirs, and the rule must be the other shares' (volume) |
+| How the closing auction is written: in the 15:15 candle, in one of its own from 15:30, or not at all, and whether its volume is in the day's only | a session's last candle against the day's close, and the sum of the quarter hours against the day's volume | a candle that starts at the close joins the last one; prices agree within 2%; for shares without derivatives 80% of the volume is enough |
+| Whether 15-minute prices **and** volumes follow a split as the day candles do | the first split among the followed shares: its 15-minute sessions are read again that evening | sessions that do not agree with their day candle are not used; volumes from before the ex-date are not read while they count the old shares |
+| Whether 28 days a request pass, and how long the first evening takes | `past.candles_15.requests`, about 5 an instrument; a refusal of the range shows as every instrument in trouble | nothing is shown that was not read; the pass goes on the next morning |
 
 ## Tests
 
 `tests/test_screener_past_*.py` with `tests/past_fakes.py`, a made-up feed that is slow, refuses,
 answers half, cuts its answers and dies in the middle; one test goes through the feed's real
 governor to a fake Upstox. Golden vectors: `past_days.json`, `past_figures.json`,
-`past_conditions.json`, `past_returns.json`. No test reaches another host.
+`past_conditions.json`, `past_returns.json`. The 15-minute candles have `test_screener_past_15*.py`: the
+pure part, the reader's evenings and the runs. No test reaches another host.

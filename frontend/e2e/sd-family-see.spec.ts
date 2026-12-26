@@ -8,7 +8,7 @@
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-family-see.spec.ts
  */
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { cardOf, shareOf } from '../src/sudarshan/family/owner/fixtures'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
@@ -24,6 +24,8 @@ const ok = (data: unknown) => json({ status: 'success', data })
 const NOW = Date.parse('2026-12-07T10:30:00+05:30')
 const PRIVACY = { pnl: true, qty: true, funds: false, orders: true }
 const CARD = cardOf({ id: 7, display_name: 'Member A', handle: 'member_a', created_at: NOW - 9e8 })
+/** A name as long as the form takes and the longest sign-in name, for what the page does with them. */
+const LONG = cardOf({ id: 8, display_name: 'Member B with a name of forty characters', handle: 'member_b_twenty_char', role: 'child', status: 'invited', devices: 0, last_seen_at: null, language: 'hi', created_at: NOW - 9e8 })
 const TOTAL = shareOf({ id: 9, kind: 'household', ref: 'total', member_id: 7, level: 'view' })
 
 const OWNER_OPS: Record<string, unknown> = {
@@ -98,7 +100,8 @@ test.afterEach(() => {
   expect(caught.family, 'a call to the family service, or a socket of a member').toEqual([])
 })
 
-async function serve(page: Page) {
+async function serve(page: Page, ops: Record<string, unknown> = {}) {
+  const owner = { ...OWNER_OPS, ...ops }
   await page.route(
     (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
     (route) => {
@@ -151,7 +154,7 @@ async function serve(page: Page) {
         return route.fulfill(ok({ member_id: 7, data: answer(JSON.parse(asked.args ?? '{}')) }))
       }
       const op = path.match(/^\/sudarshan\/family\/api\/(\w+)$/)?.[1]
-      if (op && op in OWNER_OPS) return route.fulfill(ok(OWNER_OPS[op]))
+      if (op && op in owner) return route.fulfill(ok(owner[op]))
       const mine = path.match(/^\/sudarshan\/portfolio\/api(\/.*)$/)?.[1]
       if (mine && mine in PORTFOLIO)
         return route.fulfill(json({ status: 'success', enabled: true, data: PORTFOLIO[mine] }))
@@ -193,6 +196,46 @@ for (const [size, viewport, larger] of [
 ] as const) {
   test.describe(size, () => {
     test.use({ viewport })
+
+    test('the Family page keeps the phone\'s width on every tab, and cuts no name (M20.6)', async ({ page }) => {
+      if (larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await page.clock.install({ time: NOW })
+      await serve(page, { member_list: [CARD, LONG] })
+      const whole = async (words: Locator, where: string) => {
+        await expect(words.first(), where).toBeVisible()
+        const cut = await words.first().evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+        expect.soft(cut, `${where}: the words are whole`).toBe(false)
+      }
+      await page.goto('/family-members')
+      await whole(page.getByText(LONG.display_name), 'the card')
+      await whole(page.getByText(`Sign-in name ${LONG.handle}`), 'the card')
+      await noSideways(page, 'Members')
+      for (const tab of ['Shares', 'Audit', 'Service', 'Members']) {
+        await page.getByRole('tab', { name: tab }).click()
+        await noSideways(page, tab)
+        if (tab === 'Shares') await whole(page.locator('ul span', { hasText: LONG.display_name }), tab)
+      }
+
+      // the form of a new member: its line is whole, and the three languages stand in one row
+      await page.getByRole('button', { name: 'Add member' }).click()
+      const sheet = page.getByRole('dialog')
+      await whole(sheet.getByText('Up to 4 members can see the family view'), 'the form')
+      const names = ['English', 'ગુજરાતી', 'Hinglish']
+      // measured at rest and in one look: its words are there while the sheet still slides in
+      await expect(sheet).not.toHaveAttribute('data-settling')
+      const boxes = await sheet.evaluate(
+        (el, wanted) =>
+          wanted.map((name) => {
+            const label = [...el.querySelectorAll('label')].find((each) => each.textContent?.includes(name))
+            const box = label?.getBoundingClientRect()
+            return { y: box?.y, height: box?.height ?? 0 }
+          }),
+        names
+      )
+      expect(new Set(boxes.map((box) => box.y)).size, 'one row').toBe(1)
+      for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(47.5)
+      await noSideways(page, 'the form')
+    })
 
     test('from the member\'s sheet into what they see, and back (D33, M7.41)', async ({ page, context }, info) => {
       const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}-${viewport.width}.png`) })

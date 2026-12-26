@@ -23,6 +23,8 @@ import { History } from '@/sudarshan/screener/History'
 import { DASHBOARD_KEY } from '@/sudarshan/screener/keys'
 import { Library } from '@/sudarshan/screener/Library'
 import { EngineText } from '@/sudarshan/screener/marks'
+import { NewScreen } from '@/sudarshan/screener/NewScreen'
+import { NiftyListsSheet } from '@/sudarshan/screener/NiftyLists'
 import { useHearing, useScreenerPush } from '@/sudarshan/screener/push'
 import { ResultsPanel } from '@/sudarshan/screener/ResultsPanel'
 import { Returns } from '@/sudarshan/screener/Returns'
@@ -260,7 +262,7 @@ export default function Screener() {
             </button>
             <h1 className="sd-display text-[1.5rem] leading-tight font-bold">New screen</h1>
           </div>
-          <ScreenEditor
+          <NewScreen
             address={address}
             openSheet={openSheet}
             closeSheet={closeSheet}
@@ -330,7 +332,7 @@ export default function Screener() {
       ) : home === 'library' ? (
         <section className="flex flex-col gap-2">
           <HomeTabs home={home} onTab={setTab} />
-          <Library onMade={(row) => openScreen(row.id)} />
+          <Library onMade={(row) => openScreen(row.id)} onLists={() => openSheet('lists')} />
         </section>
       ) : (
         <section className={cn('flex flex-col gap-2', problem && state && STALE)}>
@@ -360,6 +362,7 @@ export default function Screener() {
       )}
 
       <DeleteSheet row={address.sheet === 'delete' ? open : null} onClose={closeSheet} />
+      {state?.enabled && <NiftyListsSheet open={address.sheet === 'lists'} onClose={closeSheet} />}
     </div>
   )
 }

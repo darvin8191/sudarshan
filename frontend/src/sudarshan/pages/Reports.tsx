@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle, Power, RefreshCw, TriangleAlert } from 'lucide-react'
 import { journalCall, problemOf } from '@/sudarshan/journal/api'
 import { JOURNAL_STATE_KEY } from '@/sudarshan/journal/keys'
-import { PartBoundary } from '@/sudarshan/journal/PartBoundary'
+import { PartBoundary, readAfresh } from '@/sudarshan/journal/PartBoundary'
 import { Segmented } from '@/sudarshan/journal/Segmented'
 import { Archive } from '@/sudarshan/reports/Archive'
 import { REPORTS_KEY } from '@/sudarshan/reports/queries'
@@ -79,10 +79,7 @@ export default function Reports() {
         <Segmented label="Reports parts" value={view} options={PARTS} onChange={setView} />
       )}
       {/* Review M6: a part that fails to draw says so in its place; the app stays. */}
-      <PartBoundary
-        key={view}
-        onRetry={() => void queryClient.invalidateQueries({ queryKey: REPORTS_KEY })}
-      >
+      <PartBoundary key={view} onRetry={() => readAfresh(queryClient, REPORTS_KEY)}>
         {body}
         {usable && reportId !== null && (
           <ReportSheet key={reportId} id={reportId} onClose={close} />

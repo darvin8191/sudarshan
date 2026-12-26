@@ -23,10 +23,10 @@ from test_screener_service import FERNET, settings_for, until
 
 from sudarshan.feed.config import Settings as FeedSettings
 from sudarshan.feed.service import FeedService
-from sudarshan.screener import check, screen_ops, spec
+from sudarshan.screener import check, screen_ops, spec, words
 from sudarshan.screener import presets as P
 from sudarshan.screener import store as store_module
-from sudarshan.screener.history import governor, reader, replay, rows
+from sudarshan.screener.history import governor, m15, m15_rows, reader, replay, rows
 from sudarshan.screener.history.days import Day
 from sudarshan.screener.ops import REGISTRY
 from sudarshan.screener.runs import Member
@@ -79,19 +79,25 @@ def test_the_service_runs_it_and_says_so_in_health(tmp_path, monkeypatch):
             async def ready(ask):
                 for _ in range(400):
                     found = await past_of(ask)
-                    if found and found.get("ready") == 6:
+                    if found and found.get("candles_15", {}).get("sessions") == 90:
                         break
                     await asyncio.sleep(0.02)
                 assert found == {
                     "switch": "on", "up_to": 20261222, "wanted": 6, "ready": 6, "waiting": 0,
                     "failed": 0, "none": 0, "to_read": 0, "left_out": 0, "in_trouble": [],
                     "requests": 6,
+                    "candles_15": {"wanted": 5, "ready": 5, "sessions": 90, "in_trouble": [],
+                                   "requests": 25},
                     "option_chains": {"sessions": 0, "last": None, "to_keep": 0, "failed": 0},
                 }  # fmt: skip
-                assert reader.past_sessions(service) == 620
+                assert (reader.past_sessions(service), reader.sessions_15(service)) == (620, 90)
+                said = (await REGISTRY["state"](service, {}))["past"]
+                assert (said["on"], said["sessions_15"]) == (True, 90)
+                assert said["words"] == words.rests_words(True, 90, 90)
                 cards = {c["key"]: c for c in (await REGISTRY["presets"](service, {}))["presets"]}
                 assert cards["two_day_reversal"]["usable"], cards["two_day_reversal"]["reason"]
                 assert cards["volume_spike"]["reason"] == P.WAITS_LIST
+                assert cards["ema_cross_15"]["usable"] and cards["supertrend_turn"]["usable"]
 
             await served(service, ready)
             assert "past" in service.parts and service.parts["past"].governor._client.is_closed
@@ -110,8 +116,12 @@ def test_as_shipped_the_service_asks_only_for_the_switch(tmp_path):
                 await until(lambda: feed.polls >= 1)
                 await asyncio.sleep(0.05)
                 assert await past_of(ask) == {"switch": "off"}
-                assert feed.asked == [] and reader.past_sessions(service) is None
+                assert feed.asked == feed.asked_15 == []
+                assert reader.past_sessions(service) is reader.sessions_15(service) is None
                 assert "past_sessions" not in await screen_ops.recorded(service)
+                assert (await REGISTRY["state"](service, {}))["past"] == {
+                    "on": False, "sessions_15": 0, "words": words.rests_words(False, 0, 90),
+                }  # fmt: skip
                 cards = {c["key"]: c for c in (await REGISTRY["presets"](service, {}))["presets"]}
                 assert cards["two_day_reversal"]["reason"] == P.WAITS_THREE_DAYS
 
@@ -212,7 +222,7 @@ class Url:
 @pytest.mark.parametrize(
     ("clock", "switch", "token", "ready", "calls"),
     [
-        (ms(2026, 12, 22, 16, 10), "on", ff.TOKEN, 6, 6),
+        (ms(2026, 12, 22, 16, 10), "on", ff.TOKEN, 6, 31),  # and 25 for the 15-minute candles
         (ms(2026, 12, 22, 14, 0), "on", ff.TOKEN, 0, 0),  # the feed's own clock says market hours
         (ms(2026, 12, 22, 16, 10), "off", ff.TOKEN, 0, 0),
         (ms(2026, 12, 22, 16, 10), "on", "another-token", 0, 1),
@@ -230,8 +240,9 @@ def test_through_the_feeds_own_governor(
 
     async def candles(path: str):
         parts = path.split("/")
-        reply = history.whole(unquote(parts[3]), date.fromisoformat(parts[7]),
-                              date.fromisoformat(parts[6]))  # fmt: skip
+        read = history.whole if parts[4:6] == ["days", "1"] else history.whole_15
+        reply = read(unquote(parts[3]), date.fromisoformat(parts[7]),
+                     date.fromisoformat(parts[6]))  # fmt: skip
         return 200, reply.body, {}
 
     async def scenario():
@@ -257,9 +268,15 @@ def test_through_the_feeds_own_governor(
                                         "2026-12-22/2024-06-05")  # fmt: skip
                         assert auth == f"Bearer {ff.TOKEN}", "the feed's token, never the reader's"
                         counted = feed.rest.health()["apis"]["historical-candle"]["clients"]
-                        assert counted == {governor.CLIENT: {"calls": 6, "waits": 0, "refusals": 0,
-                                                             "429s": 0}}  # fmt: skip
+                        # the test's clock runs without waiting, so some wait for their second
+                        counts = counted.pop(governor.CLIENT)
+                        assert not counted and (counts["calls"], counts["refusals"]) == (31, 0)
                         assert len(run.reader.book.sessions(NIFTY)) == 620
+                        assert fake.rest_calls[6][0] == (
+                            "/v3/historical-candle/NSE_INDEX%7CNifty%2050/minutes/15/"
+                            "2026-12-22/2026-11-25"
+                        )
+                        assert run.reader.book.usable_m15(NIFTY) == 90
             finally:
                 feed.stop("test")
                 await asyncio.wait_for(task, 10)
@@ -315,3 +332,71 @@ def test_the_replay_judges_day_conditions_on_the_same_days(tmp_path, monkeypatch
         _day_ticks("09:31:05"), screens, {"fno_stocks": members}, Calendar(), stored={"past": past},
     ))  # fmt: skip
     assert (first.matched, first.entered, first.not_checked) == (1, ("AAA",), 0), first
+
+
+def test_the_replay_judges_a_long_line_on_the_same_15_minute_candles(tmp_path, monkeypatch):
+    """Close above the average of 30 candles of 15 minutes at the day's first check: A trades at 101
+    after two days at 90, a match; B at 80, a miss. Without the candles neither can be judged."""
+    monkeypatch.setattr("test_screener_check.A", A)
+    monkeypatch.setattr("test_screener_check.B", B)
+    sessions = pf.sessions(pf.calendar_at(tmp_path), 20261001, 20261027)
+    made = ScreenerStore(tmp_path / "screener.db")
+    flat = m15.pack([m15.Quarter(k, 9_000, 9_000, 9_000, 9_000, 1) for k in range(25)])
+
+    def fill(tx):
+        for key in (A, B):
+            rows.replace(tx, key, [Day(s, 9_000, 9_000, 9_000, 9_000, 25) for s in sessions])
+            rows.put(tx, rows.Read(key, key, rows.OK, complete_to=20261028))
+            m15_rows.keep(tx, key, dict.fromkeys(sessions[-2:], flat), 0)
+            m15_rows.put(tx, m15_rows.Read15(key, key))
+        tx.meta_set(reader.SWITCH, "on", 1)
+
+    made.write(OWNER, fill)
+    engine = check.open_read_only(tmp_path / "screener.db")
+    try:
+        with_15 = replay.book_from(engine, [A, B], 20261028)
+        made.write(OWNER, lambda tx: tx.conn.exec_driver_sql("DROP TABLE m15_day"))
+        without = replay.book_from(engine, [A, B], 20261028)
+    finally:
+        engine.dispose()
+        made.close()
+        store_module.stop()
+    line = {"id": "c1", "on": True, "left": {"field": "close", "tf": 15}, "op": "gt",
+            "right": {"ind": "sma", "p": {"length": 30}, "tf": 15}}  # fmt: skip
+    stored = {**SPEC, "name": "Average", "target": None, "where": {"all": [line]}}
+    stored.pop("rank")
+    screens = [{"id": 1, "version": 1, "name": "Average", "spec": spec.check(stored),
+                "status": "active", "updated_at": ms(2026, 10, 28, 9)}]  # fmt: skip
+    members = [Member(A, "AAA", "NSE", "NSE_EQ"), Member(B, "BBB", "NSE", "NSE_EQ")]
+    counts = []
+    for past in (with_15, without):
+        (first,) = asyncio.run(check.replay_day(
+            _day_ticks("09:31:05"), screens, {"fno_stocks": members}, Calendar(),
+            stored={"past": past},
+        ))  # fmt: skip
+        counts.append((first.matched, first.entered, first.not_checked))
+    assert counts == [(1, ("AAA",), 0), (0, (), 2)]
+
+
+# ---- what a line rests on, said where it is built ----------------------------------------------
+@pytest.mark.parametrize(
+    ("on", "sessions", "quarter", "other"),
+    [
+        (False, 0, "Past days are switched off on the server, so each morning this line starts from "
+         "that day's own candles.", "Candles of this size start afresh each morning."),
+        (True, 0, "The 15-minute candles of earlier days are not read yet; they are read after the "
+         "close and before 08:30. Until then this line starts from the day's own candles.", None),
+        (True, 1, "For shares and indices it goes on from the 15-minute candles of earlier days: 1 "
+         "session is read so far, of the 90 kept. The rest is read after the close and before "
+         "08:30.", None),
+        (True, 90, "For shares and indices it goes on from the 15-minute candles of the last 90 "
+         "sessions, so it is ready at the day's first candle. A share first followed during the day "
+         "starts from that day's own candles.",
+         "Candles of this size start afresh each morning: earlier days are kept in candles of 15 "
+         "minutes. For a line that is ready at the day's first candle, pick 15, 30 or 60 minutes."),
+    ],
+)  # fmt: skip
+def test_the_builder_says_what_minute_candles_rest_on(on, sessions, quarter, other):
+    said = words.rests_words(on, sessions, 90)
+    assert said["quarter"] == quarter
+    assert other is None or said["other"] == other

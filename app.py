@@ -343,6 +343,11 @@ def create_app():
     # Initialize traffic logging middleware after security
     init_traffic_logging(app)
 
+    # SUDARSHAN M17.9: outermost; under gthread a refusal never costs the connection's next request
+    from sudarshan import small_body as sudarshan_small_body
+
+    sudarshan_small_body.install(app)
+
     # Register other blueprints
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)

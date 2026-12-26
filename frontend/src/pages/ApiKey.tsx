@@ -402,15 +402,15 @@ export default function ApiKey() {
           </Card>
         </div>
 
-        {/* API Playground: a link to another page, so a quieter column. */}
+        {/* API Playground: a link to another page, so a quieter column. SUDARSHAN M1.11: its words. */}
         <Card className={PLAYGROUND}>
           <CardHeader>
             <CardTitle>API Playground</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-text-2 text-sm leading-5">
-              Test and explore OpenAlgo REST APIs directly in your browser. Send requests, view
-              responses, and experiment with all available endpoints without writing any code.
+              For whoever writes programs: try what OpenAlgo can be asked, here in the browser. An
+              order sent from it is a real order while the app is in Live mode.
             </p>
 
             <div className="space-y-2">
@@ -418,15 +418,15 @@ export default function ApiKey() {
               <ul className="text-foreground space-y-1.5 text-sm leading-5">
                 <li className="flex items-start gap-2">
                   <Check className="text-text-2 mt-0.5 h-4 w-4 shrink-0" />
-                  Send GET/POST requests to any endpoint
+                  Every request OpenAlgo knows, ready to send
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="text-text-2 mt-0.5 h-4 w-4 shrink-0" />
-                  Syntax highlighted JSON responses
+                  The answer laid out to read
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="text-text-2 mt-0.5 h-4 w-4 shrink-0" />
-                  Copy response or cURL command
+                  Copy the answer, or the request as a command
                 </li>
               </ul>
             </div>
@@ -434,18 +434,17 @@ export default function ApiKey() {
             <div className="space-y-2">
               <h3 className={MICRO_LABEL}>How it Works</h3>
               <ol className="text-foreground marker:text-text-3 list-inside list-decimal space-y-1.5 text-sm leading-5 marker:font-mono">
-                <li>Select an endpoint from the sidebar</li>
-                <li>Modify the request body as needed</li>
-                <li>Click Send to execute the request</li>
-                <li>View the JSON response instantly</li>
+                <li>Pick a request from the list</li>
+                <li>Change what it sends, if you need to</li>
+                <li>Tap Send</li>
+                <li>Read the answer beside it</li>
               </ol>
             </div>
 
             <div className="bg-raised rounded-md p-3">
               <p className="text-text-2 text-xs leading-4">
-                <strong className="text-foreground font-medium">Tip:</strong> Your API key is
-                automatically injected into requests when you use the Playground. No need to copy it
-                manually.
+                <strong className="text-foreground font-medium">Tip:</strong> The Playground puts
+                your API key in by itself. You need not copy it.
               </p>
             </div>
 

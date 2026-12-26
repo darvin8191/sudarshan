@@ -25,6 +25,7 @@ why a figure is missing; ``oi_daily`` gains the time of the frame its OI came in
 its session (the day-start read, the prune and /health's facts each look a session up). Step 8
 (history/schema.py) makes the tables of the days before today and of the day's option chains, and
 gives an entry the index's level when it was made: empty until the feed's REST governor is on.
+Step 9 (the same file) makes the tables of the 15-minute candles of earlier days, empty as well.
 
 The steps are also what ``upgrade/migrate_sudarshan_screener.py`` applies (and reports with
 ``--status``) when the owner upgrades with ``upgrade/migrate_all.py``: one set of steps, two ways
@@ -459,7 +460,7 @@ def _v7(conn: Connection) -> None:
 
 STEPS: Sequence[Step] = (
     (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7),
-    (8, past_schema.step),
+    (8, past_schema.step), (9, past_schema.step9),
 )  # fmt: skip
 LATEST = STEPS[-1][0]
 

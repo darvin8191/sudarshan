@@ -85,6 +85,7 @@ from uuid import uuid4
 from cachetools import TTLCache
 
 from services.agent.settings import RiskLimits, get_risk_limits
+from sudarshan.common.funds_words import CLOSED as FUNDS_CLOSED  # SUDARSHAN M3.1
 from utils import real_threading
 from utils.constants import (
     PRICE_TYPE_LIMIT,
@@ -99,6 +100,14 @@ from utils.logging import get_logger
 logger = get_logger(__name__)
 
 HUNDRED = Decimal("100")
+
+
+class ClosedFunds(Decimal):
+    """SUDARSHAN M3.1: the 0 that stands for funds while Upstox's service is closed.
+
+    It pays for nothing, as any 0, so a buy is refused; the refusal says why instead of 0.00.
+    """
+
 
 # Destructive operations that touch one named thing. Permitted whenever trading
 # is enabled and the analyzer policy is satisfied, because each is a reduction
@@ -181,6 +190,7 @@ class RiskCode(StrEnum):
     UNKNOWN_OPERATION = "unknown_operation"
     BULK_NOT_ALLOWED = "bulk_operation_not_allowed"
     POSITION_UNKNOWN = "position_unknown"
+    FUNDS_UNREAD = "funds_unread"  # SUDARSHAN M3.1: as routine_orders says it
 
 
 def _jsonable(value: Any) -> Any:
@@ -1396,6 +1406,13 @@ class RiskGuard:
             return _allowed("Affordability check skipped.")
 
         usable = available * limits.max_funds_utilization_pct / HUNDRED
+        if required > usable and isinstance(available, ClosedFunds):  # SUDARSHAN M3.1
+            return _blocked(
+                RiskCode.FUNDS_UNREAD,
+                f"{label} needs about {required:.2f}, and your balance cannot be read now. "
+                f"{FUNDS_CLOSED}",
+                required=required.quantize(Decimal("0.01")),
+            )
         if required > usable:
             return _blocked(
                 RiskCode.INSUFFICIENT_FUNDS,

@@ -56,6 +56,7 @@ def op(name: str, registry: dict[str, Handler] | None = None) -> Callable[[Handl
 from . import (
     breadth_ops,  # noqa: E402,F401  (M9.9: breadth)
     dashboard_ops,  # noqa: E402,F401  (M9.16: dashboard, widget)
+    list_ops,  # noqa: E402,F401  (M9.2 D4: list_check, list_keep)
     record_ops,  # noqa: E402,F401  (M9.25: day_record, oi_record)
     returns_ops,  # noqa: E402,F401  (M9.20: returns)
     screen_ops,  # noqa: E402,F401  (M9.1: state, create, update, delete, preview, results, runs, run, runs_since, membership, membership_update, presets, universes, today)

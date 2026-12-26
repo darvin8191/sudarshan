@@ -1,7 +1,9 @@
 """The only way past days are asked for: the feed's REST governor on this server (M18.9).
 
     GET http://127.0.0.1:5580/upstox/v3/historical-candle/{key}/days/1/{to}/{from}
+    GET http://127.0.0.1:5580/upstox/v3/historical-candle/{key}/minutes/15/{to}/{from}
     GET http://127.0.0.1:5580/upstox/v2/option/chain?instrument_key=..&expiry_date=..
+    GET http://127.0.0.1:5580/upstox/v3/market-quote/quotes?instrument_key=..,..
 
 as ``sudarshan-screener``, priority ``bulk``, with this service's own key. Never Upstox itself: the
 address is the feed's, on this server only (config.py refuses any other), no proxy the environment
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 from urllib.parse import quote
@@ -42,7 +45,7 @@ WHOLE = frozenset({OFF, HOURS, BUSY, TOKEN, GONE, FAULT})
 TIMEOUT = httpx.Timeout(70.0, connect=2.0)
 TOTAL_S = 80.0
 HEALTH_TIMEOUT_S = 5.0
-#: Three years of days are 60 KB and the widest option chain under 1 MB.
+#: Three years of days are 60 KB; the widest option chain and 500 quotes are under 1 MB each.
 MAX_BYTES = 3 << 20
 RETRY_MS = 60_000
 RETRY_MAX_S = 24 * 3600
@@ -131,10 +134,21 @@ class Governor:
         path = f"/v3/historical-candle/{quote(key, safe='')}/days/1/{last}/{first}"
         return await self._get(path)
 
+    async def candles_15(self, key: str, first: date, last: date) -> Any:
+        """The instrument's 15-minute candles from ``first`` to ``last``, under a month of them."""
+        path = f"/v3/historical-candle/{quote(key, safe='')}/minutes/15/{last}/{first}"
+        return await self._get(path)
+
     async def chain(self, key: str, expiry: date) -> Any:
         """The whole option chain of the index ``key`` for one expiry, as Upstox sends it."""
         return await self._get(
             f"/v2/option/chain?instrument_key={quote(key, safe='')}&expiry_date={expiry}"
+        )
+
+    async def quotes(self, keys: Sequence[str]) -> Any:
+        """What up to 500 shares did today (closes.py), as Upstox sends it."""
+        return await self._get(
+            f"/v3/market-quote/quotes?instrument_key={quote(','.join(keys), safe='')}"
         )
 
     async def _get(self, path: str) -> Any:

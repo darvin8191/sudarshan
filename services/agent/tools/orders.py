@@ -99,7 +99,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from agno.exceptions import RetryAgentRun
 
 from services.agent.safety import audit as audit_trail
-from services.agent.safety.risk import RiskCode, Verdict, get_guard
+from services.agent.safety.risk import ClosedFunds, RiskCode, Verdict, get_guard
 from services.agent.tools.base import OpenAlgoToolkit, extract_detail
 from services.agent.tools.order_vocab import (
     canonical_action,
@@ -107,6 +107,7 @@ from services.agent.tools.order_vocab import (
     canonical_product,
     split_exchange_prefix,
 )
+from sudarshan.common import funds_words  # SUDARSHAN M3.1
 from utils import real_threading
 from utils.constants import (
     EXCHANGE_BSE_INDEX,
@@ -1833,6 +1834,9 @@ def available_funds(api_key: str | None) -> Decimal | None:
             status,
         )
         return None
+
+    if funds_words.not_given(response) == funds_words.CLOSED:  # SUDARSHAN M3.1: refused, and why
+        return ClosedFunds(0)
 
     data = response.get("data")
     source = data if isinstance(data, Mapping) else response

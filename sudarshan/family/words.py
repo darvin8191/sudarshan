@@ -6,9 +6,10 @@ sentence answers a wrong sign-in name, a wrong password and a wrong code alike, 
 answer that told them apart would say which part an attacker already has right. A member is never
 named in a sentence.
 
-``GU`` (v0.27.0): the same sentences in Gujarati, for a signed-in member whose language it is, on
-the screens that speak both (``frontend/src/sudarshan/family/lang.ts``). A key without one is
-answered in English, as the older screens and the owner's page always are.
+``GU`` (v0.27.0) and ``HI`` (Hinglish, v0.29.0): the same sentences in Gujarati and in Hindi in
+Latin letters, for a signed-in member whose language it is, on the screens that speak them
+(``frontend/src/sudarshan/family/lang.ts``). They hold the same keys; a key in neither is answered
+in English, as the older screens and the owner's page always are.
 """
 
 from __future__ import annotations
@@ -171,6 +172,49 @@ GU: dict[str, str] = {
     "preview_suspended": "તેઓ સસ્પેન્ડ છે, તેથી અત્યારે તેમને કંઈ દેખાતું નથી. ફરી ચાલુ કરીને જુઓ.",
 }
 
+HI: dict[str, str] = {
+    "invalid": "Yeh accept nahi hua. Jo likha hai, ek baar dekh lein aur phir try karein.",
+    "signed_out": "Is phone par aapka sign-out ho gaya hai.",
+    "csrf": "Yeh page purana ho gaya hai. Ise reload karke phir try karein.",
+    "not_shared": "Yeh aapke saath share nahi kiya gaya hai.",
+    "not_found": "Yeh ab yahan nahi hai; shayad doosri screen se hata diya gaya hai.",
+    "conflict": "Yeh doosri screen par badal gaya hai. Reload karke phir try karein.",
+    "limit": "Family view mein itna allowed nahi hai.",
+    "failed": "Server par kuch gadbad ho gayi. Ek minute baad phir try karein.",
+    "not_ready": "Family view ka yeh hissa abhi taiyaar nahi hai.",
+    "off": "Family view server par band hai.",
+    "busy": "Family view abhi busy hai. Ek minute ruk kar phir try karein.",
+    "viewer_unavailable": "Family view abhi nahi khul raha. Account owner se pooch lein.",
+    "own_full": f"Aapki list mein {_LIM['own_symbols']} symbols tak aate hain. Pehle ek hata dein.",
+    "own_unknown": "Yeh symbol nahi mila. Phir se search karein aur results mein se chunein.",
+    "search_short": f"Naam ya symbol ke kam se kam {_LIM['search_min']} letter likhein.",
+    "search_down": "Abhi symbol search nahi ho raha. Ek minute baad phir try karein.",
+    "search_busy": "Ek minute mein bahut baar search ho gaya. Thoda ruk kar phir search karein.",
+    "own_busy": "Ek minute mein aapki list bahut baar badli gayi. Thoda ruk kar phir try karein.",
+    "own_down": "Aapki list abhi nahi khul rahi. Ek minute baad phir try karein.",
+    "part_busy": "Ek minute mein bahut saare page khul gaye. Thoda ruk kar phir kholein.",
+    "chart_busy": "Ek minute mein bahut saare chart khul gaye. Thoda ruk kar phir kholein.",
+    "chart_down": "Chart abhi nahi khul raha. Ek minute baad phir try karein.",
+    "chain_down": "Option chain abhi nahi khul rahi. Ek minute baad phir try karein.",
+    "chain_expiry": "Is expiry mein ab trading nahi hoti. Koi doosri chunein.",
+    "scans_down": "Scans abhi nahi khul rahe. Ek minute baad phir try karein.",
+    "journal_down": "Journal abhi nahi khul raha. Ek minute baad phir try karein.",
+    "goals_down": "Goals abhi nahi khul rahe. Ek minute baad phir try karein.",
+    "regime_down": "TRINETRA ki reading abhi nahi mil rahi. Ek minute baad phir try karein.",
+    "household_down": "Family ka total abhi nahi mil raha. Ek minute baad phir try karein.",
+    "preview_only": (
+        "Aap sirf dekh rahe hain ki unhe kya dikhta hai. Yeh hissa sirf unke apne phone par "
+        "chalta hai, aur yahan se kuch badla nahi ja sakta."
+    ),
+    "preview_suspended": (
+        "Unka account abhi suspend hai, isliye unhe kuch nahi dikhta. Account phir se chalu "
+        "karke dekhein."
+    ),
+}
+
+#: The sentences of each language beside English.
+IN_LANGUAGE: dict[str, dict[str, str]] = {"gu": GU, "hi": HI}
+
 #: The one sentence for a refused share of a part of the books (review H1 of v0.12.0): the family
 #: service's ``share_set`` and OpenAlgo's owner bridge both answer it, and the Family page shows it.
 BOOK_SHARE_REFUSED = WORDS["book_share"]
@@ -183,8 +227,9 @@ def say(key: str, **facts: str) -> str:
 
 
 def in_language(key: str, language: str | None, **facts: str) -> str:
-    """``say`` in the member's language where there is one (``GU``), else in English."""
-    text = GU.get(key) if language == "gu" else None
+    """``say`` in the member's language where it has the sentence (``IN_LANGUAGE``), else in
+    English."""
+    text = IN_LANGUAGE.get(language or "", {}).get(key)
     if text is None:
         return say(key, **facts)
     return text.format(**facts) if facts else text

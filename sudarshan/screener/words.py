@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
@@ -133,6 +133,10 @@ _PAST = {
     "kind": "past days are kept for shares and indices, not for futures and options",
     "limit": "past days are kept for {} instruments, and it is past them",
     "behind": f"its past days end on {{}}; {_READ_AGAIN}",
+    "unread15": f"its 15-minute candles of earlier days are not read yet; {_READ_AGAIN}",
+    "behind15": f"its 15-minute candles end on {{}}; {_READ_AGAIN}",
+    "unseen": "the screener has no prices of it from {} to {} today, so this line cannot go on from "
+    "the candles of earlier days; it does again from tomorrow's first candle",
     # only what is known: why the two closes differ is not (v0.27.0 history review 3)
     "moved": "today's previous close and the stored close do not match; earlier days are used "
     "again once they agree",
@@ -154,12 +158,24 @@ def _session_words(session: int) -> str:
     return f"{day.day} {day:%b %Y}"
 
 
+#: Why a share of NIFTY 100, 200 or 500 has no closing candle today (closes.py).
+_NO_CLOSE = {
+    "untraded": "it did not trade today",
+    "lacking": "Upstox gave no closing prices of it today",
+    "unread": "its closing prices are read after the close, at 16:05",
+    "off": "its closing prices need Upstox requests through the price feed, which are switched off",
+    "failed": "its closing prices could not be read from Upstox today",
+}
+
+
 def _past_reason(what: str, *detail: int) -> str:
     text = _PAST.get(what)
     if text is None or text.count("{}") != len(detail):
         return _UNKNOWN
     if what == "limit":
         return text.format(quantity(*detail))
+    if what == "unseen":  # moments of today, not sessions
+        return text.format(*(hm(at) for at in detail))
     return text.format(*(_session_words(session) for session in detail))
 
 
@@ -204,6 +220,9 @@ def _reason(why: T.Why) -> str:
             return f"{label} for the day is read from today's candles only"
         if code == T.NO_FEED:
             return "no price from Upstox yet"
+        if code == T.NO_CLOSE:
+            (kind,) = detail
+            return _NO_CLOSE.get(kind, _UNKNOWN)
         if code == T.SHORT_SPAN:
             need, have = detail
             return f"needs {_count(need, 'minute', 'minutes')} of today, {quantity(have)} so far"
@@ -251,9 +270,12 @@ def _reason(why: T.Why) -> str:
                 gives = quantity(most) if most else "none"
                 return f"{PAST_OFF}: {_count(need, kind, f'{kind}s')}, and today gives {gives}"
             span = _TF_WORDS.get(str(tf)) or f"{quantity(int(tf))} minutes"
+            asked = f"{_count(need, 'candle', 'candles')} of {span}"
+            if int(tf) % 15 == 0:  # the 15-minute candles of earlier days would carry it on
+                return f"{PAST_OFF}: {asked}, and a day gives {quantity(most)}"
             return (
-                f"needs {_count(need, 'candle', 'candles')} of {span}; a day gives "
-                f"{quantity(most)}, and the minute candles of earlier days are not kept yet"
+                f"needs {asked}; a day gives {quantity(most)}, and of earlier days only candles "
+                "of 15 minutes are kept: use 15, 30 or 60 minutes, or a shorter length"
             )
     except (TypeError, ValueError, OverflowError, OSError):
         pass
@@ -757,6 +779,51 @@ def kept_words(tf: T.TF, need: int, kept: int) -> str:
     return f"Needs {quantity(need)} {kind}, and {quantity(kept)} are kept. Use a shorter length."
 
 
+def rests_words(on: bool, sessions: int, kept: int) -> dict[str, str]:
+    """What a line on minute candles rests on, said under the candle chips where it is built:
+    ``quarter`` for candles of 15 minutes and the sizes made of them, ``other`` for the rest.
+    ``sessions`` earlier sessions of 15-minute candles are read so far, of the ``kept``."""
+    afresh = "Candles of this size start afresh each morning"
+    if not on:
+        return {
+            "quarter": "Past days are switched off on the server, so each morning this line starts "
+            "from that day's own candles.",
+            "other": f"{afresh}.",
+        }
+    if sessions >= kept:
+        quarter = (
+            f"For shares and indices it goes on from the 15-minute candles of the last {kept} "
+            "sessions, so it is ready at the day's first candle. A share first followed during the "
+            "day starts from that day's own candles."
+        )
+    elif sessions:
+        quarter = (
+            "For shares and indices it goes on from the 15-minute candles of earlier days: "
+            f"{_count(sessions, 'session is', 'sessions are')} read so far, of the {kept} kept. "
+            "The rest is read after the close and before 08:30."
+        )
+    else:
+        quarter = (
+            "The 15-minute candles of earlier days are not read yet; they are read after the "
+            "close and before 08:30. Until then this line starts from the day's own candles."
+        )
+    other = (
+        f"{afresh}: earlier days are kept in candles of 15 minutes. For a line that is ready at "
+        "the day's first candle, pick 15, 30 or 60 minutes."
+    )
+    return {"quarter": quarter, "other": other}
+
+
+def coming_words(tf: T.TF, need: int, have: int) -> str:
+    """Why a screen cannot judge yet though past days are on: the 15-minute candles of earlier days
+    its line needs are still being read (``have`` candles of its size so far)."""
+    asked = f"Needs {_count(need, 'candle', 'candles')} of {quantity(int(tf))} minutes"
+    return (
+        f"{asked}, and {quantity(have)} are read so far. The rest is read after the close and "
+        "before 08:30."
+    )
+
+
 def series_words(points: Sequence[tuple[int, int]]) -> str:
     """For a screen reader: 'Matches at each check today: 0, 2, 3, 5, 7; latest 7 at 11:15.'"""
     if not points:
@@ -788,13 +855,89 @@ def over_keys_words(total: int, limit: int, rolls: int = 0) -> str:
 
 
 def list_missing_words(name: str, shipped: list[str]) -> str:
-    """A screen on a NIFTY list this release has no file for: refused when it is saved or resumed,
-    never left to run on nothing."""
-    have = " or ".join(shipped) if shipped else "the F&O stocks"
+    """A screen on a NIFTY list that is not here: refused when it is saved or resumed, never left
+    to run on nothing."""
+    have = ", ".join([*shipped, "the F&O stocks"])
     return (
-        f"{name} cannot be used yet: this release does not carry its list of stocks. Choose "
-        f"{have}, the F&O stocks or one of your watchlists."
+        f"{name} cannot be used yet: its list of stocks is not here. Give its file on the Library "
+        f"tab, under NIFTY lists, or choose {have} or one of your watchlists."
     )
+
+
+# ---- a NIFTY list the owner gives (M9.2 D4) ----------------------------------------------------------
+NO_LIST = "No list yet."
+LIST_LATER = (
+    "Today's contract list is not here yet, so the shares could not be looked up. It loads after "
+    "the day's login; give the file again then. Nothing was kept."
+)
+LIST_DAY = "Pick the day you downloaded the list: today or an earlier day. Nothing was kept."
+LIST_NOT_KEPT = "The list could not be kept just now. Try again in a minute."
+_CHANGES = "NSE changes the index in March and September"
+
+
+def day_of(day: date) -> str:
+    """'26 Dec 2026'."""
+    return f"{day.day} {day:%b %Y}"
+
+
+def list_line(shares: int, as_of: date, days: int, old: bool) -> str:
+    """What a list is and of when it is; one that is old says so, and what to do."""
+    line = f"{_count(shares, 'share', 'shares')}, list of {day_of(as_of)}."
+    if not old:
+        return line
+    return f"{line} It is {quantity(days)} days old, and {_CHANGES}: give the new file."
+
+
+def list_strange(found: int, total: int) -> str:
+    return (
+        f"Only {quantity(found)} of the {quantity(total)} symbols in this file are NSE shares on "
+        "today's contract list, so it is not used. Download the list again from the index's page."
+    )
+
+
+def list_found_lines(
+    found: int, missing: Sequence[str], named: int, bad: int, lines: Sequence[int], repeated: int
+) -> list[str]:
+    """What was read out of the owner's file, and what was not."""
+    out = [f"{_count(found, 'share is', 'shares are')} on today's contract list."]
+    if missing:
+        names, more = ", ".join(missing[:named]), len(missing) - named
+        rest = f" and {quantity(more)} more" if more > 0 else ""
+        out.append(
+            f"Not on it, so not looked at until {'it is' if len(missing) == 1 else 'they are'}: "
+            f"{names}{rest}."
+        )
+    if bad:
+        at = ", ".join(str(n) for n in lines)
+        where = f" ({'line' if len(lines) == 1 else 'lines'} {at}{' and more' if bad > len(lines) else ''})"
+        out.append(
+            f"{_count(bad, 'line', 'lines')} without a readable symbol left out{where if at else ''}."
+        )
+    if repeated:
+        out.append(f"{_count(repeated, 'line repeats', 'lines repeat')} a share; it counts once.")
+    return out
+
+
+def list_cost(shares: int, beside: int, max_keys: int) -> list[str]:
+    """What a screen on the list costs, said before it is kept: ``beside`` of its shares are no
+    F&O stocks, whose earlier days are read anyway."""
+    first = (
+        "A screen on this list checks once a day, after the close (16:05), on day and week candles. "
+        "Its shares are not followed tick by tick"
+    )
+    if shares > max_keys:
+        first += (
+            f": the screener follows {quantity(max_keys)} instruments at most, and your other "
+            "screens need them"
+        )
+    out = [f"{first}."]
+    if beside:
+        out.append(
+            f"{_count(beside, 'share is no F&O stock', 'shares are no F&O stocks')}: while a screen "
+            "uses the list, the evening's reading of earlier days takes up to half an hour longer. "
+            "The first check that can judge them all is the day after."
+        )
+    return out
 
 
 def paused_keys_words(total: int, limit: int) -> str:

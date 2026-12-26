@@ -397,6 +397,13 @@ def test_a_pass_opens_only_what_it_was_given_for(instance):
         assert "WWW-Authenticate" in refused.headers
 
 
+def test_a_refusal_never_costs_the_connection_its_next_request(instance):
+    """The door refuses before it reads what was sent. Under gthread the AI app's next question on
+    that connection was then lost (sudarshan/small_body.py, whose own tests show it): app.py puts
+    the reader outermost, so whoever refuses, the body has been read."""
+    assert instance.holds()["outermost"] == "SmallBodyFirst"
+
+
 def test_a_slow_service_never_stops_the_worker(instance, access, services):
     """Three questions wait on a service that takes 3 s. The app goes on answering everybody else,
     and the three wait beside each other, not one after another."""

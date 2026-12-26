@@ -211,7 +211,7 @@
     },
     {
       "key": "ema_cross_15",
-      "waits": "Needs 151 candles of 15 minutes; a day gives 25, and the minute candles of earlier days are not kept yet.",
+      "waits": "Needs past days, which are switched off: 151 candles of 15 minutes, and a day gives 25.",
       "name": "15-min EMA cross",
       "about": "Stocks where the 15-min EMA 20 crosses above EMA 50 while RSI 14 is above 50 and the price is above VWAP.",
       "line": "F&O stocks · 15-min",
@@ -312,7 +312,7 @@
     },
     {
       "key": "volume_spike",
-      "waits": "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which this release does not carry.",
+      "waits": "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which you give below, under NIFTY lists.",
       "name": "Volume spike",
       "about": "NIFTY 500 stocks whose volume for the day is at least twice its 20-day average and that closed above the previous close. Checked after the close.",
       "line": "NIFTY 500 · after the close",
@@ -433,7 +433,7 @@
     },
     {
       "key": "supertrend_turn",
-      "waits": "Needs 49 candles of 60 minutes; a day gives 7, and the minute candles of earlier days are not kept yet.",
+      "waits": "Needs past days, which are switched off: 50 day candles and 49 candles of 60 minutes, and today gives 1 and 7.",
       "name": "Supertrend turn with volume, hourly confirmed",
       "about": "F&O stocks whose day close crosses above Supertrend 7, 3 (yesterday at or below it), on volume above the 7-day average, with the 60-min close above its own Supertrend 7, 3. Differs from the usual form of this scan: F&O stocks in place of every listed stock; no company-value filter (the usual form asks for more than 1,500 crore), as none is expected to remove an F&O stock and SUDARSHAN has no source of company values yet; Supertrend averages the true range Wilder's way, the common charting rule, and a scan that averages it otherwise can differ slightly; ranked by the day's % change, largest first.",
       "line": "F&O stocks · 15-min",

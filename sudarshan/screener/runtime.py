@@ -20,8 +20,9 @@ engine line). Its job (``run_feed``) does, in one asyncio task:
   kept in the store with its key (MEDIUM-1).
 
 The days before today are not read here: a plan that needs them has them put in front of today's
-day candle from memory (``past``, history/book.py, M9.1 D4), or the instrument is "Not checked"
-with the reason. The minute candles of earlier days are not kept.
+day candle from memory (``past``, history/book.py, M9.1 D4), and the 15-minute candles of earlier
+days in front of today's candles of 15, 30, 60, 120 and 240 minutes, or the instrument is "Not
+checked" with the reason. No smaller candles of earlier days are kept.
 """
 
 from __future__ import annotations
@@ -49,7 +50,9 @@ from sudarshan.alerts.market.sessions import (
     INDEX_UNDERLYINGS,
     day_key,
     epoch_ms,
+    key_day,
     previous_trading_day,
+    segment_of,
     sessions_of,
 )
 from sudarshan.autologin.schedule import IST
@@ -60,6 +63,7 @@ from . import (
     breadth,
     candles,
     chains,
+    closes,
     events,
     forward_job,
     moments,
@@ -70,12 +74,16 @@ from . import (
     unusual,
 )
 from . import catalog as cat
+from . import lists as lists_mod
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
+from .candles import day_holds as _day_holds
 from .config import MAX_KEYS_CEILING
 from .engine import Context, Subject, timeframes
+from .history import governor as past_gov
 from .history import live as past_live  # M9.1 D4: the days before today
 from .history.reader import past_book_of
 from .runs import Member
+from .scheduler import AFTER_CLOSE_MIN
 from .store import OWNER, StoreError, Tx
 from .types import (
     AFTER_CLOSE,
@@ -89,7 +97,6 @@ from .types import (
     Plan,
     Series,
     Why,
-    candles_in,
 )
 
 log = logging.getLogger("sudarshan.screener")
@@ -214,7 +221,9 @@ def universe_of(
         )
         members = [Member(r.key, r.symbol, r.exchange, r.segment, False) for r in picked]
     elif kind == "index_list":
-        names = universe.read_list(kind_spec["id"], lists_dir or universe.LISTS_DIR)
+        names = (extra or {}).get("names")  # a list the owner gave (lists.py), or the release's
+        if names is None:
+            names = universe.read_list(kind_spec["id"], lists_dir or universe.LISTS_DIR)
         members, missing = universe.index_list(names, cash, today, fno=fno)
     elif kind == "options":
         ltp = (extra or {}).get("ltp")
@@ -273,6 +282,14 @@ class LiveSource:
         self._waiting: dict[str, Mapping[str, Any]] = {}
         #: The NIFTY lists with no file that were already said in the journal (once a process).
         self._lists_told: set[str] = set()
+        #: The NIFTY lists there are, the owner's among them, and those given since the universes
+        #: were built (M9.2 D4).
+        self.lists = lists_mod.NONE_GIVEN
+        self._relist: set[str] = set()
+        #: The shares only a list checked after the close looks at: not followed tick by tick, and
+        #: the closing candles read for them.
+        self._listed: dict[str, Member] = {}
+        self.closes = closes.Closes()
         #: Keys the screens follow past the key limit (``max_keys``): not claimed, not judged.
         self._over: frozenset[str] = frozenset()
         self._index_keys: dict[str, str] = {}
@@ -338,30 +355,52 @@ class LiveSource:
         return self._universes.get(_uni_key(universe_spec), [])
 
     def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | Why | None:
-        if member.key in self._over:  # cut by the key limit: never "no price yet" (LOW-6)
+        closed = None
+        if member.key in self._listed and plan.on == AFTER_CLOSE:
+            closed = self.closes.of(member.key, self.market.today)  # not followed (M9.2 D4)
+            if isinstance(closed, Why):
+                return closed
+        elif member.key in self._over:  # cut by the key limit: never "no price yet" (LOW-6)
             return Why(OVER_LIMIT, (self.settings.max_keys,))
         grid = self.market.sessions.get(member.segment)
-        past = self.past() if past_live.reads_past(plan) else None  # M9.1 D4
+        days, sizes = past_live.reads_past(plan), past_live.sizes_15(plan)  # M9.1 D4
+        past = self.past() if days or sizes else None
         for tf, need in plan.need.items():  # more than today alone can hold (MEDIUM-6)
             most = _day_holds(tf, grid)
-            if past is not None and tf in (DAY, WEEK):
+            if past is not None and (tf in (DAY, WEEK) or tf in sizes):
                 continue
             if most is not None and need > most:
                 return Why(NEEDS_HISTORY, (need, str(tf), most))
         frame = self._last.get(member.key)
-        if frame is None and not self.bars.bars(member.key):
+        if closed is not None:
+            frame = None
+        elif frame is None and not self.bars.bars(member.key):
             return None
         series: dict[Any, Series] = {}
         for tf in timeframes(plan):  # the run's own timeframe too: it says when one is due
-            if tf in MINUTE_TFS or tf == DAY:
+            if closed is not None:
+                series[tf] = (
+                    closes.candle(closed, grid.start, grid.end, self.market.today)
+                    if tf == DAY and grid is not None
+                    else Series.of(tf, [])
+                )
+            elif tf in MINUTE_TFS or tf == DAY:
                 series[tf] = candles.read(self.bars, member.key, tf, self.market, boundary)
             else:
                 series[tf] = Series.of(tf, [])  # the weeks come with the days before today
-        cp = frame.get("cp") if frame else None
+        before = closed.cp if closed is not None else paise(frame.get("cp") if frame else None)
         ex_dates = self.ex_dates.of_key(member.key, self.clock()) if self.ex_dates else None
         year = None
-        if past is not None:  # M9.1 D4: the days before today in front of today's candle
-            joined = self._join(past, member.key, series.get(DAY), boundary, paise(cp), ex_dates)
+        if past is not None and sizes:  # M9.1 D4: the 15-minute candles of earlier days
+            own_day, own = series.get(DAY), {tf: series[tf] for tf in sizes}
+            found = self._join_15(
+                past, member.key, own, own_day, boundary, before, ex_dates, plan.need
+            )
+            if isinstance(found, Why):
+                return found
+            series |= found
+        if past is not None and days:  # M9.1 D4: the days before today in front of today's candle
+            joined = self._join(past, member.key, series.get(DAY), boundary, before, ex_dates)
             if isinstance(joined, Why):
                 return joined
             series |= {DAY: joined.days, WEEK: joined.weeks}
@@ -381,10 +420,11 @@ class LiveSource:
         return Subject(
             member.symbol,
             series,
-            cp=paise(cp),
+            cp=before,
             year=year,
             auction_end=auction_end,
-            printed=self.bars.printed(member.key, self.market.today) if member.cas else False,
+            printed=member.cas
+            and (closed is not None or self.bars.printed(member.key, self.market.today)),
             expiry=events.contract_expiry(member.symbol, member.segment),
             ex_dates=ex_dates,
             underlying=chains.underlying_of(member.symbol, member.segment),
@@ -481,7 +521,12 @@ class LiveSource:
                 return None
             return joined.days if tf == DAY else joined.weeks
         if tf in MINUTE_TFS or tf == DAY:
-            return candles.read(self.bars, key, tf, self.market, boundary)
+            own = candles.read(self.bars, key, tf, self.market, boundary)
+            past = self.past() if tf in past_live.TFS else None
+            if past is None:
+                return own
+            found = self._join_15(past, key, {tf: own}, None, boundary, None, None, {})
+            return own if isinstance(found, Why) else found[tf]
         return None  # weeks need the days before today
 
     def _join(self, past, key: str, day: Series | None, boundary: int, cp, ex_dates):
@@ -490,10 +535,43 @@ class LiveSource:
             day = candles.read(self.bars, key, DAY, self.market, boundary)
         return past_live.join(past, key, day, self.market, self._ahead, boundary, cp, ex_dates)
 
+    def _join_15(self, past, key: str, own, day: Series | None, boundary: int, cp, ex_dates, needs):
+        """M9.1 D4: ``history.live.join_15`` with today's own candles."""
+        if day is None:
+            day = candles.read(self.bars, key, DAY, self.market, boundary)
+        grid = self.market.sessions.get(segment_of(key))
+        return past_live.join_15(
+            past, key, own, day, self.market, self._ahead, boundary, cp, ex_dates,
+            needs=needs, holds=lambda tf: _day_holds(tf, grid),
+            pauses=self.market.pauses + self.bars.gaps(key),
+        )  # fmt: skip
+
     def followed(self) -> list[Member]:
-        """Every member of the universes in use, once (whose past days are kept, M9.1 D4)."""
+        """Every member of the universes in use, once (whose past days are kept, M9.1 D4), but
+        those only a list checked after the close looks at (``listed``)."""
         found = {m.key: m for members in self._universes.values() for m in members}
-        return list(found.values())
+        return [m for key, m in found.items() if key not in self._listed]
+
+    # ---- a NIFTY 100, 200 or 500 (M9.2 D4) ----------------------------------------------------------
+    def listed(self) -> list[Member]:
+        """The shares only a list checked after the close looks at: not followed tick by tick."""
+        return list(self._listed.values())
+
+    def list_given(self, list_id: str) -> None:
+        """The owner gave the list's file: a universe built on the one before is built again."""
+        self._relist.add(_uni_key({"kind": "index_list", "id": list_id}))
+
+    def _lacks_closes(self, universe_spec: Mapping[str, Any]) -> list[str]:
+        """The shares of a screen's list whose day its closing candle says."""
+        if not universe.after_the_close(universe_spec):
+            return []
+        return [m.key for m in self.members(universe_spec) if m.key in self._listed]
+
+    def waits_for_closes(self, universe_spec: Mapping[str, Any], now: int) -> bool:
+        """Whether a run on that universe should wait: today's closing candles of its shares did
+        not come and are asked for again (closes.py)."""
+        keys = self._lacks_closes(universe_spec)
+        return bool(keys) and self.closes.waits(keys, self.market.today, now)
 
     # ---- the index and the option chains a screen's lines read (N3.1) ------------------------------
     def windows(self, of: str = "options") -> dict[str, list[universe.Listing]]:
@@ -531,6 +609,9 @@ class LiveSource:
         return found.start if found is not None and found.key == session else None
 
     def prices(self, member: Member) -> tuple[int | None, int | None]:
+        if member.key in self._listed:
+            closed = self.closes.of(member.key, self.market.today)
+            return (None, None) if isinstance(closed, Why) else (closed.c, closed.cp)
         frame = self._last.get(member.key)
         if not frame:
             return None, None
@@ -545,7 +626,7 @@ class LiveSource:
     def follows(self, member: Member) -> bool:
         """Whether the screener follows the instrument: one cut by the key limit is never claimed,
         so it can never print here and no screen waits for it (review N9)."""
-        return member.key not in self._over
+        return member.key not in self._over and member.key not in self._listed
 
     # ---- a preview (6.3): the screen judged now on the last closed candle, nothing saved -----------------
     async def preview(self, plan: Plan, stored: Mapping[str, Any], now: int) -> dict[str, Any]:
@@ -1079,7 +1160,8 @@ class LiveSource:
             wanted.setdefault(_uni_key(kind_spec), kind_spec)
         self._outside = frozenset(outside_names)
         self._record_open = any(s["kind"] in (RECORD, RECORD_FUTURES) for s in outside)
-        again = (set(rebuild) | self.stale_windows(now)) & set(self._universes) if reuse else set()
+        moved = set(rebuild) | self.stale_windows(now) | self._relist
+        again = moved & set(self._universes) if reuse else set()
         again |= {  # a list read again moves the futures its rollover line reads
             n for n, s in wanted.items() if s["kind"] == rollover.ROLL and s["id"] in again
         } & set(self._universes)
@@ -1112,6 +1194,8 @@ class LiveSource:
                         if items is None:
                             continue  # the list could not be read: not loaded, never empty
                         extra["items"] = items
+                    elif kind_spec["kind"] == "index_list":
+                        extra["names"] = self.lists.kept_names(kind_spec["id"])
                     elif kind_spec["kind"] == rollover.ROLL:  # its screen's rows, built before it
                         of = kind_spec["id"]
                         if of not in found and of not in built:
@@ -1161,6 +1245,7 @@ class LiveSource:
             waiting = {n: s for n, s in waiting.items() if n not in kept}
             self._reanchor_after = now + REANCHOR_RETRY_MS
         found |= built
+        self._relist -= set(built)
         self._universes, self._listings = found, listings
         self._months_of = rollover.followed(found, chains.underlying_of)
         self._waiting = waiting
@@ -1175,8 +1260,10 @@ class LiveSource:
             if name not in outside_names and index_key is not None and index_key not in seen:
                 seen.add(index_key)
                 keys.append(index_key)
+        # a list checked after the close is not followed (M9.2 D4)
+        closed = {n for n, s in wanted.items() if universe.after_the_close(s)}
         for name, members in found.items():
-            for member in members if name not in outside_names else ():
+            for member in members if name not in outside_names and name not in closed else ():
                 if member.key not in seen:
                     seen.add(member.key)
                     keys.append(member.key)
@@ -1211,6 +1298,10 @@ class LiveSource:
         if outside_names:
             self._note_left_out(left_out, first)
         self.keys = frozenset(keys)
+        # one another screen would follow past the key limit is judged here all the same
+        self._listed = {
+            m.key: m for name in closed & set(found) for m in found[name] if m.key not in self.keys
+        }
         # Known only once a build has succeeded: a reuse rebuild that found the master still
         # downloading built nothing, and the claims a stop kept must stay until it can.
         self._keys_known = self._keys_known or built_ok
@@ -1351,7 +1442,14 @@ class LiveSource:
         holds changed (or it could not be read when the universes were built). An instrument
         added is followed from now, so its first candle reads "Not checked" as for any
         instrument first followed after the open; one taken out is let go. A list that cannot
-        be read now stays as it was last read. Whether the universe changed."""
+        be read now stays as it was last read. Whether the universe changed.
+
+        A NIFTY 100, 200 or 500 has today's closing candles read here, once (M9.2 D4)."""
+        if (keys := self._lacks_closes(universe_spec)) and self._over_for_today(now):
+            await self.closes.read(keys, self.market.today, self.clock)
+            if (past := self.past()) is not None:
+                self.closes.hold_against(past.closes_of(self.market.previous, self.market.today))
+            return False
         if universe_spec.get("kind") != "watchlist" or self.lists_reader is None:
             return False
         if self._today is None:
@@ -1384,6 +1482,11 @@ class LiveSource:
         await self.claim()
         return True
 
+    def _over_for_today(self, now: int) -> bool:
+        """Whether the shares' day is over: their closing prices are final."""
+        grid = self.market.sessions.get("NSE_EQ")
+        return grid is not None and now >= epoch_ms(key_day(self.market.today), AFTER_CLOSE_MIN)
+
     # ---- the key limit, asked before a screen is saved (GA7.3) ----------------------------------------
     async def keys_with(
         self,
@@ -1411,12 +1514,13 @@ class LiveSource:
         counted: dict[str, Sequence[Member]] = {}  # a rollover line's futures are its rows'
         for name, kind_spec in wanted.items():
             kind = kind_spec["kind"]
+            unfollowed = universe.after_the_close(kind_spec)  # its shares take no key (M9.2 D4)
             if kind in ("options", chains.MONTHLY):
                 index_key = self._index_key(kind_spec["underlying"])
                 keys.add(index_key or f"index:{kind_spec['underlying']}")
             if name in self._universes:
                 counted[name] = self._universes[name]
-                keys.update(m.key for m in self._universes[name])
+                keys.update(m.key for m in self._universes[name] if not unfollowed)
                 continue
             extra: dict[str, Any] = {}
             if kind == "options":  # not placed yet: the whole window, a call and a put a strike
@@ -1437,6 +1541,8 @@ class LiveSource:
                 if items is None:
                     return None
                 extra["items"] = items
+            if kind == "index_list":
+                extra["names"] = self.lists.kept_names(kind_spec["id"])
             if kind == rollover.ROLL:
                 extra["members"] = counted.get(kind_spec["id"], ())
             try:
@@ -1456,7 +1562,7 @@ class LiveSource:
             except (universe.MasterUnavailable, FileNotFoundError):
                 return None
             counted[name] = members
-            keys.update(m.key for m in members)
+            keys.update(m.key for m in members if not unfollowed)
         return len(keys)
 
     async def claim(self) -> None:
@@ -1639,18 +1745,6 @@ class LiveSource:
             log.exception("%d sealed bars could not be written", len(rows))
 
 
-def _day_holds(tf, grid) -> int | None:
-    """The most candles of ``tf`` one session gives (its short last one counted); None when the
-    session is not known. Before the history download (SV3) that is all a screen can read."""
-    if grid is None:
-        return None
-    if tf in (DAY, WEEK):
-        return int(tf == DAY)  # a week needs days before today (M9.1 D4)
-    if isinstance(tf, int) and tf > 0:
-        return candles_in(tf, grid.end - grid.start)
-    return None
-
-
 def _record_label(spec: Mapping[str, Any]) -> str:
     """A record set as the journal and /health name it: "NIFTY strikes and future", "India VIX",
     "F&O futures"."""
@@ -1715,6 +1809,10 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
     source.lists_reader = lambda specs: _watchlists(service, specs)
     source.ex_dates = service.parts.get("exdates")
     source.past = lambda: past_book_of(service)  # M9.1 D4
+    source.lists = lists_mod.of(service)
+    governor = past_gov.Governor(service.settings.feed_url)
+    source.closes = closes.Closes(governor.quotes)
+    service.parts["closes"] = source.closes
     service.parts["source"] = source
     service.parts["engine"] = source
     service.parts["record"] = _RecordPart(source)
@@ -1776,6 +1874,7 @@ async def run_feed(service, *, tick_s: float = TICK_S) -> None:
             await cancel_and_wait(receiving)
         feed.close()
         await client.aclose()
+        await governor.aclose()
 
 
 async def _watchlists(service, specs: Sequence[Mapping[str, Any]]) -> dict[int, list]:

@@ -51,6 +51,24 @@ describe('what a failed request says', () => {
     expect(problem).toMatchObject({ code: 'unreadable', message: WORDS.unreadable })
     expect(problem.message).not.toMatch(/\b50\d\b|HTTP|JSON/)
   })
+  it.each([
+    'EMA 500 on 240-min candles needs 1500 candles of history before it is ready; the screener keeps 180.',
+    'With this screen the screener would follow 418 instruments tick by tick, 98 over its limit of 320.',
+    'NIFTY 500 cannot be used yet: give its list on the Screener page.',
+  ])('shows a sentence whose number only looks like a status: %s', (message) => {
+    const refused = { status: 'error', error: { code: 'refused', message } }
+    expect(problemOf(failure(422, refused)).message).toBe(message)
+  })
+  it.each([
+    '502 Bad Gateway',
+    'HTTP error',
+    'Request failed with status code 503',
+    'Error 404',
+    'refused',
+  ])('never shows a status or a code: %s', (message) => {
+    const failed = { status: 'error', error: { code: 'unavailable', message } }
+    expect(problemOf(failure(503, failed)).message).toBe(WORDS.not_answering)
+  })
   it('passes an error of its own through', () => {
     const own = new ScreenerError({ code: 'gone', message: 'Gone.', field: null })
     expect(problemOf(own)).toEqual({ code: 'gone', message: 'Gone.', field: null })

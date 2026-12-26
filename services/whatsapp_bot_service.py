@@ -106,6 +106,7 @@ from database.whatsapp_db import (
     update_bot_config,
 )
 from services import whatsapp_logout_notice as logout_notice
+from sudarshan.common.funds_words import not_given as funds_not_given  # SUDARSHAN M3.1
 from utils.db_sessions import remove_all_scoped_sessions
 from utils.logging import get_logger
 from utils.shared_executors import get_executor
@@ -1859,6 +1860,9 @@ class WhatsAppBotService:
             return
         try:
             resp = client.funds()
+            if said := funds_not_given(resp):  # SUDARSHAN M3.1: never 0.00 for one not read
+                self.send_sync(chat, said)
+                return
             self._send_truncated(chat, "Funds", resp)
         except Exception as e:
             self.send_sync(chat, f"Failed to fetch funds: {e}")

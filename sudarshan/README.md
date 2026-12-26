@@ -1942,7 +1942,14 @@ cannot be added, and then:
 - reach the server through SSH only, never by opening a port:
   `ssh -N -L 5000:127.0.0.1:5000 <you>@<server>`, with `http://127.0.0.1:5000` as the host.
 
-Tests: `sudarshan/assistant/tests/`, `sudarshan/guard/tests/test_guard_migration.py`.
+**Under the gthread worker** (`OPENALGO_WORKER_CLASS`; eventlet is the default) the app reads a
+request's body of up to 64 KB before it answers (`sudarshan/small_body.py`, for every route).
+gunicorn 25.3 otherwise loses the next request of a connection on which the app refused one without
+reading it, and an AI app keeps its connection open. A longer body, or one sent without its length,
+is gunicorn's own to mend.
+
+Tests: `sudarshan/assistant/tests/`, `sudarshan/tests/test_small_body.py`,
+`sudarshan/guard/tests/test_guard_migration.py`.
 
 ## The TRINETRA view (M13)
 

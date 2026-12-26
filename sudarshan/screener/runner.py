@@ -164,6 +164,11 @@ class Runner:
                 await fresh(screen_row["spec"]["universe"], now)
             except Exception:
                 log.exception("the list of the run %s could not be read again", due.key)
+        # the closing prices of a NIFTY 500's shares did not come: the run stays due, and is made
+        # when they do, or without them after a while (M9.2 D4, closes.py)
+        waits = getattr(self.source, "waits_for_closes", None)
+        if callable(waits) and waits(screen_row["spec"]["universe"], self.clock()):
+            return
         try:
             plan = spec.compile_plan(screen_row["spec"])
             members = list(self.source.members(screen_row["spec"]["universe"]))

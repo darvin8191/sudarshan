@@ -483,7 +483,8 @@ export default function HealthMonitor() {
       >
         <h1 className="sr-only">System Health Monitor</h1>
         <p className="min-w-0 flex-1 text-sm leading-5 text-text-2 md:truncate">
-          Real-time infrastructure monitoring • Updates every 10 seconds
+          {/* SUDARSHAN M1.11: this page's sentences are in a trader's words */}
+          How the server is doing, read again every 10 seconds
         </p>
         <div className="grid auto-cols-fr grid-flow-col gap-2 md:flex md:shrink-0 md:items-center">
           <Button
@@ -549,7 +550,7 @@ export default function HealthMonitor() {
         <div className="-mr-px grid lg:grid-cols-2">
           <Panel
             title="File Descriptors (6h)"
-            description="Historical FD usage over the last 6 hours"
+            description="Open files and connections over the last 6 hours"
           >
             <CardContent>
               <div ref={fdChartContainerRef} className="h-[200px] w-full xl:h-60" />
@@ -557,7 +558,7 @@ export default function HealthMonitor() {
           </Panel>
           <Panel
             title="Memory Usage (6h)"
-            description="Historical memory consumption in MB over the last 6 hours"
+            description="Memory the app used over the last 6 hours, in MB"
           >
             <CardContent>
               <div ref={memoryChartContainerRef} className="h-[200px] w-full xl:h-60" />
@@ -591,7 +592,7 @@ function AlertsPanel({
     <Panel
       title={`Active Alerts (${alerts.length})`}
       titleClassName="text-loss"
-      description="System health alerts requiring attention"
+      description="What needs a look"
       className="border-r-0"
     >
       <ul>
@@ -810,7 +811,7 @@ function HostPanels({
   return (
     <div className="overflow-hidden">
       <div className="-mr-px grid xl:grid-cols-2">
-        <Panel title="Top Memory Processes" description="Highest RSS memory usage across the host">
+        <Panel title="Top Memory Processes" description="What uses the most memory on this server">
           {loading ? (
             <PanelSkeleton listRows={listRows} rows={5} />
           ) : currentMetrics?.processes && currentMetrics.processes.length > 0 ? (
@@ -871,7 +872,7 @@ function HostPanels({
           )}
         </Panel>
 
-        <Panel title="Thread Details" description="Recent thread snapshot from the application">
+        <Panel title="Thread Details" description="What the app was doing at the last reading">
           {loading ? (
             <PanelSkeleton listRows={listRows} rows={5} />
           ) : currentMetrics?.threads.details && currentMetrics.threads.details.length > 0 ? (
@@ -943,11 +944,7 @@ function RecentMetricsPanel({
 }) {
   const recentMetrics = historicalMetrics.slice(-20).reverse()
   return (
-    <Panel
-      title="Recent Metrics"
-      description="Last 20 samples from the monitoring system"
-      className="border-r-0"
-    >
+    <Panel title="Recent Metrics" description="The last 20 readings" className="border-r-0">
       {listRows && loading ? (
         <SkeletonListRows rows={6} />
       ) : listRows ? (

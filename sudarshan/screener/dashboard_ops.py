@@ -27,7 +27,7 @@ from sudarshan.autologin.schedule import IST
 from . import dashboard as dash
 from . import presets, scheduler, spec, words
 from .contract import WORDS
-from .history.reader import past_book_of, past_sessions  # M9.1 D4
+from .history.reader import past_book_of, past_sessions, sessions_15  # M9.1 D4
 from .operand import SpecError
 from .ops import ApiError, op
 from .screen_ops import (
@@ -157,6 +157,7 @@ def _card(
             need,
             _day_span(screen, sessions, datetime.fromtimestamp(now / 1000, IST).date()),
             past_days=past_book_of(ctx) is not None,
+            sessions_15=sessions_15(ctx),
         ),
         # today's next check, else the next trading day's, as the engine line words it
         "next_at": (
@@ -359,7 +360,7 @@ def _when(ctx, tx: Tx, screen: Mapping[str, Any], choice: str, now: int) -> Mapp
         return screen
     if screen["status"] == "active" and run["on"] == "close":
         _within_limit(ctx, tx, screen["id"])  # it would start checking through the day
-    edited = _spec({**stored, "run": run})[0]
+    edited = _spec({**stored, "run": run}, ctx)[0]
     return tx.screen_change(
         screen["id"], screen["version"], {"spec": edited, "name": edited["name"]}, now
     )

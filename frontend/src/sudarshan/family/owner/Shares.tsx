@@ -171,7 +171,9 @@ function Watchlists({ members, shares }: { members: MemberCard[]; shares: readon
               // nobody chosen yet: who has the list now, and no switch to flip by mistake
               return (
                 <li key={list.id} className="flex min-h-12 flex-col justify-center gap-1 py-1.5">
-                  <span className="truncate text-sm leading-none font-medium">{list.name}</span>
+                  <span className="text-sm leading-tight font-medium [overflow-wrap:anywhere]">
+                    {list.name}
+                  </span>
                   <span className="text-[0.8125rem] text-[color:var(--text-tertiary)]">
                     {`${count} · ${sharedWith(shares, ref)}`}
                   </span>
@@ -254,7 +256,7 @@ function Books({
             const state = `Orders and trades ${shownWord(member.privacy.orders)} · Funds ${shownWord(member.privacy.funds)}`
             const body = (
               <span className="flex min-w-0 flex-col py-2">
-                <span className="truncate">{member.display_name}</span>
+                <span className="[overflow-wrap:anywhere]">{member.display_name}</span>
                 <span className="text-[0.8125rem] font-medium text-[color:var(--text-tertiary)]">
                   {state}
                 </span>

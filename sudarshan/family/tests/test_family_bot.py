@@ -1,4 +1,4 @@
-"""F8: the family bot. Its words in both languages, link codes (hashed, ten minutes, one use), the
+"""F8: the family bot. Its words in every language, link codes (hashed, ten minutes, one use), the
 command table and the refusal, an unlinked chat told only how to link, answers through the
 member's mask (end to end through the data plane), a pacer per chat, the token (missing, refused,
 changed, never logged), a removed member's last line, the owner's state answer, and a stop that
@@ -39,7 +39,7 @@ from family_planekit import (
     position,
     signed_in,
 )
-from family_testkit import add_member, close, open_store
+from family_testkit import add_member, close, hinglish_slips, is_latin, open_store
 
 from sudarshan.family import bot as bot_module
 from sudarshan.family import bot_words as words
@@ -70,18 +70,50 @@ def _facts(text: str) -> set[str]:
     return {name for _, name, _, _ in string.Formatter().parse(text) if name}
 
 
-def test_every_line_has_both_languages_and_the_same_facts():
-    assert words.LANGUAGES == ("en", "gu")
+#: Lines whose Hinglish is the English one: the words of trading a family writes so as well.
+KEPT = {"positions", "holdings", "long", "short", "closed", "buy", "sell", "qty", "pnl", "value",
+        "realtime", "digest_positions"}  # fmt: skip
+
+
+def test_every_line_has_every_language_and_the_same_facts():
+    assert words.LANGUAGES == ("en", "gu", "hi")
     for line, columns in words.LINES.items():
-        assert isinstance(columns, tuple) and len(columns) == 2, line
-        english, gujarati = columns
-        assert english.strip() and gujarati.strip(), line
-        assert _facts(english) == _facts(gujarati), line
+        assert isinstance(columns, tuple) and len(columns) == len(words.LANGUAGES), line
+        english, gujarati, hinglish = columns
+        assert all(text and text == text.strip() for text in columns), line
+        assert _facts(english) == _facts(gujarati) == _facts(hinglish), line
         assert any("઀" <= ch <= "૿" for ch in gujarati), f"{line} is not in Gujarati"
+        assert is_latin(hinglish.replace("सुदर्शन", "")), f"{line} is not in Latin letters"
+        assert (hinglish == english) == (line in KEPT), line
+        assert not hinglish_slips(hinglish), (line, hinglish_slips(hinglish))
     assert words.say("refusal") == (
         "This bot only shows information. It cannot place, change or cancel an order."
     )
     assert words.HEADER == "सुदर्शन / SUDARSHAN · Family"
+
+
+def test_a_sign_in_notice_is_as_plain_in_every_language():
+    """The phone, the time, the button as Settings has it, and whom to tell: no language leaves
+    one of them out, or asks where the English one tells."""
+    owner = ("account owner", "એકાઉન્ટ માલિક", "account owner")
+    for text, who in zip(words.LINES["notice_new_device"], owner, strict=True):
+        assert "{device}, {time}" in text and "Settings" in text and who in text
+        assert "Sign out everywhere".lower() in text.lower()
+    for text, who in zip(words.LINES["notice_lockout"], owner, strict=True):
+        assert "{attempts}" in text and "{time}" in text and who in text
+    for text in words.LINES["language_usage"]:
+        assert all(f"/language {code}" in text for code in words.LANGUAGES)
+    for text in words.LINES["help"]:
+        assert [row.split()[0].rstrip(":") for row in text.split("\n")] == [
+            f"/{c}" for c in ("status", "positions", "holdings", "orders", "portfolio", "quiet",
+                              "language", "stop")]  # fmt: skip
+
+
+def test_a_language_the_code_does_not_know_reads_english_and_hinglish_is_named_to_the_phone():
+    assert words.say("orders", "mr") == words.say("orders", None) == "Orders today"
+    assert [words.tag(code) for code in ("en", "gu", "hi", None)] == ["en", "gu", "hi-Latn", "en"]
+    said = words.every("link_first").split("\n")
+    assert said == list(words.LINES["link_first"])
 
 
 #: Symbols a line may carry besides letters, marks, digits, punctuation and spaces.
@@ -96,8 +128,9 @@ def _icon(ch: str) -> bool:
 
 
 def test_no_line_carries_an_icon_or_emoji():
-    texts = [*words.HEADER, *(t for pair in words.LINES.values() for t in pair)]
-    texts += [*words.DAYS[0], *words.DAYS[1], *words.MONTHS[0], *words.MONTHS[1]]
+    texts = [*words.HEADER, *(t for row in words.LINES.values() for t in row)]
+    assert len(words.DAYS) == len(words.MONTHS) == len(words.LANGUAGES)
+    texts += [name for row in (*words.DAYS, *words.MONTHS) for name in row]
     for text in texts:
         found = [ch for ch in text if _icon(ch) and ch != "\n"]
         assert not found, (text, found)
@@ -115,6 +148,7 @@ def test_numbers_are_written_the_indian_way_with_a_true_minus():
     assert words.quantity(-50_000_000) == "50"
     assert words.percent(0.4234) == "+0.42%" and words.percent(-1.05) == "−1.05%"
     assert words.day_words(MONDAY) == "Mon 16 Nov" and words.day_words(MONDAY, "gu") == "સોમ 16 નવે"
+    assert words.day_words(MONDAY, "hi") == "Mon 16 Nov"
 
 
 def test_parse_reads_commands_and_nothing_else():
@@ -176,7 +210,7 @@ def test_a_link_code_is_hashed_lasts_ten_minutes_and_works_once(tmp_path):
             # used once: the same code from another chat links nothing
             await made.handle(update(f"/start {code}", CHAT_B, date=clock() // 1000))
             assert made.chats == {member["id"]: CHAT_A}
-            assert fake.texts(CHAT_B) == [words.both("link_first")]
+            assert fake.texts(CHAT_B) == [words.every("link_first")]
             # ten minutes: a code made now and used after its end links nothing
             answer = await made.route_telegram_link(None, {}, asker(other["id"]))
             late = answer.payload["data"]["url"].split("start=", 1)[1]
@@ -205,7 +239,7 @@ def test_an_unlinked_chat_is_told_only_how_to_link_and_at_most_once_a_minute(tmp
             assert fake.sent == []  # nothing at all for a chat nobody linked
             await made.handle(update("/start", CHAT_A, date=clock() // 1000))
             await made.handle(update("/start wrong-code-0000000000", CHAT_A, date=clock() // 1000))
-            assert fake.texts(CHAT_A) == [words.both("link_first")]
+            assert fake.texts(CHAT_A) == [words.every("link_first")]
             ticks.now += bot_module.TELL_EVERY_S
             await made.handle(update("/start", CHAT_A, date=clock() // 1000))
             assert len(fake.texts(CHAT_A)) == 2
@@ -255,7 +289,7 @@ class Viewer:
                                     "state": "ok", "paise": 1_234}}}}]}})  # fmt: skip
 
 
-@pytest.mark.parametrize("language", ["en", "gu"])
+@pytest.mark.parametrize("language", words.LANGUAGES)
 def test_every_command_of_the_table_answers_and_anything_else_is_refused(tmp_path, language):
     async def go():
         opened = open_store(tmp_path)
@@ -346,6 +380,12 @@ def test_quiet_and_language_change_the_member_and_are_audited(tmp_path):
             assert fake.sent[-1]["text"] == words.say("quiet_off")
             await say("/quiet maybe")
             assert fake.sent[-1]["text"] == words.say("quiet_usage")
+            await say("/language fr")  # not one of them: it says which there are
+            assert fake.sent[-1]["text"] == words.say("language_usage")
+            await say("/language HI")
+            row = await opened.read(lambda tx: tx.member(member["id"]))
+            assert row["language"] == "hi"
+            assert fake.sent[-1]["text"] == "Ab is bot ke messages Hinglish mein aayenge."
             await say("/language gu")
             row = await opened.read(lambda tx: tx.member(member["id"]))
             assert row["language"] == "gu" and fake.sent[-1]["text"] == words.say(
@@ -354,7 +394,8 @@ def test_quiet_and_language_change_the_member_and_are_audited(tmp_path):
             await say("/quiet on")
             assert fake.sent[-1]["text"] == words.say("quiet_on", "gu", start="21:00", end="08:00")
             lines = await opened.read(lambda tx: tx.rows("audit", kind="member_updated"))
-            assert [ln["detail"]["fields"] for ln in lines] == [["quiet"], ["language"], ["quiet"]]
+            assert [ln["detail"]["fields"] for ln in lines] == [
+                ["quiet"], ["language"], ["language"], ["quiet"]]  # fmt: skip
             assert all(ln["actor"] == f"member:{member['id']}" for ln in lines)
             await settle(made)
         finally:

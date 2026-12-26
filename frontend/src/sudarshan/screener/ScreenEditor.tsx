@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, FlaskConical, LoaderCircle, Save, TriangleAlert } from 'lucide-react'
+import { ChevronRight, FileUp, FlaskConical, LoaderCircle, Save, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { ACTION, OUTLINED } from '@/sudarshan/books/cards/parts'
@@ -22,6 +22,7 @@ import { alertWords, freshTarget, targetWords } from './settings'
 import { putRow } from './stateCache'
 import { asGroup, clausesOf, countOn, freshClause, groupOf } from './tree'
 import type {
+  Preview,
   ScreenerState,
   ScreenRow,
   ScreenSpec,
@@ -114,6 +115,7 @@ export function startTf(run: ScreenSpec['run']): TimeFrame {
  */
 export function ScreenEditor({
   row,
+  given,
   address,
   openSheet,
   closeSheet,
@@ -121,6 +123,8 @@ export function ScreenEditor({
 }: {
   /** The saved screen being edited; absent for a new one. */
   row?: ScreenRow
+  /** What a new screen starts from, as the service checked it (NewScreen): a draft, not saved. */
+  given?: { spec: ScreenSpec; preview: Preview }
   address: Address
   openSheet: (sheet: string, extra?: Record<string, string>) => void
   closeSheet: () => void
@@ -130,7 +134,9 @@ export function ScreenEditor({
   // A screen made through the service's API may hold one bare condition: the editor reads it as a
   // group of one, and Save stays off until the owner changes something.
   const stored = useMemo(() => (row ? readSpec(row.spec) : null), [row])
-  const [draft, setDraft] = useState<ScreenSpec>(() => stored ?? blankSpec())
+  const [draft, setDraft] = useState<ScreenSpec>(
+    () => stored ?? (given ? readSpec(given.spec) : blankSpec())
+  )
   // What the draft was started from: a newer version elsewhere stops Save once the draft is touched.
   const [base, setBase] = useState(() => ({ spec: stored, version: row?.version ?? 0 }))
   const requestId = useRef(crypto.randomUUID())
@@ -156,7 +162,7 @@ export function ScreenEditor({
   const touched = JSON.stringify(draft) !== JSON.stringify(base.spec)
   const dirty = stored ? JSON.stringify(draft) !== JSON.stringify(stored) : true
   const changedElsewhere = row !== undefined && row.version !== base.version && touched
-  const check = usePreviewCheck(draft, !changedElsewhere)
+  const check = usePreviewCheck(draft, !changedElsewhere, given?.preview)
 
   // A newer version of the screen takes the place of a draft that was never touched.
   useEffect(() => {
@@ -260,6 +266,17 @@ export function ScreenEditor({
             </span>
           )}
         </label>
+        {universes.data?.given?.some((list) => list.old || !list.as_of) && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => openSheet('lists')}
+            className={cn(OUTLINED, 'self-start')}
+          >
+            <FileUp aria-hidden="true" className="size-5" />
+            Give a NIFTY list
+          </button>
+        )}
         <fieldset className="flex flex-col gap-1.5">
           <legend className="pb-1 text-sm font-semibold">When it checks</legend>
           <div className="flex flex-wrap gap-1.5">

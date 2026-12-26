@@ -196,7 +196,11 @@ export function SwitchRow({
 }) {
   const text = (
     <span className="flex min-w-0 flex-col gap-1 py-1.5">
-      <span id={`${id}-name`} className="truncate text-sm leading-none font-medium">
+      {/* whole, however long: a cut name beside a switch that shares it is a guess */}
+      <span
+        id={`${id}-name`}
+        className="text-sm leading-tight font-medium [overflow-wrap:anywhere]"
+      >
         {name}
       </span>
       {line ? (

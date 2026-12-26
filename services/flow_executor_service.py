@@ -36,6 +36,7 @@ from services.flow_node_contracts import (
     select_expiry,
 )
 from services.flow_openalgo_client import FlowOpenAlgoClient, get_flow_client
+from sudarshan.common.funds_words import not_given as funds_not_given  # SUDARSHAN M3.1
 from utils import real_threading as _real_threading
 from utils.constants import VALID_ACTIONS, VALID_EXCHANGES, VALID_PRICE_TYPES, VALID_PRODUCT_TYPES
 
@@ -2443,7 +2444,11 @@ class NodeExecutor:
         """Execute Funds node"""
         self.log("Fetching funds")
         result = self.client.funds()
-        self.log("Funds received")
+        # SUDARSHAN M3.1: figures that were not read are a failed read, so no message says 0.00
+        if message := funds_not_given(result):
+            result = {"status": "error", "message": message}
+        else:
+            self.log("Funds received")
         self.store_output(node_data, result)
         return result
 
@@ -3417,6 +3422,10 @@ class NodeExecutor:
         # `priceAlert` has always checked this; these did not.
         if result.get("status") != "success":
             message = result.get("error") or result.get("message") or "the funds lookup failed"
+            self.log(f"Fund check aborted: {message}", "error")
+            return {"status": "error", "condition": False, "message": message}
+        # SUDARSHAN M3.1: nor is an answer without the figure, or the zeros of the closed hours
+        if message := funds_not_given(result, ("availablecash",)):
             self.log(f"Fund check aborted: {message}", "error")
             return {"status": "error", "condition": False, "message": message}
         data = result.get("data", {}) or {}

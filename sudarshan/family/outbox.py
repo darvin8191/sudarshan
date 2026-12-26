@@ -67,7 +67,7 @@ def message(kind: str, title: str, body: str, *, url: str, tag: str, at: int,
     """What a phone's service worker reads (design 2.6): ``{v, kind, title, body, url, tag, at,
     lang}``; the same text goes to Telegram."""
     return {"v": 1, "kind": kind, "title": title, "body": body, "url": url, "tag": tag, "at": at,
-            "lang": language or "en"}  # fmt: skip
+            "lang": words.tag(language)}  # fmt: skip
 
 
 def push_body(payload: dict[str, Any]) -> bytes:

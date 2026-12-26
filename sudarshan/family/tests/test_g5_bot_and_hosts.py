@@ -98,7 +98,7 @@ def test_the_table_is_the_designs_and_nothing_else():
     assert set(bot_module.BOOK_COMMANDS) == {"positions", "holdings", "orders"}
 
 
-@pytest.mark.parametrize("language", ["en", "gu"])
+@pytest.mark.parametrize("language", words.LANGUAGES)
 def test_every_command_answers_and_anything_else_gets_only_the_refusal(tmp_path, language):
     async def go():
         opened = open_store(tmp_path)
@@ -138,7 +138,7 @@ def test_every_command_answers_and_anything_else_gets_only_the_refusal(tmp_path,
             for message in [f"/{c}" for c in TABLE] + others()[:40]:
                 await told(message)
             answers = {m["text"] for m in fake.sent[before:]}
-            assert answers <= {words.both("link_first")}, answers
+            assert answers <= {words.every("link_first")}, answers
             await settle(made)
         finally:
             close(opened)

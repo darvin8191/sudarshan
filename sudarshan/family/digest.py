@@ -247,7 +247,7 @@ class Digest:
                           summary=await self.bot.ask("summary", member),
                           holdings=await self.bot.ask("book", member, part="holdings"),
                           counts=await self.counts(key), next_day=self.market.next_day(day))  # fmt: skip
-        return {**payload, "body": "\n".join(lines), "lang": member.get("language") or "en"}
+        return {**payload, "body": "\n".join(lines), "lang": words.tag(member.get("language"))}
 
     async def run_day(self, day: date, now: int) -> int:
         """Every member's rows for ``day``, written with the day's record in one transaction.

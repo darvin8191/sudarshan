@@ -171,7 +171,7 @@ def test_a_draft_is_the_compilers_own_form_in_words_and_nothing_is_asked_or_save
     assert "15-min candles" in figures["history it needs before it is ready"]
     assert figures["json"] == spec.check(figures["json"])  # complete, as the screener keeps it
     assert figures["json"]["target"] is None  # it would fill no list
-    assert "builds it himself" in got["notes"][0]
+    assert "presses New, then Paste a draft" in got["notes"][0]  # no address set: no link (D35)
 
 
 @pytest.mark.parametrize(

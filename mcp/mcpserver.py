@@ -244,6 +244,13 @@ else:
     def _sudarshan_allows(name: str) -> bool:
         return True
 
+# SUDARSHAN M3.1: why a funds answer holds no figure, for the same server.
+if os.environ.get("OPENALGO_MCP_HTTP_BOOT") == "1":
+    from sudarshan.common.funds_words import not_given as _funds_not_given
+else:
+    def _funds_not_given(answer: Any) -> str | None:
+        return None
+
 
 class ToolMeta:
     """Registration metadata for one MCP tool."""
@@ -1083,6 +1090,8 @@ def get_funds() -> str:
     """Get account funds and margin information."""
     try:
         response = client.funds()
+        if note := _funds_not_given(response):  # SUDARSHAN M3.1: the zeros there are no balance
+            response = {**response, "note": note}
         return json.dumps(response, indent=2)
     except Exception as e:
         return _fail("getting funds", e)

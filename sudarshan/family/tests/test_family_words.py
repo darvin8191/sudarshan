@@ -8,6 +8,7 @@ import re
 import unicodedata
 
 import pytest
+from family_testkit import hinglish_slips, is_latin
 
 from sudarshan.family import contract, words
 from sudarshan.family.errors import (
@@ -86,17 +87,30 @@ def test_every_refusal_is_a_code_with_its_status_and_envelope():
         FamilyError("teapot")
 
 
-# ---- in Gujarati (v0.27.0) -------------------------------------------------------------------------
+# ---- in Gujarati (v0.27.0) and in Hinglish (v0.29.0) -----------------------------------------------
 GUJARATI = re.compile(r"[\u0a80-\u0aff]")
 
 
-@pytest.mark.parametrize("key", sorted(words.GU))
-def test_each_gujarati_sentence_is_one_of_the_contracts_and_is_for_a_person(key):
-    text = words.GU[key]
-    assert key in words.WORDS and GUJARATI.search(text), key
+def test_the_languages_hold_the_same_sentences():
+    assert set(words.IN_LANGUAGE) == set(contract.LANGUAGES) - {"en"}
+    assert set(words.GU) == set(words.HI) <= set(words.WORDS)
+
+
+@pytest.mark.parametrize("key", sorted(words.HI))
+def test_each_hinglish_sentence_is_hindi_in_latin_letters(key):
+    text = words.HI[key]
+    assert is_latin(text) and text != words.WORDS[key], key
+    assert not hinglish_slips(text), (key, hinglish_slips(text))
+
+
+@pytest.mark.parametrize(("language", "key"), [(code, key) for code, held in
+                                               words.IN_LANGUAGE.items() for key in sorted(held)])  # fmt: skip
+def test_each_sentence_of_a_language_is_one_of_the_contracts_and_is_for_a_person(language, key):
+    text = words.IN_LANGUAGE[language][key]
+    assert key in words.WORDS and bool(GUJARATI.search(text)) == (language == "gu"), key
     assert text == text.strip() and text[-1] in ".?", key
     assert not BANNED.search(text), (key, text)
-    # the same facts in both: a sentence never loses its time or its number in translation
+    # the same facts in each: a sentence never loses its time or its number in translation
     fields = lambda line: sorted(re.findall(r"\{(\w+)\}|(\d+)", line))  # noqa: E731
     assert fields(text) == fields(words.WORDS[key]), key
     for ch in text:
@@ -106,8 +120,11 @@ def test_each_gujarati_sentence_is_one_of_the_contracts_and_is_for_a_person(key)
 
 def test_a_member_is_answered_in_their_language_and_everyone_else_in_english():
     assert words.in_language("not_shared", "gu") == words.GU["not_shared"]
+    assert words.in_language("not_shared", "hi") == words.HI["not_shared"]
+    assert words.in_language("not_shared", "fr") == words.WORDS["not_shared"]
     assert words.in_language("not_shared", "en") == words.WORDS["not_shared"]
     assert words.in_language("not_shared", None) == words.WORDS["not_shared"]
     assert words.in_language("locked", "gu", time="19:05") == words.say("locked", time="19:05")
     made = FamilyError("limit", "own_full").spoken("gu")
     assert made.message == words.GU["own_full"] and made.body()["code"] == "limit"
+    assert FamilyError("busy").spoken("hi").message == words.HI["busy"]

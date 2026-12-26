@@ -261,7 +261,7 @@ for (const screen of [
 
     for (const [path, ready, whole] of [
       ['/logs/security', 'No banned IPs', '[role=tab]'],
-      ['/logs/traffic', 'No traffic logs found', 'span:text-is("Total Requests")'],
+      ['/logs/traffic', 'No request to show', 'span:text-is("Requests")'],
       ['/admin/diagnostics', 'No errors recorded', 'button:has-text("Download")'],
       ['/admin/remote-mcp', 'Remote MCP enabled', ''],
       ['/historify', 'No symbols in the download list', ''],

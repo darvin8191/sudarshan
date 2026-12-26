@@ -1170,7 +1170,10 @@ Three built-in lists made from today's master: **Indices**, **F&O stocks** and *
 (`presets/__init__.py`: id, name, kind, rule or file, and the two pure functions that build a list)
 is found by discovery like the other registries: a source is a module with `ENTRIES`, so W13's typed
 files add `presets/typed_lists.py` (kind `typed`, an `ORDER` below `master_lists`' 20 puts them
-first); W13 also made the catalogue asked at each call (see W13). `presets/master_lists.py` holds the pure builders over the master's
+first); W13 also made the catalogue asked at each call (see W13). Since v0.29.0 **NIFTY 100, 200 and
+500** are the lists the owner gave on the Screener page (M9.2 D4): the copy the screener keeps in
+`/var/lib/sudarshan-screener/universes/` is looked for before the server's typed folder, and one
+older than 200 days says so over its rows. `presets/master_lists.py` holds the pure builders over the master's
 rows as `search.Index` keeps them (references to the snapshot's own rows, never copies).
 
 - **Indices** are a typed list of the 24 OpenAlgo index symbols of design 3.5, in code, checked

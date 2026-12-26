@@ -510,7 +510,8 @@ export default function Analyzer() {
       >
         <h1 className="sr-only">Sandbox Request Monitor</h1>
         <p className="text-text-2 min-w-0 text-sm leading-5 md:truncate">
-          Review and validate your sandbox API requests before going live
+          {/* SUDARSHAN M1.11: a trader's words */}
+          Every request made in Analyze mode: what was asked, and what came back
         </p>
       </div>
 

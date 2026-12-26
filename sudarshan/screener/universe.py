@@ -17,8 +17,8 @@ Universes:
 - ``fno_futures`` and ``index_futures``: the nearest expiry not yet past, per underlying.
 - ``indices``: the index keys the screens know (``catalog.INDEX_NAMES``).
 - ``index_list``: a typed list shipped with the release (``universes/<id>.txt``, one symbol a
-  line; S7: no download), mapped to cash listings; a name the master lacks is reported, not
-  silently dropped.
+  line; S7: no download), or the one the owner gave (``lists.py``), mapped to cash listings; a name
+  the master lacks is reported, not silently dropped.
 - ``options``: the nearest expiry of NIFTY or BANKNIFTY, N strikes each side of the money for a
   given underlying price (the runtime passes today's; ``option_window`` is the pure part).
 - ``watchlist``: the owner's OpenAlgo list, mapped by (symbol, exchange).
@@ -264,8 +264,8 @@ def bench(index_rows: Iterable[Listing], symbol: str) -> list[Member]:
 
 
 class ListMissing(FileNotFoundError):
-    """A NIFTY list the catalog names has no file in this release (``universes/<id>.txt``). It is
-    that list's own lack, never a master that cannot be read: only its screen is not checked."""
+    """A NIFTY list the catalog names is not here: no file in this release (``universes/<id>.txt``)
+    and none given by the owner (``lists.py``). It is that list's own lack, never a master that cannot be read: only its screen is not checked."""
 
     def __init__(self, list_id: str, path: Path):
         super().__init__(str(path))
@@ -288,6 +288,14 @@ def read_list(list_id: str, directory: Path = LISTS_DIR) -> list[str]:
         if text_line:
             names.append(text_line)
     return names
+
+
+def after_the_close(universe: Mapping) -> bool:
+    """Whether a screen's universe is a list checked after the close only (NIFTY 100, 200, 500: the
+    catalog says which): its shares are not followed tick by tick (M9.2 D4)."""
+    if universe.get("kind") != "index_list":
+        return False
+    return not cat.INDEX_LISTS.get(universe.get("id"), ("", True))[1]
 
 
 def index_list(
@@ -421,6 +429,7 @@ __all__ = [
     "Listing",
     "Master",
     "MasterUnavailable",
+    "after_the_close",
     "fno_stocks",
     "futures_of",
     "chain_levels",

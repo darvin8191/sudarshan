@@ -362,7 +362,8 @@ export default function FreezeQtyPage() {
     >
       <AdminBand
         back={<BackArrow />}
-        description="Manage F&O freeze quantity limits for automatic order splitting"
+        // SUDARSHAN M1.11: a trader's words
+        description="The most an exchange takes in one F&O order; a larger one is split"
         actions={
           <>
             <Button

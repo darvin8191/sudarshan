@@ -24,7 +24,8 @@ What a recording cannot hold is left out, as the service would in replay (``repl
 exchange's status and the feed's health are not recorded, so the feed counts as healthy within
 the session and no pause is marked; the auction print is judged as recorded. Nor are the
 portfolio's ex-dates (M9.13): days to an ex-date are "Not checked" in a replay, and a difference
-on a run of a screen that counts them is listed as explained. Days to an expiry come from the
+on a run of a screen that counts them is listed as explained. So is one of a screen on NIFTY 100,
+200 or 500 (M9.2 D4), whose closing prices the service read from Upstox after the close. Days to an expiry come from the
 contract's own symbol and the calendar, as in the service, and are judged.
 
 With ``--from-db`` the days before the recorded one are read from the same file while past days
@@ -47,7 +48,13 @@ from typing import Any
 
 from sudarshan.alerts.market.clock import Feed, Market
 from sudarshan.alerts.market.grain import paise
-from sudarshan.alerts.market.sessions import day_key, epoch_ms, previous_trading_day, sessions_of
+from sudarshan.alerts.market.sessions import (
+    day_key,
+    epoch_ms,
+    previous_trading_day,
+    segment_of,
+    sessions_of,
+)
 from sudarshan.autologin.schedule import (
     EXTRA_TRADING_DAYS_FILE,
     HOLIDAYS_FILE,
@@ -66,6 +73,7 @@ from . import (
     rollover,
     scheduler,
     spec,
+    universe,
     unusual,
     words,
 )
@@ -173,6 +181,16 @@ class ReplaySource:
             self.past, key, day, self.market, self.trading_days, boundary, cp, None
         )
 
+    def _join_15(self, key: str, own, boundary: int, cp: int | None, needs):
+        """M9.1 D4: today's candles of 15 minutes and more with those of earlier days in front."""
+        day = candles.read(self.bars, key, DAY, self.market, boundary)
+        grid = self.market.sessions.get(segment_of(key))
+        return past_live.join_15(
+            self.past, key, own, day, self.market, self.trading_days, boundary, cp, None,
+            needs=needs, holds=lambda tf: candles.day_holds(tf, grid),
+            pauses=self.market.pauses + self.bars.gaps(key),
+        )  # fmt: skip
+
     def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | Why | None:
         frame = self.last.get(member.key)
         if frame is None and not self.bars.bars(member.key):
@@ -196,6 +214,14 @@ class ReplaySource:
         if "oi_pctile" in plan.uses:
             row = {**(row or {}), "oi_pctile": self._oi_rank(member, frame, boundary)}
         cp, year = paise(frame.get("cp")) if frame else None, None
+        sizes = past_live.sizes_15(plan) if self.past is not None else ()
+        if sizes:  # M9.1 D4: the 15-minute candles of earlier days
+            found = self._join_15(
+                member.key, {tf: series[tf] for tf in sizes}, boundary, cp, plan.need
+            )
+            if isinstance(found, Why):
+                return found
+            series |= found
         if self.past is not None and past_live.reads_past(plan):  # M9.1 D4
             joined = self._join(member.key, boundary, cp)
             if isinstance(joined, Why):
@@ -275,7 +301,11 @@ class ReplaySource:
                     return None
                 return joined.days if tf == DAY else joined.weeks
             if tf in MINUTE_TFS or tf == DAY:
-                return candles.read(self.bars, key, tf, self.market, boundary)
+                own = candles.read(self.bars, key, tf, self.market, boundary)
+                if self.past is None or tf not in past_live.TFS:
+                    return own
+                found = self._join_15(key, {tf: own}, boundary, None, {})
+                return own if isinstance(found, Why) else found[tf]
             return None
 
         return Context(
@@ -534,6 +564,11 @@ def line_words(line: RunLine) -> str:
 EX_DATES = (
     "the screen counts days to an ex-date, from the portfolio, which a recording does not hold"
 )
+#: Why a run of a screen on NIFTY 100, 200 or 500 may (M9.2 D4).
+LISTED = (
+    "its shares are not followed tick by tick, so a recording does not hold them: the service read "
+    "their closing prices from Upstox after the close"
+)
 
 
 def _paused_before(pauses: Sequence[tuple[int, int | None]], at: int) -> int | None:
@@ -563,8 +598,10 @@ def compare(
     carried: frozenset[int] = frozenset(),
     pauses: Sequence[tuple[int, int | None]] = (),
     gaps: Mapping[int, Sequence[tuple[int, int | None]]] | None = None,
+    listed: frozenset[int] = frozenset(),
 ) -> tuple[list[str], list[str]]:
-    """(explained, unexplained) differences between the replay and the live run rows; ``ex_dates``
+    """(explained, unexplained) differences between the replay and the live run rows; ``listed``
+    are the screens whose shares no tick was recorded of (``universe.after_the_close``), ``ex_dates``
     are the screens whose lines count days to an ex-date, ``carried`` those with members from
     earlier days: for these a difference in who entered or left, with the same number matched,
     is explained (the replay starts each such member as matching, with no miss counted; the
@@ -608,6 +645,8 @@ def compare(
         in_run = f", {row['not_checked']} in this run)" if row.get("not_checked") else ")"
         if screen in ex_dates:
             explained.append(f"{text} ({EX_DATES})")
+        elif screen in listed:
+            explained.append(f"{text} ({LISTED})")
         elif screen in carried and row["matched"] == line.matched:
             explained.append(f"{text} ({CARRIED})")
         elif (began := _paused_before(pauses, line.at)) is not None and unseen:
@@ -765,6 +804,7 @@ def main(argv: Sequence[str] | None = None, say: Callable[[str], None] = _say) -
             lines, live, counting, _carried_screens(engine, screens, start),
             _pauses_from_db(engine, day_key(day)),
             _screen_gaps(engine, screens, universes, day_key(day)),
+            frozenset(r["id"] for r in screens if universe.after_the_close(r["spec"]["universe"])),
         )  # fmt: skip
         for text in explained:
             say("explained: " + text)
