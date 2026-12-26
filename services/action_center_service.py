@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from database.action_center_db import get_pending_orders
-from sudarshan.books import kept  # SUDARSHAN D22
+from sudarshan.books import approved, kept  # SUDARSHAN D22
 from utils.logging import get_logger
 
 # Initialize logger
@@ -69,7 +69,7 @@ def parse_pending_order(pending_order) -> dict[str, Any]:
                 k: v for k, v in order_data.items() if k not in ["apikey", "api_key", kept.KEY]
             },
             # SUDARSHAN D22, M6.9: the mode the app's own order was placed in, and what it does
-            **kept.shown(order_data, api_type),
+            **approved.shown(order_data, api_type),
         }
 
         # Parse based on API type

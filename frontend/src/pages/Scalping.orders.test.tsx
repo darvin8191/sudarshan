@@ -156,6 +156,18 @@ describe('in Semi-Auto the terminal says that its order waits', () => {
     expect(toasts.success).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['closes', WAITS.close],
+    ['not_compared', WAITS.notCompared],
+  ])('a Sell of what is held says what its approval will do: %s', async (found, words) => {
+    api.placeOrder.mockResolvedValue({ ...KEPT, [found]: true })
+    await terminal()
+    await key('ArrowDown')
+    expect(api.placeOrder.mock.calls[0][0]).toMatchObject({ action: 'SELL' })
+    expect(said()).toEqual([words])
+    expect(api.saveSL).not.toHaveBeenCalled()
+  })
+
   it('a Buy that went keeps its stop, as before', async () => {
     api.placeOrder.mockResolvedValue({ status: 'success', orderid: 'L1' })
     await terminal()

@@ -1,0 +1,122 @@
+{
+  "about": "What the app says of one of its own orders that waits (v0.29.0). `note` is what the server keeps with the order; `told` is what its answer to the page that placed it carries beside 'it waits', and `toast` the sentence that page then says (approvalWords.ts, WAITS); `row` is what the Action Center's page gets (parse_pending_order), and `says` the line under the order there (waitsNote). The server's side is test_books_approval_words.py, the page's waits.test.tsx.",
+  "order": {
+    "exchange": "NFO",
+    "symbol": "NIFTY31DEC3025900CE",
+    "action": "SELL",
+    "product": "NRML",
+    "quantity": 65,
+    "pricetype": "MARKET"
+  },
+  "cases": [
+    {
+      "name": "it opens a position",
+      "note": {"decided_in": "live", "opens": true},
+      "told": {},
+      "toast": "order",
+      "row": {"placed_in": "Live"},
+      "says": "Placed in Live."
+    },
+    {
+      "name": "it closes one, at market",
+      "note": {"decided_in": "analyze", "closes": true},
+      "told": {"closes": true},
+      "toast": "close",
+      "row": {"placed_in": "Analyze mode", "closes": true},
+      "says": "Placed in Analyze mode. A close: it goes at what you still hold when you approve it."
+    },
+    {
+      "name": "it closes one, above the freeze quantity",
+      "api_type": "splitorder",
+      "note": {"decided_in": "live", "closes": true},
+      "told": {"closes": true},
+      "toast": "close",
+      "row": {"placed_in": "Live", "closes": true},
+      "says": "Placed in Live. A close: it goes at what you still hold when you approve it."
+    },
+    {
+      "name": "a target that closes one",
+      "order": {"pricetype": "LIMIT", "price": 140},
+      "note": {"decided_in": "live", "closes": true},
+      "told": {"closes": true},
+      "toast": "closeAtPrice",
+      "row": {"placed_in": "Live", "closes": true},
+      "says": "Placed in Live. A close: approved, it waits at its price for no more than you still hold then."
+    },
+    {
+      "name": "a stop-limit that closes one",
+      "order": {"pricetype": "SL", "price": 79, "trigger_price": 80},
+      "note": {"decided_in": "live", "closes": true},
+      "told": {"closes": true},
+      "toast": "closeAtPrice",
+      "row": {"placed_in": "Live", "closes": true},
+      "says": "Placed in Live. A close: approved, it waits at its price for no more than you still hold then."
+    },
+    {
+      "name": "a stop at market that closes one",
+      "order": {"pricetype": "SL-M", "trigger_price": 80},
+      "note": {"decided_in": "analyze", "closes": true},
+      "told": {"closes": true},
+      "toast": "closeAtPrice",
+      "row": {"placed_in": "Analyze mode", "closes": true},
+      "says": "Placed in Analyze mode. A close: approved, it waits at its price for no more than you still hold then."
+    },
+    {
+      "name": "what is held could not be read, or v0.28.0 kept it",
+      "note": {"decided_in": "live"},
+      "told": {"not_compared": true},
+      "toast": "notCompared",
+      "row": {"placed_in": "Live", "not_compared": true},
+      "says": "Placed in Live. Approved, it goes only if it closes what you hold then. If not, nothing goes out and it stays here."
+    },
+    {
+      "name": "a stop nobody could compare",
+      "order": {"pricetype": "SL-M", "trigger_price": 80},
+      "note": {"decided_in": "analyze"},
+      "told": {"not_compared": true},
+      "toast": "notCompared",
+      "row": {"placed_in": "Analyze mode", "not_compared": true},
+      "says": "Placed in Analyze mode. Approved, it goes only if it closes what you hold then. If not, nothing goes out and it stays here."
+    },
+    {
+      "name": "a Buy of shares for delivery closes nothing, so v0.28.0's goes as it was placed",
+      "order": {"exchange": "NSE", "symbol": "SBIN", "action": "BUY", "product": "CNC", "quantity": 5},
+      "note": {"decided_in": "live"},
+      "row": {"placed_in": "Live"},
+      "says": "Placed in Live."
+    },
+    {
+      "name": "a Protect",
+      "api_type": "placegttorder",
+      "order": {
+        "exchange": "NSE",
+        "symbol": "SBIN",
+        "product": "CNC",
+        "quantity": 40,
+        "pricetype": "LIMIT",
+        "price": 755,
+        "trigger_type": "SINGLE",
+        "trigger_price": 760,
+        "strategy": "Protect"
+      },
+      "note": {"decided_in": "live", "closes": true},
+      "told": {"closes": true},
+      "toast": "protectHeld",
+      "row": {"placed_in": "Live", "closes": true},
+      "says": "Placed in Live. Approved, it is set for no more than you still hold in Holdings then."
+    },
+    {
+      "name": "a basket",
+      "api_type": "basketorder",
+      "note": {"decided_in": "live"},
+      "row": {"placed_in": "Live"},
+      "says": "Placed in Live."
+    },
+    {
+      "name": "an alert's",
+      "note": null,
+      "row": {},
+      "says": null
+    }
+  ]
+}

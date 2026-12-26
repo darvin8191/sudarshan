@@ -452,3 +452,27 @@ def test_switched_between_the_books_and_the_send_it_goes_nowhere_and_waits(world
     answer = world.approve(number)
     assert (answer["code"], answer["message"]) == (412, kept.still_waits(world.pipe))
     assert (world.net(), world.resting(), world.state(number)) == (LOT, [], ("pending", None))
+
+
+def test_an_alert_s_order_judged_by_one_book_does_not_take_the_other_pipe(world):
+    """Neither the alert nor this request names a mode, so the order is held to the one whose book was
+    read for it (``approved.close``)."""
+    import services.place_order_service as service
+
+    world.hold(2 * LOT)
+    close = world.leave("app")
+    alert = world.leave("alert", kind="SL")
+    real, other = service.get_analyze_mode, {"live": "analyze", "analyze": "live"}[world.pipe]
+    asked = []
+
+    def read():
+        asked.append(True)
+        if len(asked) == 2:  # the close went; now the alert's, whose book has just been read
+            world.switch(other)
+        return real()
+
+    world.monkeypatch.setattr(service, "get_analyze_mode", read)
+    world.client.post("/action-center/approve-all", json={})
+    assert world.state(close)[0] == "approved"
+    assert (len(asked), world.state(alert)) == (2, ("pending", None))
+    assert (world.net(), world.resting()) == (LOT, [])

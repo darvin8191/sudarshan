@@ -10,7 +10,17 @@
 import { showToast } from '@/utils/toast'
 import { answerBody, answeredHeld, heldText, refusalReason, thrownOutcome } from './sendOutcome'
 
-export type WaitKind = 'order' | 'orderNoStop' | 'orders' | 'exit' | 'close' | 'closes' | 'protect'
+export type WaitKind =
+  | 'order'
+  | 'orderNoStop'
+  | 'orders'
+  | 'exit'
+  | 'close'
+  | 'closes'
+  | 'closeAtPrice'
+  | 'notCompared'
+  | 'protect'
+  | 'protectHeld'
 
 const AT = 'for your approval in the Action Center'
 
@@ -22,28 +32,78 @@ export const WAITS: Readonly<Record<WaitKind, string>> = {
   exit: `Nothing has gone out yet: this exit waits ${AT}.`,
   close: `Nothing has gone out yet: this close waits ${AT}. Approved, it closes only what you still hold then. To be out now, use Exit in Positions.`,
   closes: `Nothing has gone out yet: these closes wait ${AT}. Approved, each closes only what you still hold then. To be out now, use Exit all in Positions.`,
+  // A limit order, a stop or a target: it is not out at the moment he approves it.
+  closeAtPrice: `Nothing has gone out yet: this order waits ${AT}. Approved, it is sized to close only what you still hold then, and waits at its price.`,
+  // The server could not read what is held, so it cannot say that the order opens a position.
+  notCompared: `Nothing has gone out yet: this order waits ${AT}. What you hold could not be read just now, so approved it goes only if it closes what you hold then. If it is meant to open a position, reject it there and place it again.`,
   protect: `Protect is not set yet: it waits ${AT}.`,
+  protectHeld: `Protect is not set yet: it waits ${AT}. Approved, it is set for no more than you still hold then.`,
 }
 
 /** Thrown where a caller reports by throwing (the /trading chart's own feed): it is no failure. */
 export class OrderWaits extends Error {
+  readonly kind: WaitKind
+
   constructor(kind: WaitKind = 'order') {
     super(WAITS[kind])
     this.name = 'OrderWaits'
+    this.kind = kind
   }
+}
+
+/** What the server says beside "it waits" of an order it looked at (`kept.told`). */
+interface Found {
+  closes?: unknown
+  not_compared?: unknown
+}
+
+/**
+ * Which sentence is said of one order that waits: the server compared it with what is held as it
+ * kept it (`compared.py`), and says so in its answer. `plain` is for one that opens a position.
+ */
+export function waitKindOf(
+  answer: unknown,
+  priceType: string,
+  plain: 'order' | 'orderNoStop' = 'order'
+): WaitKind {
+  const found = answer as Found | null | undefined
+  if (found?.closes === true) return priceType === 'MARKET' ? 'close' : 'closeAtPrice'
+  return found?.not_compared === true ? 'notCompared' : plain
+}
+
+/** What the Action Center's row carries of a waiting order (`approved.shown`, and the order itself). */
+interface WaitingOrder {
+  placed_in?: string
+  closes?: true
+  not_compared?: true
+  api_type?: string
+  price_type?: string
+  status?: string
+}
+
+/** What the approval of a waiting order will do, where that is not simply the order beside it. */
+function approvalDoes(order: WaitingOrder): string | null {
+  if (order.status && order.status !== 'pending') return null
+  if (order.not_compared) {
+    return 'Approved, it goes only if it closes what you hold then. If not, nothing goes out and it stays here.'
+  }
+  if (!order.closes) return null
+  if (order.api_type === 'placegttorder') {
+    return 'Approved, it is set for no more than you still hold in Holdings then.'
+  }
+  return (order.price_type ?? 'MARKET') === 'MARKET'
+    ? 'A close: it goes at what you still hold when you approve it.'
+    : 'A close: approved, it waits at its price for no more than you still hold then.'
 }
 
 /**
  * Under one of the app's own orders in the Action Center: the mode it was placed in, since approved
- * in the other one it goes nowhere, and that a close is not sent at the quantity beside it, which is
- * what was held as it was pressed (`kept.py`, `approved.py`). Null for an alert's or a script's.
+ * in the other one it goes nowhere, and what its approval will do, since that can be less than the
+ * quantity beside it, or nothing (`approved.terms`). Null for an alert's or a script's order.
  */
-export function waitsNote(order: { placed_in?: string; closes?: true }): string | null {
-  const said = [
-    order.placed_in && `Placed in ${order.placed_in}.`,
-    order.closes && 'A close: it goes at what you still hold when you approve it.',
-  ].filter(Boolean)
-  return said.length > 0 ? said.join(' ') : null
+export function waitsNote(order: WaitingOrder): string | null {
+  const placed = order.placed_in ? `Placed in ${order.placed_in}.` : null
+  return [placed, approvalDoes(order)].filter(Boolean).join(' ') || null
 }
 
 /** How long the Action Center's page shows why an approval placed nothing, or not all of it. */

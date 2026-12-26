@@ -83,6 +83,8 @@ interface PendingOrder {
   placed_in?: string
   /** SUDARSHAN M6.9: it closes a position: approved, it goes at what is still held then. */
   closes?: true
+  /** SUDARSHAN M6.9: whether it closes one was not looked at, or could not be: `waitsNote`. */
+  not_compared?: true
   /** What the broker said once the order was sent, e.g. open, complete, rejected. */
   broker_status?: string | null
   broker_order_id?: string | null

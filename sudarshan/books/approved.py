@@ -153,6 +153,17 @@ def terms(kind: str, order: dict[str, Any], note: kept.Note, beside: bool = Fals
     return CLOSE if protects and protect_check.is_protect(order) else None
 
 
+def shown(order_data: dict[str, Any], kind: str) -> dict[str, Any]:
+    """What the Action Center's page is told of a waiting order's note, beside the order: the mode it was
+    placed in, and how its approval will hold it. That is ``terms``, so the words beside an order and
+    what its approval does cannot differ. Empty for an order without a note."""
+    order, note = kept.taken(order_data)
+    said: dict[str, Any] = {"placed_in": note.placed_in} if note.placed_in else {}
+    held_to = terms(kind, order, note)
+    found = {CLOSE: kept.CLOSES, NOT_COMPARED: kept.UNREAD}.get(held_to or "")
+    return {**said, found: True} if found else said
+
+
 def went(order: dict[str, Any], answer: Answer) -> None:
     """Note the orders an approval sent to Upstox, or may have sent (``compared.SENT``). The sandbox
     shows its own at once."""

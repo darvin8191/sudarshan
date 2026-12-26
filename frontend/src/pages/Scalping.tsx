@@ -39,7 +39,7 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN: broker order updates, re-syncs, the status line and tick direction (src/sudarshan/books).
-import { sayWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
+import { sayWaits, waitKindOf } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
 import { bookUnread } from '@/sudarshan/books/bookUnread' // SUDARSHAN M1.11
 import { liveCancelAll, liveCancelAllFailed } from '@/sudarshan/books/liveToast'
 import { useMarketCalendar } from '@/sudarshan/books/market'
@@ -919,7 +919,8 @@ export default function Scalping() {
         if (waitsForApproval(res)) {
           // SUDARSHAN v0.28.0: kept for approval: said so, and no stop is set for a position that
           // is not there. It said nothing at all, and the stop was set.
-          sayWaits(predefRef.current.slOn || predefRef.current.tgtOn ? 'orderNoStop' : 'order')
+          const withStop = predefRef.current.slOn || predefRef.current.tgtOn
+          sayWaits(waitKindOf(res, 'MARKET', withStop ? 'orderNoStop' : 'order'))
         } else if (res.status === 'success') {
           attachPredefinedSL(leg, action, quantity, s.product)
           // Books refresh from this order's SocketIO event (order_event / analyzer_update)

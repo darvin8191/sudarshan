@@ -17,7 +17,7 @@ order of the app's own, two things are lost on the way, and both can cost money:
 
 The note is one key in the body, ``KEY``, written only for these, so an alert or a script's order is
 kept byte for byte as before. It is taken off before the order is sent, and it is never shown as a
-field of the order: the Action Center's page is told in words (``shown``).
+field of the order: the Action Center's page is told in words (``approved.shown``).
 """
 
 from __future__ import annotations
@@ -109,6 +109,11 @@ class Note:
     closes: bool = False  # it closes a position: approved, it is sized on what is held then
     opens: bool = False  # compared as it was kept, and it does more than close: a plain order
     _held: Any = field(default=None, repr=False)
+
+    @property
+    def placed_in(self) -> str | None:
+        """The mode it was decided in, as the page names it."""
+        return _NAMES.get(self.decided_in or "")
 
     @property
     def not_compared(self) -> bool:
@@ -248,12 +253,3 @@ def _turns(rows: Iterable[Any]) -> list[tuple[Any, bool]]:
         if each.what in closed and each.kind in (MARKET, "LIMIT"):
             may_have_filled.add(each.what)
     return found
-
-
-def shown(order_data: dict[str, Any], kind: str = "") -> dict[str, Any]:
-    """What the Action Center's page is told of the note, beside the order; empty without one."""
-    order, note = taken(order_data)
-    said: dict[str, Any] = {"placed_in": _NAMES[note.decided_in]} if note.decided_in else {}
-    if note.closes or (said and kind == GTT and protect_check.is_protect(order)):
-        return {**said, CLOSES: True}
-    return {**said, UNREAD: True} if kind in SINGLE and note.not_compared else said

@@ -40,6 +40,30 @@ const row = (more: Record<string, unknown>) => ({
 })
 const CLOSE = row({ placed_in: 'Analyze mode', closes: true })
 const ALERT = row({ id: 8, strategy: 'TradingView', symbol: PUT, action: 'BUY' })
+/** v0.29.0: a stop, a Protect, and an order nobody could compare with what is held. */
+const STOP = row({
+  id: 9,
+  strategy: 'Positions',
+  price_type: 'SL-M',
+  product_type: 'NRML',
+  quantity: 130,
+  placed_in: 'Live',
+  closes: true,
+})
+const PROTECT = row({
+  id: 10,
+  strategy: 'Protect',
+  api_type: 'placegttorder',
+  symbol: 'RELIANCE',
+  exchange: 'NSE',
+  quantity: 40,
+  price: '1240',
+  price_type: 'LIMIT',
+  product_type: 'CNC',
+  placed_in: 'Live',
+  closes: true,
+})
+const NOT_COMPARED = row({ id: 11, strategy: 'Watchlist', symbol: PUT, placed_in: 'Live', not_compared: true })
 const APPROVED = { status: 'approved', approved_age_seconds: 600 }
 
 const json = (body: unknown, status = 200) => ({
@@ -164,6 +188,31 @@ for (const screen of [
       await expect(line(page, PUT)).not.toContainText('Placed in')
       await fits(page, screen.width)
       await page.screenshot({ path: `test-results/sd-approvals-waiting-${file}.png` })
+    })
+
+    test('a stop, a Protect and an order not compared each say what an approval does', async ({
+      page,
+    }) => {
+      rows = [STOP, PROTECT, NOT_COMPARED]
+      await open(page)
+      await expect(line(page, CALL)).toContainText(
+        'Placed in Live. A close: approved, it waits at its price for no more than you still hold then.'
+      )
+      await expect(line(page, 'RELIANCE')).toContainText(
+        'Approved, it is set for no more than you still hold in Holdings then.'
+      )
+      await expect(line(page, PUT)).toContainText(
+        'Approved, it goes only if it closes what you hold then. If not, nothing goes out and it stays here.'
+      )
+      await fits(page, screen.width)
+      await page.screenshot({ path: `test-results/sd-approvals-says-${file}.png`, fullPage: true })
+      const why =
+        'Nothing was sent, and this order still waits here. You hold no NIFTY 25800 PE as MIS now, so this would open a sell position. Reject it, or place it again if you mean to open one.'
+      says = { status: 424, body: { status: 'error', message: why } }
+      await line(page, PUT).getByRole('button', { name: /^Approve/ }).tap()
+      await expect(page.getByText(why)).toBeInViewport({ ratio: 1 })
+      await expect(line(page, PUT)).toBeVisible() // it waits on
+      await page.screenshot({ path: `test-results/sd-approvals-waits-on-${file}.png` })
     })
 
     test('approved on a page in the other mode it says so, and the page takes the server’s', async ({

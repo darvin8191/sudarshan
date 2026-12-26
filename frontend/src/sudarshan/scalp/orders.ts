@@ -30,6 +30,7 @@ import { scalpingApi } from '@/api/scalping'
 import { SEND_TIMEOUT_MS, tradingApi } from '@/api/trading'
 import { halfQuantity } from '@/components/trading/dock/chartOrderRows'
 import type { AppMode } from '@/stores/themeStore'
+import { WAITS, waitKindOf } from '@/sudarshan/books/approvalWords'
 import { positionId } from '@/sudarshan/books/cards/PositionCards'
 import { exitSentWords, orderToastId } from '@/sudarshan/books/liveToast'
 import { turnScreen } from '@/sudarshan/books/namedMode'
@@ -193,8 +194,13 @@ export async function sendBuy(buy: Buy, apiKey: string): Promise<boolean> {
           // Only the sandbox's answer names its mode.
           const inSandbox = answer.mode === 'analyze'
           if (inSandbox !== sandbox) sayElsewhere(buy.id, inSandbox)
-        } else if (answer.mode === 'semi_auto')
-          settleBuy(buy.id, { phase: 'queued', said: WAITS_FOR_YOU })
+        } else if (answer.mode === 'semi_auto') {
+          const waits = waitKindOf(answer, kind)
+          settleBuy(buy.id, {
+            phase: 'queued',
+            said: waits === 'order' ? WAITS_FOR_YOU : WAITS[waits],
+          })
+        }
         // Taken, and no order named: it may be at the broker. Never called placed, never sent again.
         else settleBuy(buy.id, { phase: 'unsure', noAnswer: false, said: NAMED_NO_ORDER })
         return true

@@ -26,7 +26,7 @@ import { webClient } from '@/api/client'
 import { SEND_TIMEOUT_MS } from '@/api/trading'
 import type { AppMode } from '@/stores/themeStore'
 import { TICKET_NOT_SENT, ticketHeldText } from '@/sudarshan/ticket/ticketFailure'
-import { OrderWaits } from './approvalWords'
+import { OrderWaits, waitKindOf } from './approvalWords'
 import { inThisMode, modeChanged, named } from './namedMode'
 import {
   answerBody,
@@ -75,7 +75,12 @@ async function byLogin(
  * gone, or that was refused because the app is in the other mode, is thrown as the ticket's request
  * throws it, with the sentence for the trader as its message; any other refusal is the feed's to say.
  */
-async function place(input: string, init: RequestInit, sandbox: boolean): Promise<Response> {
+async function place(
+  input: string,
+  init: RequestInit,
+  priceType: string,
+  sandbox: boolean
+): Promise<Response> {
   try {
     const { data, response } = await inThisMode(async () => {
       const signal = AbortSignal.timeout(SEND_TIMEOUT_MS)
@@ -89,7 +94,7 @@ async function place(input: string, init: RequestInit, sandbox: boolean): Promis
       if (!response.ok) throw asThrown('', { status: response.status, data })
       return { data, response }
     })
-    if (waitsForApproval(data)) throw new OrderWaits()
+    if (waitsForApproval(data)) throw new OrderWaits(waitKindOf(data, priceType))
     const held = answeredHeld(data)
     if (held) throw asThrown('', held === 'unanswered' ? undefined : { status: 502, data })
     return response
@@ -124,6 +129,6 @@ export function chartFetch(mode: () => AppMode): typeof fetch {
     const asked = named(order, sandbox ? 'analyze' : 'live')
     if (route !== PLACE) return byLogin(OWN[route as keyof typeof OWN], asked)
     const body = JSON.stringify({ apikey, strategy, ...asked })
-    return place(route, { ...init, body }, sandbox)
+    return place(route, { ...init, body }, String(order.pricetype), sandbox)
   }
 }

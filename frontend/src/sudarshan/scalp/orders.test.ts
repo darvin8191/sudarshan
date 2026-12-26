@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { scalpingApi } from '@/api/scalping'
 import { tradingApi } from '@/api/trading'
 import { useThemeStore } from '@/stores/themeStore'
+import { WAITS } from '@/sudarshan/books/approvalWords'
 import { forgetTurnForTests, inThisMode } from '@/sudarshan/books/namedMode'
 import {
   exitMark,
@@ -33,7 +34,7 @@ import {
   SEND_BY_MS,
   sendBuy,
 } from './orders'
-import { EXIT_WAITS_FOR_YOU } from './words'
+import { EXIT_WAITS_FOR_YOU, WAITS_FOR_YOU } from './words'
 
 vi.mock('@/api/trading', async (original) => ({
   ...(await original<typeof import('@/api/trading')>()),
@@ -222,7 +223,18 @@ describe('a buy', () => {
     void sendBuy(claim(), 'k')
     await tick()
     expect(live().phase).toBe('queued')
-    expect(live().said).toContain('Action Center')
+    expect(live().said).toBe(WAITS_FOR_YOU)
+  })
+
+  it.each([
+    ['closes', WAITS.closeAtPrice], // a limit order
+    ['not_compared', WAITS.notCompared],
+  ])('and what its approval will do, when the server found it: %s', async (found, words) => {
+    const answer = { status: 'success', mode: 'semi_auto', pending_order_id: 4, [found]: true }
+    place.mockResolvedValue(answer as never)
+    void sendBuy(claim(), 'k')
+    await tick()
+    expect(live()).toMatchObject({ phase: 'queued', said: words })
   })
 
   it('breaking inside the app is held too, never left without an end', async () => {

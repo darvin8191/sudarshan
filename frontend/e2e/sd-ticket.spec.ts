@@ -3,8 +3,9 @@
  * words, on a phone upright (360 x 800) and on a small one with Larger text (320 x 640), opened
  * from the watchlist as the owner runs it (Watchlists v2 off). Every REST call is answered here
  * and the market-data socket says nothing: nothing reaches Upstox, NSE or Telegram, and no order
- * is sent anywhere (Place is never pressed; what Place sends is pinned against the golden bodies
- * in `PlaceOrderDialog.title.test.tsx`). Every name and figure is synthetic.
+ * is sent anywhere (Place is pressed once, for the words that follow it in Semi-Auto, and answered
+ * here; what Place sends is pinned against the golden bodies in `PlaceOrderDialog.title.test.tsx`).
+ * Every name and figure is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-ticket.spec.ts
  *
@@ -41,7 +42,9 @@ const json = (body: unknown, status = 200) => ({
   body: JSON.stringify(body),
 })
 
-async function serve(page: Page) {
+const REFUSED = json({ status: 'error', message: 'Not in this test.' }, 400)
+
+async function serve(page: Page, placed = REFUSED) {
   const orders: string[] = []
   await page.clock.install({ time: NOW })
   await page.route(
@@ -146,7 +149,7 @@ async function serve(page: Page) {
     '/api/v1/positionbook': () => json({ status: 'success', data: [] }),
     '/api/v1/placeorder': () => {
       orders.push('placeorder')
-      return json({ status: 'error', message: 'Not in this test.' }, 400)
+      return placed
     },
   }
   await page.route(
@@ -274,6 +277,25 @@ for (const screen of [
       })
       await closeTicket(page, ticket)
       expect(orders, 'no order was sent').toEqual([])
+    })
+
+    test('in Semi-Auto it says after Place that the order waits, and what its approval will do (M6.9)', async ({
+      page,
+    }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const waits = { status: 'success', mode: 'semi_auto', pending_order_id: 7, not_compared: true }
+      const { orders } = await serve(page, json(waits))
+      const ticket = await openTicket(page, /^NIFTY 25900 CE/)
+      await ticket.getByRole('button', { name: /^Place / }).tap()
+      await expect(ticket).toHaveCount(0)
+      const said = page.getByText(/^Nothing has gone out yet: this order waits for your approval/)
+      await expect(said).toContainText('approved it goes only if it closes what you hold then')
+      await expect(said, 'the whole sentence is on the screen').toBeInViewport({ ratio: 1 })
+      await info.attach(`ticket-waits-${screen.width}`, {
+        body: await page.screenshot({ path: `test-results/sd-ticket-waits-${screen.width}.png` }),
+        contentType: 'image/png',
+      })
+      expect(orders, 'one press, one order').toEqual(['placeorder'])
     })
 
     test('a share keeps its symbol alone and steps one share at a time', async ({ page }, info) => {

@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 // SUDARSHAN v0.28.0: an order kept for approval (Semi-Auto) is said as waiting, never as failed.
-import { OrderWaits, sayWaits } from '@/sudarshan/books/approvalWords'
+import { OrderWaits, sayWaits, type WaitKind, waitKindOf } from '@/sudarshan/books/approvalWords'
 // SUDARSHAN M5.20 (N9): what a ticket opened from a position is told; it changes nothing sent.
 import { type ModeWord, modeChanged, stillIn } from '@/sudarshan/books/namedMode'
 import { type PositionTicket, stopLimitFor } from '@/sudarshan/books/positionOrders'
@@ -505,8 +505,8 @@ export function PlaceOrderDialog({
       ...(needsPrice && { price: roundToTick(formPrice, tickSize) }),
       ...(needsTrigger && { trigger_price: roundToTick(formTriggerPrice, tickSize) }),
     }
-    const waiting = () => {
-      onError?.(sayWaits('order'), 'refused')
+    const waiting = (kind: WaitKind) => {
+      onError?.(sayWaits(kind), 'refused')
       onOpenChange(false)
     }
     try {
@@ -533,7 +533,7 @@ export function PlaceOrderDialog({
       } else if (waitsForApproval(response)) {
         // SUDARSHAN v0.28.0: it waits in the Action Center. Nothing is at the broker, so a caller's
         // hold lets go; and the ticket closes, or a second press would leave a second order there.
-        waiting()
+        waiting(waitKindOf(response, apiPriceType))
       } else {
         // SUDARSHAN (v0.23.0 review H1): a 2xx that is not the app's own answer, or one it marks
         // not confirmed, may have reached the broker: said so, never as a failure.
@@ -543,7 +543,7 @@ export function PlaceOrderDialog({
         onError?.(errorMsg, held ?? 'refused')
       }
     } catch (err: unknown) {
-      if (err instanceof OrderWaits) return waiting() // SUDARSHAN v0.28.0: the chart's own feed
+      if (err instanceof OrderWaits) return waiting(err.kind) // SUDARSHAN v0.28.0: the chart's feed
       // SUDARSHAN (v0.23.0 review H1, L8): no answer, or an answer the app could not confirm, is
       // said as "not confirmed" in a sentence, never in the failure's own words ("timeout exceeded").
       // v0.25.0: a refusal's reason without an error code, and said once in Analyze mode, where

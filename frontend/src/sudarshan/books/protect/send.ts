@@ -83,7 +83,8 @@ async function run(
     const body = await call()
     // v0.28.0: kept for approval (Semi-Auto): not set, and nothing at Upstox to hold for.
     if (waitsForApproval(body)) {
-      sayWaits('protect')
+      // A change of one is not sized when it is approved, and the server does not say so of it.
+      sayWaits((body as { closes?: unknown }).closes === true ? 'protectHeld' : 'protect')
       return 'refused'
     }
     if (body.status === 'success') {
