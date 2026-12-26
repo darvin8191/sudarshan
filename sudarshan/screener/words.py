@@ -133,6 +133,8 @@ _PAST = {
     "kind": "past days are kept for shares and indices, not for futures and options",
     "limit": "past days are kept for {} instruments, and it is past them",
     "behind": f"its past days end on {{}}; {_READ_AGAIN}",
+    "unread15": f"its 15-minute candles of earlier days are not read yet; {_READ_AGAIN}",
+    "behind15": f"its 15-minute candles end on {{}}; {_READ_AGAIN}",
     # only what is known: why the two closes differ is not (v0.27.0 history review 3)
     "moved": "today's previous close and the stored close do not match; earlier days are used "
     "again once they agree",
@@ -251,9 +253,12 @@ def _reason(why: T.Why) -> str:
                 gives = quantity(most) if most else "none"
                 return f"{PAST_OFF}: {_count(need, kind, f'{kind}s')}, and today gives {gives}"
             span = _TF_WORDS.get(str(tf)) or f"{quantity(int(tf))} minutes"
+            asked = f"{_count(need, 'candle', 'candles')} of {span}"
+            if int(tf) % 15 == 0:  # the 15-minute candles of earlier days would carry it on
+                return f"{PAST_OFF}: {asked}, and a day gives {quantity(most)}"
             return (
-                f"needs {_count(need, 'candle', 'candles')} of {span}; a day gives "
-                f"{quantity(most)}, and the minute candles of earlier days are not kept yet"
+                f"needs {asked}; a day gives {quantity(most)}, and of earlier days only candles "
+                "of 15 minutes are kept: use 15, 30 or 60 minutes, or a shorter length"
             )
     except (TypeError, ValueError, OverflowError, OSError):
         pass
@@ -755,6 +760,50 @@ def kept_words(tf: T.TF, need: int, kept: int) -> str:
     """Why a screen cannot judge even with past days (M9.1 D4): it needs more than are kept."""
     kind = "day candles" if tf == T.DAY else "week candles"
     return f"Needs {quantity(need)} {kind}, and {quantity(kept)} are kept. Use a shorter length."
+
+
+def rests_words(on: bool, sessions: int, kept: int) -> dict[str, str]:
+    """What a line on minute candles rests on, said under the candle chips where it is built:
+    ``quarter`` for candles of 15 minutes and the sizes made of them, ``other`` for the rest.
+    ``sessions`` earlier sessions of 15-minute candles are read so far, of the ``kept``."""
+    afresh = "Candles of this size start afresh each morning"
+    if not on:
+        return {
+            "quarter": "Past days are switched off on the server, so each morning this line starts "
+            "from that day's own candles.",
+            "other": f"{afresh}.",
+        }
+    if sessions >= kept:
+        quarter = (
+            f"For shares and indices it goes on from the 15-minute candles of the last {kept} "
+            "sessions, so it is ready at the day's first candle."
+        )
+    elif sessions:
+        quarter = (
+            "For shares and indices it goes on from the 15-minute candles of earlier days: "
+            f"{_count(sessions, 'session is', 'sessions are')} read so far, of the {kept} kept. "
+            "The rest is read after the close and before 08:30."
+        )
+    else:
+        quarter = (
+            "The 15-minute candles of earlier days are not read yet; they are read after the "
+            "close and before 08:30. Until then this line starts from the day's own candles."
+        )
+    other = (
+        f"{afresh}: earlier days are kept in candles of 15 minutes. For a line that is ready at "
+        "the day's first candle, pick 15, 30 or 60 minutes."
+    )
+    return {"quarter": quarter, "other": other}
+
+
+def coming_words(tf: T.TF, need: int, have: int) -> str:
+    """Why a screen cannot judge yet though past days are on: the 15-minute candles of earlier days
+    its line needs are still being read (``have`` candles of its size so far)."""
+    asked = f"Needs {_count(need, 'candle', 'candles')} of {quantity(int(tf))} minutes"
+    return (
+        f"{asked}, and {quantity(have)} are read so far. The rest is read after the close and "
+        "before 08:30."
+    )
 
 
 def series_words(points: Sequence[tuple[int, int]]) -> str:

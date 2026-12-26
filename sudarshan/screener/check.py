@@ -47,7 +47,13 @@ from typing import Any
 
 from sudarshan.alerts.market.clock import Feed, Market
 from sudarshan.alerts.market.grain import paise
-from sudarshan.alerts.market.sessions import day_key, epoch_ms, previous_trading_day, sessions_of
+from sudarshan.alerts.market.sessions import (
+    day_key,
+    epoch_ms,
+    previous_trading_day,
+    segment_of,
+    sessions_of,
+)
 from sudarshan.autologin.schedule import (
     EXTRA_TRADING_DAYS_FILE,
     HOLIDAYS_FILE,
@@ -173,6 +179,15 @@ class ReplaySource:
             self.past, key, day, self.market, self.trading_days, boundary, cp, None
         )
 
+    def _join_15(self, key: str, own, boundary: int, cp: int | None, needs):
+        """M9.1 D4: today's candles of 15 minutes and more with those of earlier days in front."""
+        day = candles.read(self.bars, key, DAY, self.market, boundary)
+        grid = self.market.sessions.get(segment_of(key))
+        return past_live.join_15(
+            self.past, key, own, day, self.market, self.trading_days, boundary, cp, None,
+            needs=needs, holds=lambda tf: candles.day_holds(tf, grid),
+        )  # fmt: skip
+
     def subject(self, member: Member, plan: Plan, boundary: int) -> Subject | Why | None:
         frame = self.last.get(member.key)
         if frame is None and not self.bars.bars(member.key):
@@ -196,6 +211,14 @@ class ReplaySource:
         if "oi_pctile" in plan.uses:
             row = {**(row or {}), "oi_pctile": self._oi_rank(member, frame, boundary)}
         cp, year = paise(frame.get("cp")) if frame else None, None
+        sizes = past_live.sizes_15(plan) if self.past is not None else ()
+        if sizes:  # M9.1 D4: the 15-minute candles of earlier days
+            found = self._join_15(
+                member.key, {tf: series[tf] for tf in sizes}, boundary, cp, plan.need
+            )
+            if isinstance(found, Why):
+                return found
+            series |= found
         if self.past is not None and past_live.reads_past(plan):  # M9.1 D4
             joined = self._join(member.key, boundary, cp)
             if isinstance(joined, Why):
@@ -275,7 +298,11 @@ class ReplaySource:
                     return None
                 return joined.days if tf == DAY else joined.weeks
             if tf in MINUTE_TFS or tf == DAY:
-                return candles.read(self.bars, key, tf, self.market, boundary)
+                own = candles.read(self.bars, key, tf, self.market, boundary)
+                if self.past is None or tf not in past_live.TFS:
+                    return own
+                found = self._join_15(key, {tf: own}, boundary, None, {})
+                return own if isinstance(found, Why) else found[tf]
             return None
 
         return Context(

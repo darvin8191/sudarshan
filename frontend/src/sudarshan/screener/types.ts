@@ -163,6 +163,16 @@ export interface ScreenerState {
   /** The newest run id the service holds, for the catch-up after a reconnect. */
   last_run_id: number
   server_time: number
+  past?: PastState
+}
+
+/** Whether the days before today are kept, and what a line on minute candles rests on. */
+export interface PastState {
+  on: boolean
+  /** Earlier sessions of 15-minute candles read so far. */
+  sessions_15: number
+  /** The service's sentences: for 15 minutes and the sizes made of them, and for the others. */
+  words: { quarter: string; other: string }
 }
 
 /** A chip on a list row: always an icon and a word (design 4.3). */

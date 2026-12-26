@@ -8,9 +8,9 @@ Seven presets can always be judged: ORB breakout, VWAP reclaim, Unusual option a
 from the dashboards study (the opening-range follow-through up and down, opened at the low, opened
 at the high). Eight more are written out and listed with what they wait for (``waits``), each usable
 as soon as it is there (``waits_now``): the day's record of open interest or implied volatility
-(M9.25), or the past days (``past_days``, M9.1 D4). Three of them still lack an input when past days
-are on: the 15-min EMA cross and the Supertrend turn read minute candles of earlier days, which are
-not kept, and Volume spike reads the NIFTY 500 list, which the release does not carry. "Delivery
+(M9.25), or the past days (``past_days``, and ``past_15``, the sessions of 15-minute candles the
+15-min EMA cross and the Supertrend turn read; M9.1 D4). One of them still lacks an input when past
+days are on: Volume spike reads the NIFTY 500 list, which the release does not carry. "Delivery
 spike" is listed too, with the reason it cannot be used yet, because it needs the daily delivery
 file that is not set up: "Volume spike" does the same on volume.
 
@@ -39,18 +39,16 @@ NOT_IN_LIBRARY = "That preset is not in the library."
 NO_DELIVERY_FILE = (
     "Needs the daily delivery file, not set up yet. Volume spike does the same on volume."
 )
-#: What a preset waits for (release review MEDIUM-6), each in the owner's words. The first two read
-#: minute candles of earlier days, which are not kept.
+#: What a preset waits for (release review MEDIUM-6), each in the owner's words. These read past days
+#: (M9.1 D4), the first two their 15-minute candles: what they say while those are switched off,
+#: while the first ones are being read, and what one still lacks once they are there.
 WAITS_HISTORY_15 = (
-    "Needs 151 candles of 15 minutes; a day gives 25, and the minute candles of earlier days are "
-    "not kept yet."
+    "Needs past days, which are switched off: 151 candles of 15 minutes, and a day gives 25."
 )
 WAITS_SUPERTREND = (
-    "Needs 49 candles of 60 minutes; a day gives 7, and the minute candles of earlier days are "
-    "not kept yet."
+    "Needs past days, which are switched off: 50 day candles and 49 candles of 60 minutes, and "
+    "today gives 1 and 7."
 )
-#: These read past days (M9.1 D4): what they say while those are switched off, while the first
-#: ones are being read, and what one still lacks once they are there.
 WAITS_THREE_DAYS = "Needs past days, which are switched off: 3 day candles, and today gives 1."
 WAITS_HISTORY_DAYS = (
     "Needs past days, which are switched off, and the NIFTY 500 list of stocks, which this "
@@ -93,6 +91,8 @@ class Preset:
     #: The past sessions it reads (M9.1 D4), and what it still waits for once they are kept.
     past_days: int = 0
     then_waits: str | None = None
+    #: The earlier sessions of 15-minute candles it reads at the first check of a day.
+    past_15: int = 0
     #: Lines switched on in its copy once ``PAST_LINES_DAYS`` past sessions are kept.
     past_lines: tuple[str, ...] = ()
 
@@ -262,6 +262,8 @@ _STUDY: tuple[Preset, ...] = (
         ],
         "desc",
         WAITS_SUPERTREND,
+        past_days=49,
+        past_15=7,
     ),
     _study(
         "two_day_reversal", "Two-day reversal from an opening low",
@@ -385,6 +387,7 @@ PRESETS: tuple[Preset, ...] = (
             },
         },
         waits=WAITS_HISTORY_15,
+        past_15=6,
     ),
     Preset(
         key="vwap_reclaim",
@@ -528,13 +531,17 @@ def waits_now(item: Preset, recorded: Mapping[str, int] | None = None) -> str | 
     """What a preset waits for now. One that reads yesterday's open interest is usable once the
     day's record holds a session (M9.25); one that reads the IV history once it holds
     ``IV_SESSIONS``; until then each says how far the record has come. One that reads past days
-    is usable once ``past_sessions`` of them are kept (M9.1 D4: absent while they are switched
-    off). ``recorded`` is the store's ``record_counts`` with it; without it the preset waits as
-    listed."""
+    is usable once ``past_sessions`` of them are kept, and ``sessions_15`` sessions of 15-minute
+    candles where it reads those (M9.1 D4: both absent while they are switched off). ``recorded``
+    is the store's ``record_counts`` with them; without it the preset waits as listed."""
     if recorded is None or item.waits is None:
         return item.waits
-    if item.past_days and "past_sessions" in recorded:
-        return PAST_COMING if recorded["past_sessions"] < item.past_days else item.then_waits
+    if (item.past_days or item.past_15) and "past_sessions" in recorded:
+        there = (
+            recorded["past_sessions"] >= item.past_days
+            and recorded.get("sessions_15", 0) >= item.past_15
+        )
+        return item.then_waits if there else PAST_COMING
     if item.waits == WAITS_OI:
         return None if recorded.get("oi_sessions", 0) >= 1 else WAITS_OI
     if item.waits.startswith(WAITS_IV.split("{")[0]):

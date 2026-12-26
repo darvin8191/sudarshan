@@ -20,8 +20,9 @@ engine line). Its job (``run_feed``) does, in one asyncio task:
   kept in the store with its key (MEDIUM-1).
 
 The days before today are not read here: a plan that needs them has them put in front of today's
-day candle from memory (``past``, history/book.py, M9.1 D4), or the instrument is "Not checked"
-with the reason. The minute candles of earlier days are not kept.
+day candle from memory (``past``, history/book.py, M9.1 D4), and the 15-minute candles of earlier
+days in front of today's candles of 15, 30, 60, 120 and 240 minutes, or the instrument is "Not
+checked" with the reason. No smaller candles of earlier days are kept.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ from sudarshan.alerts.market.sessions import (
     day_key,
     epoch_ms,
     previous_trading_day,
+    segment_of,
     sessions_of,
 )
 from sudarshan.autologin.schedule import IST
@@ -71,6 +73,7 @@ from . import (
 )
 from . import catalog as cat
 from .bars import UNFOLLOWED, Bar, Bars, Followed, Sealed
+from .candles import day_holds as _day_holds
 from .config import MAX_KEYS_CEILING
 from .engine import Context, Subject, timeframes
 from .history import live as past_live  # M9.1 D4: the days before today
@@ -89,7 +92,6 @@ from .types import (
     Plan,
     Series,
     Why,
-    candles_in,
 )
 
 log = logging.getLogger("sudarshan.screener")
@@ -341,10 +343,11 @@ class LiveSource:
         if member.key in self._over:  # cut by the key limit: never "no price yet" (LOW-6)
             return Why(OVER_LIMIT, (self.settings.max_keys,))
         grid = self.market.sessions.get(member.segment)
-        past = self.past() if past_live.reads_past(plan) else None  # M9.1 D4
+        days, sizes = past_live.reads_past(plan), past_live.sizes_15(plan)  # M9.1 D4
+        past = self.past() if days or sizes else None
         for tf, need in plan.need.items():  # more than today alone can hold (MEDIUM-6)
             most = _day_holds(tf, grid)
-            if past is not None and tf in (DAY, WEEK):
+            if past is not None and (tf in (DAY, WEEK) or tf in sizes):
                 continue
             if most is not None and need > most:
                 return Why(NEEDS_HISTORY, (need, str(tf), most))
@@ -360,7 +363,15 @@ class LiveSource:
         cp = frame.get("cp") if frame else None
         ex_dates = self.ex_dates.of_key(member.key, self.clock()) if self.ex_dates else None
         year = None
-        if past is not None:  # M9.1 D4: the days before today in front of today's candle
+        if past is not None and sizes:  # M9.1 D4: the 15-minute candles of earlier days
+            own_day, own = series.get(DAY), {tf: series[tf] for tf in sizes}
+            found = self._join_15(
+                past, member.key, own, own_day, boundary, paise(cp), ex_dates, plan.need
+            )
+            if isinstance(found, Why):
+                return found
+            series |= found
+        if past is not None and days:  # M9.1 D4: the days before today in front of today's candle
             joined = self._join(past, member.key, series.get(DAY), boundary, paise(cp), ex_dates)
             if isinstance(joined, Why):
                 return joined
@@ -481,7 +492,12 @@ class LiveSource:
                 return None
             return joined.days if tf == DAY else joined.weeks
         if tf in MINUTE_TFS or tf == DAY:
-            return candles.read(self.bars, key, tf, self.market, boundary)
+            own = candles.read(self.bars, key, tf, self.market, boundary)
+            past = self.past() if tf in past_live.TFS else None
+            if past is None:
+                return own
+            found = self._join_15(past, key, {tf: own}, None, boundary, None, None, {})
+            return own if isinstance(found, Why) else found[tf]
         return None  # weeks need the days before today
 
     def _join(self, past, key: str, day: Series | None, boundary: int, cp, ex_dates):
@@ -489,6 +505,16 @@ class LiveSource:
         if day is None:
             day = candles.read(self.bars, key, DAY, self.market, boundary)
         return past_live.join(past, key, day, self.market, self._ahead, boundary, cp, ex_dates)
+
+    def _join_15(self, past, key: str, own, day: Series | None, boundary: int, cp, ex_dates, needs):
+        """M9.1 D4: ``history.live.join_15`` with today's own candles."""
+        if day is None:
+            day = candles.read(self.bars, key, DAY, self.market, boundary)
+        grid = self.market.sessions.get(segment_of(key))
+        return past_live.join_15(
+            past, key, own, day, self.market, self._ahead, boundary, cp, ex_dates,
+            needs=needs, holds=lambda tf: _day_holds(tf, grid),
+        )  # fmt: skip
 
     def followed(self) -> list[Member]:
         """Every member of the universes in use, once (whose past days are kept, M9.1 D4)."""
@@ -1637,18 +1663,6 @@ class LiveSource:
             await self.store.awrite(OWNER, lambda tx: tx.bars_put(rows))
         except StoreError:
             log.exception("%d sealed bars could not be written", len(rows))
-
-
-def _day_holds(tf, grid) -> int | None:
-    """The most candles of ``tf`` one session gives (its short last one counted); None when the
-    session is not known. Before the history download (SV3) that is all a screen can read."""
-    if grid is None:
-        return None
-    if tf in (DAY, WEEK):
-        return int(tf == DAY)  # a week needs days before today (M9.1 D4)
-    if isinstance(tf, int) and tf > 0:
-        return candles_in(tf, grid.end - grid.start)
-    return None
 
 
 def _record_label(spec: Mapping[str, Any]) -> str:

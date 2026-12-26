@@ -150,6 +150,28 @@ def test_the_studys_presets_say_how_they_differ_and_name_no_other_product():
     assert off == ["c5", "c6"], "the two lines that need history are written in, switched off"
 
 
+MINUTES = [  # (past sessions, those of 15-minute candles), the cross, the Supertrend turn
+    (None, None, P.WAITS_HISTORY_15, P.WAITS_SUPERTREND),
+    (0, 0, P.PAST_COMING, P.PAST_COMING),
+    (620, 0, P.PAST_COMING, P.PAST_COMING),
+    (620, 5, P.PAST_COMING, P.PAST_COMING),
+    (620, 6, None, P.PAST_COMING),  # 6 sessions of 25 and the day's first candle: 151
+    (620, 7, None, None),  # 7 of 7 hours and today's first: 50 of the 49
+    (48, 90, None, P.PAST_COMING),
+    (49, 90, None, None),  # yesterday's Supertrend 7 reads 49 days
+]
+
+
+@pytest.mark.parametrize(("days", "sessions", "cross", "turn"), MINUTES)
+def test_the_presets_on_minute_candles_come_on_with_the_earlier_ones(days, sessions, cross, turn):
+    recorded = {"oi_sessions": 0, "iv_sessions": 0}
+    if days is not None:
+        recorded |= {"past_sessions": days, "sessions_15": sessions}
+    cards = {card["key"]: card for card in P.library(recorded=recorded)}
+    for key, reason in (("ema_cross_15", cross), ("supertrend_turn", turn)):
+        assert (cards[key]["reason"], cards[key]["usable"]) == (reason, reason is None), key
+
+
 PAST = [  # (the past sessions kept, None: switched off), what each preset that reads them says
     (None, P.WAITS_THREE_DAYS, P.WAITS_HISTORY_DAYS, False),
     (0, P.PAST_COMING, P.PAST_COMING, False),
@@ -174,9 +196,6 @@ def test_the_presets_that_read_past_days_come_on_with_them(kept, reversal, volum
         volume,
     )
     assert cards["two_day_reversal"]["usable"] is (reversal is None)
-    # the minute candles of earlier days are not kept, whatever the switch
-    assert cards["ema_cross_15"]["reason"] == P.WAITS_HISTORY_15
-    assert cards["supertrend_turn"]["reason"] == P.WAITS_SUPERTREND
     # the lines written in switched off come on, in the card and in the screen made from it
     made = P.use("open_at_low", past_sessions=kept or 0)
     assert cards["open_at_low"]["spec"] == made["spec"] and cards["open_at_low"]["usable"]

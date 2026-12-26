@@ -1,8 +1,8 @@
 # The days before today (M9.1 D4, M9.20 D4, M9.11 D6)
 
-Daily candles of the indices, every F&O stock and the shares your screens look at, read through the
-price feed's request governor, kept in `screener.db`, and put in front of today's candle when a
-screen is judged. With them come weekly candles, the levels of last week, last month and the last
+Daily candles of the indices, every F&O stock and the shares your screens look at, and their
+15-minute candles of the last 90 sessions, read through the price feed's request governor, kept in
+`screener.db`, and put in front of today's candle when a screen is judged. With them come weekly candles, the levels of last week, last month and the last
 52 weeks, averages over days, how entries moved after 1, 2, 3 and 5 sessions with NIFTY 50 beside
 them, and the option chains of NIFTY and BANKNIFTY kept once a day.
 
@@ -24,7 +24,7 @@ A feed that does not answer changes nothing: the last state known is used, after
 
 | when (IST) | what |
 |---|---|
-| evening, from 5 minutes after the governor takes history requests again (16:10; 16:05 before 7 Dec 2026) to 23:00 | first the day's option chains, then every instrument up to today |
+| evening, from 5 minutes after the governor takes history requests again (16:10; 16:05 before 7 Dec 2026) to 23:00 | first the day's option chains, then every instrument's days up to today, then the 15-minute candles |
 | morning, 06:30 to 08:30 | what is still missing up to the session before |
 | a day the exchange is closed, 06:30 to 23:00 | the same |
 
@@ -40,8 +40,8 @@ as `sudarshan-screener`, priority `bulk`, with the screener's own key; never to 
   is looked at again ten minutes later.
 - **NIFTY 50 first.** While Upstox has not published the session for it, nobody else is asked: it is
   asked again after 2 hours in the evening, 20 minutes in the morning.
-- **One at a time**, 0.6 s apart: about 100 a minute of the 150 (and 300 of the 600 in half an
-  hour) the governor gives the screener. A pass is 220 requests and about 3 minutes.
+- **One at a time**, 0.6 s apart: about 100 a minute of the 150 the governor gives the screener, and
+  at most 500 in any half hour of its 600. The daily pass is 220 requests and about 3 minutes.
 - **Each request asks for the whole range** (930 days back) and its answer takes the place of what is
   held, in one transaction with the instrument's state. Days of two readings never stand side by
   side, and a restart goes on with the next instrument.
@@ -74,6 +74,48 @@ Four instruments in a row without an answer rest the whole pass for 10 minutes. 
 that says the way there is closed: the governor switched off, its market hours, its share in use,
 a refused token (10 minutes), the feed restarting (1 minute), the screener's key not taken (30
 minutes, an ERROR in the journal).
+
+## The 15-minute candles
+
+A line on 15-minute candles used to warm up for hours each morning: EMA 50 needs 150 of them, and a
+day gives 25. So once the daily candles are in, the same pass reads the 15-minute candles of the last
+90 sessions (`m15.py`, `m15_reader.py`), and a run puts them in front of today's. Candles of 30, 60,
+120 and 240 minutes are made of them. 90 sessions, because an EMA of 200 candles is ready after 600,
+which is 86 sessions of 60-minute candles.
+
+- **Who**: everybody the daily candles are kept for, but India VIX. No futures and no options: a line
+  on those starts afresh each morning.
+- **How**: Upstox gives a month of them a request, so 28 days are asked for at a time, the latest
+  month of everybody before the month before it. The first evening is 5 requests an instrument, about
+  1,300 for 260 instruments and an hour and a half at 500 in half an hour (it goes on in the morning, or
+  the next evening, where it stopped). Every evening after it is one request each, for one session.
+- **On today's footing**: a session's candles are used only while two of its high, low and close are
+  its day candle's (within 2%), and the day candles are kept on today's footing by the rules below. A
+  split or a bonus moves the day candles that evening, so the candles from before it stop agreeing, are
+  not used, and are read again whole. On the day itself nothing from before it is used at all.
+- **Whole**: a share that trades every session must have the first and the last quarter hours. A
+  session that is not there, not whole or on another footing is asked for again after 5 and 15 minutes
+  and half a day; after the fourth answer without it the ones before it are left for a week and only
+  the ones after it are used. The latest session is only late in the evening (asked again after 2
+  hours, NIFTY 50 first). A special session Upstox has no candles of is no hole.
+- **Volumes**: when Upstox adjusted the prices for a split and not the volumes, the volumes from before
+  it are not read; the prices are.
+- **The closing auction**: a candle that starts at the close belongs to the day's last one, as today's
+  own bars have it. Whether Upstox writes the auction's price so is to be seen on the first live read.
+
+What is said while they are not there: where a condition is built, under the candle chips (the
+service's `past.words`); on a run, "Not checked: its 15-minute candles of earlier days are not read
+yet; they are read after the close and before 08:30", or that they end on a day, or that past days are
+switched off; on a dashboard card, how many candles are read so far. A line that today's own candles
+can carry (an average of 10 candles at 12:00) is judged on those when the earlier ones cannot be used.
+
+What it costs, measured on made-up data of the real size (300 instruments, 90 sessions of 25
+candles): 18 MB of memory (60 KB an instrument, beside 13 MB for the days), 11 MB in `screener.db`, 0.7 s to
+load at a start, one instrument at a time; 2 ms to read and keep an answer of 37 KB; a run of the
+15-minute EMA cross over 215 shares takes 0.16 s and the Supertrend turn 0.36 s (0.17 s for a
+10-candle average on today's candles alone), never more than 16 ms at a time before the prices have
+their turn. The server's own processor is slower than the one this was measured on: expect about twice
+the time.
 
 ## A split, a bonus or rights
 
@@ -175,19 +217,22 @@ rest, the same evening.
 ## Storage
 
 Step 8 of `screener.db` (`schema.py`): `day_candle` (at most 620 sessions an instrument, about
-11 MB at the limit of 300), `day_read`, `chain_day` and the nullable `entry.bench`. Nothing is
+11 MB at the limit of 300), `day_read`, `chain_day` and the nullable `entry.bench`. Step 9: `m15_day`
+(a packed row an instrument and session, at most 90, about 11 MB) and `m15_read`. Nothing is
 backfilled.
 
 ## Health
 
 `curl -s 127.0.0.1:5584/health`, `screener_state.parts.past`: `switch`, `up_to` (the session the days
 should reach), `wanted`, `ready`, `waiting`, `failed`, `none`, `to_read`, `left_out` (past the
-limit), `in_trouble` (the first five names), `requests` since the start, `option_chains`
-(`sessions`, `last`, `to_keep`, `failed`).
+limit), `in_trouble` (the first five names), `requests` since the start, `candles_15` (`wanted`,
+`ready`: how many lack nothing, `sessions`: how many earlier sessions nine in ten of them hold,
+`in_trouble`, `requests`), `option_chains` (`sessions`, `last`, `to_keep`, `failed`).
 
 ## Tests
 
 `tests/test_screener_past_*.py` with `tests/past_fakes.py`, a made-up feed that is slow, refuses,
 answers half, cuts its answers and dies in the middle; one test goes through the feed's real
 governor to a fake Upstox. Golden vectors: `past_days.json`, `past_figures.json`,
-`past_conditions.json`, `past_returns.json`. No test reaches another host.
+`past_conditions.json`, `past_returns.json`. The 15-minute candles have `test_screener_past_15*.py`: the
+pure part, the reader's evenings and the runs. No test reaches another host.

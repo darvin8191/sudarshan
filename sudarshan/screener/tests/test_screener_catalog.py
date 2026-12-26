@@ -9,27 +9,36 @@ from fractions import Fraction
 import pytest
 
 from sudarshan.screener import catalog as cat
+from sudarshan.screener.history import m15
 from sudarshan.screener.types import DAY, MINUTE_TFS, TIMEFRAMES, UNITS, WEEK
 
-# What the screener keeps, worked out from first principles (design 3.2): the history is loaded once
-# as 30 calendar days of 1-minute bars (21 trading days) and 90 days of 60-minute bars (63 trading
-# days); the session is 09:15 to 15:30, 375 minutes, and a short last candle still counts.
+# What the screener keeps, worked out from first principles: 90 trading days of 15-minute candles
+# (history/m15.py), which make 30, 60, 120 and 240-minute ones too; a line on another minute size
+# may ask for what 30 calendar days (21 trading days) of 1-minute bars would give (design 3.2). The
+# session is 09:15 to 15:30, 375 minutes, and a short last candle still counts.
 SESSION_MINUTES, CAP = 375, 1600
-DAYS_30, DAYS_90 = 21, 63
+DAYS_30, SESSIONS_90 = 21, 90
 
 
 def per_day(tf: int) -> int:
     return -(-SESSION_MINUTES // tf)
 
 
-@pytest.mark.parametrize("tf", [1, 2, 3, 5, 10, 15, 20, 30])
-def test_minute_candles_are_built_from_30_days_of_1_minute_bars(tf):
+@pytest.mark.parametrize("tf", [1, 2, 3, 5, 10, 20])
+def test_the_small_minute_sizes_reach_as_far_as_30_days_of_1_minute_bars(tf):
     assert cat.KEPT[tf] == min(CAP, DAYS_30 * per_day(tf))
 
 
-@pytest.mark.parametrize(("tf", "kept"), [(60, 441), (120, 252), (240, 126)])
-def test_60_minute_candles_and_longer_come_from_90_days_of_hourly_bars(tf, kept):
-    assert cat.KEPT[tf] == DAYS_90 * per_day(tf) == kept
+@pytest.mark.parametrize(("tf", "kept"), [(15, 1600), (30, 1170), (60, 630), (120, 360), (240, 180)])
+def test_15_minute_candles_and_the_sizes_made_of_them_come_from_90_sessions(tf, kept):
+    assert cat.KEPT[tf] == min(CAP, SESSIONS_90 * per_day(tf)) == kept
+    assert SESSIONS_90 == m15.KEEP_SESSIONS and tf in m15.TFS
+
+
+@pytest.mark.parametrize("tf", [15, 30, 60])
+def test_an_average_of_200_candles_settles_on_what_is_kept(tf):
+    """An EMA of 200 is ready after 600 candles, and a cross needs one more."""
+    assert cat.IND["ema"].warmup({"length": 200}, "value") + 1 <= cat.KEPT[tf]
 
 
 def test_the_day_and_week_history():
@@ -104,20 +113,20 @@ def test_every_default_setting_passes_its_own_bounds():
                 assert len(set(param.choices)) == len(param.choices), where
 
 
-#: The two that are not ready at their usual length on the longest candle, with the length that
-#: is: 90 days of hourly bars make 126 candles of 240 minutes, TEMA(20) needs 181 and ADX(14) 141.
-#: Such a screen is refused in words (vectors/spec.json, SE90: "Use a shorter length...").
-SHORTER_ON_240 = {"tema": 13, "adx": 12}
+#: The one that is not ready at its usual length on the longest candle, with the length that is: 90
+#: sessions make 180 candles of 240 minutes, and TEMA(20) needs 181. Such a screen is refused in
+#: words (vectors/spec.json, SE90: "Use a shorter length...").
+SHORTER_ON_240 = {"tema": 19}
 
 
 def test_every_indicator_is_ready_with_default_settings_on_every_minute_timeframe():
-    """A screen made of defaults must fit the history the screener keeps, but for two on 240 min."""
+    """A screen made of defaults must fit the history the screener keeps, but for one on 240 min."""
     too_long = {}
     for name, spec in cat.IND.items():
         defaults = {p.name: p.default for p in spec.params}
         need = spec.warmup(defaults, spec.default_out) + 1  # one more for a cross
         too_long |= {(name, tf): need for tf in MINUTE_TFS if need > cat.KEPT[tf]}
-    assert too_long == {("tema", 240): 181, ("adx", 240): 141}
+    assert too_long == {("tema", 240): 181}
     for name, length in SHORTER_ON_240.items():
         spec = cat.IND[name]
         assert spec.warmup({"length": length}, spec.default_out) + 1 <= cat.KEPT[240]

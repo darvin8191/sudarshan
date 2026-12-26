@@ -124,7 +124,9 @@ What the data carries (the shapes of `types.ts`):
   `where` (the conditions in words), `spec`, `matches`, `entered_today`, `added_count`,
   `target_name`, `list_id`, `next_check`, `last_run_id`, `alerts`, `alerts_paused`,
   `unseen_alerts` (its runs that raised an alert he has not looked at), `updated_at`), `limits` (`active`, `active_used`, `max_keys`), `last_run_id` (the newest run
-  the service holds, for the catch-up), `server_time`.
+  the service holds, for the catch-up), `server_time`, `past` (`on`, `sessions_15`: the earlier sessions
+  of 15-minute candles read so far, and `words`: what a line rests on, `quarter` for candles of 15, 30,
+  60, 120 and 240 minutes and `other` for the rest, said under the candle chips where it is built).
 - `create` and `update`: one `ScreenRow`; `delete`: `deleted` (the id) and `removed_from_list`
   (with `remove_added`: the screener's items in the list that no other screen wants, which the
   queued list sync then takes out; the screen's membership rows stay for the history).
@@ -156,7 +158,7 @@ What the data carries (the shapes of `types.ts`):
   `membership_update`: the row.
 - `presets`: `presets` (the Library cards: `key`, `name`, `about`, `usable`, `where`, `spec`,
   `reason`; seven are always usable, the others say what they wait for: the day's closing record,
-  the past days (`history/README.md`), the minute candles of earlier days, the NIFTY 500 list, or
+  the past days and their 15-minute candles (`history/README.md`), the NIFTY 500 list, or
   the daily delivery file); `universes`: `universes` (each `kind`, `label`, `note`, plus `id`,
   `underlying` or `list_id`; the owner's own watchlists are not listed, the page has them);
   `today`: `screens` (`id`, `name`, `entered`, `exited`, `matches`),
@@ -321,7 +323,7 @@ session's, on the phone.
 
 ## Storage
 
-`screener.db` (schema 8, `migrations.py`; step 2 adds each bar's running volume `cum` and last
+`screener.db` (schema 9, `migrations.py`; step 2 adds each bar's running volume `cum` and last
 trade time `last_trade`, step 3 a pause's `key`, step 4 the dashboard and its widgets, step 5 a
 run's `alerted` and `alert_seen_at`: whether it raised an alert and when the owner looked at it;
 runs recorded before are filled in from their own alert line and taken as looked at; step 6 the
@@ -334,7 +336,8 @@ keeping them; step 7 the day's closing record, M9.25: `iv_daily` made again so t
 measured is empty with its reason (`missed`), with the monthly `expiry` its ATM IV is of, the
 nearest expiry's `near_iv` and `near_expiry` and `measured_at`, and `oi_daily` gains `at`, the time
 of the frame its open interest came in, and an index on its session; step 8 the days before today
-(`history/README.md`): `day_candle`, `day_read`, `chain_day` and `entry.bench`): screens and their
+(`history/README.md`): `day_candle`, `day_read`, `chain_day` and `entry.bench`; step 9 their 15-minute
+candles: `m15_day` and `m15_read`): screens and their
 state, runs with their changes and values (kept 100
 and 7 days; an instrument a run could not judge has no row of its own: the run keeps them
 grouped by reason in one value row, `*not_checked`, and a not-checked instrument is never an
@@ -496,8 +499,8 @@ straddle, PCR and max pain stay the nearest expiry's.
   to 15:45:05), or after the close (16:05, day and week candles only). Candles of every size start
   at 09:15. A size that does not divide the day leaves a short last candle (15:15 to 15:30 of 60
   minutes, 13:15 to 15:30 of 240), which is judged as it is and marked on that check: "short last
-  candle: 15 of 60 minutes". Of 240-minute candles the screener keeps 126 (90 days): a cross fits
-  there with TEMA up to 13, ADX up to 12 and EMA up to 41, and a longer one is refused in words.
+  candle: 15 of 60 minutes". Of 240-minute candles the screener keeps 180 (90 sessions): a cross fits
+  there with TEMA up to 19, ADX up to 17 and EMA up to 59, and a longer one is refused in words.
 
 - The event lines (M9.13). "Days to expiry" counts the sessions to a future's or an option's
   expiry, read from its symbol; an expiry on a holiday is the session before it. "Days to
@@ -664,10 +667,10 @@ same time, and an entry's line goes on with Day 1, 2, 3 and 5.
 
 ## Not built yet
 
-- Minute candles of earlier days (SV3): a plan that needs more of them than one session holds reads
-  "Not checked: needs 151 candles of 15 minutes; a day gives 25, and the minute candles of earlier
-  days are not kept yet", past days on or off. The 15-min EMA cross and the Supertrend turn (its
-  hourly line) wait for them, and "Warming up · history loading" never shows.
+- Candles of 1, 2, 3, 5, 10 and 20 minutes of earlier days: only 15-minute ones are kept, so a line
+  on a smaller size (or 20) starts afresh each morning. One that needs more than a day gives reads
+  "Not checked: needs 151 candles of 5 minutes; a day gives 75, and of earlier days only candles of 15
+  minutes are kept: use 15, 30 or 60 minutes, or a shorter length".
 - The NIFTY 100, 200 and 500 lists: Volume spike looks at NIFTY 500 and waits for its file. The same
   rule works on F&O stocks in a screen of the owner's own.
 - A screen for the day's option chains (`history/README.md`): they are kept and not shown.

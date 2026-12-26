@@ -336,7 +336,8 @@ def test_a_run_judges_the_candle_with_its_last_minute(world):
 
 def test_a_screen_needing_more_candles_than_a_day_holds_says_it_waits_for_history(world):
     """Release review MEDIUM-6: the 15-min EMA cross needs 151 candles and a day gives 25; the
-    warm-up words read as progress that cannot come today. The reason names what it waits for."""
+    warm-up words read as progress that cannot come today. While past days are switched off the
+    reason names what it waits for."""
     from sudarshan.screener import presets
 
     store, source, clock = world
@@ -357,8 +358,8 @@ def test_a_screen_needing_more_candles_than_a_day_holds_says_it_waits_for_histor
     groups = values.get(NOT_CHECKED_KEY, {}).get("groups") or [{}]
     reason = groups[0].get("reason") if "RELIANCE" in groups[0].get("symbols", ()) else None
     assert reason == (
-        "Not checked: needs 151 candles of 15 minutes; a day gives 25, and the minute candles of "
-        "earlier days are not kept yet"
+        "Not checked: needs past days, which are switched off: 151 candles of 15 minutes, and a "
+        "day gives 25"
     ), f"the warm-up reads as progress that cannot come today: {reason!r}, {run['matched']} matched"
 
 

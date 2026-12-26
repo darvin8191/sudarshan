@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -15,8 +16,10 @@ import {
   type ParamInfo,
   RUN_TIMEFRAMES,
 } from './catalog'
+import { STATE_KEY } from './keys'
 import {
   AGO_WORDS,
+  candleNote,
   type Item,
   itemsOf,
   NUMBER_WORDS,
@@ -24,7 +27,6 @@ import {
   type OperandTab,
   offsetRefusal,
   operandProblems,
-  PAST_DAYS_NOTE,
   type Pick,
   pickOf,
   rangeWords,
@@ -41,6 +43,7 @@ import type {
   OiOperand,
   Operand,
   OptOperand,
+  ScreenerState,
   TimeFrame,
   TodayWindow,
 } from './types'
@@ -617,6 +620,8 @@ function TimeFrames({
   options: TimeFrame[]
   onPick: (tf: TimeFrame) => void
 }) {
+  const past = useQueryClient().getQueryData<ScreenerState>(STATE_KEY)?.past
+  const note = candleNote(value, past)
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
       <legend className="pb-1 text-sm font-semibold">Candles</legend>
@@ -633,12 +638,12 @@ function TimeFrames({
           </button>
         ))}
       </div>
-      {(value === 'D' || value === 'W') && (
+      {note !== null && (
         <p
           data-past-note="true"
           className="text-[0.8125rem] font-medium text-[color:var(--text-secondary)]"
         >
-          {PAST_DAYS_NOTE}
+          {note}
         </p>
       )}
     </fieldset>

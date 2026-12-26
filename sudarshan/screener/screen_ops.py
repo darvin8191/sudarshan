@@ -41,7 +41,8 @@ from . import chains, events, presets, rollover, scheduler, spec, words
 from . import membership as mem
 from . import runs as runs_module
 from .contract import EVENT_STATE, MEMBERSHIP_ACTIONS, SCREEN_ACTIONS, WORDS
-from .history.reader import past_sessions  # M9.1 D4
+from .history.m15 import KEEP_SESSIONS as KEPT_SESSIONS_15
+from .history.reader import past_sessions, sessions_15  # M9.1 D4
 from .operand import SpecError
 from .ops import ApiError, op
 from .store import OWNER, NotFound, StoreError, Tx, VersionConflict
@@ -527,6 +528,18 @@ async def state(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         },
         "last_run_id": last_run_id,
         "server_time": now,
+        "past": past_state(ctx),
+    }
+
+
+def past_state(ctx) -> dict[str, Any]:
+    """Whether the days before today are kept, and what a line on minute candles rests on (M9.1
+    D4): the page says it where the candles of a condition are picked."""
+    held = sessions_15(ctx)
+    return {
+        "on": held is not None,
+        "sessions_15": held or 0,
+        "words": words.rests_words(held is not None, held or 0, KEPT_SESSIONS_15),
     }
 
 
@@ -1001,8 +1014,8 @@ def _refusal(action: str, row: mem.Row) -> str:
 
 async def recorded(ctx) -> dict[str, int] | None:
     """The day's record's sessions a preset waits for (M9.25), read off the loop, and the past
-    sessions kept (M9.1 D4, absent while they are switched off); None when the store cannot say
-    (the presets then wait as listed)."""
+    sessions kept, of days and of 15-minute candles (M9.1 D4, absent while they are switched off);
+    None when the store cannot say (the presets then wait as listed)."""
     if ctx.store is None:
         return None
     try:
@@ -1010,7 +1023,9 @@ async def recorded(ctx) -> dict[str, int] | None:
     except StoreError:
         return None
     past = past_sessions(ctx)
-    return found if past is None else {**found, "past_sessions": past}
+    if past is None:
+        return found
+    return {**found, "past_sessions": past, "sessions_15": sessions_15(ctx) or 0}
 
 
 @op("presets")
