@@ -208,7 +208,8 @@ byte for byte as before.
   newest first as before.
 - **A close larger than one order may be** goes as several. Every part refused is a refusal, with
   Upstox's reason and no hold (`split_close.py`); one part placed, or one whose answer is not known,
-  is held as any close that may have gone.
+  is held as any close that may have gone. While a part's answer is not known the hold does not end with
+  the parts that were named: that one can fill after them (`surface_exits.PARTS_UNKNOWN`).
 - **Approved in the other mode it waits on**, whoever asked: the stop's close, which comes with no
   request, is kept with its mode too.
 - **The words follow the approval's own rule** (`approved.terms`): the row in the Action Center and the
@@ -238,13 +239,16 @@ until the owner approves (`scalp_stops.py`):
 ## When a stop of the scalping terminal is let go (M6.9, v0.29.0)
 
 In Auto too, a stop, a target or a trail ends only when the book says that nothing is held, or when its
-close went out or waits for approval. Otherwise it stays set and tries again with the next price, three
-seconds on, for what the book says is held then (`scalp_stops.py`, `test_books_stop_stays.py`):
+close went out whole or waits for approval. Otherwise it stays set and tries again with the next price,
+three seconds on, for what the book says is held then (`scalp_stops.lets_go`, `test_books_stop_stays.py`):
 
 - **A book that could not be read is not a flat position.** What is held is read as the close itself is
   sized: Upstox's positions with the order book's fills, or the sandbox's book, whichever the stop was set
   in, each of Upstox's reads cut off after 4 seconds (`held_now`). So a position bought a moment ago, which
   the positions do not list yet, is closed too.
+- **A close above the freeze quantity** goes as several orders. With one of them refused the stop stays, and
+  the next try closes what is left. With one whose answer was lost it stays too, and nothing goes beside
+  that one while it may still be on its way (150 seconds, then as long as it works at Upstox).
 - **Only that very stop.** As the order leaves, the watch looks whether it is still set: one removed or
   changed while the books were read sends nothing. One set in its place meanwhile stays, saved and watched,
   and is not moved by the old one's trail (`scalping_db.same_stop`).

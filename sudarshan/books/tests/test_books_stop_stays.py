@@ -15,7 +15,7 @@ import types
 import approvals_world
 import httpx
 import pytest
-from approvals_world import CONTRACT, KEY, LOT, WORLDS
+from approvals_world import CONTRACT, KEY, LOT, WORLDS, refusal
 from stop_watch import KINDS, WHERE, Watch, hold_and_watch, together, waiting
 
 from sudarshan.books import compared, exit_guard, order_flags, scalp_stops, surface_exits
@@ -24,6 +24,7 @@ SWITCH = order_flags.SCALP_STOP_AT_ONCE
 OTHER = {"live": "analyze", "analyze": "live"}
 LOST = httpx.ReadTimeout("The read operation timed out")
 SOLD = [("SELL", LOT, "MARKET")]
+FREEZE = 1755  # NIFTY's freeze quantity in whole lots, as `route_world` gives it
 READS = pytest.mark.parametrize("read", [1, 2], ids=["as the watch reads", "as the close is sized"])
 
 
@@ -186,7 +187,6 @@ def test_closed_by_hand_while_the_books_are_read_nothing_more_goes(live, read):
     watch = hold_and_watch(live, "auto")
     _late(live, read, lambda: live.upstox.fill("SELL", LOT))
     watch.tick()
-    watch.tick()
     assert (live.sent_now(), live.net(), watch.set()) == ([], 0, False)
 
 
@@ -322,6 +322,175 @@ def test_the_page_is_told_when_its_stops_cannot_be_read_or_removed(world):
         "status": "success",
         "deleted": True,
     }
+
+
+# -- a close that goes as several orders ------------------------------------------------------------------------
+
+
+def _part_sold(quantity: int) -> tuple[str, int, str]:
+    return "SELL", quantity, "MARKET"
+
+
+@pytest.fixture
+def split(live):
+    """A stop on more than one order may carry: it goes as one of 1755 and one of 65."""
+    return hold_and_watch(live, "auto", held=FREEZE + LOT)
+
+
+def _never_arrived():
+    raise LOST
+
+
+def test_a_part_that_was_refused_is_closed_by_the_next_try(live, split):
+    live.upstox.says = [None, refusal()]
+    split.tick()
+    assert (live.sent_now(), live.net()) == ([_part_sold(FREEZE), _part_sold(LOT)], LOT)
+    assert split.set()
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([_part_sold(LOT)], 0, False)
+
+
+def test_the_first_part_refused_the_next_try_is_for_what_is_held_then(live, split):
+    """Never for what was asked before: half of what is left went by hand meanwhile."""
+    live.upstox.says = [refusal(), None]
+    split.tick()
+    assert (live.net(), split.set()) == (FREEZE, True)
+    live.sent_now()
+    live.upstox.fill("SELL", 10 * LOT)
+    split.tick()
+    left = FREEZE - 10 * LOT
+    assert (live.sent_now(), live.net(), split.set()) == ([_part_sold(left)], 0, False)
+
+
+def test_closed_by_hand_after_a_part_of_it_nothing_more_goes(live, split):
+    live.upstox.says = [None, refusal()]
+    split.tick()
+    live.sent_now()
+    live.upstox.fill("SELL", LOT)
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([], 0, False)
+
+
+def test_the_part_that_is_out_still_works_and_nothing_goes_beside_it(live, split):
+    live.upstox.says, live.upstox.fills = [None, refusal()], [0]
+    split.tick()
+    live.sent_now()
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([], FREEZE + LOT, True)
+    first = live.upstox.orders[-1]
+    first.update(status="complete", filled_quantity=FREEZE, pending_quantity=0)
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([_part_sold(LOT)], 0, False)
+
+
+def test_a_part_whose_answer_was_lost_is_never_sent_again_while_it_may_have_gone(live, split):
+    live.upstox.says = [None, LOST]
+    split.tick()
+    assert (live.sent_now(), live.net()) == ([_part_sold(FREEZE), _part_sold(LOT)], 0)
+    live.upstox.orders[-1]["hidden"] = 4  # it filled, and two tries read an order book without it
+    for _each in range(2):
+        split.tick()
+        assert (live.sent_now(), split.set()) == ([], True)
+    split.tick()  # listed: nothing is held any more
+    assert (live.sent_now(), live.net(), split.set()) == ([], 0, False)
+
+
+def test_a_part_that_never_arrived_goes_once_that_can_be_told(live, split, monkeypatch):
+    live.upstox.on = {"place": [None, _never_arrived]}
+    split.tick()
+    live.sent_now()
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([], LOT, True)
+    monkeypatch.setattr(exit_guard, "EXIT_HOLD_UNCONFIRMED_S", 0.0)  # the time it may take is over
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([_part_sold(LOT)], 0, False)
+
+
+def test_a_lost_part_that_still_works_is_waited_for_after_that_time_too(live, split, monkeypatch):
+    live.upstox.says, live.upstox.fills = [None, LOST], [FREEZE, 0]
+    split.tick()
+    live.sent_now()
+    monkeypatch.setattr(exit_guard, "EXIT_HOLD_UNCONFIRMED_S", 0.0)
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([], LOT, True)
+    live.upstox.orders[-1].update(status="complete", filled_quantity=LOT, pending_quantity=0)
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([], 0, False)
+
+
+def test_in_the_sandbox_what_was_refused_goes_with_the_next_try_too(monkeypatch):
+    import services.sandbox_service as sandbox
+
+    world = approvals_world.Analyze(monkeypatch)
+    try:
+        watch = hold_and_watch(world, "auto", held=FREEZE + LOT)
+        real, answers = sandbox.sandbox_place_order, [None, (False, {"message": "No funds"}, 400)]
+
+        def place(*args, **kwargs):
+            return (answers.pop(0) if answers else None) or real(*args, **kwargs)
+
+        monkeypatch.setattr(sandbox, "sandbox_place_order", place)
+        watch.tick()
+        assert (world.net(), watch.set()) == (LOT, True)
+        world.sent_now()
+        watch.tick()
+        assert (world.sent_now(), world.net(), watch.set()) == ([_part_sold(LOT)], 0, False)
+    finally:
+        world.rest()
+
+
+def test_after_a_restart_what_is_left_of_a_split_is_closed_once(live, split):
+    live.upstox.says = [None, refusal()]
+    split.tick()
+    live.sent_now()
+    _restarted(split)
+    for _each in range(2):
+        split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([_part_sold(LOT)], 0, False)
+
+
+def test_two_workers_close_what_is_left_of_a_split_once(live, split):
+    live.upstox.says = [None, refusal()]
+    split.tick()
+    live.sent_now()
+    live.fresh()
+    state = dict(split.monitor._states[split.key])
+    work = lambda: split.monitor._exit_worker(split.key, dict(state), "sl", 100.0)  # noqa: E731
+    assert together(work, work) == []
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([_part_sold(LOT)], 0, False)
+
+
+def test_switched_to_the_sandbox_between_two_tries_the_rest_waits_for_the_way_back(live, split):
+    live.upstox.says = [None, refusal()]
+    split.tick()
+    live.sent_now()
+    live.switch("analyze")
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([], LOT, True)
+    live.switch("live")
+    split.tick()
+    assert (live.sent_now(), live.net(), split.set()) == ([_part_sold(LOT)], 0, False)
+
+
+@pytest.mark.parametrize(
+    ("answer", "done"),
+    [
+        ((True, {"status": "success", "orderid": "1"}, 200), True),
+        ((True, {"status": "success"}, 200), False),  # it names none: it may have gone, or not
+        ((True, {"status": "success", "orderid": ""}, 200), False),
+        ((True, "a page of a gateway", 200), False),
+        ((True, {"status": "success", "mode": "semi_auto", "pending_order_id": 7}, 200), True),
+        (surface_exits.held_answer("closed", 409, surface_exits.NO_POSITION), True),
+        (surface_exits.held_answer("held short", 409, surface_exits.OTHER_WAY), False),
+        (surface_exits.held_answer("busy", 409, surface_exits.BUSY), False),
+        (surface_exits.held_answer("not read", 424, surface_exits.UNCONFIRMED), False),
+        ((False, {"status": "error", "message": "No funds"}, 400), False),
+        ((False, {"status": "error", "why": surface_exits.NO_POSITION}, 409), False),
+    ],
+)
+def test_which_answer_ends_a_stop(answer, done):
+    assert scalp_stops.lets_go(answer) is done
 
 
 # -- a restart, and a feed that is not there yet ---------------------------------------------------------------

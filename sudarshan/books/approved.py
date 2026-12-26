@@ -424,8 +424,7 @@ def _send(kind: str, order: dict[str, Any], api_key: str, auth_token: str, broke
     if kind == "splitorder":
         from services.split_order_service import split_order
 
-        with split_close.asked():
-            return split_order(split_data=order, **session)
+        return split_close.sent(lambda: split_order(split_data=order, **session))
     from services.place_order_service import place_order
 
     return place_order(order_data=order, **session)
@@ -520,7 +519,9 @@ def outcome(answer: Answer) -> str | None:
             return None
         why = _why(missing[0].get("message") or missing[0].get("error"))
         went = len(parts) - len(missing)
-        if any(part.get("message") == UNANSWERED_ORDER_MESSAGE for part in missing):
+        if body.get(surface_exits.PARTS_UNKNOWN) or any(
+            part.get("message") == UNANSWERED_ORDER_MESSAGE for part in missing
+        ):
             return (
                 f"Approved. {went} of its {len(parts)} orders went out; the rest are not confirmed and "
                 "may have gone through. Check Orders before you place any of them again."

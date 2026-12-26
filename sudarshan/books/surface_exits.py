@@ -21,7 +21,8 @@ the same position from the app, TradingView or Exit all was being placed or stil
   (a timeout, say) is noted with the side the close closes on: the surface sizes its next close
   from Upstox's positions, which can show this one's fill a minute late, and nothing corrects
   that, so the order book settles the hold, not the 15 s note (``exit_guard``,
-  ``ExitsInFlight._close_verdict``). The scalping terminal says such a close is not confirmed
+  ``ExitsInFlight._close_verdict``); so is one of several orders that left one of them unanswered
+  (``PARTS_UNKNOWN``). The scalping terminal says such a close is not confirmed
   (``not_confirmed``), never in the failure's own words.
 
 The surface asks for the quantity its own book holds, and that book can be behind: the scalping
@@ -99,6 +100,23 @@ def queued(answer: Answer | None) -> bool:
     (``approval.waits``): nothing reached the broker, so nothing is held for it. Approved later, a
     close comes back here, sized on what is held then (``sudarshan.books.approved.close``)."""
     return approval.waits(answer)
+
+
+#: How many of the orders a close went out as may have reached the broker without an answer
+#: (``split_close.sent``), in an answer that names the others.
+PARTS_UNKNOWN = "parts_unknown"
+
+
+def went_whole(answer: Answer) -> bool:
+    """Whether an answer names every order the close went out as: none was refused, and none is
+    unknown."""
+    ok, response, _status = answer
+    if not ok or not isinstance(response, dict):
+        return False
+    return all(
+        isinstance(order, dict) and order.get("status") == "success" and bool(order.get("orderid"))
+        for order in response.get("results") or [response]
+    )
 
 
 #: Marks an answer of ``exit_once`` that sent nothing because the position is busy or held.
@@ -561,7 +579,11 @@ def exit_once(
             # noted for it would refuse every exit of the position, the server's stop included. So
             # would one for an order that rests.
             if not rests and (answer is None or not (refused(answer) or queued(answer))):
-                exit_guard.EXITS.placed(book, position, order_ids(answer), str(side or ""))
+                # With a part whose answer never came the hold is not over when the others have
+                # ended: it may fill after them. It lasts as one that named no order does.
+                unknown = answer and isinstance(answer[1], dict) and answer[1].get(PARTS_UNKNOWN)
+                named = () if unknown else order_ids(answer)
+                exit_guard.EXITS.placed(book, position, named, str(side or ""))
         if send_quantity is not None and isinstance(answer[1], dict):
             answer = (answer[0], {**answer[1], "sent_quantity": send_quantity}, answer[2])
         return answer

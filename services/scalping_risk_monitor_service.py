@@ -604,11 +604,11 @@ class ScalpingRiskMonitor:
                 state, action, qty, exit_api_key, lambda: self._still_set(key, state)
             )
             scalp_stops.tell_if_it_waits(state, reason, action, qty, ltp, answer)
-            ok, resp, _code = answer
+            _ok, resp, _code = answer
             if scalp_stops.not_set_any_more(answer):
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s was removed or changed — nothing sent", symbol)
-            elif ok:
+            elif scalp_stops.lets_go(answer):  # SUDARSHAN M6.9: not with a part refused or lost
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info(
                     "Scalping auto-exit (%s) %s %s %d @~%.2f",
@@ -620,6 +620,7 @@ class ScalpingRiskMonitor:
                 )
             else:
                 msg = resp.get("message") if isinstance(resp, dict) else resp
+                msg = msg or "not every order of it went out"  # SUDARSHAN M6.9
                 logger.error(
                     "Scalping auto-exit FAILED for %s — still OPEN, will retry: %s", symbol, msg
                 )

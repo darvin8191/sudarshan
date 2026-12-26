@@ -149,6 +149,17 @@ def not_set_any_more(answer: Answer) -> bool:
     return isinstance(answer[1], dict) and answer[1].get(_NOT_SET) is True
 
 
+def lets_go(answer: Answer) -> bool:
+    """Whether the stop is done with this answer of its close: all of it went out, it waits for approval,
+    or the books read as it was sized say that nothing is held any more. A close above the freeze
+    quantity goes as several orders: with one refused, or not answered, the stop stays, and what is left
+    goes with the next try, for what the book says is held then."""
+    if approval.waits(answer) or surface_exits.went_whole(answer):
+        return True
+    _ok, response, status = answer
+    return surface_exits.held(response, status) and response.get("why") == surface_exits.NO_POSITION
+
+
 def mode_switched() -> None:
     """The app was switched between Live and Analyze: the watch, where it runs, takes up the stops of
     the mode it is in now. It is told of a stop saved or removed only, so after a switch and back one

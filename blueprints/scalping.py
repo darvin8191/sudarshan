@@ -814,10 +814,11 @@ def _reducing_exit(
         }
 
         def send():
-            with split_close.asked():  # SUDARSHAN M6.9: every part refused is a refusal
-                return split_order(
+            return split_close.sent(  # SUDARSHAN M6.9: what became of each of its parts
+                lambda: split_order(
                     split_data=split_data, api_key=api_key, auth_token=auth_token, broker=broker
                 )
+            )
     else:
         from services.place_order_service import place_order
 

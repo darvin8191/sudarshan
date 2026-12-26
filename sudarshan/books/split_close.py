@@ -7,10 +7,14 @@ from one whose answer was lost: every exit of the position was held back for two
 an approval read "not confirmed: it may have gone through", and a stop that was hit was dropped as
 done while the position stood.
 
-Where a surface of ours sends such a close (``asked``), each refused part is counted, by the rule a
+Where a surface of ours sends such a close (``sent``), each refused part is counted, by the rule a
 single order is judged by (``surface_exits.refused``: a 4xx, with no answer lost). When every part was
 refused nothing reached Upstox, and the split is answered, and told, as the refusal it is. With one
 part placed, or one whose answer is not known, it stays as OpenAlgo gives it.
+
+A part that is neither placed nor refused may have reached Upstox, and may fill after the others. How
+many there are is said in the answer (``surface_exits.PARTS_UNKNOWN``): the next close of the position is
+held back for them, where it was let through as soon as the parts that were named had ended.
 
 For every other caller of the service nothing is counted, and its answer and its event are the same to
 the byte.
@@ -18,13 +22,13 @@ the byte.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
 from events import OrderFailedEvent
-from sudarshan.books.surface_exits import Answer, refused
+from sudarshan.books.surface_exits import PARTS_UNKNOWN, Answer, refused
 from utils.event_bus import bus
 
 #: How many parts of the split being sent were refused; None where nobody asked.
@@ -32,13 +36,29 @@ _refused_parts: ContextVar[list[int] | None] = ContextVar("sudarshan_refused_par
 
 
 @contextmanager
-def asked() -> Iterator[None]:
-    """The split order sent inside is a close of the app's own."""
-    token = _refused_parts.set([])
+def asked() -> Iterator[list[int]]:
+    """The split order sent inside is a close of the app's own; yields its refused parts."""
+    counted: list[int] = []
+    token = _refused_parts.set(counted)
     try:
-        yield
+        yield counted
     finally:
         _refused_parts.reset(token)
+
+
+def sent(send: Callable[[], Answer]) -> Answer:
+    """Send a close of the app's own as a split order, by ``send``; its answer, which says how many of
+    its parts may have gone unanswered."""
+    with asked() as counted:
+        ok, response, status = send()
+    if not ok or not isinstance(response, dict):
+        return ok, response, status
+    unnamed = sum(
+        not (part.get("status") == "success" and part.get("orderid"))
+        for part in response.get("results") or []
+    )
+    unknown = {PARTS_UNKNOWN: unnamed - len(counted)} if unnamed > len(counted) else {}
+    return ok, {**response, **unknown}, status
 
 
 def part_not_placed(status: int, lost: object = ()) -> None:

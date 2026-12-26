@@ -13,7 +13,7 @@ import httpx
 import pytest
 from approvals_world import CONTRACT, KEY, WORLDS, Reply, refusal
 
-from sudarshan.books import approved, exit_guard, split_close
+from sudarshan.books import approved, exit_guard, split_close, surface_exits
 
 FREEZE = 1755  # NIFTY's freeze quantity in whole lots, as `route_world` gives it
 HELD = 2 * FREEZE
@@ -140,32 +140,71 @@ def test_never_sent_because_the_broker_s_queue_was_too_long_is_a_refusal_too(liv
 
 
 @pytest.mark.parametrize(
-    ("says", "parts"),
+    ("says", "parts", "unknown"),
     [
-        ([None, refusal(NO_FUNDS)], ["success", "error"]),
-        ([refusal(NO_FUNDS), None], ["error", "success"]),
-        ([refusal(NO_FUNDS), LOST], ["error", "error"]),
-        ([LOST, LOST], ["error", "error"]),
-        ([refusal(NO_FUNDS), Reply(502, {"message": "Bad gateway"})], ["error", "error"]),
-        ([refusal(NO_FUNDS), Reply(500, {"message": "Try again"})], ["error", "error"]),
+        ([None, refusal(NO_FUNDS)], ["success", "error"], None),
+        ([refusal(NO_FUNDS), None], ["error", "success"], None),
+        ([refusal(NO_FUNDS), LOST], ["error", "error"], 1),
+        ([None, LOST], ["success", "error"], 1),
+        ([LOST, LOST], ["error", "error"], 2),
+        ([refusal(NO_FUNDS), Reply(502, {"message": "Bad gateway"})], ["error", "error"], 1),
+        ([None, Reply(500, {"message": "Try again"})], ["success", "error"], 1),
     ],
     ids=[
         "one placed, then refused",
         "refused, then placed",
         "one not answered",
+        "one placed, one not answered",
         "none answered",
         "one that a gateway answered",
         "one Upstox failed on",
     ],
 )
-def test_one_part_that_may_have_gone_reads_as_it_did_and_is_held(live, told, says, parts):
+def test_one_part_that_may_have_gone_reads_as_it_did_and_is_held(live, told, says, parts, unknown):
     live.hold(HELD)
     live.upstox.says = list(says)
     code, answer = _close(live)
     assert (code, answer["status"]) == (200, "success")
     assert [part["status"] for part in answer["results"]] == parts
+    assert answer.get(surface_exits.PARTS_UNKNOWN) == unknown
     assert told() == ["SplitCompletedEvent"]
     assert _holds() == {("NFO", CONTRACT, "NRML")}
+
+
+@pytest.mark.parametrize("second", [refusal(NO_FUNDS), LOST], ids=["refused", "not answered"])
+def test_the_next_close_goes_beside_no_part_that_may_still_be_on_its_way(live, second):
+    """The part that was named has filled. Its hold ended with it, and the next close was sized while
+    the other was in no book yet: both filled."""
+    live.hold(HELD)
+    live.upstox.says = [None, second]
+    _close(live)
+    if second is LOST:  # it reached Upstox, whose order book does not list it yet
+        live.upstox.orders[-1]["hidden"] = 100
+    sent = live.sent_now()
+    code, answer = _close(live)
+    if second is LOST:
+        assert (code, live.sent_now()) == (409, [])
+        assert "is not confirmed" in answer["message"]
+        assert live.net() == 0
+    else:
+        assert (code, live.sent_now(), live.net()) == (200, [("SELL", FREEZE, "MARKET")], 0)
+    assert sent == [("SELL", FREEZE, "MARKET")] * 2
+
+
+def test_once_it_can_be_told_what_is_left_goes(live, monkeypatch):
+    """The part whose answer was lost never reached Upstox."""
+
+    def cut_off():
+        raise LOST
+
+    live.hold(HELD)
+    live.upstox.on = {"place": [None, cut_off]}
+    _close(live)
+    assert (live.sent_now(), live.net()) == ([("SELL", FREEZE, "MARKET")], FREEZE)
+    assert _close(live)[0] == 409 and live.sent_now() == []
+    monkeypatch.setattr(exit_guard, "EXIT_HOLD_UNCONFIRMED_S", 0.0)
+    assert _close(live)[0] == 200
+    assert (live.sent_now(), live.net()) == ([("SELL", FREEZE, "MARKET")], 0)
 
 
 def test_refused_whole_an_approval_says_so_and_ends(world):
@@ -176,6 +215,18 @@ def test_refused_whole_an_approval_says_so_and_ends(world):
     says = f"The order was approved, but it was not placed. {NO_FUNDS}."
     assert (answer["code"], answer["message"]) == (400, says)
     assert (world.net(), world.state(number), _holds()) == (HELD, ("approved", "rejected"), set())
+
+
+@pytest.mark.parametrize("second", [LOST, Reply(502, {"message": "Bad gateway"})])
+def test_an_approval_with_one_part_out_says_what_is_not_known_of_the_other(live, second):
+    live.hold(HELD)
+    number = live.leave("close", quantity=HELD)
+    live.upstox.says = [None, second]
+    answer = live.approve(number)
+    assert answer["message"] == (
+        "Approved. 1 of its 2 orders went out; the rest are not confirmed and may have gone through. "
+        "Check Orders before you place any of them again."
+    )
 
 
 def test_an_approval_with_a_part_that_may_have_gone_is_not_confirmed(live):
