@@ -16,7 +16,7 @@ import approvals_world
 import httpx
 import pytest
 from approvals_world import CONTRACT, KEY, LOT, NAME, WORLDS, refusal
-from stop_watch import KINDS, Watch, hold_and_watch, waiting
+from stop_watch import KINDS, WHERE, Watch, hold_and_watch, waiting
 
 from sudarshan.books import exit_guard, kept, order_flags, scalp_stops, surface_exits
 
@@ -335,6 +335,47 @@ def test_an_order_mode_that_cannot_be_read_is_said_as_that(world):
     watch = hold_and_watch(world, "auto")
     watch.tick()  # and nothing goes until it can be read: the stop stays
     assert (world.sent_now(), world.net(), watch.set(), watch.told) == ([], LOT, True, [])
+
+
+# -- a close that could not be kept for approval ------------------------------------------------------------------
+
+
+@pytest.fixture
+def unwritable(monkeypatch):
+    """The Action Center's table takes nothing."""
+    from services import order_router_service as router
+
+    monkeypatch.setattr(router, "create_pending_order", lambda *_args: None)
+
+
+def test_a_close_that_could_not_be_kept_holds_nothing_back(live, unwritable):
+    """Answered 500, it was held as one that may have gone: his Exit was refused for minutes."""
+    live.hold(LOT)
+    live.sent_now()
+    live.switch("live", "semi_auto")
+    asked = {**WHERE, "action": "SELL", "quantity": LOT, "expected_mode": "live", "may_wait": True}
+    reply = live.post("/scalping/api/close_leg", **asked)
+    assert (reply.status_code, reply.get_json()["message"]) == (424, kept.NOT_KEPT)
+    assert exit_guard.EXITS.placed_lately("live") == set()
+    assert (live.sent_now(), live.net()) == ([], LOT)
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["the app's own", "an outside platform's"])
+def test_any_other_order_that_could_not_be_kept_is_answered_as_it_was(world, unwritable, named):
+    world.switch(world.pipe, "semi_auto")
+    body = {
+        **WHERE,
+        "action": "BUY",
+        "quantity": LOT,
+        "pricetype": "MARKET",
+        "strategy": "TradingView",
+    }
+    more = {"expected_mode": world.pipe} if named else {}
+    reply = world.post("/api/v1/placeorder", **body, **more)
+    assert (reply.status_code, reply.get_json()) == (
+        500,
+        {"status": "error", "message": "Failed to queue order"},
+    )
 
 
 def test_a_release_ships_it_off():

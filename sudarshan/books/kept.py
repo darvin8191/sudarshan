@@ -83,6 +83,24 @@ def is_a_close() -> bool:
     return _closing.get() is not None
 
 
+#: What a close is answered that has to wait for approval and could not be kept for it.
+NOT_KEPT = (
+    "This close has to wait for your approval, and the app could not write it down just now. Nothing was "
+    "sent. Use Exit in Positions to be out now."
+)
+
+
+def or_refused(answer: tuple[bool, Any, int]) -> tuple[bool, Any, int]:
+    """``answer`` of the queue for orders that wait. A close that could not be kept is refused, because
+    nothing has left this machine: OpenAlgo says 500 of it, which everywhere else means that an order
+    may have gone, and every exit of the position was held back for two and a half minutes. The answer
+    to any other order stays as it came."""
+    ok, _body, status = answer
+    if ok or status < 500 or not is_a_close():
+        return answer
+    return False, {"status": "error", "message": NOT_KEPT, "nothing_sent": True}, 424
+
+
 def noted(order_data: dict[str, Any], does: str | None = None) -> dict[str, Any]:
     """``order_data`` as it is kept: with the app's note when it is a close or the request named its
     mode, else as it came. ``does``: what the server found it does (``compared.at_the_door``)."""

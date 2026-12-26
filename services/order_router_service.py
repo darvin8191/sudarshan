@@ -83,7 +83,7 @@ def hold_for_approval(
         if switched:
             return switched
         logger.debug(f"{api_type} routed to the Action Center (semi_auto mode)")
-        return queue_order(api_key, order_data, api_type)
+        return kept.or_refused(queue_order(api_key, order_data, api_type))  # SUDARSHAN M6.9
     if mode is None:
         return _invalid_api_key()
     logger.warning(f"{api_type} refused: the order mode could not be read")
