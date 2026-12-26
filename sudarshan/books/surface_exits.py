@@ -105,9 +105,12 @@ def queued(answer: Answer | None) -> bool:
 #: How many of the orders a close went out as may have reached the broker without an answer
 #: (``split_close.sent``), in an answer that names the others.
 PARTS_UNKNOWN = "parts_unknown"
+#: How much more was held than a surface asked for that closes all of it (``exit_once``, ``whole``),
+#: by the book read under the claim: a fill between its own look and that one.
+MORE_HELD = "more_held"
 
 
-def went_whole(answer: Answer) -> bool:
+def placed_whole(answer: Answer) -> bool:
     """Whether an answer names every order the close went out as: none was refused, and none is
     unknown."""
     ok, response, _status = answer
@@ -480,6 +483,7 @@ def exit_once(
     fresh: bool = False,
     rests: bool = False,
     judge: Judge | None = None,
+    whole: bool = False,
 ) -> Answer:
     """Send one exit of a position that its surface sized itself, one at a time per position.
 
@@ -507,14 +511,18 @@ def exit_once(
         surface: The name of a surface whose ``read_book`` judges more than the plain reader
             (the server watch's counts the owner's own resting orders): its sizing refusals are
             kept under that name (``_refusal_key``), apart from every other surface's.
-        fresh: True for a close that is one act of the owner's and ends with its answer (an
-            approval, ``approved.close``): the books are read for it whatever a close was refused
-            for a moment ago, and its own refusal is kept for nobody.
+        fresh: True for a close that ends something with its answer (an approval,
+            ``approved.close``; a stop, whose own tries are further apart than the memory lasts):
+            the books are read for it whatever a close was refused for a moment ago, and its own
+            refusal is kept for nobody.
         rests: True for an order that waits at its price once it is placed (a stop, a target, a
             limit order). It is claimed, checked and sized as any close, so none is left beside a
             position that is being closed; but it is no exit on its way, so no hold is noted for
             it, and an exit refused while it is being placed reads what is.
         judge: What may be sent, from the book read under the claim: ``sized`` unless given.
+        whole: True for a surface that closes all that is held (a stop). It asks for what it found
+            held, and never more goes; when the book under the claim shows more by then, its answer
+            says how much (``MORE_HELD``), and the next try is for that.
 
     Returns:
         ``send``'s own answer (with ``sent_quantity`` when it was made smaller); or
@@ -528,7 +536,7 @@ def exit_once(
         if busy:
             logger.warning(f"Exit for {position[1]} not sent: an exit for it is on its way")
             return worded(held_answer(busy, why=BUSY), tries_again)
-        send_quantity = None
+        send_quantity, more = None, 0
         if read_book is None:
             if position in exit_guard.EXITS.placed_lately(book):
                 read = read_statuses() if read_statuses is not None else None
@@ -563,6 +571,7 @@ def exit_once(
                         # The memory keeps the shared words; each surface gets its own on the way out.
                         REFUSALS.keep(key, not_sent)
                     return worded(not_sent, tries_again)
+                more = closable(side, read.held or 0) - int(quantity) if whole else 0
                 if send_quantity != int(quantity):
                     logger.warning(
                         f"Exit for {position[1]} made smaller: {send_quantity} is held, "
@@ -586,4 +595,6 @@ def exit_once(
                 exit_guard.EXITS.placed(book, position, named, str(side or ""))
         if send_quantity is not None and isinstance(answer[1], dict):
             answer = (answer[0], {**answer[1], "sent_quantity": send_quantity}, answer[2])
+        if more > 0 and isinstance(answer[1], dict):
+            answer = (answer[0], {**answer[1], MORE_HELD: more}, answer[2])
         return answer

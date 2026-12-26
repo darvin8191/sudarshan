@@ -149,10 +149,13 @@ def lets_go(answer: Answer) -> bool:
     """Whether the stop is done with this answer of its close: all of it went out, it waits for approval,
     or the books read as it was sized say that nothing is held any more. A close above the freeze
     quantity goes as several orders: with one refused, or not answered, the stop stays, and what is left
-    goes with the next try, for what the book says is held then."""
-    if approval.waits(answer) or surface_exits.went_whole(answer):
-        return True
+    goes with the next try, for what the book says is held then. So does what was filled between the
+    watch's look and the book its close was sized by."""
     _ok, response, status = answer
+    if approval.waits(answer):
+        return True
+    if surface_exits.placed_whole(answer):
+        return not response.get(surface_exits.MORE_HELD)
     return surface_exits.held(response, status) and response.get("why") == surface_exits.NO_POSITION
 
 

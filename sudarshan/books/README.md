@@ -239,9 +239,11 @@ until the owner approves (`scalp_stops.py`):
 
 ## When a stop of the scalping terminal is let go (M6.9, v0.29.0)
 
-In Auto too, a stop, a target or a trail ends only when the book says that nothing is held, or when its
-close went out whole or waits for approval. Otherwise it stays set and tries again with the next price,
-three seconds on, for what the book says is held then (`scalp_stops.lets_go`, `test_books_stop_stays.py`):
+In every order mode, a stop, a target or a trail ends only when the book says that nothing is held, or when
+its close went out whole or waits for approval. Otherwise it stays set and tries again with the next price,
+three seconds on, for what the book says is held then (`scalp_stops.lets_go`, `test_books_stop_stays.py`).
+There is no switch for this: in Auto and Live a stop that was dropped without a word before v0.29.0 now stays
+and sends its close.
 
 - **A book that could not be read is not a flat position.** What is held is read as the close itself is
   sized: Upstox's positions with the order book's fills, or the sandbox's book, whichever the stop was set
@@ -250,6 +252,8 @@ three seconds on, for what the book says is held then (`scalp_stops.lets_go`, `t
 - **A close above the freeze quantity** goes as several orders. With one of them refused the stop stays, and
   the next try closes what is left. With one whose answer was lost it stays too, and nothing goes beside
   that one while it may still be on its way (150 seconds, then as long as it works at Upstox).
+- **What fills as the close is sized**, the rest of an entry, is not in what the close asked for. The book
+  read under the claim shows it, and the stop stays for it (`surface_exits.MORE_HELD`).
 - **Only that very stop.** As the order leaves, the watch looks whether it is still set: one removed or
   changed while the books were read sends nothing. One set in its place meanwhile stays, saved and watched,
   and is not moved by the old one's trail (`scalping_db.same_stop`).
@@ -259,16 +263,20 @@ three seconds on, for what the book says is held then (`scalp_stops.lets_go`, `t
 - **He is told** (`stop_told.py`, `test_books_stop_told.py`), on Telegram and on whatever page is open, once
   a hit and cause and never once a try. At once when the close or a part of it was refused; after about ten
   seconds when it could not be sent (what is held cannot be read, another exit is in the way, the app is not
-  logged in), or when Upstox has not answered it; once more when it has gone out after all, or the position is held no more. Each message names
-  the contract, the price and the time of the hit, that the position is or may still be open, and the way
-  out: Exit in Positions, or the Upstox app where the app itself can neither read nor send. A stop whose
-  position is held in another product now ends, as before, and he is told that too.
+  logged in), or when Upstox has not answered it; once more when it has gone out after all, or the position
+  is held no more. Each message names the contract, the price and the time of the hit, that the position is
+  or may still be open, and the way out: Exit in Positions, or the Upstox app where the app itself can
+  neither read nor send. A stop whose position is held in another product now ends, as before, and he is
+  told that too.
 - **A close that could not be kept for approval** (Semi-Auto, the app's own table not writable) is a refusal,
   not an order that may have gone (`kept.or_refused`): it held every exit of the position back for 150
   seconds. The answer to any other order stays OpenAlgo's.
 - **A restart, and the other mode.** The watch takes its stops from the table again and asks for the feed
   until it is there (after 5 seconds, then longer, a minute at most); before, it asked once. A switch
   between Live and Analyze makes it take up the stops of the mode the app is in.
+- **Not covered:** an order that Upstox takes and rejects a moment later. The stop is done with the order's
+  number, and it is the order alert that tells him. And a try, or a word about one, comes with a price: for a
+  contract that does not trade there is neither.
 
 ## One exit at a time: what the review of v0.27.0 changed
 

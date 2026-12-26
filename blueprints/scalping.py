@@ -763,8 +763,10 @@ def _reducing_exit(
     chunks so no single order exceeds the exchange freeze limit. Used by both
     close_leg (single) and close_all (per scalping position).
 
-    SUDARSHAN M6.9: ``not_now`` is asked as the order leaves, after every read and under the claim;
-    an answer of its own is given then, and nothing is sent (a stop that he removed meanwhile).
+    SUDARSHAN M6.9: ``not_now``, for the close of a stop, is asked as the order leaves, after every
+    read and under the claim; an answer of its own is given then, and nothing is sent (he removed
+    the stop meanwhile). Such a close is for all that is held, and is never answered from what
+    another was refused for a moment ago (``surface_exits.exit_once``, whole and fresh).
     """
     split_chunk = 0  # max whole-lot quantity per order (0 => no chunking)
     if _is_derivative(exchange):
@@ -873,6 +875,8 @@ def _reducing_exit(
             quantity=quantity,
             read_book=surface_exits.book_reader(api_key, auth_token, broker),
             resize=resize,
+            fresh=not_now is not None,
+            whole=not_now is not None,
         )
     # SUDARSHAN M6.9 (v0.15.0 verify V1b): with a stop loss or target set on this position the
     # risk monitor sends its own exit when one is reached, so a refusal that sends the trader to

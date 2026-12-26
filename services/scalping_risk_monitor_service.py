@@ -663,7 +663,7 @@ class ScalpingRiskMonitor:
                 )
             else:
                 msg = resp.get("message") if isinstance(resp, dict) else resp
-                msg = msg or "not every order of it went out"  # SUDARSHAN M6.9
+                msg = msg or "not all that is held went out"  # SUDARSHAN M6.9
                 logger.error(
                     "Scalping auto-exit FAILED for %s — still OPEN, will retry: %s", symbol, msg
                 )

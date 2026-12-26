@@ -167,6 +167,7 @@ def test_removed_while_the_books_are_read_nothing_goes(live, read, mode):
     _late(live, read, watch.remove)
     watch.tick()
     assert (live.sent_now(), live.net(), waiting(live), watch.set()) == ([], LOT, [], False)
+    assert exit_guard.EXITS.placed_lately("live") == set()  # nor is his own Exit held back for it
 
 
 @READS
@@ -188,6 +189,29 @@ def test_closed_by_hand_while_the_books_are_read_nothing_more_goes(live, read):
     _late(live, read, lambda: live.upstox.fill("SELL", LOT))
     watch.tick()
     assert (live.sent_now(), live.net(), watch.set()) == ([], 0, False)
+
+
+def test_what_fills_as_the_close_is_sized_goes_with_the_next_try(live):
+    """The rest of an entry, between the watch's look and the book read under the claim. The close went
+    out whole for what it asked, and what came after it was watched by nobody."""
+    watch = hold_and_watch(live, "auto")
+    _late(live, 2, lambda: live.upstox.fill("BUY", LOT))
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set(), watch.told) == (SOLD, LOT, True, [])
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, 0, False)
+
+
+def test_what_a_close_was_told_a_moment_ago_is_no_answer_for_a_stop(live):
+    """He pressed Close on a flat position, bought, and set a stop, all within two seconds."""
+    live.hold(0)
+    live.switch("live", "auto")
+    asked = {**WHERE, "action": "SELL", "quantity": LOT, "expected_mode": "live", "may_wait": True}
+    assert live.post("/scalping/api/close_leg", **asked).get_json()["why"] == "no_position"
+    live.upstox.fill("BUY", LOT)
+    watch = Watch(live)
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, 0, False)
 
 
 def test_a_new_position_and_its_stop_outlive_the_late_end_of_the_old_one(live):
@@ -503,6 +527,7 @@ def test_switched_to_the_sandbox_between_two_tries_the_rest_waits_for_the_way_ba
         ((True, {"status": "success"}, 200), False),  # it names none: it may have gone, or not
         ((True, {"status": "success", "orderid": ""}, 200), False),
         ((True, "a page of a gateway", 200), False),
+        ((True, {"status": "success", "orderid": "1", "more_held": 65}, 200), False),
         ((True, {"status": "success", "mode": "semi_auto", "pending_order_id": 7}, 200), True),
         (surface_exits.held_answer("closed", 409, surface_exits.NO_POSITION), True),
         (surface_exits.held_answer("held short", 409, surface_exits.OTHER_WAY), False),
