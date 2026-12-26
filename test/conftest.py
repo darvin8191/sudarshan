@@ -385,6 +385,16 @@ def _no_exit_placed_lately(monkeypatch):
     guard = sys.modules.get("sudarshan.books.exit_guard")
     if guard is not None:
         monkeypatch.setattr(guard, "EXITS", guard.ExitsInFlight())
+    # The same for what else a close asks before it is sized: the orders an approval of another
+    # test sent a moment ago (a close waits until Upstox lists them), and how often a scalping
+    # stop of another test was tried (it is tried less often the longer its close does not go).
+    for name, kept, fresh in (
+        ("sudarshan.books.compared", "SENT", "_Sent"),
+        ("sudarshan.books.scalp_stops", "PACE", "Pace"),
+    ):
+        module = sys.modules.get(name)
+        if module is not None:
+            monkeypatch.setattr(module, kept, getattr(module, fresh)())
 
 
 # SUDARSHAN M6.9 (O1): a held strategy exit is remembered per (run, leg) and told on Telegram

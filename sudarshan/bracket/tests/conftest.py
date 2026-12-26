@@ -44,8 +44,10 @@ def _off_unless_a_test_says(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_exit_claimed_or_placed_lately(monkeypatch):
-    """Each test starts with no exit claimed, none placed lately and no sizing refusal kept."""
-    from sudarshan.books import exit_guard, surface_exits
+    """Each test starts with no exit claimed, none placed lately and no sizing refusal kept; nor
+    is an order an approval of a test before it sent still waited for (``compared.SENT``)."""
+    from sudarshan.books import compared, exit_guard, surface_exits
 
     monkeypatch.setattr(exit_guard, "EXITS", exit_guard.ExitsInFlight())
     monkeypatch.setattr(surface_exits, "REFUSALS", surface_exits._Refusals())
+    monkeypatch.setattr(compared, "SENT", compared._Sent())
