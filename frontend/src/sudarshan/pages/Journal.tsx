@@ -9,7 +9,7 @@ import { Analytics } from '@/sudarshan/journal/Analytics'
 import { journalCall, problemOf } from '@/sudarshan/journal/api'
 import { JOURNAL_KEY, JOURNAL_STATE_KEY } from '@/sudarshan/journal/keys'
 import { ModeChip } from '@/sudarshan/journal/ModeChip'
-import { PartBoundary } from '@/sudarshan/journal/PartBoundary'
+import { PartBoundary, readAfresh } from '@/sudarshan/journal/PartBoundary'
 import { PlaybookSheetHost } from '@/sudarshan/journal/PlaybookSheet'
 import { Playbooks } from '@/sudarshan/journal/Playbooks'
 import { Segmented } from '@/sudarshan/journal/Segmented'
@@ -144,10 +144,7 @@ export default function Journal() {
         <Segmented label="Journal parts" value={view} options={PARTS} onChange={setView} />
       )}
       {/* Review M6: a part that fails to draw says so in its place; the app stays. */}
-      <PartBoundary
-        key={`${view}:${mode}`}
-        onRetry={() => void queryClient.invalidateQueries({ queryKey: JOURNAL_KEY })}
-      >
+      <PartBoundary key={`${view}:${mode}`} onRetry={() => readAfresh(queryClient, JOURNAL_KEY)}>
         {body}
         {sheet?.kind === 'playbook' && (
           <PlaybookSheetHost

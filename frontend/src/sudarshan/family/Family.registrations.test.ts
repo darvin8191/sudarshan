@@ -155,6 +155,9 @@ describe('the viewer menu (family/navigation.ts)', () => {
       expect(familyTitle(item.href, 'gu')).toBe(item.label)
     }
     for (const item of [...en.bar, ...en.more]) expect(familyTitle(item.href)).toBe(item.label)
+    // in Hinglish the pages keep the names every Indian app gives them
+    const hi = familyMenu({ ...me, member: { ...me.member, language: 'hi' } })
+    expect(hi).toEqual(en)
   })
 
   it('points only at registered family routes, and none to an owner page', () => {

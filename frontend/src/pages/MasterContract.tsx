@@ -360,7 +360,7 @@ export default function MasterContract() {
       className="max-md:h-11 max-md:px-[15px]"
     >
       {isReloadingCache ? <Spinner /> : <RefreshCw />}
-      Reload Cache
+      Reload the list
     </Button>
   )
   const forceDownloadButton = (
@@ -430,8 +430,9 @@ export default function MasterContract() {
       >
         <div className="min-w-0">
           <h1 className="sr-only">Master Contract</h1>
+          {/* SUDARSHAN M1.11: this page's sentences are in a trader's words. */}
           <p className="text-sm leading-5 text-text-2">
-            Manage master contract data and symbol cache
+            The list of every contract Upstox trades, read again each morning
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 md:flex">
@@ -531,12 +532,12 @@ export default function MasterContract() {
           <div className={cn('mx-3 border-t border-line py-3 xl:mx-4', RULE)}>
             <p className="mb-1 text-sm leading-5 font-medium">Smart Download Cutoff</p>
             <p className="text-xs leading-4 text-text-2">
-              Downloads after{' '}
+              A list read after{' '}
               <span className="font-mono font-medium text-foreground">
                 {status?.smart_download?.cutoff_time || '08:00'}{' '}
                 {status?.smart_download?.cutoff_timezone || 'IST'}
               </span>{' '}
-              are cached for the day. Login after cutoff reuses cached data.
+              is kept for the day: a later login uses it and does not read it again.
             </p>
           </div>
         </Panel>
@@ -544,7 +545,7 @@ export default function MasterContract() {
         {!twoUp && exchangePanel}
 
         {/* Cache Health */}
-        <Panel title="Cache Health" description="In-memory symbol cache status">
+        <Panel title="The list in use" description="What the app has at hand to find a contract by">
           <div className="px-3 py-2 xl:px-4">
             <ValueRow label="Health Score">
               <span className="flex items-center gap-3">
@@ -557,7 +558,7 @@ export default function MasterContract() {
                 {cacheHealth?.status || 'Unknown'}
               </Badge>
             </ValueRow>
-            <ValueRow label="Cached Symbols">
+            <ValueRow label="Contracts at hand">
               <span className="font-mono">
                 {cacheHealth?.total_symbols?.toLocaleString() || 'N/A'}
               </span>

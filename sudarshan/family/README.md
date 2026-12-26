@@ -296,8 +296,12 @@ How it is kept safe, the same for every part:
   rows and last a member's own symbols, which then say "Not real-time · too many symbols open".
 - **A chart's candles are today's.** The one-minute candles the service makes of its own ticks are
   dropped at the first tick of a new day, whether or not anybody opens a chart.
-- **Language.** The menu, the Watchlist screen and every newer screen are in English or Gujarati by
-  the language on the member's card; the screens of the first release stay in English.
+- **Language.** The menu, the Watchlist screen and every newer screen are in English, Gujarati or
+  Hinglish by the language on the member's card; the screens of the first release stay in English.
+  Hinglish (v0.29.0, code `hi`) is Hindi in Latin letters as a relative types it, with the trading
+  words left in English. Every sentence has one row with a column a language (`bot_words.py`,
+  `words.py`, `frontend/src/sudarshan/family/lang.ts`), and the tests hold each row to all of them.
+  A page kept on a phone since an older release shows a language it does not know in English.
 
 ### Seeing what a member sees (D33, v0.28.0)
 
@@ -359,7 +363,7 @@ list of what is left out.
 | `publish/` | OpenAlgo's half of the parts: run by the bridge in OpenAlgo's process, never imported by this service | v0.27.0 |
 | `notices.py`, `backup.py` | the owner's notices, the store's copy for the nightly backup | F11 |
 | `derive.py`, `check.py` | the one-time set-up's pieces (the deploy runs them) | O2' |
-| `bot.py`, `bot_words.py`, `telegram_client.py`, `quiet.py` (market hours) | the family bot: link codes, the read-only command table, two languages, its own pacer per chat | F8 |
+| `bot.py`, `bot_words.py`, `telegram_client.py`, `quiet.py` (market hours) | the family bot: link codes, the read-only command table, three languages, its own pacer per chat | F8 |
 | `push.py`, `quiet.py`, `digest.py`, `outbox.py`, `timers.py` | Web Push, quiet hours and Settings, the day's summary, the outbox, and the `channels` job that runs them with the bot | F10 |
 | `safe_http.py` | the channels' HTTP transport: a request a stop cancels while it connects leaves no socket open (httpx 0.28 with anyio 4.14 loses it otherwise) | F8, F10 |
 
@@ -380,7 +384,7 @@ leaves.
 | `/orders` | today's orders, when orders are shared with the member |
 | `/portfolio` | the portfolios shared with the member |
 | `/quiet on`, `/quiet off` | quiet hours for the daily summary (sign-in notices are never quiet) |
-| `/language en`, `/language gu` | English or Gujarati for the bot and the notifications |
+| `/language en`, `/language gu`, `/language hi` | English, Gujarati or Hinglish for the bot and the notifications |
 | `/help`, `/stop` | the list; unlink this chat |
 
 Anything else is answered "This bot only shows information. It cannot place, change or cancel an

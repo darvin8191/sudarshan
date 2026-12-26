@@ -401,6 +401,17 @@ def test_the_summary_is_six_lines_at_most_through_the_mask():
     gu = digest_module.lines_for({"language": "gu", "privacy": VIEWER}, MONDAY, market=None,
                                  summary=SUMMARY, holdings=None, counts=None, next_day=TUESDAY)  # fmt: skip
     assert gu[0] == "આજનો સારાંશ · સોમ 16 નવે" and gu[-1] == "આગળનો ટ્રેડિંગ દિવસ: મંગળ 17 નવે"
+    hinglish = {"language": "hi", "privacy": VIEWER}
+    lines = digest_module.lines_for(hinglish, MONDAY, market=MARKET_VIEW, summary=SUMMARY,
+                                    holdings=HOLDINGS, counts=COUNTS, next_day=TUESDAY)  # fmt: skip
+    assert lines == [
+        "Aaj ka hisaab · Mon 16 Nov",
+        "NIFTY 50 24,310.55 +0.42% · NIFTY BANK 52,100.20 −0.10%",
+        "Positions: 3 open · 2 long · 1 short · P&L +₹1,234.50",
+        "Holdings aaj: +₹75.00",
+        "Aaj ke trades: 6 · 3 profit mein · 2 loss mein",
+        "Agla trading day: Tue 17 Nov",
+    ]
 
 
 def test_the_holdings_move_is_rounded_as_the_portfolio_rounds():

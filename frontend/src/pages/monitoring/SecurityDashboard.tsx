@@ -907,7 +907,7 @@ export default function SecurityDashboard() {
       <div data-page-flush className="flex min-w-0 flex-col">
         <PageBand
           heading="Security Dashboard"
-          description="Monitor and manage IP bans, suspicious activity, and security settings"
+          description="Who tried to get in, and the addresses that are blocked" // SUDARSHAN M1.11
           back={{ to: '/dashboard', label: 'Back to Dashboard' }}
         />
         <NotRead
@@ -928,7 +928,7 @@ export default function SecurityDashboard() {
     <div data-page-flush data-thumb-areas className="flex min-w-0 flex-col">
       <PageBand
         heading="Security Dashboard"
-        description="Monitor and manage IP bans, suspicious activity, and security settings"
+        description="Who tried to get in, and the addresses that are blocked" // SUDARSHAN M1.11
         back={{ to: '/dashboard', label: 'Back to Dashboard' }}
       />
 
@@ -1211,7 +1211,7 @@ export default function SecurityDashboard() {
             {/* Invalid API Key Attempts */}
             <Panel
               title="Invalid API Key Attempts"
-              meta={isLoading ? undefined : `${apiAbuseIPs.length} IPs with invalid API attempts`}
+              meta={isLoading ? undefined : `Wrong API keys from ${apiAbuseIPs.length} addresses`}
             >
               {listRows ? (
                 <>
@@ -1359,8 +1359,8 @@ export default function SecurityDashboard() {
 
             {/* Suspicious IPs (404 Tracker) */}
             <Panel
-              title="Suspicious IPs (404 Tracker)"
-              meta={isLoading ? undefined : `${suspiciousIPs.length} IPs with 404 errors tracked`}
+              title="Asked for pages that do not exist (404)"
+              meta={isLoading ? undefined : `${suspiciousIPs.length} addresses`}
             >
               {listRows ? (
                 <>
@@ -1528,20 +1528,17 @@ export default function SecurityDashboard() {
             </Panel>
 
             {/* Security Threshold Settings */}
-            <Panel
-              title="Security Threshold Settings"
-              meta="Configure auto-ban thresholds and durations"
-            >
+            <Panel title="When an address is blocked" meta="After how many tries, and for how long">
               <div className="flex flex-col gap-4 p-3 xl:p-4">
                 <div className="flex items-center justify-between gap-4 rounded-md bg-raised p-3">
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <Label className="text-sm leading-5 font-semibold text-foreground">
-                      Auto-Ban
+                      Block by itself
                     </Label>
                     <p className="text-sm leading-5 text-text-2">
                       {formSettings.auto_ban_enabled
-                        ? 'IPs exceeding thresholds will be automatically banned'
-                        : 'Automatic banning is disabled — use manual ban only'}
+                        ? 'An address that goes past a limit below is blocked by itself'
+                        : 'Nothing is blocked by itself. Block an address by hand above'}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -1556,7 +1553,7 @@ export default function SecurityDashboard() {
                     <button
                       type="button"
                       role="switch"
-                      aria-label="Auto-Ban"
+                      aria-label="Block by itself"
                       aria-checked={formSettings.auto_ban_enabled}
                       onClick={() =>
                         setFormSettings({
@@ -1686,16 +1683,16 @@ export default function SecurityDashboard() {
                   </Button>
                   <div className="flex flex-col gap-0.5 text-xs leading-4 text-text-2">
                     <p>
-                      <strong className="font-medium text-foreground">404 Threshold:</strong> Number
-                      of 404 errors per day before auto-ban
+                      <strong className="font-medium text-foreground">404 Threshold:</strong> how
+                      many missing pages an address may ask for in a day before it is blocked
                     </p>
                     <p>
-                      <strong className="font-medium text-foreground">API Threshold:</strong> Number
-                      of invalid API attempts per day before auto-ban
+                      <strong className="font-medium text-foreground">API Threshold:</strong> how
+                      many wrong API keys an address may try in a day before it is blocked
                     </p>
                     <p>
-                      <strong className="font-medium text-foreground">Repeat Limit:</strong> Number
-                      of bans before permanent ban
+                      <strong className="font-medium text-foreground">Repeat Limit:</strong> after
+                      how many blocks an address stays blocked for good
                     </p>
                   </div>
                 </div>

@@ -60,6 +60,12 @@ describe('the funds card', () => {
     render(<SnapshotCard spec={spec('funds', { funds: {} })} />)
     expect(screen.getByText('The broker returned no fund figures.')).toBeInTheDocument()
   })
+
+  it('says why there are none, in the sentence the tool gave (SUDARSHAN M3.1)', () => {
+    const unread = "Upstox's funds service is closed from midnight to 5:30."
+    render(<SnapshotCard spec={spec('funds', { funds: {}, unread })} />)
+    expect(screen.getByText(unread)).toBeInTheDocument()
+  })
 })
 
 describe('the positions card', () => {

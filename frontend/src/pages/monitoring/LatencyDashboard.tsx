@@ -403,7 +403,8 @@ export default function LatencyDashboard() {
   const band = (ready: boolean) => (
     <PageBand
       heading="Latency Monitor"
-      description="How long each kind of call takes, one group of endpoints at a time"
+      // SUDARSHAN M1.11: a trader's words
+      description="How long each kind of request takes, one group at a time"
       back={{ to: '/dashboard', label: 'Back to Dashboard' }}
       actions={
         <>

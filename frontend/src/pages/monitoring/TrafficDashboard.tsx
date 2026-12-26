@@ -181,7 +181,8 @@ export default function TrafficDashboard() {
     <div data-page-flush className="flex min-w-0 flex-col">
       <PageBand
         heading="Traffic Dashboard"
-        description="Monitor HTTP traffic and API requests"
+        // SUDARSHAN M1.11: this page in a trader's words
+        description="What your phone, TradingView and other programs asked of OpenAlgo"
         back={{ to: '/dashboard', label: 'Back to Dashboard' }}
         actions={
           <>
@@ -210,10 +211,10 @@ export default function TrafficDashboard() {
         {/* The scope sits above the counts it drives. */}
         <TabsList className="h-11 w-full bg-surface px-0 md:h-10 md:px-1 xl:px-2">
           <TabsTrigger value="all" disabled={isLoading} className="md:flex-none">
-            All Traffic
+            All requests
           </TabsTrigger>
           <TabsTrigger value="api" disabled={isLoading} className="md:flex-none">
-            API Traffic
+            Orders and prices
           </TabsTrigger>
         </TabsList>
 
@@ -221,25 +222,25 @@ export default function TrafficDashboard() {
           <div className="overflow-hidden">
             <div className="-mr-px grid grid-cols-3">
               <StatCell
-                label="Total Requests"
+                label="Requests"
                 value={statValue(() =>
                   currentStats?.total_requests == null ? <Missing /> : currentStats.total_requests
                 )}
               />
               <StatCell
-                label="Error Requests"
+                label="Failed"
                 tone={currentStats?.error_requests ? 'text-loss' : undefined}
                 value={statValue(() =>
                   currentStats?.error_requests == null ? <Missing /> : currentStats.error_requests
                 )}
               />
               <StatCell
-                label="Avg Duration"
+                label="Average time"
                 value={statValue(() =>
                   currentStats?.avg_duration == null ? (
                     <Missing />
                   ) : (
-                    `${currentStats.avg_duration.toFixed(2)}ms`
+                    `${currentStats.avg_duration.toFixed(2)} ms`
                   )
                 )}
               />
@@ -252,7 +253,7 @@ export default function TrafficDashboard() {
           <Card className="gap-0 rounded-none border-x-0 border-t-0 bg-surface">
             <CardHeader className="flex min-h-10 flex-row items-center gap-3 py-1.5">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:flex-row md:items-baseline md:gap-3">
-                <CardTitle>Traffic Logs</CardTitle>
+                <CardTitle>Each request</CardTitle>
                 {!isLoading && firstRead !== 'failed' && (
                   <CardDescription className="text-xs leading-4 text-text-3">
                     {filteredLogs.length} requests
@@ -271,8 +272,8 @@ export default function TrafficDashboard() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All</SelectItem>
-                    <SelectItem value="error">Errors Only</SelectItem>
-                    <SelectItem value="success">Success Only</SelectItem>
+                    <SelectItem value="error">Failed only</SelectItem>
+                    <SelectItem value="success">Answered only</SelectItem>
                   </SelectContent>
                 </Select>
               </CardAction>
@@ -300,13 +301,13 @@ function TrafficHeader() {
   return (
     <TableHeader>
       <TableRow className="hover:bg-transparent">
-        <TableHead className={cn(HEAD, 'w-44')}>Timestamp</TableHead>
-        <TableHead className={cn(HEAD, 'w-18')}>Method</TableHead>
-        <TableHead className={cn(HEAD, 'w-56')}>Path</TableHead>
-        <TableHead className={cn(HEAD, 'w-16')}>Status</TableHead>
-        <TableHead className={cn(HEAD, 'w-24 text-right')}>Duration</TableHead>
-        <TableHead className={cn(HEAD, 'w-34')}>Client IP</TableHead>
-        <TableHead className={cn(HEAD, 'w-42')}>Host</TableHead>
+        <TableHead className={cn(HEAD, 'w-44')}>Time</TableHead>
+        <TableHead className={cn(HEAD, 'w-18')}>Kind</TableHead>
+        <TableHead className={cn(HEAD, 'w-56')}>Asked for</TableHead>
+        <TableHead className={cn(HEAD, 'w-16')}>Answer</TableHead>
+        <TableHead className={cn(HEAD, 'w-24 text-right')}>Took</TableHead>
+        <TableHead className={cn(HEAD, 'w-34')}>Asked from</TableHead>
+        <TableHead className={cn(HEAD, 'w-42')}>Address used</TableHead>
       </TableRow>
     </TableHeader>
   )
@@ -325,7 +326,7 @@ function TrafficLogsBody({
   const noLogs = (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
       <Activity aria-hidden="true" className="size-6 text-text-3" />
-      <p className="text-sm leading-5 font-medium">No traffic logs found</p>
+      <p className="text-sm leading-5 font-medium">No request to show</p>
     </div>
   )
   if (isLoading && listRows) {
@@ -385,11 +386,11 @@ function TrafficLogsBody({
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-4">
               <span>
-                <span className="text-text-3">Client IP</span>{' '}
+                <span className="text-text-3">Asked from</span>{' '}
                 <span className="font-mono">{log.client_ip}</span>
               </span>
               <span className="min-w-0 truncate">
-                <span className="text-text-3">Host</span>{' '}
+                <span className="text-text-3">Address used</span>{' '}
                 {log.host ? <span className="font-mono">{log.host}</span> : <Missing />}
               </span>
             </div>
@@ -460,9 +461,9 @@ function EndpointStatistics({
   return (
     <Card className="gap-0 rounded-none border-x-0 border-t-0 bg-surface">
       <CardHeader className="flex min-h-10 flex-col gap-0.5 py-2.5 md:flex-row md:items-baseline md:gap-3">
-        <CardTitle>API Endpoint Statistics</CardTitle>
+        <CardTitle>By kind of request</CardTitle>
         <CardDescription className="text-xs leading-4 text-text-3">
-          Performance breakdown by endpoint
+          How often each was asked, and how fast it was answered
         </CardDescription>
       </CardHeader>
       <CardContent className="p-0">
@@ -485,11 +486,11 @@ function EndpointStatistics({
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-4">
                     <span>
-                      <span className="text-text-3">Total Requests</span>{' '}
+                      <span className="text-text-3">Asked</span>{' '}
                       <span className="font-mono">{data.total}</span>
                     </span>
                     <span>
-                      <span className="text-text-3">Errors</span>{' '}
+                      <span className="text-text-3">Failed</span>{' '}
                       <span
                         className={cn('font-mono', data.errors > 0 ? 'text-loss' : 'text-text-3')}
                       >
@@ -497,7 +498,7 @@ function EndpointStatistics({
                       </span>
                     </span>
                     <span>
-                      <span className="text-text-3">Avg Duration</span>{' '}
+                      <span className="text-text-3">Average time</span>{' '}
                       <span className="font-mono">{data.avg_duration.toFixed(2)}ms</span>
                     </span>
                   </div>
@@ -509,11 +510,11 @@ function EndpointStatistics({
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className={cn(HEAD, 'w-56')}>Endpoint</TableHead>
-                <TableHead className={cn(HEAD, 'w-32 text-right')}>Total Requests</TableHead>
-                <TableHead className={cn(HEAD, 'w-24 text-right')}>Errors</TableHead>
-                <TableHead className={cn(HEAD, 'w-32 text-right')}>Avg Duration</TableHead>
-                <TableHead className={cn(HEAD, 'w-32 text-right')}>Success Rate</TableHead>
+                <TableHead className={cn(HEAD, 'w-56')}>Request</TableHead>
+                <TableHead className={cn(HEAD, 'w-32 text-right')}>Asked</TableHead>
+                <TableHead className={cn(HEAD, 'w-24 text-right')}>Failed</TableHead>
+                <TableHead className={cn(HEAD, 'w-32 text-right')}>Average time</TableHead>
+                <TableHead className={cn(HEAD, 'w-32 text-right')}>Answered well</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

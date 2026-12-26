@@ -137,7 +137,7 @@ def test_settings_read_and_change_with_a_version(tmp_path):
                 await routes.route_settings_set(None, {"version": got2["version"], "quiet": bad},
                                                 session)  # fmt: skip
             assert str(refused.value) == PAGE["quiet_rule"] and refused.value.field == "quiet"
-            for wrong in ({"notify": {"digest_push": True}}, {"language": "hi"}, {"quiet": "x"}):
+            for wrong in ({"notify": {"digest_push": True}}, {"language": "fr"}, {"quiet": "x"}):
                 with pytest.raises(FamilyError) as refused:
                     await routes.route_settings_set(None, {"version": got2["version"], **wrong},
                                                     session)  # fmt: skip

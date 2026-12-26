@@ -1,5 +1,5 @@
 /** The Journal shell: its states in words, its parts, and the Sandbox switch that never mixes modes. */
-import { focusManager } from '@tanstack/react-query'
+import { focusManager, useQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,12 +11,18 @@ vi.mock('@/sudarshan/journal/api', async (original) => ({
 }))
 
 import { JournalError } from '@/sudarshan/journal/api'
+import { JOURNAL_KEY } from '@/sudarshan/journal/keys'
 import { PART_FAILED } from '@/sudarshan/journal/PartBoundary'
 
 const boom = vi.hoisted(() => ({ on: false }))
+/** A part that its own answer breaks, as a real one is: the answer stays in the page's cache. */
 vi.mock('@/sudarshan/journal/TripsList', () => ({
   TripsList: ({ mode }: { mode: string }) => {
-    if (boom.on) throw new Error('Cannot read properties of undefined')
+    const read = useQuery({
+      queryKey: [...JOURNAL_KEY, 'stand-in'],
+      queryFn: async () => ({ whole: !boom.on }),
+    })
+    if (read.data?.whole === false) throw new Error('Cannot read properties of undefined')
     return <p data-testid="trips-of">{mode}</p>
   },
 }))

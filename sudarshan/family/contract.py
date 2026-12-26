@@ -145,7 +145,7 @@ AREA_LIMIT = {"failures": 20, "window_s": 10 * 60}
 ROLES = ("viewer", "child")
 MEMBER_STATUSES = ("invited", "active", "suspended", "removed")
 SET_STATUSES = ("active", "suspended")
-LANGUAGES = ("en", "gu")
+LANGUAGES = ("en", "gu", "hi")  # hi: Hinglish, as TRINETRA's explanations name it
 #: The four privacy categories (design 3.1; cross-design Y24), as ``privacy_fields.json`` lists them.
 CATEGORIES = ("pnl", "qty", "funds", "orders")
 #: What each role is shown when the owner has not chosen (true: shown).

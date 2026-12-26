@@ -89,8 +89,11 @@ vi.mock('@/sudarshan/portfolio/api', async (importOriginal) => ({
 const portfolioCalls = () => portfolio.calls
 
 import { useAuthStore } from '@/stores/authStore'
+import { useThemeStore } from '@/stores/themeStore'
+import { FUNDS_CLOSED, NOT_FROM_SANDBOX, NOT_FROM_UPSTOX } from '@/sudarshan/dashboard/fundsWords'
 import { RESYNC_MS } from '@/sudarshan/dashboard/live'
 import { setPortfolioCard } from '@/sudarshan/dashboard/portfolioCard'
+import { NO_ANSWER, NOT_ANSWERING, TOO_MANY } from '@/sudarshan/plainWords'
 import { serverFacts } from '@/test/dayFacts'
 import { feed } from '@/test/marketDataHarness'
 import { render, screen, userEvent, waitFor } from '@/test/test-utils'
@@ -427,11 +430,83 @@ describe('Dashboard', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Funds and P&L could not be loaded')
-    expect(alert).toHaveTextContent('Failed to get funds')
+    expect(alert).toHaveTextContent(NOT_FROM_UPSTOX)
+    expect(alert).not.toHaveTextContent(/Failed/) // the server's own text stays in its log
 
     const before = reads(calls)
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(reads(calls)).toBe(before + 1))
+  })
+
+  it.each([
+    [
+      'a fault of the server',
+      500,
+      { status: 'error', message: "'NoneType' object" },
+      NOT_FROM_UPSTOX,
+    ],
+    ['the pace of the broker', 429, { status: 'error', message: 'busy' }, TOO_MANY],
+    ["the web server's page, in place of figures", 502, new SyntaxError('<html>'), NOT_ANSWERING],
+    ['no answer at all', 0, new TypeError('Failed to fetch'), NO_ANSWER],
+  ])('says it in words a trader can act on: %s (M3.1)', async (_what, status, body, words) => {
+    server(OK)
+    const answered = vi.mocked(fetch).getMockImplementation() as typeof fetch
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (url !== '/auth/dashboard-data') return answered(url, init)
+      if (body instanceof TypeError) throw body
+      const json = async () => {
+        if (body instanceof SyntaxError) throw body
+        return body
+      }
+      return { ok: false, status, json } as Response
+    })
+    render(<Dashboard />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(words)
+    expect(alert).not.toHaveTextContent(/NoneType|busy|html|Failed|margin/)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible()
+  })
+
+  it('says the closed hours of Upstox in place of every figure, those read before too (M3.1)', async () => {
+    fakeClock()
+    marketOpen = true
+    const zeros = Object.fromEntries(Object.keys(FUNDS).map((name) => [name, '0.00']))
+    server(OK, {
+      status: 200,
+      body: { status: 'success', data: { ...zeros, service_closed: true } },
+    })
+    render(<Dashboard />)
+    await pass(0)
+    expect(screen.getByTestId('pnl-total')).toHaveTextContent('+₹2,450.75')
+
+    await pass(RESYNC_MS)
+    expect(screen.getByRole('alert')).toHaveTextContent(FUNDS_CLOSED)
+    expect(screen.queryByTestId('pnl-total')).toBeNull()
+    expect(screen.queryByText('Funds available')).toBeNull()
+    expect(document.body).not.toHaveTextContent('₹0.00')
+  })
+
+  it.each([
+    'availablecash',
+    'm2mrealized',
+    'm2munrealized',
+    'utiliseddebits',
+  ])('draws no ₹0.00 for a figure the answer lacks: %s (M3.1)', async (missing) => {
+    server({
+      status: 200,
+      body: { status: 'success', data: { ...FUNDS, [missing]: undefined } },
+    })
+    render(<Dashboard />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_FROM_UPSTOX)
+    expect(document.body).not.toHaveTextContent('₹0.00')
+  })
+
+  it('names the Sandbox, not Upstox, while the app is in Analyze (M3.1)', async () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    server({ status: 500, body: { status: 'error', message: 'Failed to get funds' } })
+    render(<Dashboard />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_FROM_SANDBOX)
+    useThemeStore.setState({ appMode: 'live' })
   })
 })
 
