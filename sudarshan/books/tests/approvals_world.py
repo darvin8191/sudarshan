@@ -25,6 +25,7 @@ import route_world
 from route_world import KEY, LOT, OWNER
 
 import broker.upstox.api.order_api as order_api
+from services import positionbook_service
 from sudarshan.books import kept, surface_exits
 
 #: Taken before any fixture puts a stand-in there.
@@ -35,6 +36,7 @@ _REAL = {
     },
     surface_exits: {"upstox_book": surface_exits.upstox_book},
 }
+_POSITIONS = positionbook_service.get_positionbook  # what the terminal and its stops read
 _SANDBOX_CALLS = (
     "sandbox_place_order", "sandbox_place_smart_order", "sandbox_get_positions",
     "sandbox_get_orderbook", "sandbox_get_holdings",
@@ -80,7 +82,7 @@ class Reply:
 
 
 def refusal(words: str = "Your order price is out of range", status: int = 400) -> Reply:
-    return Reply(status, {"status": "error", "errors": [{"errorCode": "UDAPI1", "message": words}]})
+    return Reply(status, {"status": "error", "errors": [{"errorCode": "UDAPI1094", "message": words}]})
 
 
 class Upstox:
@@ -230,6 +232,7 @@ class _World(route_world.Routes):
 
         super()._ends()
         self._list_contract()
+        self.monkeypatch.setattr(positionbook_service, "get_positionbook", _POSITIONS)
         # Whose key it is, without the slow hash behind it: nothing here is about the key.
         for module in (auth_db, router):
             self.monkeypatch.setattr(module, "verify_api_key", {KEY: OWNER}.get)

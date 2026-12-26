@@ -412,13 +412,13 @@ def test_a_leg_and_an_exit_released_together_never_both_go(monkeypatch):
         meet, exits_sent, out = threading.Barrier(2), [], {}
         real_one = exit_guard.EXITS.one
 
-        def one(book, position, order=False, meet=meet, real_one=real_one):
+        def one(book, position, order=False, rests=False, meet=meet, real_one=real_one):
             if position == place:  # both reach the claim of this position together
                 try:
                     meet.wait(2)
                 except threading.BrokenBarrierError:
                     pass
-            return real_one(book, position, order)
+            return real_one(book, position, order, rests=rests)
 
         monkeypatch.setattr(exit_guard.EXITS, "one", one)
 

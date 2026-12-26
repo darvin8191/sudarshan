@@ -45,7 +45,15 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sudarshan.books import compared, exit_guard, expected_mode, kept, protect_check, surface_exits
+from sudarshan.books import (
+    compared,
+    exit_guard,
+    expected_mode,
+    kept,
+    protect_check,
+    split_close,
+    surface_exits,
+)
 from sudarshan.books.surface_exits import (
     ELSEWHERE,
     NO_POSITION,
@@ -416,7 +424,8 @@ def _send(kind: str, order: dict[str, Any], api_key: str, auth_token: str, broke
     if kind == "splitorder":
         from services.split_order_service import split_order
 
-        return split_order(split_data=order, **session)
+        with split_close.asked():
+            return split_order(split_data=order, **session)
     from services.place_order_service import place_order
 
     return place_order(order_data=order, **session)
@@ -479,6 +488,13 @@ def _ended(sentence: object) -> str:
     return text if not text or text[-1] in ".!?" else f"{text}."
 
 
+def _why(message: object) -> str:
+    """Upstox's reason for a refusal, as a sentence and without its error code."""
+    from broker.upstox.api.order_api import _refusal_words
+
+    return _ended(_refusal_words({"message": message}))
+
+
 def _made_smaller(body: dict[str, Any]) -> str:
     """What went of an order for more than was still held."""
     sent, asked, held = body["sent_quantity"], body["asked_quantity"], body.get("held_quantity")
@@ -502,7 +518,7 @@ def outcome(answer: Answer) -> str | None:
             return _made_smaller(body)
         if not missing:
             return None
-        why = _ended(missing[0].get("message") or missing[0].get("error"))
+        why = _why(missing[0].get("message") or missing[0].get("error"))
         went = len(parts) - len(missing)
         if any(part.get("message") == UNANSWERED_ORDER_MESSAGE for part in missing):
             return (
@@ -519,9 +535,7 @@ def outcome(answer: Answer) -> str | None:
     if body.get(surface_exits.HELD) is True:
         return f"Approved, but nothing was sent. {_ended(body.get('message'))}"
     if surface_exits.refused(answer):
-        return (
-            f"The order was approved, but it was not placed. {_ended(body.get('message'))}".strip()
-        )
+        return f"The order was approved, but it was not placed. {_why(body.get('message'))}".strip()
     return NOT_CONFIRMED
 
 

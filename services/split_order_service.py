@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, OrderFailedEvent, SplitCompletedEvent
-from sudarshan.books import expected_mode  # SUDARSHAN D22
+from sudarshan.books import expected_mode, split_close  # SUDARSHAN D22, M6.9
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: a split held whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
@@ -131,6 +131,7 @@ def place_single_order(
             )
             if unanswered:
                 message = UNANSWERED_ORDER_MESSAGE
+            split_close.part_not_placed(res.status, unanswered)  # SUDARSHAN M6.9
             return {
                 "order_num": order_num,
                 "quantity": int(order_data["quantity"]),
@@ -143,6 +144,7 @@ def place_single_order(
         # than a caller may wait under the gthread worker. Never raised under
         # eventlet or the development server.
         logger.warning(f"Split order {order_num} not sent, broker busy: {e}")
+        split_close.part_not_placed(429)  # SUDARSHAN M6.9
         return {
             "order_num": order_num,
             "quantity": int(order_data["quantity"]),
@@ -303,6 +305,7 @@ def split_order_with_auth(
                     }
                 )
             else:
+                split_close.part_not_placed(status_code)  # SUDARSHAN M6.9
                 analyze_results.append(
                     {
                         "order_num": i + 1,
@@ -333,6 +336,7 @@ def split_order_with_auth(
                     }
                 )
             else:
+                split_close.part_not_placed(status_code)  # SUDARSHAN M6.9
                 analyze_results.append(
                     {
                         "order_num": num_full_orders + 1,
@@ -341,6 +345,13 @@ def split_order_with_auth(
                         "message": response.get("message", "Order placement failed"),
                     }
                 )
+
+        # SUDARSHAN M6.9: a close of the app's own, every part refused, is a refusal (split_close.py)
+        refused = split_close.refused_whole(
+            analyze_results, "analyze", split_request_data, original_data
+        )
+        if refused:
+            return refused
 
         response_data = {
             "mode": "analyze",
@@ -413,6 +424,11 @@ def split_order_with_auth(
             order_data, broker_module, auth_token, total_orders, total_orders
         )
         results.append(result)
+
+    # SUDARSHAN M6.9: the same in Live
+    refused = split_close.refused_whole(results, "live", split_request_data, original_data)
+    if refused:
+        return refused
 
     # Log the split order results
     response_data = {

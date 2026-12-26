@@ -27,7 +27,7 @@ from services.expiry_service import get_expiry_dates
 from services.history_service import get_history
 from services.option_chain_service import get_option_chain
 from services.option_symbol_service import no_underlying_future_message, resolve_underlying_quote
-from sudarshan.books import approval, expected_mode, kept  # SUDARSHAN D22, v0.28.0
+from sudarshan.books import approval, expected_mode, kept, split_close  # SUDARSHAN D22, M6.9
 from utils.latency_monitor import track_latency
 from utils.logging import get_logger
 from utils.session import check_session_validity
@@ -802,9 +802,10 @@ def _reducing_exit(symbol, exchange, product, action, quantity, auth_token, brok
         }
 
         def send():
-            return split_order(
-                split_data=split_data, api_key=api_key, auth_token=auth_token, broker=broker
-            )
+            with split_close.asked():  # SUDARSHAN M6.9: every part refused is a refusal
+                return split_order(
+                    split_data=split_data, api_key=api_key, auth_token=auth_token, broker=broker
+                )
     else:
         from services.place_order_service import place_order
 
