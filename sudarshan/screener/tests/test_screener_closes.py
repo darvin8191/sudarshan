@@ -96,7 +96,8 @@ def test_500_shares_are_one_call_and_nothing_is_asked_twice():
     ask(book, keys[:300])
     assert [len(asked) for asked in upstox.asked] == [500, 4]
     assert book.of("K503", SESSION).c == 10_250 and not book.waits(keys, SESSION, CLOSE_AT)
-    assert book.status() == {"session": SESSION, "shares": 504, "candles": 504, "requests": 2}
+    assert book.status() == {"session": SESSION, "shares": 504, "candles": 504, "requests": 2,
+                             "previous_differs": 0}  # fmt: skip
     ask(book, keys[:2], session=20261223)
     assert len(upstox.asked) == 3 and book.of("K503", 20261223) == Why(NO_CLOSE, ("unread",))
 
@@ -154,6 +155,46 @@ def test_a_share_the_answer_lacks_is_not_asked_for_all_evening():
     ask(book, ["A", "B"])
     ask(book, ["A", "B"], CLOSE_AT + 600_000)
     assert len(upstox.asked) == 1 and book.of("B", SESSION) == Why(NO_CLOSE, ("lacking",))
+
+
+# ---- the previous close ------------------------------------------------------------------------------
+def told(previous: dict[str, float], stored: dict[str, int], more: dict[str, float] | None = None):
+    """The closes of shares that closed at 102.50, after the previous closes Upstox gives of them
+    were held against the stored ones; ``more``: shares of a second answer that evening."""
+    book = Closes(Upstox(*(answer(*(quote(k, prev_close_price=cp) for k, cp in one.items()))
+                           for one in (previous, more or {}))))  # fmt: skip
+    for shares in filter(None, (previous, more)):
+        ask(book, [*previous, *shares])
+        book.hold_against(stored)
+    return book
+
+
+def test_a_split_or_two_are_left_to_the_shares_own_check():
+    stored = {f"K{n}": 9_900 for n in range(100)}
+    book = told({key: 49.5 if key in ("K3", "K4") else 99.0 for key in stored}, stored)
+    assert [k for k, close in book.found.items() if close.cp != 9_900] == ["K3", "K4"]
+    assert book.status()["previous_differs"] == 2
+
+
+@pytest.mark.parametrize("moved", [100, 3])  # shares more than 2% from the day before
+def test_previous_closes_that_are_todays_are_not_taken_for_yesterdays(moved, caplog):
+    stored = {f"K{n}": 9_900 if n < moved else 10_200 for n in range(100)}
+    book = told({**dict.fromkeys(stored, 102.5), "NEW": 102.5}, stored, {"LATE": 102.5})
+    assert {k: close.cp for k, close in book.found.items()} == {**stored, "NEW": None, "LATE": None}
+    assert book.status()["previous_differs"] == moved
+    assert caplog.text.count("is not the stored one") == 1, "said once"
+    ask(book, ["K1"], session=20261223)
+    assert book.status()["previous_differs"] == 0, "each day anew"
+
+
+def test_a_share_that_did_not_trade_and_one_without_a_previous_close_say_nothing():
+    stored = {f"K{n}": 9_900 for n in range(10)}
+    book = Closes(Upstox(answer(*(quote(k, volume=0) for k in list(stored)[:5]),
+                                *(quote(k, prev_close_price=None) for k in list(stored)[5:]))))  # fmt: skip
+    ask(book, stored)
+    book.hold_against(stored)
+    assert [close and close.cp for close in book.found.values()] == [None] * 10
+    assert book.status()["previous_differs"] == 0
 
 
 @pytest.mark.parametrize("kind", ["untraded", "lacking", "unread", "off", "failed"])

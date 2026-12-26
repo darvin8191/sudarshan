@@ -1447,6 +1447,8 @@ class LiveSource:
         A NIFTY 100, 200 or 500 has today's closing candles read here, once (M9.2 D4)."""
         if (keys := self._lacks_closes(universe_spec)) and self._over_for_today(now):
             await self.closes.read(keys, self.market.today, self.clock)
+            if (past := self.past()) is not None:
+                self.closes.hold_against(past.closes_of(self.market.previous, self.market.today))
             return False
         if universe_spec.get("kind") != "watchlist" or self.lists_reader is None:
             return False

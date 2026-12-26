@@ -225,6 +225,16 @@ class Book:
         another thread may go on reading these (the After entry answer)."""
         return {key: self._held[key] for key in keys if key in self._held}
 
+    def closes_of(self, session: int, before: int) -> dict[str, int]:
+        """The stored close of ``session``, the last one before the day ``before``, of every
+        instrument whose days reach it."""
+        out = {}
+        for key, held in self._held.items():
+            first, after = held.bounds(before)
+            if first < after and int(held.session[after - 1]) == session:
+                out[key] = int(held.c[after - 1])
+        return out
+
     def sessions(self, key: str) -> list[int]:
         """The sessions held of one instrument, oldest first."""
         held = self._held.get(key)

@@ -403,6 +403,29 @@ def test_after_a_while_the_check_is_made_without_them_and_says_why(evening):
     assert "could not be read from Upstox today" in json.dumps(values, default=str)
 
 
+def test_previous_closes_that_moved_on_by_the_evening_cost_no_share_its_days(evening):
+    """At 16:05 Upstox may already call today's close the previous one: every share that moved
+    would read as split, tonight and in what is kept of it."""
+    said = spiking(evening.keys)
+    for item in said["data"].values():
+        item["prev_close_price"] = item["last_price"]
+    evening.source.closes._ask = Upstox(said)
+    (run,) = asyncio.run(tick(evening))
+    assert (run["matched"], run["not_checked"]) == (50, 1)
+    assert evening.source.past().notes == {}
+    member = evening.source.members(NIFTY500)[0]
+    assert evening.source.prices(member) == (10_250, 9_900), "the change of the day is right too"
+
+
+def test_one_share_that_split_is_not_judged_on_its_earlier_days(evening):
+    said = spiking(evening.keys)
+    said["data"]["NSE_EQ:10"]["prev_close_price"] = 49.5
+    evening.source.closes._ask = Upstox(said)
+    (run,) = asyncio.run(tick(evening))
+    assert (run["matched"], run["not_checked"]) == (49, 2)
+    assert set(evening.source.past().notes) == {evening.keys[10]}
+
+
 def test_a_share_a_screen_follows_is_judged_on_its_ticks(evening):
     evening.source._universes["fno_stocks"] = evening.source.members(NIFTY500)[:1]
     evening.source._listed.pop(evening.keys[0])

@@ -559,7 +559,7 @@ the server's own processor takes about twice the time):
 | | |
 |---|---|
 | Subscriptions | none, and none of `SUDARSHAN_SCREENER_MAX_KEYS`. A screen on these lists checks once a day, after the close, on day and week candles, so its shares are not followed tick by tick (`LiveSource.listed`); one that another screen follows is judged on its ticks |
-| Today's prices | one call of the feed's governor (`/v3/market-quote/quotes`, bulk) for up to 500 shares, at the first check after 16:05 (`closes.py`): 0.5 MB, 6 ms to parse and 2 ms to read. When it does not come the check waits and it is asked again every minute, for 25 minutes; then the check is made and says why these shares are not checked |
+| Today's prices | one call of the feed's governor (`/v3/market-quote/quotes`, bulk) for up to 500 shares, at the first check after 16:05 (`closes.py`): 0.5 MB, 6 ms to parse and 2 ms to read. Its previous closes are held against the stored ones: a share or two that differ are splits, many at once are another day's and the stored close is used. When the answer does not come the check waits and it is asked again every minute, for 25 minutes; then the check is made and says why these shares are not checked |
 | Memory | 13 MB for the earlier days of the 290 or so that are no F&O stocks (45 KB each); no 15-minute candles, which nothing on these lists reads |
 | A run | Volume spike over 500 shares 0.15 s; four lines with averages of 50 and 200 days, RSI and ATR 0.16 s; never more than 9 ms before the loop has its turn |
 | The evening | one request a share after everybody else's days: about 290 more, which takes the reading past the 500 it may ask in half an hour, so it ends up to half an hour later. Only while an Active screen uses the list |

@@ -13,7 +13,8 @@ the same answer (``broker/upstox/api/data.py``, ``sudarshan/portfolio/prices.py`
     ohlc.open, high, low     the day's
     last_price               the close: after the closing auction, its price
     volume                   the day's running total
-    prev_close_price         yesterday's close
+    prev_close_price         yesterday's close, unless the stored closes show that it is not
+                             (``hold_against``: by the evening it may be today's own)
     last_trade_time          whether that day is today; else ``ohlc.ts``. A share that did not
                              trade today still shows its last day. When neither is given, a share
                              with volume counts as traded today (to confirm on the first live read)
@@ -34,6 +35,7 @@ from sudarshan.alerts.market.grain import paise
 from sudarshan.alerts.market.sessions import day_key
 from sudarshan.autologin.schedule import IST
 
+from .history import basis
 from .history import governor as gov
 from .types import DAY, NO_CLOSE, Candle, Series, Why
 
@@ -44,6 +46,9 @@ MOST = 500
 RETRY_MS = 60_000
 #: How long the check after the close waits for these prices: from 16:05 to about 16:30.
 PATIENCE_MS = 25 * 60_000
+#: A split, a bonus or rights moves the previous close of a share or two of 500 on one day. When
+#: more than one in ONE_IN differ from the stored close, and at least FEW, it is another day's.
+FEW, ONE_IN = 3, 50
 UNTRADED, LACKING, UNREAD, OFF, FAILED = "untraded", "lacking", "unread", "off", "failed"
 
 
@@ -137,11 +142,14 @@ class Closes:
         self.why = UNREAD
         self.requests = 0
         self._began = self._next = 0
+        #: How many previous closes were not the stored ones, and whether that is too many.
+        self.differ, self._another_day = 0, False
 
     def _day(self, session: int) -> None:
         if session != self.session:
             self.session, self.found, self.answered = session, {}, set()
             self.why, self._began, self._next = UNREAD, 0, 0
+            self.differ, self._another_day = 0, False
 
     async def read(self, keys: Iterable[str], session: int, clock: Callable[[], int]) -> None:
         """Ask for the shares of ``keys`` nothing came for yet, unless one was just refused."""
@@ -168,6 +176,31 @@ class Closes:
             self.answered |= set(asked)
             log.info("today's closing prices came for %d of %d shares", len(got), len(asked))
 
+    def hold_against(self, stored: Mapping[str, int]) -> None:
+        """The previous closes of the answer against ``stored``, the closes held of the session
+        before. When one share's differs it has split, and its earlier days are not used today
+        (basis.py). When many differ at once they are another day's, today's own perhaps: the
+        stored close takes their place, or every share that moved would be "Not checked", and one
+        that opened away from its close would lose its earlier days for good."""
+        both = [
+            (close.cp, stored[key])
+            for key, close in self.found.items()
+            if close is not None and close.cp and key in stored
+        ]
+        differ = sum(not basis.same_close(cp, was) for cp, was in both)
+        self.differ = max(self.differ, differ)
+        if not self._another_day and differ >= FEW and differ * ONE_IN > len(both):
+            self._another_day = True
+            log.warning(
+                "the previous close Upstox gives of %d of %d shares is not the stored one: it is "
+                "another day's, and the stored close is used", differ, len(both),
+            )  # fmt: skip
+        if self._another_day:
+            self.found = {
+                key: close and close._replace(cp=stored.get(key))
+                for key, close in self.found.items()
+            }
+
     def waits(self, keys: Iterable[str], session: int, now: int) -> bool:
         """Whether a check that needs these shares should wait for a next try."""
         if session != self.session or not self._began or self.why == OFF:
@@ -186,12 +219,14 @@ class Closes:
         return Why(NO_CLOSE, (LACKING if key in self.answered else self.why,))
 
     def status(self) -> dict[str, Any]:
-        """/health: how many shares' closing candles are here today."""
+        """/health: how many shares' closing candles are here today, and how many of their
+        previous closes were not the stored ones."""
         return {
             "session": self.session or None,
             "shares": len(self.answered),
             "candles": sum(close is not None for close in self.found.values()),
             "requests": self.requests,
+            "previous_differs": self.differ,
         }
 
 
