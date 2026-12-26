@@ -30,6 +30,8 @@ export interface DashboardFunds {
   m2munrealized: string
   m2mrealized: string
   utiliseddebits: string
+  /** SUDARSHAN M3.1: beside zeros that are no balance, from midnight to 5:30 (fundsWords.ts). */
+  service_closed?: boolean
 }
 
 /**

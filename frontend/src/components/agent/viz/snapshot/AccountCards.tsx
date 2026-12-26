@@ -105,7 +105,8 @@ export function FundsCard(props: SnapshotCardBodyProps) {
   return (
     <SnapshotFrame label={label('Funds', source)} heading="Funds" {...frameProps(snapshot, props)}>
       {empty ? (
-        <Note>The broker returned no fund figures.</Note>
+        // SUDARSHAN M3.1: why, where the tool said it
+        <Note>{funds.unread ?? 'The broker returned no fund figures.'}</Note>
       ) : (
         <>
           <div className="px-3 pb-2.5">

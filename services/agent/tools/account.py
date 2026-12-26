@@ -59,6 +59,7 @@ from services.agent.tools.base import (
     call_service,
 )
 from services.agent.tools.order_vocab import canonical_product
+from sudarshan.common import funds_words  # SUDARSHAN M3.1
 from utils import real_threading
 from utils.constants import VALID_EXCHANGES, VALID_PRODUCT_TYPES
 from utils.logging import get_logger
@@ -430,8 +431,13 @@ class AccountToolkit(OpenAlgoToolkit):
         data = payload.get("data") if isinstance(payload, Mapping) else payload
         funds = data if isinstance(data, Mapping) else {}
 
+        # SUDARSHAN M3.1: the zeros of the closed hours are no balance
+        unread = funds_words.not_given(payload)
+        if unread == funds_words.CLOSED:
+            funds = {}
         result = self._envelope(funds=funds)
         if not funds:
+            result["unread"] = unread or funds_words.NOT_READ  # SUDARSHAN M3.1: the card says it
             result["note"] = (
                 "The broker returned no fund figures. That is an empty answer rather than an "
                 "error; say the balance could not be read rather than reporting zero."

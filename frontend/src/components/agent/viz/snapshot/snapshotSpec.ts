@@ -270,6 +270,8 @@ export interface FundsData {
   usedMargin?: number
   realised?: number
   unrealised?: number
+  /** SUDARSHAN M3.1: why there are no figures, in the tool's own sentence. */
+  unread?: string
 }
 
 /** The `funds` answer, or `null` when it carries no funds object. */
@@ -283,6 +285,7 @@ export function readFunds(snapshot: Snapshot): FundsData | null {
     usedMargin: amount(funds.utiliseddebits),
     realised: amount(funds.m2mrealized),
     unrealised: amount(funds.m2munrealized),
+    unread: asText(snapshot.data.unread) ?? undefined, // SUDARSHAN M3.1
   }
 }
 

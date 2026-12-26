@@ -75,7 +75,8 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (url: string) => {
       if (url === '/auth/dashboard-data') fundsReads += 1
-      const funds = { availablecash: '1.00', collateral: '0.00', utiliseddebits: '0.00' }
+      const pnl = { m2mrealized: '0.00', m2munrealized: '0.00' }
+      const funds = { availablecash: '1.00', collateral: '0.00', utiliseddebits: '0.00', ...pnl }
       return { ok: true, status: 200, json: async () => ({ status: 'success', data: funds }) }
     })
   )

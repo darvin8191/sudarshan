@@ -8,7 +8,7 @@ import { usePriceAccess } from '@/sudarshan/access'
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 import { AlertsCard } from '@/sudarshan/dashboard/AlertsCard' // SUDARSHAN D5
 import { CardGuard, SENT_FIRST } from '@/sudarshan/dashboard/CardGuard' // SUDARSHAN M1.11
-import { fundsNoAnswer, fundsNotGiven } from '@/sudarshan/dashboard/fundsWords' // SUDARSHAN M3.1
+import { FUNDS_CLOSED, fundsNoAnswer, fundsUnread } from '@/sudarshan/dashboard/fundsWords' // SUDARSHAN M3.1
 import { HoldingsCard } from '@/sudarshan/dashboard/HoldingsCard'
 import { useMarketOpen } from '@/sudarshan/dashboard/hooks'
 import { IndexStrip } from '@/sudarshan/dashboard/IndexStrip'
@@ -134,15 +134,18 @@ export default function Dashboard() {
       const data = await response.json()
       if (read !== readCount.current) return
 
-      if (data.status === 'success' && data.data) {
+      // SUDARSHAN M3.1: why no figure was read, in a trader's words, never the server's own
+      const analyzer = useThemeStore.getState().appMode === 'analyzer'
+      const unread = fundsUnread(data, response.status, analyzer)
+      if (unread === null) {
         setBrokerExpired(false) // SUDARSHAN D3: logged in again
         setMarginData(data.data)
         setPositions(book)
         setSyncedAt(Date.now())
         setError(null)
       } else {
-        // SUDARSHAN M3.1: a trader's words, never the server's own (fundsWords.ts)
-        setError(fundsNotGiven(response.status, useThemeStore.getState().appMode === 'analyzer'))
+        if (unread === FUNDS_CLOSED) setMarginData(null) // SUDARSHAN M3.1: it stands alone
+        setError(unread)
       }
     } catch (err) {
       if (read === readCount.current) setError(fundsNoAnswer(err)) // SUDARSHAN M3.1

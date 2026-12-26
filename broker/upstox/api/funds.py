@@ -112,6 +112,7 @@ def get_margin_data(auth_token):
                                 "m2munrealized": "0.00",
                                 "m2mrealized": "0.00",
                                 "utiliseddebits": "0.00",
+                                "service_closed": True,  # SUDARSHAN M3.1: no balance
                             }
             except json.JSONDecodeError:
                 pass
