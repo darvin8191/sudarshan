@@ -15,28 +15,15 @@ from pathlib import Path
 import approvals_world
 import httpx
 import pytest
-from approvals_world import CONTRACT, KEY, LOT, NAME, PRICE, WORLDS, refusal
+from approvals_world import CONTRACT, KEY, LOT, NAME, WORLDS, refusal
+from stop_watch import KINDS, Watch, hold_and_watch, waiting
 
-from sudarshan.books import exit_guard, kept, order_flags, scalp_stops
+from sudarshan.books import exit_guard, kept, order_flags, scalp_stops, surface_exits
 
 SWITCH = order_flags.SCALP_STOP_AT_ONCE
 POSITION = ("NFO", CONTRACT, "NRML")
 OTHER = {"live": "analyze", "analyze": "live"}
 LOST = httpx.ReadTimeout("The read operation timed out")
-#: What is set on a long position, that the price of 100 hits, and what the owner reads of it.
-KINDS = {
-    "a stop": ({"initial_sl": 101.0, "current_sl": 101.0}, "stop", "was hit"),
-    "a target": (
-        {"initial_sl": 50.0, "current_sl": 50.0, "target": 99.0},
-        "target",
-        "was reached",
-    ),
-    "a trail": (
-        {"initial_sl": 90.0, "current_sl": 102.0, "trailing_enabled": True, "trailing_step": 3.0},
-        "trailing stop",
-        "was hit",
-    ),
-}
 OFF = [None, "", "off", "yes", "1", "ON!"]
 
 
@@ -64,71 +51,15 @@ def live(monkeypatch):
     made.rest()
 
 
-class Watch:
-    """The server's watch with one stop set on the contract; a tick's exit runs before it returns."""
-
-    def __init__(self, world, kind: str = "a stop", side: str = "BUY", **more):
-        import extensions
-        from database.scalping_db import upsert_sl_state
-        from services import scalping_risk_monitor_service as service
-        from sudarshan.guard import gate
-
-        self.world, self.told, self.events = world, [], []
-        self.monitor = service.ScalpingRiskMonitor()
-        patch = world.monkeypatch.setattr
-        self.key = f"NFO:{CONTRACT}:NRML"
-        self.stop = {
-            "symbol": CONTRACT, "exchange": "NFO", "product": "NRML", "mode": world.pipe,
-            "side": side, "quantity": LOT, "entry_price": 98.0, **KINDS[kind][0], **more,
-        }  # fmt: skip
-        assert upsert_sl_state(self.stop)
-        for name, value in (
-            ("_states", {self.key: dict(self.stop)}), ("_exit_inflight", set()),
-            ("_last_exit_attempt", {}), ("_last_persist", {}), ("_last_emit", {}),
-        ):  # fmt: skip
-            patch(self.monitor, name, value)
-        patch(service, "EXIT_RETRY_COOLDOWN_SEC", 0.0)
-        patch(self.monitor, "_dispatch_exit", self.monitor._exit_worker)
-        patch(self.monitor, "_resolve_auth", lambda: (KEY, None, None))  # as it answers
-        patch(self.monitor, "_unsubscribe", lambda symbols: None)
-        patch(self.monitor, "_emit_update", lambda *args, **kwargs: None)
-        patch(gate, "_tell_owner", self.told.append)
-        patch(extensions, "emit_from_any_thread", lambda *event: self.events.append(event))
-
-    def tick(self, price: float = PRICE) -> None:
-        self.world.fresh()
-        at = {"symbol": CONTRACT, "exchange": "NFO", "mode": "LTP", "data": {"ltp": price}}
-        self.monitor._on_tick({"type": "market_data", **at})
-
-    def set(self) -> bool:
-        """Whether the stop is still set, in the database and in the watch: never in one alone."""
-        from database.scalping_db import get_active_sl_states
-
-        saved = bool(get_active_sl_states(mode=self.world.pipe))
-        assert saved == (self.key in self.monitor._states)
-        return saved
-
-
-def _waiting(world) -> list:
-    return [order for _kind, order in world.waiting()]
-
-
-def _hold_and_watch(world, mode: str, kind: str = "a stop", held: int = LOT, **more) -> Watch:
-    world.hold(held)
-    world.sent_now()
-    world.switch(world.pipe, mode)
-    return Watch(world, kind, **more)
-
-
 # -- the switch is off: it waits, and the owner is told ------------------------------------------------------
 
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_off_it_waits_the_stop_is_done_and_the_owner_is_told_at_once(world, kind):
-    watch = _hold_and_watch(world, "semi_auto", kind)
+    watch = hold_and_watch(world, "semi_auto", kind)
     watch.tick()
     assert (world.sent_now(), world.net(), watch.set()) == ([], LOT, False)
-    [order] = _waiting(world)
+    [order] = waiting(world)
     assert (order["action"], order["quantity"]) == ("SELL", LOT)
     assert order[kept.KEY] == {"decided_in": world.pipe, "closes": True}
     _stop, what, happened = KINDS[kind]
@@ -149,19 +80,19 @@ def test_off_it_waits_the_stop_is_done_and_the_owner_is_told_at_once(world, kind
 def test_off_means_off(world, word):
     if word is not None:
         world.monkeypatch.setenv(SWITCH, word)
-    watch = _hold_and_watch(world, "semi_auto")
+    watch = hold_and_watch(world, "semi_auto")
     watch.tick()
-    assert (world.sent_now(), world.net(), len(_waiting(world))) == ([], LOT, 1)
+    assert (world.sent_now(), world.net(), len(waiting(world))) == ([], LOT, 1)
 
 
 def test_the_stage_sandbox_lets_only_the_sandbox_s_go(world):
     world.monkeypatch.setenv(SWITCH, "sandbox")
-    watch = _hold_and_watch(world, "semi_auto")
+    watch = hold_and_watch(world, "semi_auto")
     watch.tick()
     if world.pipe == "live":
-        assert (world.sent_now(), world.net(), len(_waiting(world))) == ([], LOT, 1)
+        assert (world.sent_now(), world.net(), len(waiting(world))) == ([], LOT, 1)
     else:
-        assert (world.net(), _waiting(world), watch.told) == (0, [], [])
+        assert (world.net(), waiting(world), watch.told) == (0, [], [])
 
 
 def test_the_words_never_cost_the_close(world):
@@ -170,19 +101,19 @@ def test_the_words_never_cost_the_close(world):
     def broken(_text):
         raise RuntimeError("no database")
 
-    watch = _hold_and_watch(world, "semi_auto")
+    watch = hold_and_watch(world, "semi_auto")
     world.monkeypatch.setattr(gate, "_tell_owner", broken)
     watch.tick()
-    assert (len(_waiting(world)), watch.set()) == (1, False)
+    assert (len(waiting(world)), watch.set()) == (1, False)
 
 
 def test_a_part_that_is_left_is_what_waits_and_what_is_said(world):
     if world.pipe != "live":
         pytest.skip("the sandbox shows a fill at once")
-    watch = _hold_and_watch(world, "semi_auto", held=2 * LOT)
+    watch = hold_and_watch(world, "semi_auto", held=2 * LOT)
     world.upstox.fill("SELL", LOT)  # his own order, which the positions do not show yet
     watch.tick()
-    assert _waiting(world)[0]["quantity"] == LOT
+    assert waiting(world)[0]["quantity"] == LOT
     assert f"its close, sell {LOT}, waits" in watch.told[0]
 
 
@@ -193,10 +124,10 @@ def test_a_part_that_is_left_is_what_waits_and_what_is_said(world):
 @pytest.mark.parametrize("kind", KINDS)
 def test_on_it_goes_at_once_and_nothing_waits(world, kind, mode):
     world.monkeypatch.setenv(SWITCH, "on")
-    watch = _hold_and_watch(world, mode, kind)
+    watch = hold_and_watch(world, mode, kind)
     watch.tick()
     assert world.sent_now() == [("SELL", LOT, "MARKET")]
-    assert (world.net(), _waiting(world), watch.set()) == (0, [], False)
+    assert (world.net(), waiting(world), watch.set()) == (0, [], False)
     assert (watch.told, watch.events) == ([], [])
     held = {POSITION} if world.pipe == "live" else set()  # the hold every exit leaves in Live
     assert exit_guard.EXITS.placed_lately("live") == held
@@ -214,57 +145,59 @@ def test_on_a_short_is_bought_back(world):
 def test_on_one_above_the_freeze_quantity_goes_as_several(world):
     world.monkeypatch.setenv(SWITCH, "on")
     freeze = 1755  # in whole lots, as `route_world` gives it
-    watch = _hold_and_watch(world, "semi_auto", held=freeze + LOT)
+    watch = hold_and_watch(world, "semi_auto", held=freeze + LOT)
     watch.tick()
     assert world.sent_now() == [("SELL", freeze, "MARKET"), ("SELL", LOT, "MARKET")]
-    assert (world.net(), _waiting(world), watch.set()) == (0, [], False)
+    assert (world.net(), waiting(world), watch.set()) == (0, [], False)
 
 
 @pytest.mark.parametrize("on", [True, False])
 def test_in_auto_the_switch_changes_nothing(world, on):
     if on:
         world.monkeypatch.setenv(SWITCH, "on")
-    watch = _hold_and_watch(world, "auto")
+    watch = hold_and_watch(world, "auto")
     watch.tick()
     assert (world.sent_now(), world.net()) == ([("SELL", LOT, "MARKET")], 0)
-    assert (_waiting(world), watch.told, watch.set()) == ([], [], False)
+    assert (waiting(world), watch.told, watch.set()) == ([], [], False)
 
 
 def test_refused_the_stop_stays_and_the_next_tick_tries_again(live):
-    watch = _hold_and_watch(live, "semi_auto")
+    watch = hold_and_watch(live, "semi_auto")
     live.upstox.says = [refusal()]
     watch.tick()
-    assert (live.net(), watch.set(), _waiting(live), watch.told) == (LOT, True, [], [])
+    assert (live.net(), watch.set(), waiting(live), watch.told) == (LOT, True, [], [])
     assert exit_guard.EXITS.placed_lately("live") == set()
     watch.tick()
     assert (live.net(), watch.set()) == (0, False)
 
 
 def test_not_answered_no_second_order_goes_beside_it(live):
-    watch = _hold_and_watch(live, "semi_auto")
-    live.upstox.says = [LOST]  # it reached Upstox and filled
-    for _each in range(3):
+    watch = hold_and_watch(live, "semi_auto")
+    live.upstox.says, live.upstox.unlisted_for = [LOST], 2  # it reached Upstox and filled
+    for _each in range(2):  # and the order book does not list it yet
         watch.tick()
+        assert (live.net(), watch.set()) == (0, True)
+    watch.tick()  # now it does: nothing is held, so the stop is done
     assert live.sent_now() == [("SELL", LOT, "MARKET")]
-    assert (live.net(), watch.set(), _waiting(live)) == (0, True, [])
+    assert (watch.set(), waiting(live)) == (False, [])
 
 
 def test_only_what_is_still_held_goes(live):
-    watch = _hold_and_watch(live, "semi_auto", held=2 * LOT)
+    watch = hold_and_watch(live, "semi_auto", held=2 * LOT)
     live.upstox.fill("SELL", LOT)  # sold in the Upstox app; the positions still say 130
     watch.tick()
     assert (live.sent_now(), live.net()) == ([("SELL", LOT, "MARKET")], 0)
 
 
 def test_closed_another_way_nothing_goes(live):
-    watch = _hold_and_watch(live, "semi_auto")
+    watch = hold_and_watch(live, "semi_auto")
     live.upstox.fill("SELL", LOT)
     watch.tick()
-    assert (live.sent_now(), live.net(), _waiting(live)) == ([], 0, [])
+    assert (live.sent_now(), live.net(), waiting(live)) == ([], 0, [])
 
 
 def test_beside_an_exit_being_placed_it_waits_for_its_turn(live):
-    watch = _hold_and_watch(live, "semi_auto")
+    watch = hold_and_watch(live, "semi_auto")
     with exit_guard.EXITS.one("live", POSITION) as busy:
         assert not busy
         watch.tick()
@@ -291,34 +224,31 @@ def test_without_a_login_nothing_is_sent_and_nothing_waits(world):
     from database import auth_db
 
     world.monkeypatch.setenv(SWITCH, "on")
-    watch = _hold_and_watch(world, "semi_auto")
-    world.monkeypatch.setattr(watch.monitor, "_live_net_qty", lambda *_args: LOT)
+    watch = hold_and_watch(world, "semi_auto")
+    held = surface_exits.Book(held=LOT)
+    world.monkeypatch.setattr(scalp_stops, "held_now", lambda *_args: held)
     world.monkeypatch.setattr(auth_db, "get_auth_token_broker", lambda *_args: (None, None))
     watch.tick()
-    assert (world.sent_now(), _waiting(world), watch.set()) == ([], [], True)
+    assert (world.sent_now(), waiting(world), watch.set()) == ([], [], True)
 
 
 # -- the mode, switched in the middle ----------------------------------------------------------------------------
 
 
 def _as_the_positions_are_read(world, watch):
-    real = watch.monitor._live_net_qty
-    return (
-        watch.monitor,
-        "_live_net_qty",
-        lambda *args: world.switch(OTHER[world.pipe]) or real(*args),
-    )
+    real = scalp_stops.held_now
+    return scalp_stops, "held_now", lambda *args: world.switch(OTHER[world.pipe]) or real(*args)
 
 
 def _once_they_are_read(world, watch):
-    real = watch.monitor._live_net_qty
+    real = scalp_stops.held_now
 
     def read(*args):
-        held = real(*args)
+        book = real(*args)
         world.switch(OTHER[world.pipe])
-        return held
+        return book
 
-    return watch.monitor, "_live_net_qty", read
+    return scalp_stops, "held_now", read
 
 
 def _as_the_close_is_made(world, watch):
@@ -350,16 +280,16 @@ def test_switched_in_the_middle_it_goes_in_neither_mode_and_stays_set(
     if at is _as_the_order_picks_its_pipe and (switch, order_mode) == ("off", "semi_auto"):
         pytest.skip("a close that waits picks no pipe")
     world.monkeypatch.setenv(SWITCH, switch)
-    watch = _hold_and_watch(world, order_mode)
+    watch = hold_and_watch(world, order_mode)
     with world.monkeypatch.context() as meanwhile:
         meanwhile.setattr(*at(world, watch))
         watch.tick()
-    assert (_waiting(world), watch.told, watch.events) == ([], [], [])
+    assert (waiting(world), watch.told, watch.events) == ([], [], [])
     assert (world.sent_now(), world.net(), watch.set()) == ([], LOT, True)
     world.switch(world.pipe)  # back again: the stop does what it was set for
     watch.tick()
     waits = (switch, order_mode) == ("off", "semi_auto")
-    assert (world.net(), len(_waiting(world))) == ((LOT, 1) if waits else (0, 0))
+    assert (world.net(), len(waiting(world))) == ((LOT, 1) if waits else (0, 0))
 
 
 # -- what the terminal is told beside its stops -------------------------------------------------------------------
@@ -402,7 +332,7 @@ def test_an_order_mode_that_cannot_be_read_is_said_as_that(world):
     world.switch(world.pipe, "auto")
     world.monkeypatch.setattr(router, "order_mode_for_api_key", lambda _key: OrderMode.UNKNOWN)
     assert scalp_stops.closes_wait(KEY, world.pipe) == {"closes_wait": "mode_unread"}
-    watch = _hold_and_watch(world, "auto")
+    watch = hold_and_watch(world, "auto")
     watch.tick()  # and nothing goes until it can be read: the stop stays
     assert (world.sent_now(), world.net(), watch.set(), watch.told) == ([], LOT, True, [])
 

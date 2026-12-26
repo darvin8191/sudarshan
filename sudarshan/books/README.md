@@ -235,6 +235,26 @@ until the owner approves (`scalp_stops.py`):
 - **In the mode it was set in, or not at all.** Switched at any point between the tick and the order, the
   stop sends nothing, leaves nothing waiting and stays set.
 
+## When a stop of the scalping terminal is let go (M6.9, v0.29.0)
+
+In Auto too, a stop, a target or a trail ends only when the book says that nothing is held, or when its
+close went out or waits for approval. Otherwise it stays set and tries again with the next price, three
+seconds on, for what the book says is held then (`scalp_stops.py`, `test_books_stop_stays.py`):
+
+- **A book that could not be read is not a flat position.** What is held is read as the close itself is
+  sized: Upstox's positions with the order book's fills, or the sandbox's book, whichever the stop was set
+  in, each of Upstox's reads cut off after 4 seconds (`held_now`). So a position bought a moment ago, which
+  the positions do not list yet, is closed too.
+- **Only that very stop.** As the order leaves, the watch looks whether it is still set: one removed or
+  changed while the books were read sends nothing. One set in its place meanwhile stays, saved and watched,
+  and is not moved by the old one's trail (`scalping_db.same_stop`).
+- **The table of the stops.** One that cannot be read is not an empty one: the watch keeps what it has, and
+  the page keeps what it shows and says so. A save or a removal that failed is said there, and what is set is
+  read again (`frontend/src/sudarshan/books/stopWords.ts`).
+- **A restart, and the other mode.** The watch takes its stops from the table again and asks for the feed
+  until it is there (after 5 seconds, then longer, a minute at most); before, it asked once. A switch
+  between Live and Analyze makes it take up the stops of the mode the app is in.
+
 ## One exit at a time: what the review of v0.27.0 changed
 
 - **An order that waits for approval is not an exit.** In Semi-Auto an order that comes by API

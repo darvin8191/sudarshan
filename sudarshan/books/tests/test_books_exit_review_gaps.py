@@ -19,7 +19,7 @@ import pytest
 from books_upstox_world import ORDERS_URL, Broker, FakeResponse, install
 
 import restx_api  # noqa: F401  (at collection: the scalping tests need it when the file runs alone)
-from sudarshan.books import exit_guard
+from sudarshan.books import exit_guard, scalp_stops, surface_exits
 
 X = "NIFTY27OCT2625900CE"  # MIS, NFO
 Y = "BANKNIFTY27OCT2657500PE"  # NRML, NFO
@@ -113,7 +113,9 @@ def test_s1b_the_scalping_stop_fires_after_an_earlier_exit_that_completed(scalpi
     monitor = ScalpingRiskMonitor()
     monkeypatch.setattr(monitor, "_mode", lambda: "live")
     monkeypatch.setattr(monitor, "_resolve_auth", lambda: ("key", None, None))  # as it answers
-    monkeypatch.setattr(monitor, "_live_net_qty", lambda *a: 65)
+    monkeypatch.setattr(monitor, "_still_set", lambda *a: True)
+    held = surface_exits.Book(held=65)  # v0.29.0: the watch looks at the books first
+    monkeypatch.setattr(scalp_stops, "held_now", lambda *a: held)
     cleared = []
     monkeypatch.setattr(monitor, "_clear_state", lambda key, *a, **k: cleared.append(key))
     exit_guard.exit_placed("live", "NFO", X, "MIS", ("261027000001",))

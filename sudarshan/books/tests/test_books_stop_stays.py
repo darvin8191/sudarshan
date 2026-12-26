@@ -1,0 +1,513 @@
+"""A stop, a target or a trail of the scalping terminal is let go only when its work is done (M6.9,
+v0.29.0: `scalp_stops.py`), in Auto too.
+
+What dropped one without a word before: a book that could not be read, a position the positions did not
+list yet, a table that could not be read, a stop set in the place of one whose read was late, a restart
+before the feed was there, a switch to the other mode and back. Through the server's own watch, over a
+fake Upstox account and the real sandbox (`approvals_world.py`, `stop_watch.py`).
+"""
+
+from __future__ import annotations
+
+import threading
+import types
+
+import approvals_world
+import httpx
+import pytest
+from approvals_world import CONTRACT, KEY, LOT, WORLDS
+from stop_watch import KINDS, WHERE, Watch, hold_and_watch, together, waiting
+
+from sudarshan.books import compared, exit_guard, order_flags, scalp_stops, surface_exits
+
+SWITCH = order_flags.SCALP_STOP_AT_ONCE
+OTHER = {"live": "analyze", "analyze": "live"}
+LOST = httpx.ReadTimeout("The read operation timed out")
+SOLD = [("SELL", LOT, "MARKET")]
+READS = pytest.mark.parametrize("read", [1, 2], ids=["as the watch reads", "as the close is sized"])
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _the_account_is_gone_after():
+    yield
+    approvals_world.Live.forget()
+
+
+@pytest.fixture(params=["live", "analyze"])
+def world(monkeypatch, request):
+    made = WORLDS[request.param](monkeypatch)
+    monkeypatch.delenv(SWITCH, raising=False)
+    yield made
+    assert len(exit_guard.EXITS) == 0  # no claim is left behind, whatever became of the close
+    made.rest()
+
+
+@pytest.fixture
+def live(monkeypatch):
+    made = approvals_world.Live(monkeypatch)
+    monkeypatch.delenv(SWITCH, raising=False)
+    yield made
+    assert len(exit_guard.EXITS) == 0
+    made.rest()
+
+
+def _unread(world, patch, what: str) -> None:
+    """What is held cannot be read from here on: the positions, or the order book."""
+    if world.pipe == "live":
+        patch.setattr(world.upstox, "down", {what})
+        return
+    name = {"positions": "sandbox_get_positions", "orders": "sandbox_get_orderbook"}[what]
+    patch.setattr(f"services.sandbox_service.{name}", lambda *_args: (False, {}, 500))
+
+
+class _Locked:
+    """The stops' table while it cannot be read or written."""
+
+    def query(self, *_what):
+        raise RuntimeError("database is locked")
+
+    def rollback(self) -> None: ...
+    def remove(self) -> None: ...
+
+
+# -- what is held cannot be read ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("mode", ["auto", "semi_auto"])
+@pytest.mark.parametrize("what", ["positions", "orders"])
+def test_a_book_that_cannot_be_read_is_not_a_flat_position(world, what, mode, kind):
+    watch = hold_and_watch(world, mode, kind, held=2 * LOT)
+    with world.monkeypatch.context() as patch:
+        _unread(world, patch, what)
+        for _each in range(3):
+            watch.tick()
+            assert (world.sent_now(), world.net(), waiting(world)) == ([], 2 * LOT, [])
+            assert watch.set()
+    world.closed_by_hand("SELL", LOT)  # half of it goes by hand between two tries
+    watch.tick()  # and the close is for what the book says then
+    if mode == "auto":
+        assert (world.sent_now(), world.net()) == (SOLD, 0)
+    else:
+        assert (world.sent_now(), waiting(world)[0]["quantity"]) == ([], LOT)
+    assert not watch.set()
+
+
+def test_nothing_held_ends_it_quietly(world):
+    watch = hold_and_watch(world, "auto")
+    world.closed_by_hand("SELL", LOT)
+    watch.tick()
+    assert (world.sent_now(), world.net(), watch.set(), watch.told) == ([], 0, False, [])
+
+
+def test_a_position_opened_a_moment_ago_is_held_before_the_positions_list_it(live):
+    live.switch("live", "auto")
+    live.upstox.fill("BUY", LOT)
+    watch = Watch(live)
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, 0, False)
+
+
+def test_a_share_he_no_longer_holds_by_both_books_is_not_held(live, monkeypatch):
+    """Bought and sold today, and no row for it any more: the day's fills say it (`Book.closed_out`)."""
+    watch = Watch(live)
+    gone = surface_exits.Book(statuses={}, listed=False, closed_out=True)
+    monkeypatch.setattr(surface_exits, "upstox_book", lambda *_args: gone)
+    watch.tick()
+    assert (live.sent_now(), watch.set()) == ([], False)
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        ((False, {"message": "Error fetching positions data"}, 500), None),
+        ((True, "a page of a gateway", 200), None),
+        ((True, {"status": "success"}, 200), None),
+        ((True, {"data": [{**WHERE, "quantity": "?"}]}, 200), None),
+        (RuntimeError("no network"), None),
+        ((True, {"data": []}, 200), 0),
+        ((True, {"data": [{**WHERE, "quantity": "0"}]}, 200), 0),
+        ((True, {"data": [{**WHERE, "quantity": "-65.0"}]}, 200), -LOT),
+    ],
+)
+def test_the_positions_of_another_broker_are_read_by_the_same_rule(live, answer, says):
+    watch = Watch(live)
+
+    def positions(**_session):
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    live.monkeypatch.setattr("services.positionbook_service.get_positionbook", positions)
+    live.monkeypatch.setattr(
+        surface_exits, "upstox_book", lambda *_args: surface_exits.Book(sized=False)
+    )
+    sent = []
+    live.monkeypatch.setattr(
+        "blueprints.scalping._reducing_exit",
+        lambda *args: sent.append(args[3:5]) or (False, {"status": "error"}, 400),
+    )
+    watch.tick()
+    assert (sent, watch.set()) == ([("BUY", LOT)] if says else [], says != 0)
+
+
+# -- the read answers late -----------------------------------------------------------------------------------
+
+
+def _late(live, read: int, act) -> None:
+    """``act`` happens while the order book is on its way, at the first or the second read of it."""
+    live.upstox.on = {"orders": [None] * (read - 1) + [act]}
+
+
+@READS
+@pytest.mark.parametrize("mode", ["auto", "semi_auto"])
+def test_removed_while_the_books_are_read_nothing_goes(live, read, mode):
+    watch = hold_and_watch(live, mode)
+    _late(live, read, watch.remove)
+    watch.tick()
+    assert (live.sent_now(), live.net(), waiting(live), watch.set()) == ([], LOT, [], False)
+
+
+@READS
+def test_changed_while_the_books_are_read_the_new_one_is_judged_by_its_own_price(live, read):
+    watch = hold_and_watch(live, "auto")
+    _late(live, read, watch.set_another)
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([], LOT, True)
+    assert watch.monitor._states[watch.key]["initial_sl"] == 97.0
+    watch.tick(98.0)
+    assert live.sent_now() == []
+    watch.tick(96.5)
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, 0, False)
+
+
+@READS
+def test_closed_by_hand_while_the_books_are_read_nothing_more_goes(live, read):
+    watch = hold_and_watch(live, "auto")
+    _late(live, read, lambda: live.upstox.fill("SELL", LOT))
+    watch.tick()
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([], 0, False)
+
+
+def test_a_new_position_and_its_stop_outlive_the_late_end_of_the_old_one(live):
+    """The old one was closed by hand; while that is read he is in again, with a stop of its own."""
+    watch = hold_and_watch(live, "auto")
+    live.upstox.fill("SELL", LOT)
+    real = scalp_stops.held_now
+
+    def late(*args):
+        book = real(*args)
+        live.upstox.fill("BUY", LOT)
+        watch.set_another(entry_price=104.0)
+        return book
+
+    with live.monkeypatch.context() as patch:
+        patch.setattr(scalp_stops, "held_now", late)
+        watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([], LOT, True)
+    assert watch.saved()[0]["entry_price"] == 104.0
+
+
+def test_one_set_as_the_close_of_the_old_one_leaves_stays(live):
+    watch = hold_and_watch(live, "auto")
+    live.upstox.on = {"place": [watch.set_another]}
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, 0, True)
+    assert watch.monitor._states[watch.key]["initial_sl"] == 97.0
+
+
+def test_every_read_of_a_live_close_is_cut_off(live):
+    """His own Exit waits for the claim it is read under."""
+    watch, limits, real = hold_and_watch(live, "auto"), [], live.upstox.get
+
+    def get(url, headers=None, timeout=None, **more):
+        limits.append(timeout)
+        live.fresh()  # the close reads the positions again
+        return real(url, headers, timeout, **more)
+
+    live.monkeypatch.setattr(live.upstox, "get", get)
+    watch.tick()
+    assert live.net() == 0
+    assert len(limits) >= 4 and all(each and each <= 4.0 for each in limits), limits
+
+
+# -- the table of the stops ----------------------------------------------------------------------------------
+
+
+def test_stops_that_cannot_be_read_stay_watched(world):
+    from database import scalping_db, settings_db
+
+    watch = hold_and_watch(world, "auto")
+    with world.monkeypatch.context() as patch:
+        patch.setattr(scalping_db, "db_session", _Locked())
+        assert watch.monitor.sync() is False
+        assert watch.key in watch.monitor._states
+    with world.monkeypatch.context() as patch:
+        patch.setattr(settings_db, "get_analyze_mode", _raises)  # whose stops, cannot be told
+        assert watch.monitor.sync() is False
+    assert watch.set()
+    assert watch.monitor.sync() is True and watch.feed.on == {CONTRACT}
+
+
+def _raises(*_args, **_kwargs):
+    raise RuntimeError("database is locked")
+
+
+def test_a_stop_that_cannot_be_taken_out_of_the_table_ends_with_the_next_price(world):
+    """Its close went. Forgotten by the watch alone, it came back with the next sync."""
+    from database import scalping_db
+
+    watch = hold_and_watch(world, "auto")
+    with world.monkeypatch.context() as patch:
+        patch.setattr(scalping_db, "db_session", _Locked())
+        watch.tick()
+        assert (world.sent_now(), world.net()) == (SOLD, 0)
+    assert watch.set()
+    watch.tick()
+    assert (world.sent_now(), world.net(), watch.set()) == ([], 0, False)
+
+
+def test_a_trail_is_not_written_on_a_stop_he_has_just_set_instead(world):
+    world.switch(world.pipe)
+    watch = Watch(world, "a trail")
+    old = dict(watch.monitor._states[watch.key])
+    watch.set_another(trailing_enabled=True)
+    watch.monitor._states[watch.key] = old  # the watch has not heard of it yet
+    watch.tick(110.0)
+    assert watch.monitor._states[watch.key]["current_sl"] == 107.0
+    assert watch.saved()[0]["current_sl"] == 97.0
+
+
+def test_the_trail_of_a_stop_he_removed_does_not_bring_it_back(world):
+    world.switch(world.pipe)
+    watch = Watch(world, "a trail")
+    watch.remove()
+    watch.tick(110.0)  # it trails: the watch has not heard of it yet
+    assert watch.monitor._states[watch.key]["current_sl"] == 107.0
+    assert watch.saved() == []
+
+
+def test_only_the_stop_it_is_about_is_taken_out(world):
+    from database.scalping_db import SL_SET_FIELDS, delete_sl_state, same_stop
+
+    watch = Watch(world, "a trail")
+    [saved] = watch.saved()
+    where = CONTRACT, "NFO", "NRML", world.pipe
+    for name in SL_SET_FIELDS:
+        other = {"side": "SELL", "trailing_enabled": False}.get(name, 7)
+        assert delete_sl_state(*where, only={**saved, name: other}) is False
+        assert not same_stop(saved, {**saved, name: other})
+    moved = {**saved, "current_sl": 105.0, "highest_price": 108.0}  # its trail, not another stop
+    assert same_stop(saved, moved)
+    assert delete_sl_state(*where, only=moved) is True
+    assert watch.saved() == []
+
+
+def test_the_page_is_told_when_its_stops_cannot_be_read_or_removed(world):
+    from blueprints import scalping
+    from database import scalping_db
+
+    world.monkeypatch.setattr(scalping, "_notify_risk_monitor", lambda: None)
+    world.switch(world.pipe)
+    watch = Watch(world)
+    route = "/scalping/api/sl"
+    with world.monkeypatch.context() as patch:
+        patch.setattr(scalping_db, "db_session", _Locked())
+        read, removed = world.client.get(route), world.client.delete(route, json=WHERE)
+    said = [(each.status_code, each.get_json()["message"]) for each in (read, removed)]
+    assert said == [(500, scalp_stops.NOT_READ), (500, scalp_stops.NOT_REMOVED)]
+    assert len(watch.saved()) == 1
+    assert world.client.delete(route, json=WHERE).get_json() == {
+        "status": "success",
+        "deleted": True,
+    }
+
+
+# -- a restart, and a feed that is not there yet ---------------------------------------------------------------
+
+
+def _restarted(watch) -> None:
+    """The app was started again: what it held in memory is gone."""
+    watch.world.monkeypatch.setattr(exit_guard, "EXITS", exit_guard.ExitsInFlight())
+    watch.monitor._states, watch.monitor._last_exit_attempt = {}, {}
+    watch.monitor.sync()
+
+
+def test_after_a_restart_a_stop_that_stayed_is_tried_again(world):
+    watch = hold_and_watch(world, "auto")
+    with world.monkeypatch.context() as patch:
+        _unread(world, patch, "positions")
+        watch.tick()
+        _restarted(watch)
+        watch.tick()
+        assert (world.sent_now(), watch.set()) == ([], True)
+    watch.tick()
+    assert (world.sent_now(), world.net(), watch.set()) == (SOLD, 0, False)
+
+
+def test_after_a_restart_nothing_goes_beside_a_close_that_still_works(live):
+    """Its answer was lost, and with the restart the note that it may have gone."""
+    watch = hold_and_watch(live, "auto")
+    live.upstox.says, live.upstox.fills = [LOST], [0]
+    watch.tick()
+    _restarted(watch)
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, LOT, True)
+    live.upstox.orders[-1].update(status="complete", filled_quantity=LOT, pending_quantity=0)
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([], 0, False)
+
+
+@pytest.fixture
+def started(live):
+    """The watch as the app starts it, with a sync worker of its own, over one saved stop, and a feed
+    that is not there for the first ``feed.misses`` times it is asked for."""
+    from services import scalping_risk_monitor_service as service
+
+    watch = Watch(live)
+    monitor, feed = watch.monitor, watch.feed
+    feed.misses, feed.asked = 0, threading.Event()
+
+    def client(_key):
+        feed.misses -= 1
+        feed.asked.set()
+        if feed.misses >= 0:
+            raise ConnectionError("Failed to connect to WebSocket server")
+        return feed
+
+    patch = live.monkeypatch.setattr
+    patch("services.websocket_client.get_websocket_client", client)
+    patch(service, "SYNC_AGAIN_SEC", 0.01)
+    patch(monitor, "_ws", None)
+    patch(monitor, "_states", {})
+    patch(monitor, "_resolve_api_key", lambda: KEY)
+    patch(
+        monitor, "request_sync", types.MethodType(service.ScalpingRiskMonitor.request_sync, monitor)
+    )
+    yield watch
+    monitor.stop()
+    _ended(monitor)
+
+
+def _ended(monitor) -> None:
+    worker = monitor._sync_thread
+    if worker is not None:
+        worker.join(60)
+        assert not worker.is_alive()
+
+
+def test_after_a_restart_it_asks_until_the_feed_is_there(started):
+    started.feed.misses = 4
+    started.monitor.start()
+    _ended(started.monitor)
+    assert (started.feed.on, started.feed.misses) == ({CONTRACT}, -1)
+    assert started.set()
+
+
+def test_a_symbol_the_feed_did_not_take_is_asked_for_again(started, monkeypatch):
+    real, refusals = started.feed.subscribe, [TimeoutError("no answer"), TimeoutError("no answer")]
+
+    def subscribe(symbols, mode="LTP"):
+        if refusals:
+            raise refusals.pop()
+        real(symbols, mode)
+
+    monkeypatch.setattr(started.feed, "subscribe", subscribe)
+    started.monitor.start()
+    _ended(started.monitor)
+    assert started.feed.on == {CONTRACT}
+
+
+@pytest.mark.parametrize("then", ["a stop is saved", "the app stops"])
+def test_while_it_waits_it_hears_what_happens(started, monkeypatch, then):
+    from services import scalping_risk_monitor_service as service
+
+    monkeypatch.setattr(service, "SYNC_AGAIN_SEC", 3600.0)
+    monkeypatch.setattr(service, "SYNC_AGAIN_AT_MOST_SEC", 3600.0)
+    started.feed.misses = 1
+    started.monitor.start()
+    assert started.feed.asked.wait(60)
+    worker = started.monitor._sync_thread
+    started.monitor.request_sync() if then == "a stop is saved" else started.monitor.stop()
+    worker.join(60)
+    assert not worker.is_alive()
+    assert started.feed.on == ({CONTRACT} if then == "a stop is saved" else set())
+
+
+def test_a_watch_that_does_not_run_asks_once(started):
+    started.feed.misses = 1
+    started.monitor.request_sync()
+    _ended(started.monitor)
+    assert (started.feed.misses, started.feed.on) == (0, set())
+
+
+# -- two workers, and the other mode --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("round_", range(4))
+def test_two_workers_on_one_stop_send_one_close(live, round_):
+    watch = hold_and_watch(live, "auto")
+    state = dict(watch.monitor._states[watch.key])
+    live.fresh()
+    work = lambda: watch.monitor._exit_worker(watch.key, dict(state), "sl", 100.0)  # noqa: E731
+    assert together(work, work) == []
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, 0, False)
+
+
+def test_a_worker_whose_stop_went_meanwhile_sends_nothing(world):
+    """The second of two: the first one's close went out and the sandbox shows it at once, or the
+    positions still show the old quantity in Live."""
+    watch = hold_and_watch(world, "auto")
+    state = dict(watch.monitor._states[watch.key])
+    held = surface_exits.Book(held=LOT)
+    world.monkeypatch.setattr(scalp_stops, "held_now", lambda *_args: held)
+    world.monkeypatch.setattr(surface_exits, "upstox_book", lambda *_args: held)
+    watch.tick()
+    assert world.sent_now() == SOLD
+    world.monkeypatch.setattr(exit_guard, "EXITS", exit_guard.ExitsInFlight())
+    watch.monitor._exit_worker(watch.key, state, "sl", 100.0)
+    assert (world.sent_now(), world.net(), watch.set()) == ([], 0, False)
+
+
+@pytest.mark.parametrize("way", ["the app's switch", "the Telegram button"])
+def test_switched_to_the_other_mode_and_back_it_is_watched_again(world, way):
+    from services import analyzer_service, telegram_bot_service
+
+    watch = hold_and_watch(world, "auto")
+    watch.monitor.sync()
+    world.monkeypatch.setattr(analyzer_service, "_reconcile_sandbox", lambda *_a, **_k: None)
+    switch = (
+        analyzer_service.apply_analyze_mode
+        if way == "the app's switch"
+        else telegram_bot_service._write_analyze_mode_only
+    )
+    switch(OTHER[world.pipe] == "analyze")
+    assert (watch.monitor._states, watch.feed.on) == ({}, set())
+    watch.tick()
+    assert (world.sent_now(), world.net()) == ([], LOT)
+    switch(world.pipe == "analyze")
+    assert watch.set() and watch.feed.on == {CONTRACT}
+    watch.tick()
+    assert (world.sent_now(), world.net(), watch.set()) == (SOLD, 0, False)
+
+
+def test_a_switch_where_no_watch_runs_starts_none(monkeypatch):
+    import sys
+
+    monkeypatch.delitem(sys.modules, "services.scalping_risk_monitor_service", raising=False)
+    scalp_stops.mode_switched()
+    assert "services.scalping_risk_monitor_service" not in sys.modules
+
+
+def test_each_stop_is_read_in_the_book_of_its_own_mode(world, monkeypatch):
+    """Whatever mode the app is in as it is read."""
+    asked = []
+    book = surface_exits.Book(held=0)
+    monkeypatch.setattr(compared, "sandbox_book", lambda *_args: asked.append("analyze") or book)
+    monkeypatch.setattr(surface_exits, "upstox_book", lambda *_args: asked.append("live") or book)
+    for pipe in ("live", "analyze"):
+        world.switch(pipe)
+        scalp_stops.held_now({**WHERE, "side": "BUY", "mode": world.pipe}, KEY, lambda: None)
+    assert asked == [world.pipe] * 2

@@ -752,13 +752,19 @@ def _stop_watches(symbol, exchange, product) -> bool:
         return False
 
 
-def _reducing_exit(symbol, exchange, product, action, quantity, auth_token, broker, api_key):
+def _reducing_exit(
+    symbol, exchange, product, action, quantity, auth_token, broker, api_key,
+    not_now=None,  # SUDARSHAN M6.9
+):  # fmt: skip
     """Freeze-safe, whole-lot risk-reducing exit. Returns (success, response, code).
 
     Bypasses the entry lot cap (a stop-loss / close must flatten any size), requires
     whole-lot quantities for derivatives, and splits into freeze-sized whole-lot
     chunks so no single order exceeds the exchange freeze limit. Used by both
     close_leg (single) and close_all (per scalping position).
+
+    SUDARSHAN M6.9: ``not_now`` is asked as the order leaves, after every read and under the claim;
+    an answer of its own is given then, and nothing is sent (a stop that he removed meanwhile).
     """
     split_chunk = 0  # max whole-lot quantity per order (0 => no chunking)
     if _is_derivative(exchange):
@@ -861,7 +867,7 @@ def _reducing_exit(symbol, exchange, product, action, quantity, auth_token, brok
             exchange,
             symbol,
             product,
-            send,
+            send if not_now is None else lambda: not_now() or send(),
             side=action,
             quantity=quantity,
             read_book=surface_exits.book_reader(api_key, auth_token, broker),
@@ -1087,7 +1093,10 @@ def get_sl_states():
     mode = _current_mode()
     # SUDARSHAN M6.9: whether the close of a stop here would wait for approval (Semi-Auto)
     waits = scalp_stops.closes_wait(get_api_key_for_tradingview(session.get("user")), mode)
-    return jsonify({"status": "success", "data": get_active_sl_states(mode=mode), **waits})
+    states = get_active_sl_states(mode=mode)
+    if states is None:  # SUDARSHAN M6.9: not read is not "none is set"
+        return jsonify({"status": "error", "message": scalp_stops.NOT_READ}), 500
+    return jsonify({"status": "success", "data": states, **waits})
 
 
 @scalping_bp.route("/scalping/api/sl", methods=["POST"])
@@ -1167,6 +1176,9 @@ def delete_sl():
     if not symbol or exchange not in VALID_LEG_EXCHANGES or product not in VALID_PRODUCTS:
         return jsonify({"status": "error", "message": "Invalid symbol/exchange/product"}), 400
 
-    deleted = delete_sl_state(symbol, exchange, product, mode=_current_mode())
+    try:
+        deleted = delete_sl_state(symbol, exchange, product, mode=_current_mode(), only={})
+    except Exception:  # SUDARSHAN M6.9: it is still set and still closes the position when it is hit
+        return jsonify({"status": "error", "message": scalp_stops.NOT_REMOVED}), 500
     _notify_risk_monitor()
     return jsonify({"status": "success", "deleted": deleted})

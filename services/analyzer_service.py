@@ -9,6 +9,7 @@ from database.apilog_db import async_log_order
 from database.apilog_db import executor as log_executor
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode, set_analyze_mode
+from sudarshan.books import scalp_stops  # SUDARSHAN M6.9
 from utils.keyed_locks import LockBusy
 from utils.logging import get_logger
 
@@ -168,6 +169,7 @@ def apply_analyze_mode(
         finally:
             persisted = bool(get_analyze_mode())
             _reconcile_sandbox(persisted, with_scheduler=with_scheduler, catchup=catchup)
+        scalp_stops.mode_switched()  # SUDARSHAN M6.9
         return persisted
 
 

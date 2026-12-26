@@ -562,6 +562,9 @@ def scalping_monitor(monkeypatch):
     monkeypatch.setattr(surface_exits, "book_reader", lambda *_args: lambda *_position: held_books)
     monkeypatch.setattr(monitor, "_unsubscribe", lambda _symbols: None)
     monkeypatch.setattr(monitor, "_emit_update", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(  # SUDARSHAN M6.9: the stop is asked for once more as its exit leaves
+        scalping_db, "get_active_sl_states", lambda mode=None: list(monitor._states.values())
+    )
     deleted = []
     monkeypatch.setattr(
         scalping_db, "delete_sl_state", lambda *args, **kwargs: deleted.append(args)

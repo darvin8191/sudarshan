@@ -140,8 +140,10 @@ MODE_CHANGE_SLOW_MESSAGE = (
 def _write_analyze_mode_only(requested: bool) -> bool:
     """The Telegram mode buttons outside gthread: write the mode and nothing else."""
     from database.settings_db import set_analyze_mode
+    from sudarshan.books import scalp_stops  # SUDARSHAN M6.9
 
     set_analyze_mode(requested)
+    scalp_stops.mode_switched()  # SUDARSHAN M6.9
     return requested
 
 

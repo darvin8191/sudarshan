@@ -235,8 +235,23 @@ def _to_dict(row: "ScalpingSLState") -> dict:
     }
 
 
+#: SUDARSHAN M6.9: what makes a stop the one it is: what is set, not what its trail moves.
+SL_SET_FIELDS = (
+    "side", "entry_price", "quantity", "initial_sl", "trailing_enabled", "trailing_step", "target",
+)  # fmt: skip
+
+
+def same_stop(one: dict, other: dict) -> bool:
+    """SUDARSHAN M6.9: whether two states of one leg are the same stop, wherever its trail stands."""
+    return all(one[name] == other[name] for name in SL_SET_FIELDS if name in one and name in other)
+
+
 def upsert_sl_state(data: dict) -> dict | None:
-    """Create or update the SL state for a (symbol, exchange, product, mode) leg."""
+    """Create or update the SL state for a (symbol, exchange, product, mode) leg.
+
+    SUDARSHAN M6.9: ``only_if``, a stop, writes on that very stop alone: where a trail stands is
+    not written on one he has just set in its place, nor does it bring back one he has removed.
+    """
     try:
         symbol = data["symbol"]
         exchange = data["exchange"]
@@ -252,6 +267,9 @@ def upsert_sl_state(data: dict) -> dict | None:
             .filter_by(symbol=symbol, exchange=exchange, product=product, mode=mode)
             .first()
         )
+        trailed = data.get("only_if")  # SUDARSHAN M6.9
+        if trailed and (row is None or not same_stop(_to_dict(row), trailed)):
+            return None
         if row is None:
             row = ScalpingSLState(symbol=symbol, exchange=exchange, product=product, mode=mode)
             db_session.add(row)
@@ -281,10 +299,11 @@ def upsert_sl_state(data: dict) -> dict | None:
         return None
 
 
-def get_active_sl_states(mode: str | None = None) -> list[dict]:
+def get_active_sl_states(mode: str | None = None) -> list[dict] | None:
     """Return active SL states, optionally scoped to a trading mode.
 
     Pass mode="analyze" or "live" to segregate sandbox SLs from live SLs.
+    SUDARSHAN M6.9: None when they could not be read, which is not "none is set".
     """
     try:
         q = db_session.query(ScalpingSLState).filter_by(is_active=True)
@@ -294,24 +313,39 @@ def get_active_sl_states(mode: str | None = None) -> list[dict]:
     except Exception as e:
         logger.exception(f"Error fetching scalping SL states: {e}")
         db_session.rollback()
-        return []
+        return None  # SUDARSHAN M6.9: the watch let go of every stop on []
 
 
-def delete_sl_state(symbol: str, exchange: str, product: str, mode: str | None = None) -> bool:
+def delete_sl_state(
+    symbol: str,
+    exchange: str,
+    product: str,
+    mode: str | None = None,
+    only: dict | None = None,  # SUDARSHAN M6.9
+) -> bool:
     """Remove the SL state for a leg. Scoped to `mode` when given (so clearing a
-    sandbox SL never removes the live SL for the same leg, and vice-versa)."""
+    sandbox SL never removes the live SL for the same leg, and vice-versa).
+
+    SUDARSHAN M6.9: ``only`` removes it in one statement while it is still that stop, by the
+    ``SL_SET_FIELDS`` it names ({}: whatever is set); a table that cannot be written then raises,
+    because False would read as "it was gone already"."""
     try:
         q = db_session.query(ScalpingSLState).filter_by(
             symbol=symbol, exchange=exchange, product=product
         )
         if mode is not None:
             q = q.filter_by(mode=mode)
+        for name in SL_SET_FIELDS:  # SUDARSHAN M6.9
+            if only and name in only:
+                q = q.filter(getattr(ScalpingSLState, name).is_not_distinct_from(only[name]))
         deleted = q.delete()
         db_session.commit()
         return deleted > 0
     except Exception as e:
         logger.exception(f"Error deleting scalping SL state: {e}")
         db_session.rollback()
+        if only is not None:  # SUDARSHAN M6.9
+            raise
         return False
 
 

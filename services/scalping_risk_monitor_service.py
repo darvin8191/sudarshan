@@ -54,6 +54,9 @@ MIN_TRAIL_PROFIT = 1.0  # don't trail until >= 1 in profit (matches the UI engin
 PERSIST_THROTTLE_SEC = 1.5  # rate-limit trailing-SL writes (latest value, bounds restart staleness)
 EMIT_THROTTLE_SEC = 1.0  # debounce browser SL-update pushes
 EXIT_RETRY_COOLDOWN_SEC = 3.0  # throttle retries for a leg whose exit keeps failing
+# SUDARSHAN M6.9: a sync that left a stop unwatched is made again after this long, then after twice
+# as long each time, up to the most.
+SYNC_AGAIN_SEC, SYNC_AGAIN_AT_MOST_SEC = 5.0, 60.0
 SUBSCRIBE_MODE = "LTP"
 
 
@@ -182,11 +185,16 @@ class ScalpingRiskMonitor:
         self._sync_lock = threading.Lock()
         self._sync_pending = False
         self._sync_thread: threading.Thread | None = None
+        # SUDARSHAN M6.9: set by a request, so that one made while the worker waits is not kept
+        # waiting; and whether the worker waits at all, which it does from start() to stop().
+        self._sync_asked = _real_threading.Event()
+        self._sync_again = False
         atexit.register(self.stop)
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
         """Initial reconcile at boot (non-blocking). Idles when nothing is set."""
+        self._sync_again = True  # SUDARSHAN M6.9
         self.request_sync()
 
     def request_sync(self) -> None:
@@ -197,6 +205,7 @@ class ScalpingRiskMonitor:
         """
         with self._sync_lock:
             self._sync_pending = True
+            self._sync_asked.set()  # SUDARSHAN M6.9
             if self._sync_thread is not None and self._sync_thread.is_alive():
                 return
             self._sync_thread = threading.Thread(
@@ -205,19 +214,39 @@ class ScalpingRiskMonitor:
             self._sync_thread.start()
 
     def _sync_worker(self) -> None:
+        missed = 0  # SUDARSHAN M6.9: how many syncs running left a stop unwatched
         while True:
             with self._sync_lock:
                 if not self._sync_pending:
                     self._sync_thread = None
                     return
                 self._sync_pending = False
+                self._sync_asked.clear()  # SUDARSHAN M6.9
+            watched = False
             try:
-                self.sync()
+                watched = self.sync()
             except Exception as e:
                 logger.exception("Scalping risk monitor sync error: %s", e)
+            missed = missed + 1 if watched is False else 0  # SUDARSHAN M6.9
+            if missed:
+                self._wait_for_next_sync(missed)
+
+    def _wait_for_next_sync(self, missed: int) -> None:
+        """SUDARSHAN M6.9: after a sync that left a stop set and not watched (the app has just
+        started and the feed is not up, he is not logged in yet, the stops could not be read), wait
+        a little and ask for the next: nothing else does, until a stop is saved or deleted. A stop
+        saved meanwhile ends the wait. Only while the watch runs (start() to stop())."""
+        if not self._sync_again:
+            return
+        wait = min(SYNC_AGAIN_SEC * 2 ** min(missed - 1, 8), SYNC_AGAIN_AT_MOST_SEC)
+        _real_threading.wait_for(self._sync_asked, wait, poll=0.5)
+        with self._sync_lock:
+            self._sync_pending = self._sync_pending or self._sync_again
 
     def stop(self) -> None:
         """Tear down the feed subscription/connection (FD hygiene)."""
+        self._sync_again = False  # SUDARSHAN M6.9: the sync worker waits for nothing more
+        self._sync_asked.set()
         ws = self._ws
         if ws is not None:
             try:
@@ -242,12 +271,15 @@ class ScalpingRiskMonitor:
             return len(self._states)
 
     # ------------------------------------------------------------------ sync (event)
-    def sync(self) -> None:
+    def sync(self) -> bool:
         """Reconcile watched symbols with the active SL states.
 
         Called at startup and by the SL save/delete endpoints — never on a timer.
         Rebuilds the in-memory state from the DB and subscribes/unsubscribes the
         feed to exactly the set of symbols that have an active SL.
+
+        SUDARSHAN M6.9: also after the mode was switched, and again for a while after a sync that
+        returned False: a stop may be set that nothing watches yet (``_wait_for_next_sync``).
         """
         from database.scalping_db import get_active_sl_states
 
@@ -256,7 +288,7 @@ class ScalpingRiskMonitor:
             token = self._sync_token
             self._syncs_in_flight[token] = self._clear_gen
         try:
-            self._sync_from(get_active_sl_states, token)
+            return self._sync_from(get_active_sl_states, token)
         finally:
             with self._lock:
                 self._syncs_in_flight.pop(token, None)
@@ -266,14 +298,18 @@ class ScalpingRiskMonitor:
                 else:
                     self._cleared.clear()
 
-    def _sync_from(self, get_active_sl_states, token: int) -> None:
+    def _sync_from(self, get_active_sl_states, token: int) -> bool:
         """The body of sync(), registered as in flight under ``token``."""
         try:
             # Only watch SLs for the CURRENT trading mode so sandbox SLs never
             # drive live exits (and vice-versa).
-            rows = get_active_sl_states(mode=self._mode())
+            mode = self._mode()  # SUDARSHAN M6.9: None reads the stops of both, one over the other
+            rows = None if mode is None else get_active_sl_states(mode=mode)
         finally:
             self._remove_session("database.scalping_db")
+        if rows is None:  # SUDARSHAN M6.9: not read is not "none is set": what is watched stays
+            logger.error("Scalping risk monitor: the stops could not be read; what it watches stays")
+            return False
 
         # Update in-memory state + compute the subscription diff under the lock; the
         # actual subscribe/unsubscribe (blocking WS calls) happen OUTSIDE the lock so
@@ -298,11 +334,11 @@ class ScalpingRiskMonitor:
         if not wanted_syms:
             if to_remove:
                 self._unsubscribe(to_remove)
-            return
+            return True
 
         if not self._ensure_ws():
             # Not logged in / proxy unavailable yet — retried on the next sync.
-            return
+            return False
 
         with self._lock:
             to_add = wanted_syms - self._subscribed
@@ -311,6 +347,8 @@ class ScalpingRiskMonitor:
             self._subscribe(to_add)
         if to_remove:
             self._unsubscribe(to_remove)
+        with self._lock:  # SUDARSHAN M6.9: a subscribe that failed leaves its symbol out
+            return wanted_syms <= self._subscribed
 
     # ------------------------------------------------------------------ ws plumbing
     def _ensure_ws(self) -> bool:
@@ -468,6 +506,7 @@ class ScalpingRiskMonitor:
                     "current_sl": state["current_sl"],
                     "highest_price": state.get("highest_price"),
                     "lowest_price": state.get("lowest_price"),
+                    "only_if": state,  # SUDARSHAN M6.9: this stop, not one he has just set instead
                 }
             )
         except Exception as e:
@@ -529,27 +568,48 @@ class ScalpingRiskMonitor:
                 )
                 return
             exit_api_key, auth_token, broker = auth
-            net_qty = self._live_net_qty(symbol, exchange, product, exit_api_key, auth_token, broker)
+            from sudarshan.books import scalp_stops  # SUDARSHAN M6.9
+
+            # SUDARSHAN M6.9: the book of the mode the stop was set in, sized as the close will be.
+            # One that could not be read is not a flat position: the stop stays, and is tried again.
+            net_qty = scalp_stops.held_now(
+                state,
+                exit_api_key,
+                lambda: self._live_net_qty(
+                    symbol, exchange, product, exit_api_key, auth_token, broker
+                ),
+            ).held
             if self._mode() != cur_mode:  # SUDARSHAN M6.9: it may be the other mode's book, as above
                 logger.info("Scalping auto-exit for %s skipped — mode changed as it was read", symbol)
                 return
             mode = state.get("mode")
+            if net_qty is None:
+                logger.warning(
+                    "Scalping auto-exit for %s: what is held is not known — still set, will retry",
+                    symbol,
+                )
+                return
             if net_qty == 0:
-                self._clear_state(key, symbol, exchange, product, mode)
+                self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s already flat — cleared", symbol)
                 return
 
             action = "SELL" if net_qty > 0 else "BUY"
             qty = abs(net_qty)
-            from sudarshan.books import scalp_stops  # SUDARSHAN M6.9
 
             # SUDARSHAN M6.9: _reducing_exit, in the mode the stop was set in, and at once in
             # Semi-Auto with the switch for it on; one that waits for approval is told to the owner.
-            answer = scalp_stops.close(state, action, qty, exit_api_key)
+            # Not for a stop he removed or changed while the books were read.
+            answer = scalp_stops.close(
+                state, action, qty, exit_api_key, lambda: self._still_set(key, state)
+            )
             scalp_stops.tell_if_it_waits(state, reason, action, qty, ltp, answer)
             ok, resp, _code = answer
-            if ok:
-                self._clear_state(key, symbol, exchange, product, mode)
+            if scalp_stops.not_set_any_more(answer):
+                self._clear_state(key, symbol, exchange, product, mode, only=state)
+                logger.info("Scalping SL for %s was removed or changed — nothing sent", symbol)
+            elif ok:
+                self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info(
                     "Scalping auto-exit (%s) %s %s %d @~%.2f",
                     reason or "sl",
@@ -570,17 +630,46 @@ class ScalpingRiskMonitor:
                 self._exit_inflight.discard(key)
             self._remove_sessions()
 
-    def _clear_state(
-        self, key: str, symbol: str, exchange: str, product: str, mode: str | None = None
-    ) -> None:
-        from database.scalping_db import delete_sl_state
+    def _still_set(self, key: str, state: dict) -> bool:
+        """SUDARSHAN M6.9: whether this very stop is the one set now. What is saved decides, which
+        the page's save and removal write before they answer; what is watched follows it a moment
+        later, and decides only when the table cannot be read."""
+        from database.scalping_db import get_active_sl_states, same_stop
 
         try:
-            delete_sl_state(symbol, exchange, product, mode=mode)
+            rows = get_active_sl_states(mode=state.get("mode"))
+        finally:
+            self._remove_session("database.scalping_db")
+        if rows is None:
+            with self._lock:
+                rows = list(self._states.values())
+        return any(
+            _slkey(r["symbol"], r["exchange"], r["product"]) == key and same_stop(r, state)
+            for r in rows
+        )
+
+    def _clear_state(
+        self,
+        key: str,
+        symbol: str,
+        exchange: str,
+        product: str,
+        mode: str | None = None,
+        only: dict | None = None,  # SUDARSHAN M6.9
+    ) -> None:
+        """SUDARSHAN M6.9: ``only``: the stop to let go of. One he has set instead of it meanwhile
+        stays, saved and watched. When the table cannot be written it raises, and the stop stays:
+        its next hit finds what is held and lets go then."""
+        from database.scalping_db import delete_sl_state, same_stop
+
+        try:
+            delete_sl_state(symbol, exchange, product, mode=mode, only=only)
         finally:
             self._remove_session("database.scalping_db")
         symkey = _symkey(symbol, exchange)
         with self._lock:
+            if only is not None and not same_stop(self._states.get(key, only), only):
+                return
             self._states.pop(key, None)
             self._last_persist.pop(key, None)
             self._last_exit_attempt.pop(key, None)
@@ -590,12 +679,15 @@ class ScalpingRiskMonitor:
             self._clear_gen += 1
             if self._syncs_in_flight:
                 self._cleared[key] = self._clear_gen
+            read_again = bool(self._syncs_in_flight) and only is not None  # SUDARSHAN M6.9
             # Drop the feed subscription if no other leg needs this symbol.
             # Decided here, done after the release: the unsubscribe waits for
             # the proxy's ack, and ticks for every symbol wait on this lock.
             need_unsub = not any(
                 _symkey(s["symbol"], s["exchange"]) == symkey for s in self._states.values()
             )
+        if read_again:  # SUDARSHAN M6.9: that sync leaves out one he has just set instead, too
+            self.request_sync()
         if need_unsub:
             self._unsubscribe({symkey})
             # A stop saved for the same symbol while the unsubscribe was in
@@ -642,7 +734,8 @@ class ScalpingRiskMonitor:
             logger.debug("scalping_sl_update emit failed: %s", e)
 
     # ------------------------------------------------------------------ helpers
-    def _live_net_qty(self, symbol, exchange, product, api_key, auth_token, broker) -> int:
+    def _live_net_qty(self, symbol, exchange, product, api_key, auth_token, broker) -> int | None:
+        """SUDARSHAN M6.9: None when the positions could not be read; 0 is "nothing is held"."""
         from services.positionbook_service import get_positionbook
 
         try:
@@ -651,9 +744,9 @@ class ScalpingRiskMonitor:
             )
         except Exception as e:
             logger.debug("Positionbook fetch error: %s", e)
-            return 0
-        if not ok or not isinstance(resp, dict):
-            return 0
+            return None  # SUDARSHAN M6.9
+        if not ok or not isinstance(resp, dict) or not isinstance(resp.get("data"), list):
+            return None  # SUDARSHAN M6.9
         ex = (exchange or "").upper()
         pr = (product or "").upper()
         for p in resp.get("data") or []:
@@ -665,7 +758,7 @@ class ScalpingRiskMonitor:
                 try:
                     return int(float(p.get("quantity") or 0))
                 except (TypeError, ValueError):
-                    return 0
+                    return None  # SUDARSHAN M6.9
         return 0
 
     def _mode(self) -> str | None:
