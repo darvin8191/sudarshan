@@ -19,7 +19,15 @@ import {
   type ParamInfo,
   TIMEFRAMES,
 } from './catalog'
-import type { BreadthFigure, Offset, OiFigure, OiNowFigure, Operand, TimeFrame } from './types'
+import type {
+  BreadthFigure,
+  Offset,
+  OiFigure,
+  OiNowFigure,
+  Operand,
+  PastState,
+  TimeFrame,
+} from './types'
 
 export type OperandTab = 'price' | 'indicators' | 'volume' | 'oi' | 'events' | 'market' | 'number'
 
@@ -285,7 +293,18 @@ export const AGO_WORDS = 'You can look back 100 candles at most.'
  * "What it cannot see"; v0.27.0 history review 6). Said where the condition is built, because no
  * "Not checked" line ever names it: such a share is judged, on mixed prices.
  */
-export const PAST_DAYS_NOTE =
+const PAST_DAYS_NOTE =
   'With past days switched on: a bonus of less than about one share for three, in a share no screen was following that day, can go unseen. If Upstox has not adjusted them, its earlier days still show the old, higher prices.'
+
+/**
+ * What the picked candles rest on, under the candle chips: the service's own sentence for minute
+ * candles (the 15-minute candles of earlier days and how far they are read, or that the size starts
+ * afresh each morning), and what the past days cannot see for a day or a week.
+ */
+export function candleNote(tf: TimeFrame | undefined, past: PastState | undefined): string | null {
+  if (tf === 'D' || tf === 'W') return PAST_DAYS_NOTE
+  if (tf === undefined || past === undefined) return null
+  return tf % 15 === 0 ? past.words.quarter : past.words.other
+}
 
 export const BUILDUP_NAMES = BUILDUP_STATES

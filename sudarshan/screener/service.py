@@ -264,6 +264,11 @@ class Service:
         except StoreError as exc:
             log.error("screener.db could not be opened (%s): the screener stays off", exc.cause)
             self._keep_off(str(exc))
+        else:
+            from .lists import FOLDER, Lists  # M9.2 D4: the NIFTY lists the owner gave
+
+            self.parts["lists"] = Lists(self.settings.state_dir / FOLDER)
+            self.parts["lists"].load(self.store)
 
     def _open_record(self) -> None:
         """Open the store for the day's record alone; one that will not open keeps it off too,

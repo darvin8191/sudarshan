@@ -1,4 +1,7 @@
-"""Step 8 of screener.db (migrations.py): the days before today and the day's option chains.
+"""Steps 8 and 9 of screener.db (migrations.py): the days before today and the day's option chains,
+and the 15-minute candles of earlier days.
+
+Step 8:
 
 - ``day_candle``: one row an instrument and session, prices in paise. A read replaces an
   instrument's rows whole (rows.replace), so days on two price footings are never mixed. At most
@@ -10,6 +13,16 @@
   packed, with the figures worked out from it. At most ``chain.KEEP_SESSIONS`` sessions.
 - ``entry.bench``: NIFTY 50's level when a screen's entry was made (paise), what the index's move
   over the same days is measured from; NULL for an entry made before, or when it was not known.
+
+Step 9:
+
+- ``m15_day``: one row an instrument and session, its 15-minute candles packed (m15.pack, about 400
+  bytes); an empty pack is a special session Upstox has no candle of. At most
+  ``m15.KEEP_SESSIONS`` sessions an instrument.
+- ``m15_read``: how each instrument's reading stands: why the last try gave nothing new
+  (``trouble``) and at which session (``stuck_at``), how often in a row, when it may be asked
+  again, and the session at and before which Upstox has nothing usable (``floor``, since
+  ``floor_at``).
 
 New tables and one nullable column: nothing is backfilled, nothing existing is changed.
 """
@@ -63,6 +76,35 @@ V8 = (
     )""",
     "CREATE INDEX IF NOT EXISTS chain_day_session ON chain_day (session)",
 )
+
+V9 = (
+    """CREATE TABLE IF NOT EXISTS m15_day (
+        key TEXT NOT NULL,
+        session INTEGER NOT NULL,
+        packed BLOB NOT NULL,
+        PRIMARY KEY (key, session)
+    ) WITHOUT ROWID""",
+    """CREATE TABLE IF NOT EXISTS m15_read (
+        key TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL,
+        state TEXT NOT NULL,
+        trouble TEXT,
+        stuck_at INTEGER NOT NULL DEFAULT 0,
+        floor INTEGER NOT NULL DEFAULT 0,
+        floor_at INTEGER NOT NULL DEFAULT 0,
+        old_shares_to INTEGER NOT NULL DEFAULT 0,
+        tries INTEGER NOT NULL DEFAULT 0,
+        next_at INTEGER NOT NULL DEFAULT 0,
+        read_at INTEGER,
+        updated_at INTEGER NOT NULL
+    )""",
+)
+
+
+def step9(conn: Connection) -> None:
+    """The 15-minute candles of earlier days: two new tables, empty until the first evening."""
+    for statement in V9:
+        conn.exec_driver_sql(statement)
 
 
 def step(conn: Connection) -> None:

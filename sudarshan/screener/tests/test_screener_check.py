@@ -392,6 +392,19 @@ def test_the_replay_reads_yesterdays_open_interest_from_the_days_record(tmp_path
     assert first.entered == ("AAA",), "1,200 against yesterday's 1,000 is +20 %; 900 is -10 %"
 
 
+def test_a_list_checked_on_upstoxs_closing_prices_is_explained_and_no_other_screen():
+    """The shares of NIFTY 100, 200 and 500 are not followed tick by tick (M9.2 D4): no recording
+    holds them, so the replay finds nothing where the service found matches."""
+    key = lambda n: f"{n}:v1:20261028:after_close:0"  # noqa: E731
+    lines = [check.RunLine(key(n), "S", ms(DAY, "15:30"), 0, (), (), 500, False, "", False)
+             for n in (1, 2)]  # fmt: skip
+    rows = [{"run_key": key(n), "matched": 50, "entered": 50, "exited": 0, "marks": {},
+             "status": "done", "screen_id": n} for n in (1, 2)]  # fmt: skip
+    explained, unexplained = check.compare(lines, rows, listed=frozenset({1}))
+    assert len(explained) == len(unexplained) == 1
+    assert explained[0].startswith(key(1)) and check.LISTED in explained[0]
+
+
 def test_a_carried_members_entries_and_exits_are_explained_a_different_match_count_never():
     """The replay starts a member carried from an earlier day as matching, with no miss counted,
     and reads one that left and came back on the replayed day as never carried: the service knew

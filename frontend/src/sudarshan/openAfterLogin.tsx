@@ -7,7 +7,8 @@
  * here, and the dashboard, where every login ends (the password, the code, a broker login that
  * comes back from Upstox), goes on to it, once.
  *
- * What is kept is a path of this app and its query, in this tab only, for as long as a login takes.
+ * What is kept is a path of this app and its query (and, for the Screener's new screen alone, the
+ * draft a link carries after `#`: D35), in this tab only, for as long as a login takes.
  * It is checked when it is kept and again when it is used, so it can lead nowhere else: never to
  * another site, and never to a login, broker or family address. Signing out keeps nothing, because
  * it loads no page.
@@ -29,8 +30,12 @@ const NOT_KEPT =
 /** A broker's own login pages (`/<broker>/auth`): part of a login, not where it was going. */
 const BROKER_LOGIN = /^\/[^/]+\/(auth|totp|callback)(\/|\?|$)/
 
+/** SUDARSHAN D35: the one page that is kept with what stands after its `#`: a drafted screen. */
+const WITH_DRAFT = /^\/screener\?new=1#draft=[A-Za-z0-9_-]{8,6000}$/
+
 /** Whether `page` is a page of the app a login may go on to. */
 export function mayOpen(page: unknown): page is string {
+  if (typeof page === 'string' && WITH_DRAFT.test(page)) return true
   return (
     typeof page === 'string' &&
     page.length <= MAX_LENGTH &&
@@ -44,7 +49,8 @@ export function mayOpen(page: unknown): page is string {
 /** Keep the page this tab was opened on, when the check on load found nobody signed in. */
 export function keepPageForLogin(): void {
   if (useAuthStore.getState().isAuthenticated) return
-  const page = window.location.pathname + window.location.search
+  const plain = window.location.pathname + window.location.search
+  const page = WITH_DRAFT.test(plain + window.location.hash) ? plain + window.location.hash : plain
   if (!mayOpen(page)) return
   try {
     sessionStorage.setItem(KEPT_PAGE_KEY, JSON.stringify({ page, at: Date.now() }))

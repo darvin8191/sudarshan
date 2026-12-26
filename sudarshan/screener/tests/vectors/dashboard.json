@@ -110,7 +110,7 @@
    "need": {
     "15": 151
    },
-   "expect": "Needs 151 candles of 15 minutes; a day gives 25, and the minute candles of earlier days are not kept yet."
+   "expect": "Needs past days, which are switched off: 151 candles of 15 minutes, and a day gives 25."
   },
   {
    "id": "W5",
@@ -138,7 +138,7 @@
    "need": {
     "1": 376
    },
-   "expect": "Needs 376 candles of 1 minute; a day gives 375, and the minute candles of earlier days are not kept yet."
+   "expect": "Needs 376 candles of 1 minute; a day gives 375, and of earlier days only candles of 15 minutes are kept: use 15, 30 or 60 minutes, or a shorter length."
   },
   {
    "id": "W9",
@@ -170,13 +170,35 @@
   },
   {
    "id": "W12",
-   "why": "past days are day candles: the hours before today are still not there",
+   "why": "past days are on, and three sessions of 15-minute candles are read so far",
    "need": {
     "D": 50,
     "60": 49
    },
    "past_days": true,
-   "expect": "Needs 49 candles of 60 minutes; a day gives 7, and the minute candles of earlier days are not kept yet."
+   "sessions_15": 3,
+   "expect": "Needs 49 candles of 60 minutes, and 21 are read so far. The rest is read after the close and before 08:30."
+  },
+  {
+   "id": "W13",
+   "why": "seven sessions of seven hours and the first hour of today",
+   "need": {
+    "D": 50,
+    "60": 49
+   },
+   "past_days": true,
+   "sessions_15": 7,
+   "expect": null
+  },
+  {
+   "id": "W14",
+   "why": "no smaller candles of earlier days are kept, however many sessions are read",
+   "need": {
+    "5": 150
+   },
+   "past_days": true,
+   "sessions_15": 90,
+   "expect": "Needs 150 candles of 5 minutes; a day gives 75, and of earlier days only candles of 15 minutes are kept: use 15, 30 or 60 minutes, or a shorter length."
   }
  ],
  "clauses": [

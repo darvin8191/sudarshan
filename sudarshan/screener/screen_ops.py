@@ -37,11 +37,12 @@ from sudarshan.portfolio.imports.csvutil import BOM, guard
 
 from . import alerting as al
 from . import catalog as cat
-from . import chains, events, presets, rollover, scheduler, spec, words
+from . import chains, events, lists, presets, rollover, scheduler, spec, words
 from . import membership as mem
 from . import runs as runs_module
 from .contract import EVENT_STATE, MEMBERSHIP_ACTIONS, SCREEN_ACTIONS, WORDS
-from .history.reader import past_sessions  # M9.1 D4
+from .history.m15 import KEEP_SESSIONS as KEPT_SESSIONS_15
+from .history.reader import past_sessions, sessions_15  # M9.1 D4
 from .operand import SpecError
 from .ops import ApiError, op
 from .store import OWNER, NotFound, StoreError, Tx, VersionConflict
@@ -97,27 +98,25 @@ def _int(args: Mapping[str, Any], name: str, *, required: bool = True) -> int | 
     return value
 
 
-def _spec(raw) -> tuple[dict, Any]:
+def _spec(raw, ctx=None) -> tuple[dict, Any]:
     try:
         built = spec.build(raw)
     except SpecError as exc:
         raise ApiError.of("refused", exc.message, exc.field) from None
-    _list_there(built[0])
+    _list_there(built[0], ctx)
     return built
 
 
-def _list_there(stored: Mapping[str, Any]) -> None:
-    """A screen on a NIFTY list with no file in this release (NIFTY 100, 200 and 500 until their
-    lists ship) is refused in words when it is saved, previewed or resumed: Active, its universe
+def _list_there(stored: Mapping[str, Any], ctx=None) -> None:
+    """A screen on a NIFTY list that is not here (NIFTY 100, 200 and 500 until the owner gives
+    their files) is refused in words when it is saved, previewed or resumed: Active, its universe
     could never be built."""
     where = stored["universe"]
     if where["kind"] != "index_list":
         return
-    from . import universe
-
-    shipped = universe.shipped_lists()
-    if where["id"] not in shipped:
-        names = [cat.INDEX_LISTS[k][0] for k in cat.INDEX_LISTS if k in shipped]
+    there = lists.of(ctx).there()
+    if where["id"] not in there:
+        names = [cat.INDEX_LISTS[k][0] for k in cat.INDEX_LISTS if k in there]
         raise ApiError.of(
             "refused", words.list_missing_words(cat.INDEX_LISTS[where["id"]][0], names), "universe"
         )
@@ -527,6 +526,18 @@ async def state(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
         },
         "last_run_id": last_run_id,
         "server_time": now,
+        "past": past_state(ctx),
+    }
+
+
+def past_state(ctx) -> dict[str, Any]:
+    """Whether the days before today are kept, and what a line on minute candles rests on (M9.1
+    D4): the page says it where the candles of a condition are picked."""
+    held = sessions_15(ctx)
+    return {
+        "on": held is not None,
+        "sessions_15": held or 0,
+        "words": words.rests_words(held is not None, held or 0, KEPT_SESSIONS_15),
     }
 
 
@@ -636,7 +647,7 @@ async def _rolls(ctx, stored: Mapping[str, Any]) -> int:
 
 @op("create")
 async def create(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
-    stored, _plan = _spec(args.get("spec"))
+    stored, _plan = _spec(args.get("spec"), ctx)
     status = args.get("status", "active")
     if status not in ("active", "paused"):
         raise ApiError.of("bad_request", WORDS["unreadable"])
@@ -678,7 +689,7 @@ async def update(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     action = args.get("action")
     if action not in SCREEN_ACTIONS:
         raise ApiError.of("bad_request", WORDS["unreadable"])
-    stored = _spec(args.get("spec"))[0] if action == "edit" else None
+    stored = _spec(args.get("spec"), ctx)[0] if action == "edit" else None
     now = ctx.clock()
     store = _store(ctx)
     if action in ("edit", "resume"):
@@ -689,7 +700,7 @@ async def update(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
             wanted = stored or held["spec"]
             starts = action == "resume" and held["status"] != "active"
             if starts:
-                _list_there(wanted)
+                _list_there(wanted, ctx)
             moves = (  # a new universe, or lines that read another index or option window
                 action == "edit"
                 and held["status"] == "active"
@@ -783,23 +794,24 @@ async def delete(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
 @op("preview")
 async def preview(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     if "spec" in args:
-        stored, plan = _spec(args.get("spec"))
+        stored, plan = _spec(args.get("spec"), ctx)
     else:
         screen_id = _int(args, "screen_id")
         store = _store(ctx)
         row = _translate(lambda: store.read(OWNER, lambda tx: tx.screen(screen_id)))
         if row is None:
             raise ApiError.of("not_found", WORDS["gone"])
-        stored, plan = _spec(row["spec"])
+        stored, plan = _spec(row["spec"], ctx)
     source = ctx.parts.get("source")
     if source is not None and hasattr(source, "preview"):
-        return await source.preview(plan, stored, ctx.clock())
+        return {**await source.preview(plan, stored, ctx.clock()), "spec": stored}
     return {
         "label": PREVIEW_WAITS,
         "count": 0,
         "first": [],
         "not_checked": {"count": 0, "reasons": []},
         "needs": {str(tf): count for tf, count in plan.need.items()},
+        "spec": stored,
     }
 
 
@@ -1001,8 +1013,8 @@ def _refusal(action: str, row: mem.Row) -> str:
 
 async def recorded(ctx) -> dict[str, int] | None:
     """The day's record's sessions a preset waits for (M9.25), read off the loop, and the past
-    sessions kept (M9.1 D4, absent while they are switched off); None when the store cannot say
-    (the presets then wait as listed)."""
+    sessions kept, of days and of 15-minute candles (M9.1 D4, absent while they are switched off);
+    None when the store cannot say (the presets then wait as listed)."""
     if ctx.store is None:
         return None
     try:
@@ -1010,19 +1022,26 @@ async def recorded(ctx) -> dict[str, int] | None:
     except StoreError:
         return None
     past = past_sessions(ctx)
-    return found if past is None else {**found, "past_sessions": past}
+    if past is None:
+        return found
+    return {**found, "past_sessions": past, "sessions_15": sessions_15(ctx) or 0}
 
 
 @op("presets")
 async def presets_op(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     followed = ctx.settings.max_keys >= 700
     found = await recorded(ctx)
-    return {"presets": list(presets.library(futures_followed=followed, recorded=found))}
+    there = lists.of(ctx).there()
+    cards = presets.library(futures_followed=followed, recorded=found, lists=there)
+    return {"presets": list(cards)}
 
 
 @op("universes")
 async def universes(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
+    from . import list_ops
+
     options: list[dict[str, Any]] = []
+    cards = list_ops.cards(ctx) if ctx is not None else []
     for kind in cat.UNIVERSES:
         if kind == "options":
             for underlying in cat.UNDERLYINGS:
@@ -1035,25 +1054,23 @@ async def universes(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
                     }
                 )
         elif kind == "index_list":
-            from . import universe
-
-            shipped = universe.shipped_lists()
+            there, given = lists.of(ctx).there(), {c["id"]: c["line"] for c in cards}
             for list_key, (name, followed) in cat.INDEX_LISTS.items():
-                if list_key not in shipped:
-                    continue  # no file in this release: not offered, and refused when saved
+                if list_key not in there:
+                    continue  # its list is not here: not offered, and refused when saved
                 options.append(
                     {
                         "kind": kind,
                         "id": list_key,
                         "label": name,
-                        "note": None if followed else NOT_FOLLOWED,
+                        "note": None if followed else f"{NOT_FOLLOWED} {given.get(list_key, '')}",
                     }
                 )
         elif kind == "watchlist":
             continue  # the page offers the owner's own lists from its watchlist API
         else:
             options.append({"kind": kind, "label": UNIVERSE_LABELS.get(kind, kind), "note": None})
-    return {"universes": options}
+    return {"universes": options, "given": cards}
 
 
 @op("today")

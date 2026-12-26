@@ -147,6 +147,12 @@ describe('the operand sheet', () => {
   })
 
   it('offers the offsets, refuses a look-back past 100, and a first candle on a day candle', async () => {
+    const past = {
+      on: true,
+      sessions_15: 90,
+      words: { quarter: 'Quarter words.', other: 'Other words.' },
+    }
+    api.state.mockResolvedValue({ ...screenerState([screenRow()]), past })
     renderPage(['/screener?new=1'])
     await openLeft()
     await userEvent.click(screen.getByRole('button', { name: 'Some candles ago' }))
@@ -159,7 +165,12 @@ describe('the operand sheet', () => {
     )
     await userEvent.clear(ago)
     await userEvent.type(ago, '2')
-    expect(document.querySelector('[data-past-note]')).toBeNull() // minute candles: no past days
+    // minute candles say what they rest on, in the service's words
+    expect(document.querySelector('[data-past-note]')?.textContent).toBe('Quarter words.')
+    await userEvent.click(screen.getByRole('button', { name: '5 min' }))
+    expect(document.querySelector('[data-past-note]')?.textContent).toBe('Other words.')
+    await userEvent.click(screen.getByRole('button', { name: '60 min' }))
+    expect(document.querySelector('[data-past-note]')?.textContent).toBe('Quarter words.')
     await userEvent.click(screen.getByRole('button', { name: 'Day' }))
     // v0.27.0 history review 6: what past days cannot see is said where a day candle is picked
     expect(

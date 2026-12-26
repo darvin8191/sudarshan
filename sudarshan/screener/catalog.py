@@ -37,13 +37,14 @@ LIST_NAME_MAX = 64
 MAX_CLAUSES = 20
 MAX_DEPTH = 3
 MAX_INSTANCES = 12
-#: Candles the screener holds per timeframe (series length is capped at 1,600). The history it
-#: loads once is 30 days of 1-minute bars (2 to 30-minute candles are built from them, 21 trading
-#: days of each), 90 days of 60-minute bars (and 120 and 240-minute candles from them) and the
-#: daily candles; 63 trading days of 7 sixty-minute candles is 441.
+#: The most candles of each size a line may ask for (a series is capped at 1,600). While past days
+#: are switched on, 15, 30, 60, 120 and 240-minute candles are made from the 15-minute candles kept
+#: of 90 trading days (history/m15.py): 90 days of 7 sixty-minute candles is 630. The other minute
+#: sizes start afresh each morning, whatever a line may ask for (30 days of 1-minute bars, 21
+#: trading days, would give what stands here).
 KEPT: dict[TF, int] = {
-    1: 1600, 2: 1600, 3: 1600, 5: 1575, 10: 798, 15: 525, 20: 399, 30: 273,
-    60: 441, 120: 252, 240: 126, DAY: 1600, WEEK: 320,
+    1: 1600, 2: 1600, 3: 1600, 5: 1575, 10: 798, 15: 1600, 20: 399, 30: 1170,
+    60: 630, 120: 360, 240: 180, DAY: 1600, WEEK: 320,
 }  # fmt: skip
 
 TF_WORDS: dict[TF, str] = {tf: f"{tf}-min" for tf in MINUTE_TFS} | {DAY: "day", WEEK: "week"}

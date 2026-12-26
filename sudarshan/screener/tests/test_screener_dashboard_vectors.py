@@ -56,7 +56,8 @@ def test_day_only_from_a_plans_needs(v):
 
 @pytest.mark.parametrize("v", VECTORS["waits"], ids=lambda v: v["id"])
 def test_what_a_screen_waits_for(v):
-    assert d.waits_of(need_of(v["need"]), past_days=v.get("past_days", False)) == v["expect"]
+    given = {name: v[name] for name in ("past_days", "sessions_15") if name in v}
+    assert d.waits_of(need_of(v["need"]), **given) == v["expect"]
 
 
 @pytest.mark.parametrize("v", VECTORS["clauses"], ids=lambda v: v["id"])

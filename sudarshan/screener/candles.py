@@ -40,8 +40,10 @@ from sudarshan.screener.types import (
     REPAIRED,
     TF,
     UNVERIFIED,
+    WEEK,
     Candle,
     Series,
+    candles_in,
 )
 
 if TYPE_CHECKING:
@@ -170,6 +172,18 @@ def read(store: Bars, key: str, tf: TF, market: Market, boundary: int) -> Series
         held = store.bars(key)
         return day(held, store.exchange_days(key), store.cums(key), grid, boundary, pauses)
     return series(store.bars(key), tf, grid, boundary, pauses)
+
+
+def day_holds(tf: TF, grid: Session | None) -> int | None:
+    """The most candles of ``tf`` one session gives (its short last one counted); None when the
+    session is not known. All a screen can read while past days are switched off."""
+    if grid is None:
+        return None
+    if tf in (DAY, WEEK):
+        return int(tf == DAY)  # a week needs days before today (M9.1 D4)
+    if isinstance(tf, int) and tf > 0:
+        return candles_in(tf, grid.end - grid.start)
+    return None
 
 
 def weekly(days: Sequence[Candle]) -> list[Candle]:

@@ -63,6 +63,14 @@ def typed_locked_line(name: str, n: int, as_of: str | None) -> str:
     return f"Built-in list, locked. {name} {of}: {symbols(n)}."
 
 
+def old_line(days: int) -> str:
+    """A NIFTY 100, 200 or 500 list whose index has changed since (M9.2 D4)."""
+    return (
+        f"This list is {days} days old, and NSE changes the index in March and September. Give the "
+        "new file on the Screener page: Library, NIFTY lists."
+    )
+
+
 def problems_line(problems: list[tuple[int, str, str, int]], shown: int = 5) -> str:
     """The lines of a typed file that were left out, each named by its number. A problem is
     ``(line, kind, text, other)``: kind ``symbol`` (not a symbol), ``repeat`` (``other`` is the

@@ -50,7 +50,7 @@ from sudarshan.autologin.handoff import (
     open_sealed,
     seal,
 )
-from sudarshan.screener import contract
+from sudarshan.screener import contract, listfile
 from sudarshan.vault import SCREENER_API_INFO, SCREENER_INTERNAL_INFO, fernet_for, pepper_from
 from utils import real_threading
 from utils.httpx_client import get_httpx_client
@@ -274,7 +274,31 @@ def _json_body() -> dict:
     return body
 
 
+def _list_args() -> dict:
+    """The owner's file of a NIFTY list (M9.2 D4), read here: the op gets its symbols, and the file
+    goes no further. At most 200 KB of it are taken, whatever length the request gives."""
+    if (request.content_length or 0) > listfile.MAX_BYTES:
+        raise _Unreadable(listfile.TOO_BIG)
+    request.max_content_length = listfile.MAX_BYTES
+    list_id = request.args.get("list")
+    try:
+        found = listfile.read(request.get_data(cache=False, parse_form_data=False), list_id)
+    except RequestEntityTooLarge:
+        raise _Unreadable(listfile.TOO_BIG) from None
+    except listfile.Unusable as unusable:
+        raise _Unreadable(str(unusable)) from None
+    return {
+        "list": list_id,
+        "symbols": list(found.symbols),
+        "bad_lines": list(found.bad_lines),
+        "bad": found.bad,
+        "repeated": found.repeated,
+    }
+
+
 def _args(spec: contract.OpSpec, ident: int | None) -> dict:
+    if spec.list_file:
+        return _list_args()
     args: dict = {}
     if spec.method in ("GET", "DELETE"):
         for name, kind in spec.query:
