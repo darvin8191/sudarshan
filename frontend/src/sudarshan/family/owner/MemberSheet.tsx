@@ -349,7 +349,7 @@ function Devices({
                   className="size-5 shrink-0 text-[color:var(--text-secondary)]"
                 />
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-semibold">{device.label}</span>
+                  <span className="font-semibold [overflow-wrap:anywhere]">{device.label}</span>
                   <span className="text-[0.8125rem] text-[color:var(--text-tertiary)]">
                     {`Signed in ${whenOf(device.created_at, now)} · last used ${whenOf(device.last_seen_at, now)}`}
                   </span>
@@ -666,6 +666,7 @@ export function MemberSheet({
       onOpenChange={onOpenChange}
       title={card ? card.display_name : 'Add a member'}
       description={card ? 'Manage this member' : 'Up to 4 members can see the family view'}
+      wrap
     >
       <div className="flex flex-col gap-5">
         <SaidLine said={once.said} />
