@@ -136,8 +136,12 @@ def test_another_reason_is_tried_every_3_seconds_again(paced):
     live.upstox.says = [refusal("Insufficient funds")] * 100
     _seconds(paced, 400)
     live.upstox.says = [refusal("The market is closed")] * 100
-    tried = _seconds(paced, 60)  # the first of them comes at the slow pace, and tells the new reason
-    assert [later - earlier for earlier, later in zip(tried[1:5], tried[2:6], strict=False)] == [3] * 4
+    tried = _seconds(
+        paced, 60
+    )  # the first of them comes at the slow pace, and tells the new reason
+    assert [later - earlier for earlier, later in zip(tried[1:5], tried[2:6], strict=False)] == [
+        3
+    ] * 4
 
 
 def test_a_new_stop_in_its_place_is_not_slowed_by_the_old_one(paced):
@@ -156,7 +160,9 @@ def test_the_pace_by_how_long_one_reason_has_lasted():
     pace, stop = scalp_stops.Pace(), ("live", *POSITION)
     assert pace.pause(stop, 0.0, 0, 3.0) == 3.0  # nothing failed yet
     pace.tried(stop, "424: unconfirmed", 100.0, 0)
-    paused = {after: pace.pause(stop, 100.0 + after, 0, 3.0) for after in (0, 29, 30, 299, 300, 1700)}
+    paused = {
+        after: pace.pause(stop, 100.0 + after, 0, 3.0) for after in (0, 29, 30, 299, 300, 1700)
+    }
     assert paused == {0: 3.0, 29: 3.0, 30: 10.0, 299: 10.0, 300: 30.0, 1700: 3.0}  # then it is over
 
 

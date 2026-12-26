@@ -665,7 +665,11 @@ def test_a_symbol_the_feed_did_not_take_is_asked_for_again(started):
     """The real client never raises (services/websocket_client.py): an answer that did not come in
     time, and a client that is between two connects, are answers that say "error"."""
     started.feed.says = [
-        {"status": "error", "message": "Timed out waiting for proxy subscribe response", "mode": "LTP"},
+        {
+            "status": "error",
+            "message": "Timed out waiting for proxy subscribe response",
+            "mode": "LTP",
+        },
         {"status": "error", "message": "Not connected or authenticated"},
     ]
     started.monitor.start()

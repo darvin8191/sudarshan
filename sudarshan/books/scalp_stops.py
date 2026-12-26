@@ -255,7 +255,9 @@ def identity(state: dict[str, Any]) -> tuple:
 
 def presses(state: dict[str, Any]) -> int:
     """How often an exit was asked for the position of a stop, in the book of its mode."""
-    book = order_flags.LIVE_BOOK if mode_of(state) == expected_mode.LIVE else order_flags.SANDBOX_BOOK
+    book = (
+        order_flags.LIVE_BOOK if mode_of(state) == expected_mode.LIVE else order_flags.SANDBOX_BOOK
+    )
     return exit_guard.EXITS.presses(book, position_of(state))
 
 

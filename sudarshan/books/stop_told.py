@@ -465,7 +465,9 @@ def unwatched(states: list[dict[str, Any]], read: bool = True) -> list[dict[str,
         if not is_market_open():
             return None
         gate._tell_owner(_STOPS_UNREAD)
-        emit_from_any_thread(STOP_EVENT, {"cleared": False, "says": _STOPS_UNREAD, "tone": "warning"})
+        emit_from_any_thread(
+            STOP_EVENT, {"cleared": False, "says": _STOPS_UNREAD, "tone": "warning"}
+        )
         return []
     told = [state for state in states if is_market_open(str(state.get("exchange") or ""))]
     if not told:
