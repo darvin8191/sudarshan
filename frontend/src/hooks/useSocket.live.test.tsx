@@ -128,16 +128,23 @@ describe('an Exit in Live shows one toast', () => {
   })
 })
 
-/** M6.9, v0.29.0: `sudarshan/books/scalp_stops.py`, `tell_if_it_waits`. */
-describe('a scalping stop whose close waits for approval', () => {
+/** M6.9, v0.29.0: `sudarshan/books/stop_told.py`. */
+describe('what became of the close of a scalping stop', () => {
   const where = { symbol: CALL, exchange: 'NFO', product: 'MIS', cleared: true }
-  const waits = 'Your stop on NIFTY 25900 CE as MIS was hit at 95.00 (10:32:05).'
+  const says = 'Your stop on NIFTY 25900 CE as MIS was hit at 95.00 (10:32:05).'
 
   it('is said on whatever page is open, once, and long enough to act on', () => {
-    fire('scalping_sl_update', { ...where, waits })
-    fire('scalping_sl_update', { ...where, waits })
-    expect(seen()).toEqual([`warning: ${waits}`])
+    fire('scalping_sl_update', { ...where, says, tone: 'warning' })
+    fire('scalping_sl_update', { ...where, says, tone: 'warning' })
+    expect(seen()).toEqual([`warning: ${says}`])
     expect(world.toast.warning.mock.calls[0][1]).toMatchObject({ duration: 30_000 })
+  })
+
+  it('the last word on a stop takes the place of the one before, another stop has its own', () => {
+    fire('scalping_sl_update', { ...where, cleared: false, says: 'It was refused.', tone: 'error' })
+    fire('scalping_sl_update', { ...where, says: 'It has gone out after all.', tone: 'success' })
+    fire('scalping_sl_update', { ...where, product: 'NRML', says: 'Not done.', tone: 'a new one' })
+    expect(seen()).toEqual(['success: It has gone out after all.', 'warning: Not done.'])
   })
 
   it('a stop that moved, or that went, is not', () => {

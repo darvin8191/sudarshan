@@ -94,10 +94,11 @@ def _books_that_show_the_asked_quantity_still_held(monkeypatch):
 def held_exit_messages(monkeypatch):
     """M6.9 (O1): nothing remembered of a held strategy exit from the test before, and what
     would be told on Telegram lands in this list instead (sudarshan/books/held_exits.py)."""
-    from sudarshan.books import held_exits
+    from sudarshan.books import held_exits, stop_told
 
     told: list[str] = []
     held_exits.HOLDS.reset()
+    monkeypatch.setattr(stop_told, "HITS", stop_told.Hits())  # nor of a scalping stop (v0.29.0)
     monkeypatch.setattr(held_exits, "_tell", told.append)
     yield told
     held_exits.HOLDS.reset()

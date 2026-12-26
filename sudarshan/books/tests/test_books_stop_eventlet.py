@@ -1,5 +1,6 @@
 """The watch of the scalping terminal's stops under a real eventlet hub (M6.9, v0.29.0): a late read and
-the wait for a feed never stop the worker, and two greenlets on one stop send one close.
+the wait for a feed never stop the worker, and two greenlets on one stop send one close and tell the
+owner once.
 
 In a subprocess, because ``monkey_patch()`` is global and cannot be undone (CLAUDE.md, "It cannot be
 caught locally"). The world is the one of the other tests (`approvals_world.py`), on databases of its own.
@@ -29,11 +30,13 @@ sys.path[:0] = [{repo!r}, {tests!r}]
 
 import pytest
 import approvals_world
-from approvals_world import KEY, LOT
+from approvals_world import KEY, LOT, refusal
 from stop_watch import hold_and_watch
 
+import eventlet.patcher
 import restx_api  # noqa: F401
 from services import scalping_risk_monitor_service as service
+from sudarshan.books import stop_told
 
 ticks, said = [], {{}}
 def ticker():
@@ -58,14 +61,40 @@ upstox.down = {{"positions"}}
 said["late"] = others_ran(watch.tick)
 said["stayed"] = [watch.set(), world.net(), world.sent_now()]
 
-# 2. two greenlets work on it at the same moment
+# 2. two greenlets work on it at the same moment, refused, and then not
 upstox.down = set()
 state = dict(monitor._states[watch.key])
-upstox.on = {{"place": [lambda: time.sleep(0.3)]}}
-both = [eventlet.spawn(monitor._exit_worker, watch.key, dict(state), "sl", 100.0) for _ in "ab"]
-for each in both:
-    each.wait()
-said["closed"] = [watch.set(), world.net(), world.sent_now()]
+def both():
+    upstox.on = {{"place": [lambda: time.sleep(0.3)]}}
+    pair = [eventlet.spawn(monitor._exit_worker, watch.key, dict(state), "sl", 100.0) for _ in "ab"]
+    for each in pair:
+        each.wait()
+upstox.says = [refusal(), refusal()]
+both()
+said["refused"] = [watch.set(), world.net(), len(watch.told)]
+world.sent_now()
+upstox.says = []
+both()
+said["closed"] = [watch.set(), world.net(), world.sent_now(), len(watch.told)]
+
+# and the record of what he was told, asked by greenlets and by real threads at once
+hits, told = stop_told.Hits(), []
+def fail():
+    for _each in range(200):
+        first = stop_told._Kept(0.0, 0.0, 100.0, 0.0)
+        if hits.failed(("a stop",), stop_told.REFUSED, first, 1.0):
+            told.append(1)
+threads = [eventlet.patcher.original("threading").Thread(target=fail) for _ in range(4)]
+for each in threads:
+    each.start()
+pool = eventlet.GreenPool(20)
+for _ in range(20):
+    pool.spawn(fail)
+pool.waitall()
+for each in threads:
+    while each.is_alive():
+        eventlet.sleep(0.01)
+said["told"] = len(told)
 
 # 3. started before the feed is there: it waits, the hub runs, and a stop saved ends the wait
 watch = hold_and_watch(world, "auto")
@@ -120,8 +149,15 @@ def test_a_read_that_answers_late_or_never_leaves_the_stop_and_the_hub_running(s
     assert said["late"] >= 10
 
 
-def test_two_greenlets_on_one_stop_send_one_close(said):
-    assert said["closed"] == [False, 0, [["SELL", 65, "MARKET"]]]
+def test_two_greenlets_on_one_stop_send_one_close_and_tell_him_once(said):
+    assert said["refused"] == [True, 65, 1]
+    assert said["closed"] == [
+        False,
+        0,
+        [["SELL", 65, "MARKET"]],
+        2,
+    ]  # and that it has gone after all
+    assert said["told"] == 1
 
 
 def test_the_wait_for_a_feed_leaves_the_hub_running_and_hears_a_stop_that_is_saved(said):

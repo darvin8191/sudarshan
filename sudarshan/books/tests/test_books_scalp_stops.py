@@ -73,7 +73,7 @@ def test_off_it_waits_the_stop_is_done_and_the_owner_is_told_at_once(world, kind
     [said] = watch.told
     assert says.fullmatch(said), said
     where = {"symbol": CONTRACT, "exchange": "NFO", "product": "NRML", "cleared": True}
-    assert watch.events == [("scalping_sl_update", {**where, "waits": said})]
+    assert watch.events == [("scalping_sl_update", {**where, "says": said, "tone": "warning"})]
 
 
 @pytest.mark.parametrize("word", OFF)
@@ -165,7 +165,7 @@ def test_refused_the_stop_stays_and_the_next_tick_tries_again(live):
     watch = hold_and_watch(live, "semi_auto")
     live.upstox.says = [refusal()]
     watch.tick()
-    assert (live.net(), watch.set(), waiting(live), watch.told) == (LOT, True, [], [])
+    assert (live.net(), watch.set(), waiting(live)) == (LOT, True, [])
     assert exit_guard.EXITS.placed_lately("live") == set()
     watch.tick()
     assert (live.net(), watch.set()) == (0, False)

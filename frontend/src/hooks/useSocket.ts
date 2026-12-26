@@ -87,8 +87,17 @@ interface AnalyzerUpdateData {
   }
 }
 
-/** SUDARSHAN M6.9: a stop's close that waits stays long enough to be read and acted on. */
+/** SUDARSHAN M6.9: what became of a stop's close stays long enough to be read and acted on. */
 const STOP_READ_MS = 30_000
+
+/** SUDARSHAN M6.9: a stop's event, with a sentence when there is something to say of its close. */
+interface StopSaid {
+  symbol?: string
+  product?: string
+  says?: unknown
+  tone?: unknown
+}
+const STOP_TONES = ['success', 'error', 'warning', 'info'] as const
 
 // Helper to show toast only if enabled for category
 const showCategoryToast = (
@@ -324,13 +333,15 @@ export function useSocket() {
       else showCategoryToast('success', 'Order placed. See it in Orders.', 'orders')
     })
 
-    // SUDARSHAN M6.9: a scalping stop was hit and its close waits for approval (Semi-Auto): said on
-    // every page at once, in the server's words (sudarshan/books/scalp_stops.py).
-    socket.on('scalping_sl_update', (data: { symbol?: string; waits?: unknown }) => {
-      if (typeof data?.waits !== 'string') return
+    // SUDARSHAN M6.9: a scalping stop was hit and its close waits for approval, was refused, or has
+    // gone out after all: said on every page at once, in the server's words, the last word on a stop
+    // in the place of the one before (sudarshan/books/stop_told.py).
+    socket.on('scalping_sl_update', (data?: StopSaid) => {
+      if (typeof data?.says !== 'string') return
       playAlertSound('orders')
-      const id = `sudarshan-stop-waits:${data.symbol}`
-      showCategoryToast('warning', data.waits, 'orders', id, undefined, { duration: STOP_READ_MS })
+      const tone = STOP_TONES.find((each) => each === data.tone) ?? 'warning'
+      const id = `sudarshan-stop:${data.symbol}:${data.product}`
+      showCategoryToast(tone, data.says, 'orders', id, undefined, { duration: STOP_READ_MS })
     })
 
     // Generic order notification handler

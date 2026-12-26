@@ -229,7 +229,8 @@ until the owner approves (`scalp_stops.py`):
   the stop and target for every entry, and in the sheet where one is set (`closes_wait` in the answers of
   `/scalping/api/sl`).
 - **It is said at once when it happens**, on Telegram and on whatever page is open: what was hit, at which
-  price and when, that nothing has gone out, and that Exit in Positions is the way to be out now.
+  price and when, that nothing has gone out, and that Exit in Positions is the way to be out now
+  (`stop_told.py`).
 - **`SUDARSHAN_SCALP_STOP_AT_ONCE`** (`off`, `sandbox`: Analyze mode only, `on`) lets that close go at once,
   as the owner's own Exit does: with his login, through the same claim, books and hold. Refused or not
   answered, it is what it is in Auto: the stop stays and tries again. In Auto the switch changes nothing.
@@ -255,6 +256,16 @@ three seconds on, for what the book says is held then (`scalp_stops.lets_go`, `t
 - **The table of the stops.** One that cannot be read is not an empty one: the watch keeps what it has, and
   the page keeps what it shows and says so. A save or a removal that failed is said there, and what is set is
   read again (`frontend/src/sudarshan/books/stopWords.ts`).
+- **He is told** (`stop_told.py`, `test_books_stop_told.py`), on Telegram and on whatever page is open, once
+  a hit and cause and never once a try. At once when the close or a part of it was refused; after about ten
+  seconds when it could not be sent (what is held cannot be read, another exit is in the way, the app is not
+  logged in); once more when it has gone out after all, or the position is held no more. Each message names
+  the contract, the price and the time of the hit, that the position is or may still be open, and the way
+  out: Exit in Positions, or the Upstox app where the app itself can neither read nor send. A stop whose
+  position is held in another product now ends, as before, and he is told that too.
+- **A close that could not be kept for approval** (Semi-Auto, the app's own table not writable) is a refusal,
+  not an order that may have gone (`kept.or_refused`): it held every exit of the position back for 150
+  seconds. The answer to any other order stays OpenAlgo's.
 - **A restart, and the other mode.** The watch takes its stops from the table again and asks for the feed
   until it is there (after 5 seconds, then longer, a minute at most); before, it asked once. A switch
   between Live and Analyze makes it take up the stops of the mode the app is in.

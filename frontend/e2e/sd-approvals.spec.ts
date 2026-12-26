@@ -361,10 +361,18 @@ for (const screen of [
       const waits =
         'Your trailing stop on NIFTY 25900 CE as MIS was hit at 95.00 (10:00:05). Semi-Auto is on, so its close, sell 65, waits for your approval in the Action Center. Nothing has gone out yet, and the scalping terminal no longer watches this position. Approve it there, or use Exit in Positions to be out now.'
       reads['/scalping/api/sl'] = { ...none, closes_wait: 'semi_auto' }
-      await event('scalping_sl_update', { ...leg, cleared: true, waits })
+      await event('scalping_sl_update', { ...leg, cleared: true, says: waits, tone: 'warning' })
       await expect(page.getByText(waits)).toBeInViewport({ ratio: 1 })
       await expect(words, 'no stop is set any more, so nothing is said beside one').toHaveCount(0)
       await page.screenshot({ path: `test-results/sd-approvals-stop-waits-${file}.png` })
+
+      // The longest of them, of the same stop: in its place, whole on the screen too.
+      const notRead =
+        'Your trailing stop on NIFTY 25900 CE as MIS was hit at 95.00 (10:00:05), and its close is not done after 9 seconds: Upstox\'s positions could not be read, so how much you hold is not known. The position may still be open. The trailing stop stays set and tries again. If you want out now, close it in the Upstox app with a market order; SUDARSHAN then sends nothing. Do not leave a limit order waiting there: SUDARSHAN\'s exit can still go, and both would fill.'
+      await event('scalping_sl_update', { ...leg, cleared: false, says: notRead, tone: 'warning' })
+      await expect(page.getByText(notRead)).toBeInViewport({ ratio: 1 })
+      await expect(page.getByText(waits)).toHaveCount(0)
+      await page.screenshot({ path: `test-results/sd-approvals-stop-not-done-${file}.png` })
     })
 
     test('the scalping terminal says that it could not read the positions', async ({ page }) => {

@@ -17,6 +17,12 @@ On breach the monitor fires a freeze-safe, whole-lot risk-reducing exit
 (blueprints.scalping._reducing_exit) sized to the CURRENT live position, then
 clears the SL only on a confirmed exit.
 
+SUDARSHAN M6.9: that is one that went out whole or waits for approval, or a book that
+says that nothing is held (sudarshan/books/scalp_stops.py, ``lets_go``). Anything else
+leaves the stop set and is tried again, and the owner is told (stop_told.py beside it).
+The watch also takes its stops up again after a switch of the mode, and asks for the
+feed until it is there.
+
 FD / thread hygiene:
   * One shared WebSocket connection via the websocket_client singleton (subscribe
     LTP mode); re-subscribed automatically on reconnect via the auth callback.
@@ -544,7 +550,12 @@ class ScalpingRiskMonitor:
         symbol = state["symbol"]
         exchange = state["exchange"]
         product = state["product"]
+        hit = None  # SUDARSHAN M6.9
         try:
+            from sudarshan.books import scalp_stops, stop_told
+
+            # SUDARSHAN M6.9: this try, and what the owner is told of it: once a hit and cause.
+            hit = stop_told.Hit(state, reason, ltp, lambda: self._still_set(key, state))
             # Guard the detection->exit race: only act if the GLOBAL mode still matches
             # this SL's mode. Exit routing (place_order/positionbook) follows the live
             # get_analyze_mode(); if the user toggled analyze/live since detection, this
@@ -566,19 +577,19 @@ class ScalpingRiskMonitor:
                 logger.error(
                     "Scalping auto-exit for %s: no auth (not logged in) — will retry", symbol
                 )
+                hit.no_key()  # SUDARSHAN M6.9
                 return
             exit_api_key, auth_token, broker = auth
-            from sudarshan.books import scalp_stops  # SUDARSHAN M6.9
-
             # SUDARSHAN M6.9: the book of the mode the stop was set in, sized as the close will be.
             # One that could not be read is not a flat position: the stop stays, and is tried again.
-            net_qty = scalp_stops.held_now(
+            book = scalp_stops.held_now(
                 state,
                 exit_api_key,
                 lambda: self._live_net_qty(
                     symbol, exchange, product, exit_api_key, auth_token, broker
                 ),
-            ).held
+            )
+            net_qty = book.held
             if self._mode() != cur_mode:  # SUDARSHAN M6.9: it may be the other mode's book, as above
                 logger.info("Scalping auto-exit for %s skipped — mode changed as it was read", symbol)
                 return
@@ -588,8 +599,10 @@ class ScalpingRiskMonitor:
                     "Scalping auto-exit for %s: what is held is not known — still set, will retry",
                     symbol,
                 )
+                hit.not_known(book, exit_api_key)
                 return
             if net_qty == 0:
+                hit.nothing_held(book)  # SUDARSHAN M6.9
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s already flat — cleared", symbol)
                 return
@@ -598,12 +611,12 @@ class ScalpingRiskMonitor:
             qty = abs(net_qty)
 
             # SUDARSHAN M6.9: _reducing_exit, in the mode the stop was set in, and at once in
-            # Semi-Auto with the switch for it on; one that waits for approval is told to the owner.
-            # Not for a stop he removed or changed while the books were read.
+            # Semi-Auto with the switch for it on. Not for a stop he removed or changed while the
+            # books were read.
             answer = scalp_stops.close(
                 state, action, qty, exit_api_key, lambda: self._still_set(key, state)
             )
-            scalp_stops.tell_if_it_waits(state, reason, action, qty, ltp, answer)
+            hit.answered(answer, action, qty)
             _ok, resp, _code = answer
             if scalp_stops.not_set_any_more(answer):
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
@@ -626,6 +639,8 @@ class ScalpingRiskMonitor:
                 )
         except Exception as e:
             logger.exception("Scalping auto-exit error for %s: %s", symbol, e)
+            if hit is not None:  # SUDARSHAN M6.9
+                hit.broke()
         finally:
             with self._lock:
                 self._exit_inflight.discard(key)
@@ -835,6 +850,7 @@ class ScalpingRiskMonitor:
             "database.user_db",
             "database.auth_db",
             "database.settings_db",
+            "database.telegram_db",  # SUDARSHAN M6.9: read to tell the owner
         ):
             self._remove_session(module_name)
 

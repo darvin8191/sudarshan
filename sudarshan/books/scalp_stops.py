@@ -5,9 +5,8 @@ when one is hit (``services/scalping_risk_monitor_service.py``). That close goes
 Semi-Auto it waits in the Action Center like any order that does, and the watch ends with it: until the
 owner approves, the position is open and the terminal no longer looks after it.
 
-- **Words, by themselves.** ``closes_wait`` lets the terminal say it beside its stops before one is hit.
-  ``tell_if_it_waits`` tells the owner the moment it happens: on Telegram, by the path the risk guard's
-  messages take, and on every open screen, by the event the terminal's stops have.
+- **Words, by themselves.** ``closes_wait`` lets the terminal say it beside its stops before one is hit,
+  and the owner is told the moment it happens (``stop_told``).
 - **``SUDARSHAN_SCALP_STOP_AT_ONCE``** (``order_flags``; it ships off). In the book its stage covers the
   close goes at once, as his own Exit does: with his broker login, so the door that keeps an order for
   approval is not asked. Everything after that is what such a close takes in Auto: the claim, both of
@@ -27,7 +26,6 @@ lets go of that very stop only, never of one he has set instead (``scalping_db.s
 from __future__ import annotations
 
 import sys
-import time
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import replace
@@ -39,8 +37,6 @@ from utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-#: The event the terminal's stops have already; ``waits`` in it is the sentence for the screen.
-STOP_EVENT = "scalping_sl_update"
 NO_LOGIN = "The app is not logged in to Upstox, so the close of a stop was not sent. Log in again."
 #: What ``/scalping/api/sl`` answers when the stops could not be read, or one could not be removed.
 NOT_READ = "Your stops could not be read just now. Reload the page to look again."
@@ -65,12 +61,12 @@ def closes_wait(api_key: str | None, mode: str) -> dict[str, str]:
     return {"closes_wait": why} if why else {}
 
 
-def _mode_of(state: dict[str, Any]) -> str:
+def mode_of(state: dict[str, Any]) -> str:
     """The mode a stop was set in; the sandbox's for one that does not say, as the table has it."""
     return str(state.get("mode") or expected_mode.ANALYZE)
 
 
-def _position(state: dict[str, Any]) -> exit_guard.Position:
+def position_of(state: dict[str, Any]) -> exit_guard.Position:
     return exit_guard.position_of(state["exchange"], state["symbol"], state["product"])
 
 
@@ -88,9 +84,9 @@ def held_now(state: dict[str, Any], api_key: str, positions: Callable[[], int | 
     from sudarshan.books import compared
     from sudarshan.guard import readers
 
-    position = _position(state)
+    position = position_of(state)
     side = "BUY" if str(state.get("side") or "").upper() == "SELL" else "SELL"
-    if _mode_of(state) != expected_mode.LIVE:
+    if mode_of(state) != expected_mode.LIVE:
         return compared.sandbox_book(api_key, position, side)
     with readers.limited():
         book = surface_exits.book_reader(api_key)(*position, side)
@@ -129,7 +125,7 @@ def close(
             409,
         )
 
-    mode = _mode_of(state)
+    mode = mode_of(state)
     token = broker = None
     if goes_at_once(mode):
         from database.auth_db import get_auth_token_broker
@@ -167,54 +163,3 @@ def mode_switched() -> None:
     service = sys.modules.get("services.scalping_risk_monitor_service")
     if service is not None:
         service.notify_sl_changed()
-
-
-def _what(state: dict[str, Any], reason: str | None) -> tuple[str, str]:
-    """What was hit, and the words for it."""
-    if reason == "target":
-        return "target", "was reached"
-    trails = state.get("trailing_enabled") and state.get("current_sl") != state.get("initial_sl")
-    return "trailing stop" if trails else "stop", "was hit"
-
-
-def waits_words(
-    state: dict[str, Any], reason: str | None, action: str, quantity: int, price: float, at: float
-) -> str:
-    """What the owner reads when a close started to wait: what was hit, at which price and when, that
-    nothing has gone out, and how to be out."""
-    what, happened = _what(state, reason)
-    exchange, symbol, product = state["exchange"], state["symbol"], state["product"]
-    name = exit_guard.trader_name((exchange, symbol, product))
-    figure = f"{price:.4f}" if exchange in ("CDS", "BCD") else f"{price:.2f}"
-    where = "" if state.get("mode") == expected_mode.LIVE else "Sandbox: "
-    return (
-        f"{where}{'your' if where else 'Your'} {what} on {name} as {product} {happened} at {figure} "
-        f"({exit_guard.clock(at)}). Semi-Auto is on, so its close, {action.lower()} {quantity}, waits "
-        "for your approval in the Action Center. Nothing has gone out yet, and the scalping terminal "
-        "no longer watches this position. Approve it there, or use Exit in Positions to be out now."
-    )
-
-
-def tell_if_it_waits(
-    state: dict[str, Any],
-    reason: str | None,
-    action: str,
-    quantity: int,
-    price: float,
-    answer: Answer,
-) -> None:
-    """Tell the owner at once when ``answer`` says that the close of a stop waits for his approval.
-    Never raises: the close is kept, whatever becomes of the words."""
-    if not approval.waits(answer):
-        return
-    try:
-        from extensions import emit_from_any_thread
-        from sudarshan.guard import gate
-
-        kept_for = answer[1].get("sent_quantity") or quantity
-        said = waits_words(state, reason, action, kept_for, price, time.time())
-        where = {name: state[name] for name in ("symbol", "exchange", "product")}
-        gate._tell_owner(said)
-        emit_from_any_thread(STOP_EVENT, {**where, "cleared": True, "waits": said})
-    except Exception:
-        logger.exception("The owner could not be told that the close of a stop waits for approval")
