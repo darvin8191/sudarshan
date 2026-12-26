@@ -1094,6 +1094,8 @@ protected     /sudarshan/screener/api/dashboard/widgets                         
 protected     /sudarshan/screener/api/dashboard/widgets/<int:id>                        sudarshan_screener.widget
 protected     /sudarshan/screener/api/dashboard/widgets/<int:id>                        sudarshan_screener.widget_remove
 protected     /sudarshan/screener/api/dashboard/widgets/<int:id>                        sudarshan_screener.widget_update
+protected     /sudarshan/screener/api/lists                                             sudarshan_screener.list_keep
+protected     /sudarshan/screener/api/lists/check                                       sudarshan_screener.list_check
 protected     /sudarshan/screener/api/membership                                        sudarshan_screener.membership
 protected     /sudarshan/screener/api/membership/<int:id>                               sudarshan_screener.membership_update
 protected     /sudarshan/screener/api/oi_record                                         sudarshan_screener.oi_record
