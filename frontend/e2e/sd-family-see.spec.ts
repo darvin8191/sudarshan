@@ -221,11 +221,19 @@ for (const [size, viewport, larger] of [
       const sheet = page.getByRole('dialog')
       await whole(sheet.getByText('Up to 4 members can see the family view'), 'the form')
       const names = ['English', 'ગુજરાતી', 'Hinglish']
-      const boxes = await Promise.all(
-        names.map((name) => sheet.locator('label').filter({ hasText: name }).boundingBox())
+      // measured at rest and in one look: its words are there while the sheet still slides in
+      await expect(sheet).not.toHaveAttribute('data-settling')
+      const boxes = await sheet.evaluate(
+        (el, wanted) =>
+          wanted.map((name) => {
+            const label = [...el.querySelectorAll('label')].find((each) => each.textContent?.includes(name))
+            const box = label?.getBoundingClientRect()
+            return { y: box?.y, height: box?.height ?? 0 }
+          }),
+        names
       )
-      expect(new Set(boxes.map((box) => box?.y)).size, 'one row').toBe(1)
-      for (const box of boxes) expect(box?.height ?? 0).toBeGreaterThanOrEqual(47.5)
+      expect(new Set(boxes.map((box) => box.y)).size, 'one row').toBe(1)
+      for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(47.5)
       await noSideways(page, 'the form')
     })
 
