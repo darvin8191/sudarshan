@@ -20,6 +20,7 @@ import { priceDecimals } from '@/lib/scalpingPrice'
 import { cn } from '@/lib/utils'
 import type { ClosesWait } from '@/sudarshan/books/approvalWords' // SUDARSHAN M6.9
 import { StopWaits } from '@/sudarshan/books/StopWaits' // SUDARSHAN M6.9
+import { POSITION_NOT_READ } from '@/sudarshan/books/stopWords' // SUDARSHAN M6.9
 import type { ScalpingAction, ScalpingProduct, SelectedLeg } from '@/types/scalping'
 
 // A sheet from the bottom edge on a phone, a 440 dialog above it.
@@ -43,6 +44,8 @@ interface SetSLDialogProps {
   onClear?: () => void
   /** SUDARSHAN M6.9: why the close of a stop set here would wait for approval. */
   closesWait?: ClosesWait | null
+  /** SUDARSHAN M6.9: the positions could not be read, so `quantity` 0 is not "nothing held". */
+  notRead?: boolean
 }
 
 export function SetSLDialog({
@@ -58,6 +61,7 @@ export function SetSLDialog({
   onSave,
   onClear,
   closesWait = null,
+  notRead = false,
 }: SetSLDialogProps) {
   const [stoploss, setStoploss] = useState('')
   const [trailingEnabled, setTrailingEnabled] = useState(false)
@@ -170,14 +174,15 @@ export function SetSLDialog({
               { label: 'Entry', value: entryPrice > 0 ? entryPrice.toFixed(decimals) : undefined },
               { label: 'LTP', value: ltp != null ? ltp.toFixed(decimals) : undefined },
               { label: 'Side', value: side, tone: side === 'BUY' ? 'buy' : 'sell' },
-              { label: 'Qty', value: quantity },
+              { label: 'Qty', value: quantity <= 0 && notRead ? undefined : quantity },
             ]}
           />
 
           {quantity <= 0 && (
             <p className="text-xs leading-4 text-loss">
-              No quantity for this leg yet — open a position (or wait for chain data) before setting
-              a stop-loss.
+              {notRead
+                ? POSITION_NOT_READ
+                : 'No quantity for this leg yet — open a position (or wait for chain data) before setting a stop-loss.'}
             </p>
           )}
 

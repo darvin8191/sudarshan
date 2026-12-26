@@ -1917,6 +1917,7 @@ export default function Scalping() {
         ltp={slDialogTick?.ltp}
         existing={slDialogExisting}
         closesWait={closesWait}
+        notRead={bookUnread(positionsRead)}
         onSave={(sl: SLState) => setSL(sl)}
         onClear={
           slDialogExisting && slDialogTarget

@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { scalpingApi } from '@/api/scalping'
 import { type ClosesWait, closesWaitOf } from '@/sudarshan/books/approvalWords' // SUDARSHAN M6.9
+import { STOPS_NOT_READ, sayStopNot } from '@/sudarshan/books/stopWords' // SUDARSHAN M6.9
 import { useOnReturn } from '@/sudarshan/books/useReturn' // SUDARSHAN M6.9
 import type { ScalpingAction, ScalpingProduct, ScalpingSLState } from '@/types/scalping'
 import { showToast } from '@/utils/toast'
@@ -158,7 +159,8 @@ export function useTrailingSL(reloadSignal?: unknown) {
     scalpingApi
       .getSLStates()
       .then((resp) => {
-        if (resp.status !== 'success') return
+        if (resp.status !== 'success') throw new Error('not read') // SUDARSHAN M6.9: said below
+        warnedRef.current = false
         const restored: Record<string, SLState> = {}
         for (const s of resp.data) {
           restored[slKey(s.symbol, s.exchange, s.product)] = fromBackend(s)
@@ -169,7 +171,7 @@ export function useTrailingSL(reloadSignal?: unknown) {
       .catch(() => {
         if (!warnedRef.current) {
           warnedRef.current = true
-          showToast.error('Failed to load active stop-losses — verify manually', 'orders')
+          showToast.error(STOPS_NOT_READ, 'orders') // SUDARSHAN M6.9
         }
       })
   }, [])
@@ -188,16 +190,29 @@ export function useTrailingSL(reloadSignal?: unknown) {
     delay: 200,
   })
 
-  const persist = useCallback((sl: SLState, force = false) => {
-    const key = slKey(sl.symbol, sl.exchange, sl.product)
-    const now = Date.now()
-    if (!force && now - (lastPersistRef.current[key] ?? 0) < PERSIST_THROTTLE_MS) return
-    lastPersistRef.current[key] = now
-    scalpingApi
-      .saveSL(toBackend(sl))
-      .then((resp) => setClosesWait(closesWaitOf(resp))) // SUDARSHAN M6.9
-      .catch(() => {})
-  }, [])
+  // SUDARSHAN M6.9: a save or a removal that failed is said, and what is set is read again: the page
+  // already shows it as done.
+  const notDone = useCallback(
+    (done: 'saved' | 'removed', leg: { symbol: string; exchange: string }, error: unknown) => {
+      sayStopNot(done, leg, error)
+      loadStates()
+    },
+    [loadStates]
+  )
+
+  const persist = useCallback(
+    (sl: SLState, force = false) => {
+      const key = slKey(sl.symbol, sl.exchange, sl.product)
+      const now = Date.now()
+      if (!force && now - (lastPersistRef.current[key] ?? 0) < PERSIST_THROTTLE_MS) return
+      lastPersistRef.current[key] = now
+      scalpingApi
+        .saveSL(toBackend(sl))
+        .then((resp) => setClosesWait(closesWaitOf(resp))) // SUDARSHAN M6.9
+        .catch((error) => notDone('saved', sl, error)) // SUDARSHAN M6.9
+    },
+    [notDone]
+  )
 
   // Save SL config. The server-side monitor enforces it on the next poll; we
   // also reflect it locally immediately for a responsive UI.
@@ -209,16 +224,21 @@ export function useTrailingSL(reloadSignal?: unknown) {
     [persist]
   )
 
-  const clearSL = useCallback((symbol: string, exchange: string, product: string) => {
-    const key = slKey(symbol, exchange, product)
-    setSlMap((prev) => {
-      const next = { ...prev }
-      delete next[key]
-      return next
-    })
-    delete lastPersistRef.current[key]
-    scalpingApi.deleteSL(symbol, exchange, product).catch(() => {})
-  }, [])
+  const clearSL = useCallback(
+    (symbol: string, exchange: string, product: string) => {
+      const key = slKey(symbol, exchange, product)
+      setSlMap((prev) => {
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+      delete lastPersistRef.current[key]
+      scalpingApi
+        .deleteSL(symbol, exchange, product)
+        .catch((error) => notDone('removed', { symbol, exchange }, error)) // SUDARSHAN M6.9
+    },
+    [notDone]
+  )
 
   return { slMap, setSL, clearSL, closesWait }
 }
