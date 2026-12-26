@@ -8,11 +8,30 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 from sudarshan.family import store as store_module
 from sudarshan.family.store import FamilyStore, Secrets
+
+#: Hinglish is one voice (v0.29.0): one spelling a word ("yeh", "mein", "phir", "nahi"), and "aap"
+#: throughout, never the "tum" of a friend. What is found here is another spelling or the wrong tone.
+_SLIPS = re.compile(
+    r"\b(ye|me|fir|nahin|nhi|nai|he|tum|tumhar\w*|tera|teri|karo|dekho|bhejo|kholo|likho|dabao|"
+    r"karen|dekhen|bhejen|kholen|likhen|dabayen|bhaav|pls|plz|yaar|bhai)\b",
+    re.IGNORECASE,
+)
+
+
+def hinglish_slips(text: str) -> list[str]:
+    return [found.group(0) for found in _SLIPS.finditer(text)]
+
+
+def is_latin(text: str) -> bool:
+    """Whether every letter of ``text`` is a Latin one."""
+    return all(unicodedata.name(ch).startswith("LATIN") for ch in text if ch.isalpha())
 
 
 def secrets() -> Secrets:

@@ -11,7 +11,7 @@ chat (Y43); the owner's bot and its pace are untouched.
 code (16 random bytes, kept only as its SHA-256, 10 minutes, one use) and answers
 ``https://t.me/<bot>?start=<code>``. Telegram then sends ``/start <code>`` from the member's chat;
 the chat id is kept sealed under ``store.key`` and the code is gone. A ``/start`` without a code
-that works is answered with how to link, in English and Gujarati; a chat that is not linked gets
+that works is answered with how to link, in every language; a chat that is not linked gets
 nothing else.
 
 **Commands**: the fixed table ``COMMANDS`` and nothing else. Every figure comes from the viewer
@@ -391,7 +391,7 @@ class Bot:
         if member is None:
             if self.monotonic() - self._told.get(chat_id, -1e9) >= TELL_EVERY_S:
                 self._told[chat_id] = self.monotonic()
-                await self.send(chat_id, words.both("link_first"))
+                await self.send(chat_id, words.every("link_first"))
             return
         before = self.chats.get(member["id"])
         self.chats[member["id"]] = chat_id
