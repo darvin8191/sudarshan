@@ -113,9 +113,7 @@ export default function LogsIndex() {
                     <Badge variant="secondary" className="md:hidden">
                       {card.countLabel}
                     </Badge>
-                    <span className="text-text-3 text-xs leading-4">
-                      Open {card.title.toLowerCase()}
-                    </span>
+                    <span className="text-text-3 text-xs leading-4">Open {card.title}</span>
                   </div>
                 </div>
               </Link>

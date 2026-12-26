@@ -166,7 +166,7 @@ export default function AdminIndex() {
                   {card.description}
                 </span>
                 <span className="text-text-3 col-span-3 col-start-2 row-start-3 pt-1 text-xs leading-4 md:col-span-2 md:col-start-1 md:row-start-4 md:self-end md:pt-4">
-                  Open {card.title.toLowerCase()}
+                  Open {card.title}
                 </span>
               </Link>
             )

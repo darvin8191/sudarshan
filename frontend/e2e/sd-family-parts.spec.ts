@@ -572,10 +572,18 @@ for (const lang of LANGS) {
         .locator('tbody tr')
         .evaluateAll((rows) => rows.map((each) => each.getBoundingClientRect().height))
       expect(Math.min(...heights), 'a row is as tall as a finger').toBeGreaterThanOrEqual(47.5)
-      const cut = await page
-        .locator('td, th')
-        .evaluateAll((cells) => cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).length)
-      expect(cut, 'no figure is cut in its cell').toBe(0)
+      const cut = () =>
+        page
+          .locator('td, th')
+          .evaluateAll((cells) => cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).length)
+      expect(await cut(), 'no figure is cut in its cell').toBe(0)
+      // the smallest phone with Larger text: no price runs into the strike beside it
+      await page.evaluate(() => localStorage.setItem('sudarshan-text', 'large'))
+      await page.setViewportSize({ width: 320, height: 640 })
+      await page.reload()
+      await expect(row).toContainText('1,310.25')
+      expect(await cut(), 'nor at 320 px with Larger text').toBe(0)
+      await info.attach(`chain-320-${lang}`, { body: await page.screenshot(), contentType: 'image/png' })
       expect(caught.writes).toEqual([])
     })
   })
