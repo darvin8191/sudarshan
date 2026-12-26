@@ -128,6 +128,26 @@ describe('an Exit in Live shows one toast', () => {
   })
 })
 
+/** M6.9, v0.29.0: `sudarshan/books/scalp_stops.py`, `tell_if_it_waits`. */
+describe('a scalping stop whose close waits for approval', () => {
+  const where = { symbol: CALL, exchange: 'NFO', product: 'MIS', cleared: true }
+  const waits = 'Your stop on NIFTY 25900 CE as MIS was hit at 95.00 (10:32:05).'
+
+  it('is said on whatever page is open, once, and long enough to act on', () => {
+    fire('scalping_sl_update', { ...where, waits })
+    fire('scalping_sl_update', { ...where, waits })
+    expect(seen()).toEqual([`warning: ${waits}`])
+    expect(world.toast.warning.mock.calls[0][1]).toMatchObject({ duration: 30_000 })
+  })
+
+  it('a stop that moved, or that went, is not', () => {
+    fire('scalping_sl_update', { ...where, cleared: false, current_sl: 96 })
+    fire('scalping_sl_update', where)
+    fire('scalping_sl_update', undefined)
+    expect(seen()).toEqual([])
+  })
+})
+
 describe('a placed order in Live', () => {
   it('says what was placed, the contract in words, no order id, never as a refusal', () => {
     fire('order_event', {

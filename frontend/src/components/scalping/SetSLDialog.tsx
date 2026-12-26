@@ -18,6 +18,8 @@ import { Label } from '@/components/ui/label'
 import type { SLState } from '@/hooks/useTrailingSL'
 import { priceDecimals } from '@/lib/scalpingPrice'
 import { cn } from '@/lib/utils'
+import type { ClosesWait } from '@/sudarshan/books/approvalWords' // SUDARSHAN M6.9
+import { StopWaits } from '@/sudarshan/books/StopWaits' // SUDARSHAN M6.9
 import type { ScalpingAction, ScalpingProduct, SelectedLeg } from '@/types/scalping'
 
 // A sheet from the bottom edge on a phone, a 440 dialog above it.
@@ -39,6 +41,8 @@ interface SetSLDialogProps {
   existing?: SLState
   onSave: (sl: SLState) => void
   onClear?: () => void
+  /** SUDARSHAN M6.9: why the close of a stop set here would wait for approval. */
+  closesWait?: ClosesWait | null
 }
 
 export function SetSLDialog({
@@ -53,6 +57,7 @@ export function SetSLDialog({
   existing,
   onSave,
   onClear,
+  closesWait = null,
 }: SetSLDialogProps) {
   const [stoploss, setStoploss] = useState('')
   const [trailingEnabled, setTrailingEnabled] = useState(false)
@@ -231,6 +236,7 @@ export function SetSLDialog({
             />
             {targetError && <p className="text-xs leading-4 text-loss">{targetError}</p>}
           </div>
+          <StopWaits why={closesWait} />
         </div>
 
         <DialogFooter className="-mx-5 gap-2 border-t border-line px-5 pt-4 max-md:-mx-4 max-md:px-4">

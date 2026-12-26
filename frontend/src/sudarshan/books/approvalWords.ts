@@ -71,6 +71,23 @@ export function waitKindOf(
   return found?.not_compared === true ? 'notCompared' : plain
 }
 
+/** Why the close of a scalping stop does not go by itself, as the server says it (`scalp_stops.py`). */
+export type ClosesWait = 'semi_auto' | 'mode_unread'
+
+/** Beside a stop, a target or a trail of the scalping terminal, before one is hit. */
+export const STOP_WAITS: Readonly<Record<ClosesWait, string>> = {
+  semi_auto:
+    'Semi-Auto is on: when a stop, a target or a trail set here is hit, its close waits for your approval in the Action Center. Until you approve it, nothing goes out and the position stays open.',
+  mode_unread:
+    'The app could not read whether your orders wait for your approval. Until it can, a stop, a target or a trail that is hit closes nothing.',
+}
+
+/** What the answer to the terminal's stops says of it; null when their closes go at once. */
+export function closesWaitOf(answer: unknown): ClosesWait | null {
+  const why = (answer as { closes_wait?: unknown } | null | undefined)?.closes_wait
+  return why === 'semi_auto' || why === 'mode_unread' ? why : null
+}
+
 /** What the Action Center's row carries of a waiting order (`approved.shown`, and the order itself). */
 interface WaitingOrder {
   placed_in?: string

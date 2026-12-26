@@ -164,7 +164,12 @@ export const scalpingApi = {
 
   saveSL: async (
     sl: Partial<ScalpingSLState> & Pick<ScalpingSLState, 'symbol' | 'exchange' | 'product'>
-  ): Promise<{ status: string; data?: ScalpingSLState; message?: string }> => {
+  ): Promise<{
+    status: string
+    data?: ScalpingSLState
+    message?: string
+    closes_wait?: string // SUDARSHAN M6.9
+  }> => {
     const response = await webClient.post('/scalping/api/sl', sl)
     return response.data
   },

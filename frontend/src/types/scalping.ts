@@ -112,6 +112,8 @@ export interface ScalpingSLState {
 export interface SLStatesResponse {
   status: string
   data: ScalpingSLState[]
+  /** SUDARSHAN M6.9: why the close of a stop would wait (books/approvalWords.ts `closesWaitOf`). */
+  closes_wait?: string
 }
 
 // Derived per-(symbol, exchange, product) row for the position book.

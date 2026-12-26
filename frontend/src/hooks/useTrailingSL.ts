@@ -17,6 +17,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { scalpingApi } from '@/api/scalping'
+import { type ClosesWait, closesWaitOf } from '@/sudarshan/books/approvalWords' // SUDARSHAN M6.9
+import { useOnReturn } from '@/sudarshan/books/useReturn' // SUDARSHAN M6.9
 import type { ScalpingAction, ScalpingProduct, ScalpingSLState } from '@/types/scalping'
 import { showToast } from '@/utils/toast'
 import { useOrderEventRefresh } from './useOrderEventRefresh'
@@ -144,6 +146,8 @@ export function evaluateTrail(
 // it changes, so the displayed SLs match the active trading mode.
 export function useTrailingSL(reloadSignal?: unknown) {
   const [slMap, setSlMap] = useState<Record<string, SLState>>({})
+  // SUDARSHAN M6.9: whether the close of a stop would wait for approval, as the server says it.
+  const [closesWait, setClosesWait] = useState<ClosesWait | null>(null)
   const lastPersistRef = useRef<Record<string, number>>({})
 
   const warnedRef = useRef(false)
@@ -160,6 +164,7 @@ export function useTrailingSL(reloadSignal?: unknown) {
           restored[slKey(s.symbol, s.exchange, s.product)] = fromBackend(s)
         }
         setSlMap(restored)
+        setClosesWait(closesWaitOf(resp)) // SUDARSHAN M6.9
       })
       .catch(() => {
         if (!warnedRef.current) {
@@ -176,6 +181,8 @@ export function useTrailingSL(reloadSignal?: unknown) {
     loadStates()
   }, [loadStates, reloadSignal])
 
+  useOnReturn(loadStates) // SUDARSHAN M6.9: a stop hit, or Semi-Auto switched on, while away
+
   useOrderEventRefresh(loadStates, {
     events: ['scalping_sl_update', 'order_event', 'analyzer_update', 'close_position_event'],
     delay: 200,
@@ -186,7 +193,10 @@ export function useTrailingSL(reloadSignal?: unknown) {
     const now = Date.now()
     if (!force && now - (lastPersistRef.current[key] ?? 0) < PERSIST_THROTTLE_MS) return
     lastPersistRef.current[key] = now
-    scalpingApi.saveSL(toBackend(sl)).catch(() => {})
+    scalpingApi
+      .saveSL(toBackend(sl))
+      .then((resp) => setClosesWait(closesWaitOf(resp))) // SUDARSHAN M6.9
+      .catch(() => {})
   }, [])
 
   // Save SL config. The server-side monitor enforces it on the next poll; we
@@ -210,5 +220,5 @@ export function useTrailingSL(reloadSignal?: unknown) {
     scalpingApi.deleteSL(symbol, exchange, product).catch(() => {})
   }, [])
 
-  return { slMap, setSL, clearSL }
+  return { slMap, setSL, clearSL, closesWait }
 }

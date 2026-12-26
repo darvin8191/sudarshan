@@ -3,13 +3,14 @@
  * Larger text: what an order that waits says of itself, an approval that names the mode on the page
  * and is refused when the app is in the other one, and an approved order that was not placed. And a
  * list that could not be read, here and on the scalping terminal, is said, never drawn as none
- * (M1.11).
+ * (M1.11). And the terminal's stops while Semi-Auto is on (v0.29.0): that the close of one waits, said
+ * beside them and where one is set, and at once when one has started to wait.
  *
  * Nothing reaches a server: every answer is a fixture here. Every value is synthetic.
  *
  *   npx playwright test -c playwright.sd.config.ts e2e/sd-approvals.spec.ts
  */
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Page, type Route, test } from '@playwright/test'
 import { notHere, watchUnrouted } from './sd-routes'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the phone specs run on Chromium only')
@@ -139,6 +140,37 @@ async function serve(page: Page) {
     return route.fulfill(json(says.body, says.status))
   })
   await page.routeWebSocket(/\/proxy$/, () => {})
+}
+
+/** The app's server events, played over Socket.IO's own polling: call it to send the page one. */
+async function serverEvents(page: Page) {
+  let joined = false
+  let asked: Route | null = null
+  const due: string[] = []
+  const say = async () => {
+    if (!asked || due.length === 0) return
+    const [route, body] = [asked, due.shift()]
+    asked = null
+    await route.fulfill({ contentType: 'text/plain', body })
+  }
+  await page.route('**/socket.io/**', async (route) => {
+    const text = (body: string) => route.fulfill({ contentType: 'text/plain', body })
+    if (route.request().method() === 'POST') return text('ok')
+    if (!new URL(route.request().url()).searchParams.has('sid')) {
+      const times = '"pingInterval":600000,"pingTimeout":600000,"maxPayload":1000000'
+      return text(`0{"sid":"s","upgrades":[],${times}}`)
+    }
+    if (!joined) {
+      joined = true
+      return text('40{"sid":"c"}')
+    }
+    asked = route
+    return say()
+  })
+  return (name: string, data: unknown) => {
+    due.push(`42${JSON.stringify([name, data])}`)
+    return say()
+  }
 }
 
 /** Nothing wider than the screen, and no text of a row past its edge. */
@@ -276,6 +308,63 @@ for (const screen of [
       down = false
       await again.tap()
       await expect(page.getByText(CALL).first()).toBeVisible()
+    })
+
+    test('the scalping terminal says beside its stops that a close waits, and when one does', async ({
+      page,
+    }) => {
+      if (screen.larger)
+        await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      await serve(page)
+      const event = await serverEvents(page)
+      const leg = { symbol: CALL, exchange: 'NFO', product: 'MIS' }
+      const stop = {
+        ...leg,
+        side: 'BUY',
+        entry_price: 100,
+        quantity: 65,
+        initial_sl: 95,
+        current_sl: 95,
+        trailing_enabled: true,
+        trailing_step: 3,
+        target: 120,
+        is_active: true,
+      }
+      const none = { status: 'success', data: [] }
+      const held = { ...leg, quantity: 65, average_price: 100, ltp: 101, pnl: 65 }
+      const reads: Record<string, unknown> = {
+        '/scalping/api/tracked': { status: 'success', data: [leg] },
+        '/scalping/api/sl': { status: 'success', data: [stop], closes_wait: 'semi_auto' },
+        '/api/v1/positionbook': { status: 'success', data: [held] },
+        '/api/v1/orderbook': { status: 'success', data: { orders: [], statistics: {} } },
+      }
+      await page.route(/\/(scalping\/api|api\/v1|search\/api|sudarshan)\//, (route) =>
+        route.fulfill(json(reads[new URL(route.request().url()).pathname] ?? none))
+      )
+      await page.goto('/scalping')
+      const words = page.getByText(/^Semi-Auto is on: when a stop, a target or a trail set here is hit/)
+      await words.scrollIntoViewIfNeeded()
+      await expect(words).toBeInViewport({ ratio: 1 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width)
+      await page.screenshot({ path: `test-results/sd-approvals-stops-${file}.png` })
+
+      await page.getByRole('button', { name: 'Edit', exact: true }).tap()
+      const dialog = page.getByRole('dialog')
+      const inDialog = dialog.getByText(/its close waits for your approval in the Action Center/)
+      await inDialog.scrollIntoViewIfNeeded()
+      await expect(inDialog).toBeInViewport({ ratio: 1 })
+      await expect(dialog.getByRole('button', { name: 'Save' })).toBeVisible()
+      await page.screenshot({ path: `test-results/sd-approvals-stop-dialog-${file}.png` })
+      await dialog.getByRole('button', { name: 'Cancel' }).tap()
+
+      // Hit: the server's own sentence, on whatever page is open.
+      const waits =
+        'Your trailing stop on NIFTY 25900 CE as MIS was hit at 95.00 (10:00:05). Semi-Auto is on, so its close, sell 65, waits for your approval in the Action Center. Nothing has gone out yet, and the scalping terminal no longer watches this position. Approve it there, or use Exit in Positions to be out now.'
+      reads['/scalping/api/sl'] = { ...none, closes_wait: 'semi_auto' }
+      await event('scalping_sl_update', { ...leg, cleared: true, waits })
+      await expect(page.getByText(waits)).toBeInViewport({ ratio: 1 })
+      await expect(words, 'no stop is set any more, so nothing is said beside one').toHaveCount(0)
+      await page.screenshot({ path: `test-results/sd-approvals-stop-waits-${file}.png` })
     })
 
     test('the scalping terminal says that it could not read the positions', async ({ page }) => {

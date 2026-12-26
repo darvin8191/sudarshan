@@ -30,8 +30,9 @@ const { CALL, api } = vi.hoisted(() => {
       }),
       futures: none,
       getTracked: vi.fn(),
-      getSLStates: none,
-      saveSL: vi.fn(none),
+      getSLStates:
+        vi.fn<() => Promise<{ status: string; data: unknown[]; closes_wait?: unknown }>>(none),
+      saveSL: vi.fn<() => Promise<{ status: string; closes_wait?: string }>>(none),
       deleteSL: vi.fn(none),
       placeOrder: vi.fn(),
       closeAll: vi.fn(),
@@ -77,7 +78,7 @@ vi.mock('@/components/socket/SocketProvider', () => ({
   useSocketContext: () => ({ playAlertSound: () => {}, socket: null }),
 }))
 
-import { WAITS } from '@/sudarshan/books/approvalWords'
+import { STOP_WAITS, WAITS } from '@/sudarshan/books/approvalWords'
 import { forgetTurnForTests, inThisMode } from '@/sudarshan/books/namedMode'
 import { asThrown } from '@/sudarshan/books/sendOutcome'
 import { feed } from '@/test/marketDataHarness'
@@ -140,6 +141,8 @@ beforeEach(() => {
     each.mockClear()
   }
   for (const each of [...Object.values(toasts), theme.setAppMode]) each.mockClear()
+  api.getSLStates.mockReset().mockResolvedValue({ status: 'success', data: [] })
+  api.saveSL.mockReset().mockResolvedValue({ status: 'success' })
 })
 afterEach(() => vi.useRealTimers())
 
@@ -188,6 +191,50 @@ describe('in Semi-Auto the terminal says that its order waits', () => {
     // It says that it may: the server refuses an exit of the app's that would only wait (api/scalping).
     expect(api.closeLeg.mock.calls[0][0]).toMatchObject({ symbol: CALL, may_wait: true })
     expect(said()).toEqual([WAITS.closes, WAITS.close])
+  })
+})
+
+/** M6.9, v0.29.0: the server says with the stops whether the close of one would wait. */
+describe('beside its stops the terminal says that a close waits', () => {
+  const STOP = { symbol: CALL, exchange: 'NFO', product: 'MIS', side: 'BUY', current_sl: 95 }
+  const waits = () =>
+    screen.queryAllByText(/its close waits for your approval|could not read whether/)
+
+  it.each([
+    ['semi_auto', STOP_WAITS.semi_auto],
+    ['mode_unread', STOP_WAITS.mode_unread],
+  ])('%s: above the positions, once', async (closes_wait, words) => {
+    api.getSLStates.mockResolvedValue({ status: 'success', data: [STOP], closes_wait })
+    await terminal()
+    expect(waits().map((each) => each.textContent)).toEqual([words])
+  })
+
+  it('under the stop for every entry while none is set; and nothing before one is', async () => {
+    api.getSLStates.mockResolvedValue({ status: 'success', data: [], closes_wait: 'semi_auto' })
+    await terminal() // switches the stop for every entry on
+    expect(waits()).toHaveLength(1)
+    fireEvent.click(screen.getAllByRole('checkbox')[0])
+    expect(waits()).toHaveLength(0)
+  })
+
+  it.each([
+    undefined,
+    'yes',
+    true,
+  ])('nothing while a close goes at once (%s)', async (closes_wait) => {
+    api.getSLStates.mockResolvedValue({ status: 'success', data: [STOP], closes_wait })
+    await terminal()
+    expect(waits()).toHaveLength(0)
+  })
+
+  it('Semi-Auto switched on elsewhere is said with the next stop that is set', async () => {
+    api.getSLStates.mockResolvedValue({ status: 'success', data: [] })
+    api.placeOrder.mockResolvedValue({ status: 'success', orderid: 'L1' })
+    api.saveSL.mockResolvedValue({ status: 'success', closes_wait: 'semi_auto' })
+    await terminal()
+    expect(waits()).toHaveLength(0)
+    await key('ArrowUp')
+    expect(waits()).toHaveLength(1)
   })
 })
 

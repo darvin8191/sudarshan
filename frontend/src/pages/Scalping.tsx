@@ -45,6 +45,7 @@ import { liveCancelAll, liveCancelAllFailed } from '@/sudarshan/books/liveToast'
 import { useMarketCalendar } from '@/sudarshan/books/market'
 import { saidBySandbox } from '@/sudarshan/books/namedMode' // SUDARSHAN D22
 import { TickDirections } from '@/sudarshan/books/prices'
+import { StopWaits } from '@/sudarshan/books/StopWaits' // SUDARSHAN M6.9
 import { waitsForApproval } from '@/sudarshan/books/sendOutcome' // SUDARSHAN v0.28.0
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 import { AWAY_MS } from '@/sudarshan/books/useReturn'
@@ -736,7 +737,11 @@ export default function Scalping() {
   // fires exits runs SERVER-SIDE (services/scalping_risk_monitor_service.py) so
   // stops keep working after you leave /scalping or close the browser. This hook
   // only persists the config and reflects the server's live updates/auto-clears.
-  const { slMap, setSL, clearSL } = useTrailingSL(appMode)
+  const { slMap, setSL, clearSL, closesWait } = useTrailingSL(appMode)
+  // SUDARSHAN M6.9: in Semi-Auto the close of a stop waits. Said once on the page: above the
+  // positions while one is set, else under the stop and target for every entry.
+  const anyStop = Object.keys(slMap).length > 0
+  const presetWaits = !anyStop && (predefSlOn || predefTgtOn) ? closesWait : null
 
   // Position book: derived rows from positions + today's trades + SL,
   // with realtime LTP from the live feed (recomputes on each tick).
@@ -1739,6 +1744,7 @@ export default function Scalping() {
             {orderTypeField}
             <div className="col-span-3">{slPreset}</div>
             <div className="col-span-3">{targetPreset}</div>
+            <StopWaits why={presetWaits} className="col-span-3" />
           </div>
         </>
       ) : (
@@ -1757,6 +1763,7 @@ export default function Scalping() {
           {slPreset}
           <span className={SETTINGS_DIVIDER} />
           {targetPreset}
+          <StopWaits why={presetWaits} className="w-full" />
         </div>
       )}
 
@@ -1849,6 +1856,8 @@ export default function Scalping() {
         />
       )}
 
+      {anyStop && <StopWaits why={closesWait} className="m-3 w-auto md:mx-4" />}
+
       <ScalpBooks
         phone={phone}
         positionRows={positionRows}
@@ -1907,6 +1916,7 @@ export default function Scalping() {
         quantity={slDialogQty}
         ltp={slDialogTick?.ltp}
         existing={slDialogExisting}
+        closesWait={closesWait}
         onSave={(sl: SLState) => setSL(sl)}
         onClear={
           slDialogExisting && slDialogTarget

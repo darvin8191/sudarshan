@@ -87,6 +87,9 @@ interface AnalyzerUpdateData {
   }
 }
 
+/** SUDARSHAN M6.9: a stop's close that waits stays long enough to be read and acted on. */
+const STOP_READ_MS = 30_000
+
 // Helper to show toast only if enabled for category
 const showCategoryToast = (
   type: 'success' | 'error' | 'warning' | 'info',
@@ -319,6 +322,15 @@ export function useSocket() {
       const said = orderPlacedToast(data)
       if (said) showCategoryToast(said.style, said.text, 'orders', said.id)
       else showCategoryToast('success', 'Order placed. See it in Orders.', 'orders')
+    })
+
+    // SUDARSHAN M6.9: a scalping stop was hit and its close waits for approval (Semi-Auto): said on
+    // every page at once, in the server's words (sudarshan/books/scalp_stops.py).
+    socket.on('scalping_sl_update', (data: { symbol?: string; waits?: unknown }) => {
+      if (typeof data?.waits !== 'string') return
+      playAlertSound('orders')
+      const id = `sudarshan-stop-waits:${data.symbol}`
+      showCategoryToast('warning', data.waits, 'orders', id, undefined, { duration: STOP_READ_MS })
     })
 
     // Generic order notification handler
