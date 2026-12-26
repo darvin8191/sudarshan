@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import itertools
 import os
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -105,22 +106,37 @@ def _prepare() -> None:
         return
     from database.market_calendar_db import init_db as init_calendar
     from database.sandbox_db import init_db as init_sandbox
-    from database.symbol import SymToken
-    from database.symbol import db_session as symbols
     from database.symbol import init_db as init_symbols
 
     init_symbols()
     init_sandbox()
     init_calendar()
+    _prepared = True
+
+
+@contextmanager
+def _listed():
+    """The symbol master with the two shares, for one test. Left there, every other contract was
+    unknown to the tests after these, which take an empty master for "not downloaded"."""
+    from database.symbol import SymToken
+    from database.symbol import db_session as symbols
+
+    added = []
     for spec in SYMBOLS:
-        if (
-            SymToken.query.filter_by(symbol=spec["symbol"], exchange=spec["exchange"]).first()
-            is None
-        ):
+        where = {name: spec[name] for name in ("symbol", "exchange")}
+        if SymToken.query.filter_by(**where).first() is None:
             symbols.add(SymToken(**spec))
+            added.append(where)
     symbols.commit()
     symbols.remove()
-    _prepared = True
+    try:
+        yield
+    finally:
+        symbols.remove()
+        for where in added:
+            SymToken.query.filter_by(**where).delete()
+        symbols.commit()
+        symbols.remove()
 
 
 def _reset() -> None:
@@ -156,6 +172,26 @@ def _reset() -> None:
     db_session.remove()
 
 
+def test_the_symbol_master_is_left_as_it_was():
+    """A row another test listed stays, too."""
+    from database.symbol import SymToken, db_session
+
+    _prepare()
+
+    def listed() -> list[str]:
+        db_session.remove()
+        return sorted(row.symbol for row in SymToken.query.all())
+
+    was = listed()
+    assert "SBIN" not in was
+    with _listed():
+        with _listed():
+            assert listed() == sorted([*was, "INFY", "SBIN"])
+        assert listed() == sorted([*was, "INFY", "SBIN"])
+    assert listed() == was
+    db_session.remove()
+
+
 @pytest.fixture
 def sandbox(monkeypatch):
     """The sandbox on a throwaway database, the market at 800 for every symbol, every event the
@@ -180,9 +216,10 @@ def sandbox(monkeypatch):
 
     found = Sandbox()
     found.events = events
-    yield found
     from database.sandbox_db import db_session
 
+    with _listed():
+        yield found
     db_session.remove()
 
 
