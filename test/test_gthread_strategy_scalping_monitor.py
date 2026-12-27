@@ -31,7 +31,7 @@ import services.scalping_risk_monitor_service as mod
 from services.scalping_risk_monitor_service import ScalpingRiskMonitor
 
 ROOT = Path(__file__).resolve().parents[1]
-SYMBOL = "NIFTY25JUN2623600CE"
+SYMBOL = "NIFTY25JUN3023600CE"  # SUDARSHAN M6.9: not expired, or its stop is not watched
 KEY = mod._slkey(SYMBOL, "NFO", "NRML")
 
 
