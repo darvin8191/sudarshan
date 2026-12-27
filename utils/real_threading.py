@@ -193,6 +193,21 @@ def on_hub_thread() -> bool:
     return ident is not None and _real_get_ident() == ident
 
 
+def end_threads_hub() -> None:
+    """SUDARSHAN M6.9: end the hub that eventlet gave the calling OS thread.
+
+    For a real thread that is about to end, as its last step. Under eventlet such a thread gets a hub
+    of its own as soon as something on it asks for one (an asyncio loop's select, the end of that
+    loop's executor), and the hub's descriptor stays open after the thread has ended. Nothing is done
+    where nothing is patched, nor on the hub's own thread, which is the server's.
+    """
+    if on_hub_thread():
+        return
+    hub = sys.modules["eventlet.hubs"].get_hub()
+    if hub.running:
+        hub.abort(wait=True)
+
+
 def _needs_marshal() -> bool:
     """True when this call must be handed to the hub rather than made inline.
 

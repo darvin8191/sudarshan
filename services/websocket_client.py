@@ -727,13 +727,8 @@ class WebSocketClient:
         except Exception:
             logger.exception("The market data client's name lookup could not be ended")
         self.loop.close()
-        own = self.thread is not None and self.thread.ident == _original_threading.get_ident()
-        if own and is_monkey_patched("thread"):
-            from eventlet import hubs
-
-            hub = hubs.get_hub()  # of this OS thread, which ends here: never the server's
-            if hub.running:
-                hub.abort(wait=True)
+        if self.thread is not None and self.thread.ident == _original_threading.get_ident():
+            _original_threading.end_threads_hub()
 
     async def _sleep_while_running(self, seconds: float) -> None:
         """Back off before a reconnect, returning early once the client stops.
