@@ -13,6 +13,7 @@ that records the call, and the account lives in a temporary database.
 """
 
 import ast
+import importlib
 import os
 import sqlite3
 import threading
@@ -34,10 +35,6 @@ import database.settings_db as settings_db
 # The app loads restx_api before the order services, and importing an order
 # service first meets their import cycle half initialised.
 import restx_api  # noqa: F401, I001
-
-# SUDARSHAN M6.9: loaded here, before any test fakes the mode. Loaded first inside one, it kept
-# the fake for the rest of the process: every later test's scalping close found the app in Live.
-import blueprints.scalping as scalping_blueprint
 import services.analyzer_service as analyzer_service
 import services.basket_order_service as basket_order_service
 import services.cancel_all_order_service as cancel_all_order_service
@@ -54,6 +51,10 @@ import services.place_order_service as place_order_service
 import services.place_smart_order_service as place_smart_order_service
 import services.split_order_service as split_order_service
 from utils.event_bus import Event, bus
+
+# SUDARSHAN M6.9: loaded here, before any test fakes the mode. Loaded first inside one, it kept the
+# fake for the rest of the process: every later test's scalping close found the app in Live.
+scalping_blueprint = importlib.import_module("blueprints.scalping")
 
 USER = "mode-trader"
 KEY = "mode-fails-closed-api-key"
