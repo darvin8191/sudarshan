@@ -34,6 +34,10 @@ import database.settings_db as settings_db
 # The app loads restx_api before the order services, and importing an order
 # service first meets their import cycle half initialised.
 import restx_api  # noqa: F401, I001
+
+# SUDARSHAN M6.9: loaded here, before any test fakes the mode. Loaded first inside one, it kept
+# the fake for the rest of the process: every later test's scalping close found the app in Live.
+import blueprints.scalping as scalping_blueprint
 import services.analyzer_service as analyzer_service
 import services.basket_order_service as basket_order_service
 import services.cancel_all_order_service as cancel_all_order_service
@@ -311,6 +315,8 @@ def account(tmp_path, monkeypatch):
 def live_session(monkeypatch):
     """Live mode with a broker session, and no Socket.IO or option chain lookups."""
     monkeypatch.setattr(settings_db, "get_analyze_mode", lambda: False)
+    # SUDARSHAN M6.9: a scalping stop's close asks it there; this database has no settings table
+    monkeypatch.setattr(scalping_blueprint, "get_analyze_mode", lambda: False)
     for module in SERVICE_MODULES:
         monkeypatch.setattr(module, "get_analyze_mode", lambda: False, raising=False)
         monkeypatch.setattr(
@@ -627,6 +633,15 @@ def test_a_stop_loss_exit_refused_for_an_unreadable_mode_keeps_the_stop_for_the_
     assert [name for name, _args, _kwargs in sends] == ["placeorder"]
     assert scalping_monitor.key not in scalping_monitor.monitor._states
     assert scalping_monitor.deleted == [("SBIN", "NSE", "MIS")]
+
+
+def test_no_stand_in_of_these_tests_stays_behind_in_the_scalping_terminal(monkeypatch):
+    """SUDARSHAN M6.9: what the stop's test above left there failed the sandbox's tests after it."""
+    import blueprints.scalping as terminal
+
+    monkeypatch.undo()
+
+    assert terminal.get_analyze_mode is settings_db.get_analyze_mode
 
 
 REPO = Path(__file__).resolve().parent.parent
