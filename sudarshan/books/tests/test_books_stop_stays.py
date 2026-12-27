@@ -701,7 +701,9 @@ def test_a_symbol_the_feed_refuses_is_asked_for_until_it_is_taken(started, monke
     )  # fmt: skip
 
 
-def test_after_a_reconnect_what_the_feed_did_not_take_is_asked_for_until_it_is(started, monkeypatch):
+def test_after_a_reconnect_what_the_feed_did_not_take_is_asked_for_until_it_is(
+    started, monkeypatch
+):
     """The connection came back and the feed refused the contract just then. The worker had long
     ended: nobody asked again, he was told nothing, and the stop was shown as set."""
     from services import scalping_risk_monitor_service as service

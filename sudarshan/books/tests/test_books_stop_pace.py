@@ -3,8 +3,8 @@
 Every try reads Upstox's positions and orders. Every 3 seconds for as long as the price stayed past the
 stop, one stop whose close Upstox refused used about 1,800 of the 2,000 reads Upstox allows in half an hour,
 and the owner's own Exit needs those reads. So: every 3 seconds for the first half minute, then every 10,
-after five minutes every 30; quick again when the reason changes, and at once when an exit is asked for
-that position.
+after five minutes every 30; quick again when the reason changes, and when an exit is asked for that
+position.
 
 The clock here is the watch's own, set by hand: a price comes every second of half an hour.
 """
@@ -120,6 +120,47 @@ def test_pressed_on_that_position_the_next_price_is_tried_at_once_and_quick_agai
     tried = _seconds(paced, 40)
     assert tried[:4] == [0, 3, 6, 9] and paced.clock.now - last == 45
     assert tried[-1] - tried[-2] == 10  # and slower again after half a minute of it
+
+
+def test_one_refused_with_a_figure_that_moves_with_the_price_is_one_reason(paced):
+    """Upstox names the margin that is missing: another sentence with every try, and the stop stayed at
+    every 3 seconds for as long as the price stayed past it."""
+    live = paced.world
+    live.upstox.says = [
+        refusal(f"You need Rs. {5234.5 + 7 * each:,.2f} more in your account")
+        for each in range(HALF_AN_HOUR)
+    ]
+    tried = _seconds(paced, HALF_AN_HOUR)
+    assert 80 <= len(tried) <= 90 and len(live.upstox.reads) <= 270, tried
+
+
+def test_an_exit_asked_for_with_every_price_makes_it_no_quicker_than_3_seconds(paced):
+    """A strategy's exit of the same position that is tried again and again. The stop read both of
+    Upstox's books with every price."""
+    live = paced.world
+    live.upstox.says = [refusal("Insufficient funds")] * HALF_AN_HOUR
+    tried = []
+    for second in range(60):
+        with exit_guard.EXITS.one("live", POSITION):
+            pass
+        tried += [second] * len(_seconds(paced, 1))
+    assert tried == list(range(0, 60, 3))
+
+
+def test_a_try_is_noted_before_the_next_may_begin(paced, monkeypatch):
+    """Its own claim is counted as an exit asked for: noted a moment after the next try could begin, a
+    price in that moment made the stop quick again."""
+    monitor, noted = paced.monitor, []
+    real = monitor._tried
+
+    def tried(*of):
+        noted.append(paced.key in monitor._exit_inflight)
+        real(*of)
+
+    monkeypatch.setattr(monitor, "_tried", tried)
+    paced.world.upstox.says = [refusal("Insufficient funds")]
+    _seconds(paced, 1)
+    assert noted == [True] and paced.key not in monitor._exit_inflight
 
 
 def test_exit_all_counts_for_every_position(paced):

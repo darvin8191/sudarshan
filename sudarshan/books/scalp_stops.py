@@ -28,6 +28,7 @@ lets go of that very stop only, never of one he has set instead (``scalping_db.s
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -200,9 +201,11 @@ class _Tries:
 class Pace:
     """When a stop that stays set is tried again: every 3 seconds for the first half minute, then
     every 10, after five minutes every 30. It begins again when the reason its close did not go for
-    changes, and the next price is tried at once when an exit was asked for that position meanwhile,
-    by him or by anything else (``presses``). No I/O; the clock is passed in. Asked with every price
-    on the feed's thread and told by the exit's worker, so under one real lock held for dict work."""
+    changes, and when an exit was asked for that position meanwhile, by him or by anything else
+    (``presses``): the next price is then tried, unless the last try was under 3 seconds ago. An exit
+    that a strategy tries again and again asks all the time, and the stop read both books with every
+    price. No I/O; the clock is passed in. Asked with every price on the feed's thread and told by the
+    exit's worker, so under one real lock held for dict work."""
 
     def __init__(self) -> None:
         self._lock = real_threading.Lock()
@@ -217,7 +220,7 @@ class Pace:
                 return quickest
             if pressed != tries.pressed:
                 tries.since, tries.pressed = now, pressed
-                return 0.0
+                return quickest
             lasted = now - tries.since
         if lasted < PACES[0][0]:
             return quickest
@@ -261,12 +264,17 @@ def presses(state: dict[str, Any]) -> int:
     return exit_guard.EXITS.presses(book, position_of(state))
 
 
+#: A figure in a refusal: the margin that is missing or the price it was judged at moves with every try.
+_FIGURE = re.compile(r"\d[\d,.]*")
+
+
 def why_not(answer: Answer) -> str:
     """The reason a close did not go, as one word or sentence that stays the same from try to try:
-    ``exit_once``'s own reason where it has one (its sentences carry a time), else what was said."""
+    ``exit_once``'s own reason where it has one (its sentences carry a time), else what was said
+    without its figures: "you need 5,234.50 more" and "you need 5,301.00 more" are one reason."""
     _ok, response, status = answer
     body = response if isinstance(response, dict) else {}
-    return f"{status}: {body.get('why') or body.get('message') or ''}"
+    return f"{status}: {body.get('why') or _FIGURE.sub('#', str(body.get('message') or ''))}"
 
 
 def mode_switched() -> None:

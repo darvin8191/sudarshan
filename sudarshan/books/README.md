@@ -263,8 +263,11 @@ and sends its close.
   whose close was refused used about 1,800 of the 2,000 reads Upstox allows in half an hour, which the
   owner's own Exit needs. So: every 3 seconds for the first half minute, then every 10, after five minutes
   every 30 (about 260 reads in half an hour; `scalp_stops.Pace`, `test_books_stop_pace.py`). It is quick
-  again when the reason changes, and the next price is tried at once when an exit is asked for that
-  position by anyone: his Exit, Exit all, the terminal's Close, an alert (`exit_guard.presses`).
+  again when the reason changes (a figure in Upstox's sentence that moves with the price is no other
+  reason), and when an exit is asked for that position by anyone: his Exit, Exit all, the terminal's
+  Close, an alert (`exit_guard.presses`). The next price is then tried, never less than 3 seconds after
+  the last try. What ends by itself (an exit that was in the way, a login) is seen by the next try only: up
+  to 30 seconds later, when the stop could not go for more than five minutes.
 - **Never a position of the other side.** A stop's row stays when its position is closed another way, and
   it is for one contract, not for one position. A long's stop that finds a short held (or the reverse)
   sends nothing, is done, and he is told so (`scalp_stops.other_side`); before, it bought the short back.

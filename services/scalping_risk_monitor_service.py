@@ -788,14 +788,16 @@ class ScalpingRiskMonitor:
             if hit is not None:  # SUDARSHAN M6.9
                 hit.broke()
         finally:
+            # SUDARSHAN M6.9: before the next try may begin, which would take this one's own claim
+            # for an exit that he asked for, and be quick again
+            self._tried(state, why)
             with self._lock:
                 self._exit_inflight.discard(key)
-            self._tried(state, why)  # SUDARSHAN M6.9
             self._remove_sessions()
 
     def _pause(self, state: dict, now: float) -> float:
         """SUDARSHAN M6.9: how long after its last try this stop is tried again: 3 seconds at first,
-        then less often, at once when an exit was asked for its position (scalp_stops.Pace). Asked
+        then less often, 3 again when an exit was asked for its position (scalp_stops.Pace). Asked
         with a price, on the feed's thread: memory only."""
         try:
             from sudarshan.books import scalp_stops
