@@ -194,6 +194,59 @@ describe('in Semi-Auto the terminal says that its order waits', () => {
   })
 })
 
+/** M6.9, v0.29.0: the server's watch never acts on a position of the other side, so the stop for every
+ * entry must not take the place of the one that looks after what an order leaves. */
+describe('a Sell of one lot of two leaves the stop to the lot that is left', () => {
+  const LEG = { symbol: CALL, exchange: 'NFO', product: 'NRML' } // the page's own product
+  const STOP = { ...LEG, side: 'BUY', current_sl: 95 }
+  const press = async (name: string) => {
+    await key(name)
+    await pass(200) // past the pause between two orders
+  }
+  const setFor = () => api.saveSL.mock.calls.map(([stop]) => (stop as { side: string }).side)
+
+  beforeEach(() => {
+    api.getSLStates.mockResolvedValue({ status: 'success', data: [STOP] })
+    api.placeOrder.mockResolvedValue({ status: 'success', orderid: 'L1' })
+    const held = { ...LEG, quantity: 130, average_price: 100, ltp: 101 }
+    books.getPositions.mockResolvedValue({ status: 'success', data: [held] })
+    api.getTracked.mockResolvedValue({ status: 'success', data: [LEG] })
+  })
+
+  it('and the order after the last lot sets its own, though the book is late', async () => {
+    await terminal()
+    await press('ArrowDown')
+    expect(setFor()).toEqual([])
+    await press('ArrowDown') // the second lot: nothing is left
+    await press('ArrowDown') // a short is opened
+    expect(api.placeOrder).toHaveBeenCalledTimes(3)
+    expect(setFor()).toEqual(['SELL', 'SELL'])
+  })
+
+  it.each([
+    ['its Close', () => fireEvent.click(screen.getAllByRole('button', { name: /^Close/ }).at(-1)!)],
+    ['Close all', () => key('F6')],
+  ])('after %s a Sell opens a short, which gets its stop', async (_what, close) => {
+    api.closeLeg.mockResolvedValue({ status: 'success', orderid: 'L2' })
+    api.closeAll.mockResolvedValue({ status: 'success' })
+    await terminal()
+    await close()
+    await pass(200)
+    await press('ArrowDown')
+    expect(setFor()).toEqual(['SELL'])
+  })
+
+  it.each([
+    ['an entry that adds', 'ArrowUp', [STOP], ['BUY']],
+    ['no stop is set', 'ArrowDown', [], ['SELL']],
+  ])('as before: %s', async (_what, name, data, sides) => {
+    api.getSLStates.mockResolvedValue({ status: 'success', data })
+    await terminal()
+    await press(name)
+    expect(setFor()).toEqual(sides)
+  })
+})
+
 /** M6.9, v0.29.0: the server says with the stops whether the close of one would wait. */
 describe('beside its stops the terminal says that a close waits', () => {
   const STOP = { symbol: CALL, exchange: 'NFO', product: 'MIS', side: 'BUY', current_sl: 95 }

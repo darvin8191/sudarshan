@@ -272,6 +272,9 @@ and sends its close.
   it is for one contract, not for one position. A long's stop that finds a short held (or the reverse)
   sends nothing, is done, and he is told so (`scalp_stops.other_side`); before, it bought the short back.
   A later position of the same side is still closed by the old levels, as OpenAlgo built it.
+  The terminal's stop for every entry was set after any order, so a Sell of one lot of two put a short's stop
+  in the place of the long's own, and the lot that was left had none that would act. An order that leaves some
+  of what is held the other way sets none now (`frontend/src/sudarshan/books/stopOfTheRest.ts`).
 - **Only that very stop.** As the order leaves, the watch looks whether it is still set: one removed or
   changed while the books were read sends nothing. One set in its place meanwhile stays, saved and watched,
   and is not moved by the old one's trail (`scalping_db.same_stop`).

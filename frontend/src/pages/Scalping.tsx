@@ -27,7 +27,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { useMarketData } from '@/hooks/useMarketData'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { findLegSL, type SLState, useTrailingSL } from '@/hooks/useTrailingSL'
+import { findLegSL, type SLState, slKey, useTrailingSL } from '@/hooks/useTrailingSL'
 import { PHONE_QUERY, XL_UP_QUERY } from '@/lib/breakpoints'
 import { MISSING } from '@/lib/classes' // SUDARSHAN M1.11
 import { type ExpiryStop, pickExpiry, rollNotice, rollRefetchMs } from '@/lib/scalpingExpiry'
@@ -47,6 +47,7 @@ import { saidBySandbox } from '@/sudarshan/books/namedMode' // SUDARSHAN D22
 import { TickDirections } from '@/sudarshan/books/prices'
 import { StopWaits } from '@/sudarshan/books/StopWaits' // SUDARSHAN M6.9
 import { waitsForApproval } from '@/sudarshan/books/sendOutcome' // SUDARSHAN v0.28.0
+import { SentAgainst } from '@/sudarshan/books/stopOfTheRest' // SUDARSHAN M6.9
 import { useBookSync } from '@/sudarshan/books/useBookSync'
 import { AWAY_MS } from '@/sudarshan/books/useReturn'
 import { useSpacedRead } from '@/sudarshan/books/useSpacedRead'
@@ -822,6 +823,8 @@ export default function Scalping() {
     appMode,
     segment,
     equityShares,
+    positions, // SUDARSHAN M6.9: with the stops that are set, for the one an order leaves in place
+    slMap,
   }
   const stateRef = useRef(entryState)
   useInsertionEffect(() => {
@@ -832,6 +835,7 @@ export default function Scalping() {
   // double-taps and held-key bursts) while still allowing deliberate fast
   // scalping. Held-key auto-repeat is additionally filtered via e.repeat below.
   const lastFireRef = useRef(0)
+  const sentRef = useRef(new SentAgainst()) // SUDARSHAN M6.9
 
   // After an entry, auto-attach the global predefined SL / Target (points or %
   // of the fill LTP) so the websocket SL engine manages the exit.
@@ -910,6 +914,16 @@ export default function Scalping() {
       // The live LTP from the WS feed — sent so the sandbox engine can price the fill
       // without its own (slow, retry-prone) per-order quote fetch. Ignored in live mode.
       const legLtp = marketDataRef.current.get(`${leg.exchange}:${leg.symbol}`)?.data?.ltp
+      // SUDARSHAN M6.9: a Sell of one lot of two leaves the stop that is set to the lot that is left
+      // (sudarshan/books/stopOfTheRest.ts). It was replaced by one for a short.
+      const at = slKey(leg.symbol, leg.exchange, s.product)
+      const row = s.positions.find((p) => slKey(p.symbol, p.exchange, p.product) === at)
+      const held = Number(row?.quantity) || 0
+      const set = findLegSL(s.slMap, leg.symbol, leg.exchange, s.product)
+      const stopStays =
+        set !== undefined &&
+        set.side !== action &&
+        sentRef.current.leavesSome(at, held, action, quantity)
       try {
         const res = await scalpingApi.placeOrder({
           symbol: leg.symbol,
@@ -927,7 +941,8 @@ export default function Scalping() {
           const withStop = predefRef.current.slOn || predefRef.current.tgtOn
           sayWaits(waitKindOf(res, 'MARKET', withStop ? 'orderNoStop' : 'order'))
         } else if (res.status === 'success') {
-          attachPredefinedSL(leg, action, quantity, s.product)
+          sentRef.current.note(at, held, quantity) // SUDARSHAN M6.9
+          if (!stopStays) attachPredefinedSL(leg, action, quantity, s.product)
           // Books refresh from this order's SocketIO event (order_event / analyzer_update)
           // via useBookSync — no manual refetch here, to avoid a double refresh.
         } else if (s.appMode === 'live') {
@@ -953,6 +968,11 @@ export default function Scalping() {
   const doCloseAll = useCallback(async () => {
     try {
       const res = await scalpingApi.closeAll()
+      for (const row of stateRef.current.positions) {
+        // SUDARSHAN M6.9: gone, for the stop of the order after it, though the book may be late
+        const [at, held] = [slKey(row.symbol, row.exchange, row.product), Number(row.quantity)]
+        sentRef.current.note(at, held, Math.abs(held))
+      }
       if (waitsForApproval(res)) {
         sayWaits('closes') // SUDARSHAN v0.28.0: nothing has gone out
       } else if (res.status !== 'success' && appMode === 'live') {
@@ -998,6 +1018,8 @@ export default function Scalping() {
           product: row.product,
           may_wait: true, // SUDARSHAN v0.28.0: in Semi-Auto it is kept for approval, not refused
         })
+        const at = slKey(row.symbol, row.exchange, row.product) // SUDARSHAN M6.9: as in Close all
+        sentRef.current.note(at, row.netQty, Math.abs(row.netQty))
         if (waitsForApproval(res)) {
           sayWaits('close') // SUDARSHAN v0.28.0: nothing has gone out
         } else if (res.status !== 'success' && appMode === 'live') {
