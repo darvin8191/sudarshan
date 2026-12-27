@@ -280,11 +280,12 @@ function Fields({
         <legend className="mb-1 text-sm font-semibold">
           Language for Telegram and notifications
         </legend>
-        <div className="flex flex-wrap gap-2">
+        {/* three equal columns: a phone whose Gujarati letters are wide keeps them in one row */}
+        <div className="grid grid-cols-3 gap-2">
           {LANGUAGES.map((option) => (
             <label
               key={option.value}
-              className="flex min-h-12 flex-1 cursor-pointer items-center justify-center rounded-xl border px-3 font-semibold has-[:checked]:border-[color:var(--brand)] has-[:checked]:bg-[color:var(--brand-tint)]"
+              className="flex min-h-12 cursor-pointer items-center justify-center rounded-xl border px-1 text-center font-semibold has-[:checked]:border-[color:var(--brand)] has-[:checked]:bg-[color:var(--brand-tint)]"
             >
               <input
                 type="radio"
