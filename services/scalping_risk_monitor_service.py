@@ -419,8 +419,9 @@ class ScalpingRiskMonitor:
             rows = [
                 r for r in rows if _slkey(r["symbol"], r["exchange"], r["product"]) not in cleared
             ]
+            now = time.monotonic()  # SUDARSHAN M6.9
             self._states = {
-                _slkey(r["symbol"], r["exchange"], r["product"]): dict(r) for r in rows
+                _slkey(r["symbol"], r["exchange"], r["product"]): self._as_seen(r, now) for r in rows
             }
             wanted_syms = {_symkey(r["symbol"], r["exchange"]) for r in rows}
             to_remove = self._subscribed - wanted_syms
@@ -443,6 +444,15 @@ class ScalpingRiskMonitor:
             self._unsubscribe(to_remove)
         with self._lock:  # SUDARSHAN M6.9: a subscribe that failed leaves its symbol out
             return wanted_syms <= self._subscribed
+
+    def _as_seen(self, row: dict, now: float) -> dict:
+        """SUDARSHAN M6.9: a stop as it is watched, with when the watch first saw this very one
+        (scalp_stops.just_set). Under the lock."""
+        from database.scalping_db import same_stop
+
+        before = self._states.get(_slkey(row["symbol"], row["exchange"], row["product"]))
+        known = before is not None and same_stop(before, row)
+        return {**row, "seen_at": before.get("seen_at") if known else now}
 
     # ------------------------------------------------------------------ ws plumbing
     def _ensure_ws(self) -> bool:
@@ -739,13 +749,20 @@ class ScalpingRiskMonitor:
                 hit.not_known(book, exit_api_key)
                 why = "not known"
                 return
+            other_side = scalp_stops.other_side(state, net_qty)  # SUDARSHAN M6.9
+            if (net_qty == 0 or other_side) and scalp_stops.just_set(state, time.monotonic()):
+                # SUDARSHAN M6.9: the entry it was set for may be in neither book yet: looked at
+                # again in a moment, and let go of when they still say so then.
+                logger.info("Scalping SL for %s was just set, %s is held — kept", symbol, net_qty)
+                why = "just set"
+                return
             if net_qty == 0:
                 hit.nothing_held(book)  # SUDARSHAN M6.9
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s already flat — cleared", symbol)
                 return
 
-            if scalp_stops.other_side(state, net_qty):  # SUDARSHAN M6.9: set for the other side
+            if other_side:  # SUDARSHAN M6.9: set for the other side
                 hit.other_side(net_qty)
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s is for the other side — cleared, nothing sent", symbol)

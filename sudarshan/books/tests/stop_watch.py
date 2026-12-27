@@ -67,6 +67,7 @@ class Watch:
         import extensions
         from database.scalping_db import get_active_sl_states, upsert_sl_state
         from services import scalping_risk_monitor_service as service
+        from sudarshan.books import scalp_stops
         from sudarshan.guard import gate
 
         self.world, self.told, self.events, self.feed = world, [], [], Feed()
@@ -86,6 +87,7 @@ class Watch:
         ):  # fmt: skip
             patch(self.monitor, name, value)
         patch(service, "EXIT_RETRY_COOLDOWN_SEC", 0.0)
+        patch(scalp_stops, "SETTLES_S", 0.0)  # set long ago, unless a test says otherwise
         patch(self.monitor, "_dispatch_exit", self.monitor._exit_worker)
         patch(self.monitor, "_resolve_auth", lambda: (KEY, None, None))  # as it answers
         patch(self.monitor, "_emit_update", lambda *args, **kwargs: None)

@@ -191,6 +191,42 @@ def test_turned_between_the_look_and_the_claim_it_sends_nothing_and_ends_with_th
     assert "you are short 65 as NRML now" in watch.told[-1]
 
 
+@pytest.mark.parametrize("was", [0, LOT], ids=["an entry", "a long that is turned"])
+def test_one_just_set_outlives_books_that_are_its_own_order_behind(live, was):
+    """The terminal sets its stop for an entry as the order has gone. Hit in that second, with the fill in
+    neither book yet, it was let go of, and the short then opened with no stop, without a word."""
+    live.hold(was)
+    live.sent_now()
+    live.switch("live", "auto")
+    entry = live.upstox._order("SELL", was + LOT, CONTRACT, "D", "MARKET", 0)
+    watch = Watch(live, side="SELL", initial_sl=99.0, current_sl=99.0)
+    live.monkeypatch.setattr(scalp_stops, "SETTLES_S", 3600.0)
+    watch.monitor._states = {}
+    watch.monitor.sync()  # as the page's save has it taken up
+    watch.tick()
+    assert (live.sent_now(), watch.set(), watch.told) == ([], True, [])
+    entry.update(status="complete", filled_quantity=was + LOT, pending_quantity=0)
+    assert live.net() == -LOT
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([("BUY", LOT, "MARKET")], 0, False)
+
+
+@pytest.mark.parametrize("held", [0, -LOT], ids=["nothing is held", "the other side is"])
+def test_one_set_a_while_ago_is_let_go_of_whatever_other_stop_was_set_since(live, held):
+    watch = hold_and_watch(live, "auto", held=held)
+    watch.monitor._states = {}
+    watch.monitor.sync()
+    seen = watch.monitor._states[watch.key]["seen_at"]
+    watch.monitor.sync()  # another stop was saved: this one is no newer for it
+    assert watch.monitor._states[watch.key]["seen_at"] == seen
+    live.monkeypatch.setattr(scalp_stops, "SETTLES_S", 3600.0)
+    watch.tick()
+    assert watch.set()
+    watch.monitor._states[watch.key]["seen_at"] = seen - 3600.0
+    watch.tick()
+    assert (live.sent_now(), live.net(), watch.set()) == ([], held, False)
+
+
 # -- the read answers late -----------------------------------------------------------------------------------
 
 

@@ -79,10 +79,24 @@ def other_side(state: dict[str, Any], held: int) -> bool:
     """Whether what is held is on the other side than the stop was set for: a long's stop and a short
     position, or the reverse. A stop's row stays when its position is closed another way, and it is
     for one contract, not for one position: without this a long's stop bought back a short he
-    opened later. Such a stop sends nothing and is done (a stop that does not say its side is a
-    long's, as the watch reads it)."""
+    opened later. Such a stop sends nothing and is done, unless it was just set (``just_set``); a stop
+    that does not say its side is a long's, as the watch reads it."""
     short = str(state.get("side") or "").upper() == "SELL"
     return held != 0 and (held < 0) != short
+
+
+#: A stop the watch has seen for less than this is not let go of because nothing is held, or the other
+#: side is: the terminal sets its stop for an entry as the order has gone, and both of Upstox's books can
+#: be that order behind. As long as an exit with no order number counts as placed just now.
+SETTLES_S = exit_guard.EXIT_SHOWS_WITHIN_S
+
+
+def just_set(state: dict[str, Any], now: float) -> bool:
+    """Whether the watch first saw this very stop a moment ago (``seen_at``, monotonic: the sync that
+    took it up). Hit in that moment, with the entry it was set for in neither book yet, it was let go
+    of as one for no position, and the position then opened with nothing looking after it."""
+    seen = state.get("seen_at")
+    return seen is not None and now - seen < SETTLES_S
 
 
 def held_now(state: dict[str, Any], api_key: str, positions: Callable[[], int | None]) -> Book:

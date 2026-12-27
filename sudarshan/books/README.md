@@ -275,6 +275,10 @@ and sends its close.
   The terminal's stop for every entry was set after any order, so a Sell of one lot of two put a short's stop
   in the place of the long's own, and the lot that was left had none that would act. An order that leaves some
   of what is held the other way sets none now (`frontend/src/sudarshan/books/stopOfTheRest.ts`).
+- **One that was just set** is not let go of because the books show nothing held, or the other side. The
+  terminal sets its stop for an entry as the order has gone, and in that second both of Upstox's books can be
+  that order behind. For 15 seconds it stays and looks again (`scalp_stops.just_set`); nothing is sent for it
+  meanwhile unless its own position is there.
 - **Only that very stop.** As the order leaves, the watch looks whether it is still set: one removed or
   changed while the books were read sends nothing. One set in its place meanwhile stays, saved and watched,
   and is not moved by the old one's trail (`scalping_db.same_stop`).
