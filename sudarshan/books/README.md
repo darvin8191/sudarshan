@@ -297,7 +297,10 @@ and sends its close.
   not an order that may have gone (`kept.or_refused`): it held every exit of the position back for 150
   seconds. The answer to any other order stays OpenAlgo's.
 - **A restart, and the other mode.** The watch takes its stops from the table again and asks for the feed
-  until it is there (after 5 seconds, then longer, a minute at most); before, it asked once. A switch
+  until it is there (after 5 seconds, then longer, a minute at most); before, it asked once. Each time
+  it asks while there is none (no broker login yet) it makes a new client, and under eventlet every client
+  that ended left a descriptor open for good; it closes its thread's hub now
+  (`services/websocket_client.py`, `_close_loop`; `test_books_stop_eventlet.py`). A switch
   between Live and Analyze makes it take up the stops of the mode the app is in.
 - **Not covered:** an order that Upstox takes and rejects a moment later. The stop is done with the order's
   number, and it is the order alert that tells him. And a try, or a word about one, comes with a price: for a

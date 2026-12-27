@@ -711,7 +711,29 @@ class WebSocketClient:
         except Exception as e:
             logger.exception(f"Error in event loop: {e}")
         finally:
-            self.loop.close()
+            self._close_loop()  # SUDARSHAN M6.9
+
+    def _close_loop(self) -> None:
+        """SUDARSHAN M6.9: close the loop with everything it started on this thread.
+
+        Looking the host up gave the loop an executor. Under eventlet that, and asyncio's own
+        select, gave this thread a hub, whose descriptor stays open after the thread has ended: one
+        for every client that ever stopped, or could not connect. The scalping stops ask for a new
+        one every minute while there is no feed (services/scalping_risk_monitor_service.py): over a
+        weekend without a broker login that used up what the process may open.
+        """
+        try:
+            self.loop.run_until_complete(self.loop.shutdown_default_executor(timeout=2))
+        except Exception:
+            logger.exception("The market data client's name lookup could not be ended")
+        self.loop.close()
+        own = self.thread is not None and self.thread.ident == _original_threading.get_ident()
+        if own and is_monkey_patched("thread"):
+            from eventlet import hubs
+
+            hub = hubs.get_hub()  # of this OS thread, which ends here: never the server's
+            if hub.running:
+                hub.abort(wait=True)
 
     async def _sleep_while_running(self, seconds: float) -> None:
         """Back off before a reconnect, returning early once the client stops.
