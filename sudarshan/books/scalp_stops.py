@@ -33,6 +33,7 @@ import sys
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from datetime import date, datetime
 from typing import Any
 
 from sudarshan.books import approval, exit_guard, expected_mode, order_flags, surface_exits
@@ -73,6 +74,27 @@ def mode_of(state: dict[str, Any]) -> str:
 
 def position_of(state: dict[str, Any]) -> exit_guard.Position:
     return exit_guard.position_of(state["exchange"], state["symbol"], state["product"])
+
+
+#: When an OpenAlgo symbol of a future or an option expires.
+_EXPIRES = re.compile(r"(\d{2})([A-Z]{3})(\d{2})(?:FUT|\d+(?:\.\d+)?(?:CE|PE))$")
+
+
+def expired(state: dict[str, Any], today: date | None = None) -> bool:
+    """Whether the contract a stop is set on expired before ``today`` (India's date): nothing of it is
+    held, and the feed takes it no more. Its row stays in the table when the position was closed
+    another way: it was asked for once a minute for ever, and the owner told to look after a position
+    that is gone. False for a share, and for what does not read as a contract."""
+    found = _EXPIRES.search(str(state.get("symbol") or "").upper())
+    months = exit_guard._MONTHS.split("|")
+    if not found or found.group(2) not in months:
+        return False
+    day, month, year = found.groups()
+    try:
+        last = date(2000 + int(year), months.index(month) + 1, int(day))
+    except ValueError:
+        return False
+    return last < (today or datetime.now(exit_guard.IST).date())
 
 
 def other_side(state: dict[str, Any], held: int) -> bool:

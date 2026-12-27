@@ -309,6 +309,9 @@ and sends its close.
   The same after a reconnect, whose own subscribe nobody looked at (`_subscribe_or_ask_again`).
   A stop that nothing has watched for about a minute while its market is open is told to him once, on
   Telegram and on the open page (`stop_told.unwatched`).
+  One on a contract that has expired is left alone: nothing of it is held, and the feed takes it no more
+  (`scalp_stops.expired`). That is about the watch's own subscription; a feed that is down as a whole is the
+  operations watch's (`sudarshan/ops/watch`).
 
 ## One exit at a time: what the review of v0.27.0 changed
 

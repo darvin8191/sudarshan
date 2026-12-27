@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import threading
 import types
+from datetime import date, datetime, timedelta
 
 import approvals_world
 import httpx
@@ -835,6 +836,49 @@ def test_a_stop_nothing_watches_is_told_once_while_its_market_is_open(started, m
     )
     assert started.told == ([said] if market == "open" else [])
     assert [event[1]["says"] for event in started.events if "says" in event[1]] == started.told
+
+
+def test_one_on_a_contract_that_has_expired_is_neither_watched_nor_told_of(started, monkeypatch):
+    """Its row stays when the position was closed another way, and the feed takes the contract no more:
+    asked for every minute for ever, and he was told to look after a position that is gone."""
+    from database.scalping_db import delete_sl_state, upsert_sl_state
+    from services import scalping_risk_monitor_service as service
+
+    yesterday = datetime.now(exit_guard.IST) - timedelta(days=1)
+    gone = f"NIFTY{yesterday.strftime('%d%b%y').upper()}25900CE"
+    assert upsert_sl_state({**started.stop, "symbol": gone})
+    monkeypatch.setattr(service, "UNWATCHED_TOLD_AFTER_SEC", 0.0)
+    monkeypatch.setattr("database.market_calendar_db.is_market_open", lambda exchange=None: True)
+    asked, real = [], started.feed.subscribe
+
+    def subscribe(symbols, mode="LTP"):
+        asked.append(sorted(each["symbol"] for each in symbols))
+        started.feed.refuses = {gone} if len(asked) < 4 else set()
+        return real(symbols, mode)
+
+    monkeypatch.setattr(started.feed, "subscribe", subscribe)
+    try:
+        started.monitor.start()
+        _ended(started.monitor)
+    finally:
+        delete_sl_state(gone, "NFO", "NRML", mode="live")
+    assert (asked, started.feed.on, started.told) == ([[CONTRACT]], {CONTRACT}, [])
+
+
+@pytest.mark.parametrize(
+    ("symbol", "over"),
+    [
+        ("NIFTY24DEC2625900CE", True),
+        ("NIFTY25DEC2625900CE", False),  # it trades until the end of its last day
+        ("VEDL24DEC26292.5PE", True),
+        ("BANKNIFTY29JAN27FUT", False),
+        ("BANKNIFTY24NOV26FUT", True),
+        ("SBIN", False),
+        ("NIFTY31FEB2625900CE", False),  # no such day
+    ],
+)
+def test_when_a_contract_has_expired(symbol, over):
+    assert scalp_stops.expired({"symbol": symbol}, date(2026, 12, 25)) is over
 
 
 def test_stops_that_cannot_be_read_are_told_once_too(started, monkeypatch):

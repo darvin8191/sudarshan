@@ -404,6 +404,9 @@ class ScalpingRiskMonitor:
         if rows is None:  # SUDARSHAN M6.9: not read is not "none is set": what is watched stays
             logger.error("Scalping risk monitor: the stops could not be read; what it watches stays")
             return False
+        from sudarshan.books import scalp_stops
+
+        rows = [r for r in rows if not scalp_stops.expired(r)]  # SUDARSHAN M6.9: nothing is held
 
         # Update in-memory state + compute the subscription diff under the lock; the
         # actual subscribe/unsubscribe (blocking WS calls) happen OUTSIDE the lock so
