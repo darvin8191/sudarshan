@@ -5,6 +5,217 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.29.0 (27 Dec 2026)
+
+Stops that are not lost, closes that never open, and a screener that is ready at the first candle,
+on top of v0.28.0. A stop, a target or a trail of the scalping terminal now stays until its close is
+out, and you are told when it could not go. In Semi-Auto an "Exit part", a Stop, a Target or a Sell
+that you approve late closes only what you still hold. The screener's 15, 30 and 60-minute lines
+work from the first candle of the day, and it takes the NIFTY 100, 200 and 500 lists from a file you
+give it. A family member can read the family view's words in Hinglish. OpenAlgo stays at 2.0.4.4.
+**This release brings no new way to place an order. Installed and left alone it sends one thing that
+v0.28.0 could lose: the close of a stop, a target or a trail that you set in the scalping terminal
+and that was hit.** The one new switch for orders is off.
+
+### What changes for you from the day you install it
+- **A stop, a target or a trail of the scalping terminal is no longer lost.** Until now it was
+  dropped without a word when it was hit at a moment at which Upstox's positions could not be read,
+  in Auto and in Live too, and for a position bought a moment ago that Upstox did not list yet. Now
+  it stays set and tries again, sized on what the books then say. It ends when its close is out,
+  when that close waits for your approval, or when nothing is held.
+- **You are told when a stop's close did not go,** on Telegram and on any open page, once for each
+  hit and cause: which contract, why, that the position is still open, and what to do. And once more
+  when it has gone out after all.
+- **If you get out by hand in the Upstox app while a stop is trying, use a market order.** If you
+  want to keep the position, take the stop off in the terminal: it does not forget any more.
+- **A stop never acts on a position of the other side.** If you turned the position meanwhile, it
+  sends nothing, ends, and tells you.
+- **In Semi-Auto, an order of the app's own that closes a position stays a close:** "Exit part",
+  Stop, Target, a Sell typed in the ticket, "Close half" in the chart terminal, and Protect.
+  Approved late it closes only what you still hold, and with nothing held it sends nothing and says
+  so. Until now it went at its own size and could open a position the other way.
+- **The Action Center says on each row what an approval will do.**
+- **In Semi-Auto you are told as soon as a scalping stop is hit** and its close waits for you, and
+  the terminal says so beside its stops beforehand.
+- **A large close that Upstox refuses in every part** gives Upstox's reason, and Exit works at once.
+  It said "not confirmed" and held other exits back for up to 150 seconds.
+- **Funds that could not be read are never shown as ₹0.00.** From midnight to 5:30, when Upstox's
+  funds service is closed, the Dashboard, the Telegram and WhatsApp answers and the assistant say
+  that. A flow stops at its Funds or Fund Check node in those hours instead of judging by zero.
+- **One broken card of the Dashboard** says so with Try again, and the other cards stay. Until now
+  the whole page went. On the Journal and Reports pages Try again now really asks anew.
+- **Logs, Admin and the other pages of the menu** say in plain words what they are for. On the
+  smallest phone names on the Family page are whole, and in the family view's option chain price and
+  strike stand apart.
+
+### On by itself, and what stays behind a switch
+- **On by itself after the install:** all of the points above.
+- **New, off: `SUDARSHAN_SCALP_STOP_AT_ONCE`** (off, sandbox, on). In Semi-Auto the close of a
+  scalping stop, target or trail that is hit then goes at once, as your own Exit does, instead of
+  waiting for your approval. "sandbox" does so in Analyze mode only. It changes nothing in Auto and
+  no other order. It is changed on the server only, by the lines in v0.27.0's notes ("To change one
+  of the four") with this name.
+- **Inside the screener, which is off until you switch it on:** the 15-minute candles (they also need
+  `SUDARSHAN_FEED_REST`), the NIFTY lists, and opening a drafted screen.
+- **Inside the family view, which is off until you set it up:** Hinglish.
+- **As before:** automation is Sandbox only; the risk guard checks Analyze-mode orders only; every
+  other switch stays as you have it.
+
+### Stops of the scalping terminal (on by itself)
+- **How often it tries:** every 3 seconds for half a minute, then every 10, and every 30 after five
+  minutes, so that your own Exit always has its share of Upstox's reads. When an exit is asked for on
+  that position it tries every 3 seconds again.
+- **Never two closes for one position:** each try takes the same claim as Exit does and is sized on
+  what is held then. After a try whose answer never came it waits until Upstox's order list shows
+  what became of it.
+- **A close in parts** of which one was refused or lost no longer ends the stop: what is left is
+  still watched.
+- **Selling a part of a position in the terminal keeps the stop of the rest.** With a stop for every
+  entry switched on, the part's order used to put a stop for the other side in its place.
+- **A stop hit in the first seconds after its entry** waits for Upstox's books to show that entry,
+  instead of ending as one for nothing held.
+- **Stops on contracts that have expired** are not watched any more.
+- **The price feed is asked again** until it has the stop's contract, also after a restart or a
+  switch of the mode. When nothing has watched a stop for about a minute in market hours, you are
+  told once.
+
+### Orders that wait in the Action Center (on by itself)
+- **The server decides when you press Place,** from what is held at that moment, whether an order
+  closes. If your positions could not be read then, the page says so, and approved such an order goes
+  only if it closes what you hold.
+- **A stop or a target you approve while another exit of the position is on its way** is not dropped:
+  it waits on and says so. Approve it again and it is placed for what is left.
+- **Approve all** sends the orders on one contract in the order in which each can fill: none turns a
+  position, and none is left resting for a position that the same press closed.
+- **Orders from outside** (TradingView, scripts, other programs) go exactly as before.
+
+### The screener (off until you switch it on)
+- **15, 30 and 60-minute lines are ready at the day's first candle,** for shares and indices: the
+  screener keeps the 15-minute candles of the last 90 sessions and reads the new ones in the evening.
+  The ready-made screens "15-min EMA cross" and "Supertrend turn with volume, hourly confirmed" can
+  be used.
+- **NIFTY 100, 200 and 500:** download the list from the index's own page and give the file to the
+  Screener page. It shows what it found and what it did not, and keeps the list when you agree. It
+  says when the list is over 200 days old, or older than the one it has. A screen on these lists is
+  checked once a day, after the close. "Volume spike" works once the NIFTY 500 list is there, and the
+  watchlist offers the list too. SUDARSHAN never fetches it.
+- **A screen that Claude drafts for you** opens in the rule builder from a link, or from a paste.
+  Nothing is saved until you press Save.
+- **A refusal that names a number,** such as "EMA 500 needs ...", is shown again.
+
+### Hinglish in the family view (off until you set the family view up)
+- **A third language for a member,** beside English and Gujarati: the family bot, the notifications,
+  the menu and the newer screens, in Hindi written in English letters. You choose it on the member's
+  card, they in their Settings, or with `/language hi` in the bot. The first screens of the family
+  view, the names in the menu and trading words stay in English.
+
+### What the install does this time
+- **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
+  to v0.28.0.
+- **One new setting, written as off.** No new service and no new step in OpenAlgo's upgrade list
+  (58). The screener's own file gains one step (9), room for the 15-minute candles.
+- **Packages:** none new. `orjson`, which the app stopped using in v0.28.0, is taken off the server
+  now.
+- **Upstox, once the screener's 15-minute candles are on:** about 1,300 requests on the first evening,
+  spread over an hour and a half, then one for each share an evening; and one read of prices after
+  16:05 for a list. They have their own share and never make an order wait.
+
+### What you must do
+- **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a trading
+  day, once its build is done (about an hour).
+- **Nothing on the server.**
+
+### Checks after the install
+Orders in Analyze mode only, each once, by your own hand, in market hours.
+
+1. **The install:** About shows v0.29.0; Telegram said "v0.29.0 installed at ... A backup was taken."
+2. **A stop approved late:** Semi-Auto on, one lot held. Put a Stop on it from Positions (it waits),
+   then Exit (it goes at once), then approve the stop: nothing is sent, and the page says why.
+3. **A stop for more than is left:** two lots held, a Stop for both (it waits), Exit one lot, approve:
+   the stop is placed for one.
+4. **Approve all** with a Close from the scalping terminal and a Stop of the same contract waiting:
+   the position is closed, not turned, and no order is left resting.
+5. **A scalping stop in Semi-Auto:** set one close to the price and let it hit. Telegram and the page
+   say that its close waits; the Action Center holds it.
+6. **A scalping stop in Auto:** the same; the close goes, and Positions shows nothing held.
+7. **The new switch, if you want it:** `SUDARSHAN_SCALP_STOP_AT_ONCE` on "sandbox", and check 5 again:
+   the close goes at once.
+8. **Funds,** after midnight: the Dashboard and `/funds` on Telegram say that Upstox's funds service
+   is closed.
+9. **With the screener and `SUDARSHAN_FEED_REST` on:** the next evenings its health page counts the
+   sessions up to 90; then "15-min EMA cross" is judged at 09:30. Compare one match with
+   TradingView.
+10. **With the NIFTY 500 file given:** add "Volume spike" and resume it. The first evening reads the
+    days; the check after 16:05 of the next session judges nearly all of the 500.
+11. **With the family view on:** set one member to Hinglish, and let a relative read the bot's
+    `/help` and a test notification. Nobody who speaks it at home has read these lines yet.
+
+### What is refused now that used to be accepted
+- **An approved order of the app's own that closes, when nothing is held** or the position is held the
+  other way.
+- **An approved order that was placed while your positions could not be read** and that would open a
+  position: it waits on. Reject it, and place it again if you mean to open one.
+- **A scalping stop's close in a mode other than the one it was set in:** it sends nothing and stays
+  set.
+
+### Still to check, or not covered
+- **Nothing in this release has run on your server.** Every send in its tests is a stand-in; prices,
+  order books and Upstox's answers were simulated.
+- **A close that Upstox accepts and rejects a moment later** still ends the stop. The order alert
+  tells you of the rejection; nothing watches the position then.
+- **After five minutes of tries that failed,** a stop notices a new broker login or the end of what
+  was in its way up to 30 seconds late.
+- **While the app is in Analyze mode, stops set in Live are watched by nobody,** as before. They are
+  watched again when you switch back.
+- **The app's own Exit,** pressed in the seconds in which Upstox does not list an order you have just
+  approved, does not know of that order. As before; look at Positions first.
+- **Baskets and options orders** that wait are not compared with what you hold. If you get out before
+  you approve one, reject it.
+- **Only Upstox's first live answers can show:** whether a holding's quantity falls on the day you
+  sell (the size of Protect rests on it); how the closing auction stands in the 15-minute candles;
+  whether today's candles are there in the evening; whether the previous close is still yesterday's
+  at 16:05. What v0.28.0's notes left to the first live answers stands too.
+- **A share first followed in the middle of the day** has no morning in its 15, 30 and 60-minute
+  lines; they say that they are warming up.
+- **Lines on 1, 2, 3, 5, 10 and 20-minute candles** still start afresh each morning, and futures and
+  options have no earlier minute candles.
+- **A screen on NIFTY 100, 200 or 500** is not checked during the day.
+- **Not in this release:** Live automation; the guard on Live orders; Protect in Live; NIFTY's own IV
+  rank, which needs a year of stored history.
+
+### Decisions taken by default (say the word and they change)
+- **A stop's close that Upstox refuses is tried again** for as long as the stop is set.
+- **An order of the app's own that v0.28.0 left waiting** goes only if it closes what you hold. Place
+  an entry again.
+- **A Sell of shares from Holdings** stays a plain order.
+- **A stop or a target whose books cannot be read at the approval** waits on; a market close is one
+  attempt, as in v0.28.0.
+- **The screener asks Upstox** at most 500 times in half an hour for past candles.
+- **A NIFTY list** must have nearly the number of shares its name says and hold nine in ten of the
+  NIFTY 50. Its date is the file's own; you can change it.
+- **Standing:** Cancel all's switch stays off until your own Live check and your word.
+
+### Reviews
+- **Every part was read by someone who had not built it.** The reviews of the screener and of the
+  orders said: fix first. Their points are mended, each with a test that fails without the mend.
+- **The orders:** an approved stop for the rest of a position was dropped when the exit before it was
+  a moment late at Upstox; a stop could stand as set while the price feed had not taken its contract;
+  and a stop that kept trying would have used up the reads that your own Exit needs.
+- **The screener:** one short session in the past days, such as Muhurat, left the longer lines nearly
+  without them; a share first followed at 11:00 could be told a cross of the morning hours late; and
+  one refused answer for NIFTY held back the evening's reading of every share.
+- **The order path was read once more with everything put together,** by a third reader, and that
+  found the worst one: with a stop set and no broker login, over a weekend for example, the app lost
+  an open file with every new try for the price feed, about sixty an hour, and would in time have
+  stopped answering. It also found the stop of the rest, above. Both are mended.
+- **None of the three found a way** in which a stop or an approval sends a second close or turns a
+  position.
+- **The upgrade was rehearsed offline** on a filled copy of v0.28.0: no step failed, a second run
+  changed nothing, and the app then started without an error in both ways it can run.
+- **That everything ships off was tried, not only read:** each new address was asked once, each order
+  feature answered that it is off, and an exit, a cancel, a change, Exit all and Cancel all named for
+  the other mode were each refused with nothing sent.
+
 ## v0.28.0 (26 Dec 2026)
 
 More to read, and an order path that says what it does, on top of v0.27.0. To read: **Market
