@@ -10,7 +10,8 @@ import type { ScalpingAction } from '@/types/scalping'
  *
  * What is held is the page's own book, which can show a fill late. So what this page has sent against a
  * position counts until its figure changes, and the order after the last lot, which opens a position,
- * gets its stop.
+ * gets its stop. What adds to one does not count: Upstox may refuse it a moment later, and a short sold
+ * then would be taken for a part of it. In doubt a stop is set, as before.
  */
 export class SentAgainst {
   private readonly sent: Record<string, { held: number; quantity: number }> = {}
@@ -21,9 +22,15 @@ export class SentAgainst {
     return against - this.of(leg, held) - quantity > 0
   }
 
-  /** An order for `quantity` against `held` has gone. */
-  note(leg: string, held: number, quantity: number): void {
+  /** An order for `quantity` has gone. */
+  note(leg: string, held: number, action: ScalpingAction, quantity: number): void {
+    if ((action === 'SELL' ? held : -held) <= 0) return
     this.sent[leg] = { held, quantity: this.of(leg, held) + quantity }
+  }
+
+  /** The close of all of `held` has gone. */
+  closed(leg: string, held: number): void {
+    this.note(leg, held, held > 0 ? 'SELL' : 'BUY', Math.abs(held))
   }
 
   private of(leg: string, held: number): number {

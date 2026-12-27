@@ -19,16 +19,33 @@ describe('whether an order leaves some of what is held the other way', () => {
   it('counts what it has sent while the book still shows the old figure', () => {
     const sent = new SentAgainst()
     expect(sent.leavesSome(LEG, 130, 'SELL', 65)).toBe(true)
-    sent.note(LEG, 130, 65)
+    sent.note(LEG, 130, 'SELL', 65)
     expect(sent.leavesSome(LEG, 130, 'SELL', 65)).toBe(false) // the last lot
     expect(sent.leavesSome('another', 130, 'SELL', 65)).toBe(true)
   })
 
+  it('but not what adds: refused a moment later, it is not there to be sold', () => {
+    const sent = new SentAgainst()
+    sent.note(LEG, 130, 'BUY', 65)
+    expect(sent.leavesSome(LEG, 130, 'SELL', 65)).toBe(true)
+    sent.note(LEG, 0, 'BUY', 130)
+    expect(sent.leavesSome(LEG, 0, 'SELL', 65)).toBe(false) // it may open a short: it gets its stop
+  })
+
+  it.each([
+    [130, 'SELL'],
+    [-130, 'BUY'],
+  ] as const)('%i closed: the next %s opens a position', (held, action) => {
+    const sent = new SentAgainst()
+    sent.closed(LEG, held)
+    expect(sent.leavesSome(LEG, held, action, 65)).toBe(false)
+  })
+
   it('and no longer once the book shows another', () => {
     const sent = new SentAgainst()
-    sent.note(LEG, 195, 65)
+    sent.note(LEG, 195, 'SELL', 65)
     expect(sent.leavesSome(LEG, 130, 'SELL', 65)).toBe(true)
-    sent.note(LEG, 130, 65)
+    sent.note(LEG, 130, 'SELL', 65)
     expect(sent.leavesSome(LEG, 65, 'SELL', 65)).toBe(false)
   })
 })

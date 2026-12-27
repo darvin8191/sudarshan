@@ -941,7 +941,7 @@ export default function Scalping() {
           const withStop = predefRef.current.slOn || predefRef.current.tgtOn
           sayWaits(waitKindOf(res, 'MARKET', withStop ? 'orderNoStop' : 'order'))
         } else if (res.status === 'success') {
-          sentRef.current.note(at, held, quantity) // SUDARSHAN M6.9
+          sentRef.current.note(at, held, action, quantity) // SUDARSHAN M6.9
           if (!stopStays) attachPredefinedSL(leg, action, quantity, s.product)
           // Books refresh from this order's SocketIO event (order_event / analyzer_update)
           // via useBookSync — no manual refetch here, to avoid a double refresh.
@@ -970,8 +970,8 @@ export default function Scalping() {
       const res = await scalpingApi.closeAll()
       for (const row of stateRef.current.positions) {
         // SUDARSHAN M6.9: gone, for the stop of the order after it, though the book may be late
-        const [at, held] = [slKey(row.symbol, row.exchange, row.product), Number(row.quantity)]
-        sentRef.current.note(at, held, Math.abs(held))
+        const at = slKey(row.symbol, row.exchange, row.product)
+        sentRef.current.closed(at, Number(row.quantity))
       }
       if (waitsForApproval(res)) {
         sayWaits('closes') // SUDARSHAN v0.28.0: nothing has gone out
@@ -1019,7 +1019,7 @@ export default function Scalping() {
           may_wait: true, // SUDARSHAN v0.28.0: in Semi-Auto it is kept for approval, not refused
         })
         const at = slKey(row.symbol, row.exchange, row.product) // SUDARSHAN M6.9: as in Close all
-        sentRef.current.note(at, row.netQty, Math.abs(row.netQty))
+        sentRef.current.closed(at, row.netQty)
         if (waitsForApproval(res)) {
           sayWaits('close') // SUDARSHAN v0.28.0: nothing has gone out
         } else if (res.status !== 'success' && appMode === 'live') {
