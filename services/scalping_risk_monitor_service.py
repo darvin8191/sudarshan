@@ -231,15 +231,19 @@ class ScalpingRiskMonitor:
         self._sync_again = True  # SUDARSHAN M6.9
         self.request_sync()
 
-    def request_sync(self) -> None:
+    def request_sync(self, read: bool = True) -> None:
         """Schedule a reconcile on the background worker (NEVER blocks the caller).
 
         Coalesces bursts: if a sync is already running, just flag that another is
         needed so it re-runs once. Safe to call from request threads.
+
+        SUDARSHAN M6.9: ``read`` False asks the feed only (``_feed_again``); the table is not read
+        again, and a worker that waits between two tries of its own goes on waiting.
         """
         with self._sync_lock:
             self._sync_pending = True
-            self._sync_asked.set()  # SUDARSHAN M6.9
+            if read:  # SUDARSHAN M6.9
+                self._sync_asked.set()
             if self._sync_thread is not None and self._sync_thread.is_alive():
                 return
             self._sync_thread = threading.Thread(
@@ -488,6 +492,17 @@ class ScalpingRiskMonitor:
         except Exception as e:
             logger.warning("Scalping risk monitor subscribe failed: %s", e)
 
+    def _subscribe_or_ask_again(self, symkeys: set[str]) -> None:
+        """SUDARSHAN M6.9: ``_subscribe`` where no worker looks at what became of it: after a
+        reconnect, and for a stop set again as the old one was let go of. What the feed did not take
+        there was asked for by nobody, and its stop was shown as set and watched by nobody. The sync
+        worker asks from here on, and tells the owner when it lasts."""
+        self._subscribe(symkeys)
+        with self._lock:
+            taken = symkeys <= self._subscribed
+        if not taken:
+            self.request_sync(read=False)
+
     def _unsubscribe(self, symkeys: set[str]) -> None:
         if not symkeys or self._ws is None:
             return
@@ -512,7 +527,7 @@ class ScalpingRiskMonitor:
             syms |= {_symkey(s["symbol"], s["exchange"]) for s in self._states.values()}
             self._subscribed.clear()
         if syms:
-            self._subscribe(syms)
+            self._subscribe_or_ask_again(syms)  # SUDARSHAN M6.9
 
     # ------------------------------------------------------------------ tick handler
     def _on_tick(self, data: dict) -> None:
@@ -870,7 +885,7 @@ class ScalpingRiskMonitor:
                     _symkey(s["symbol"], s["exchange"]) == symkey for s in self._states.values()
                 )
             if wanted_again:
-                self._subscribe({symkey})
+                self._subscribe_or_ask_again({symkey})  # SUDARSHAN M6.9
         self._emit_update(key, None, cleared=True, symbol=symbol, exchange=exchange, product=product)
 
     # ------------------------------------------------------------------ emit

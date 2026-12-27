@@ -701,6 +701,48 @@ def test_a_symbol_the_feed_refuses_is_asked_for_until_it_is_taken(started, monke
     )  # fmt: skip
 
 
+def test_after_a_reconnect_what_the_feed_did_not_take_is_asked_for_until_it_is(started, monkeypatch):
+    """The connection came back and the feed refused the contract just then. The worker had long
+    ended: nobody asked again, he was told nothing, and the stop was shown as set."""
+    from services import scalping_risk_monitor_service as service
+
+    monitor, feed = started.monitor, started.feed
+    monitor.start()
+    _ended(monitor)
+    assert (feed.on, started.told) == ({CONTRACT}, [])
+    feed.on.clear()  # the connection is gone, and what it carried
+    calls = _taken_at(started, monkeypatch, 4)
+    monkeypatch.setattr(service, "UNWATCHED_TOLD_AFTER_SEC", 0.0)
+    monkeypatch.setattr("database.market_calendar_db.is_market_open", lambda exchange=None: True)
+    monitor._on_auth({"status": "success"})
+    _ended(monitor)
+    assert (len(calls), feed.on, monitor._subscribed) == (4, {CONTRACT}, {f"NFO:{CONTRACT}"})
+    assert len(started.told) == 1 and "nothing watches it" in started.told[0]
+
+
+def test_a_stop_set_as_the_old_one_is_let_go_of_is_asked_for_until_it_is_watched(
+    started, monkeypatch
+):
+    """It was saved while the old one's contract was being let go of at the feed, which then refused
+    to take it again."""
+    monitor, feed = started.monitor, started.feed
+    monitor.start()
+    _ended(monitor)
+    [old] = [dict(state) for state in monitor._states.values()]
+    let_go = feed.unsubscribe
+
+    def unsubscribe(symbols, mode="LTP"):
+        started.set_another()  # its own sync finds the contract still subscribed
+        _ended(monitor)
+        let_go(symbols, mode)
+
+    monkeypatch.setattr(feed, "unsubscribe", unsubscribe)
+    calls = _taken_at(started, monkeypatch, 3)
+    monitor._clear_state(started.key, CONTRACT, "NFO", "NRML", "live", only=old)
+    _ended(monitor)
+    assert (len(calls), feed.on, started.set()) == (3, {CONTRACT}, True)
+
+
 def test_the_real_client_s_error_is_no_subscription(started, monkeypatch):
     """With the client itself: marked as subscribed, the symbol was never asked for again, and its
     stop was watched by nobody (v0.29.0 review, 2)."""

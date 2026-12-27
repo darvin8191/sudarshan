@@ -296,6 +296,7 @@ and sends its close.
   connected", an answer that came too late and a refused contract were all marked as subscribed and never
   asked for again. The watch's own next tries ask the feed only and read no table, so a trail that moved
   since it was last written stays; they go on, a minute apart at most, for as long as the stop is set.
+  The same after a reconnect, whose own subscribe nobody looked at (`_subscribe_or_ask_again`).
   A stop that nothing has watched for about a minute while its market is open is told to him once, on
   Telegram and on the open page (`stop_told.unwatched`).
 
