@@ -1102,6 +1102,11 @@ class ExitsInFlight:
         if not recent:
             del self._placed[book]
 
+    def converted(self, book: str, position: Position) -> bool:
+        """Whether a conversion to another product holds ``position`` now (``converting``)."""
+        with self._lock:
+            return self._moving(book, position, time.monotonic()) is not None
+
     def every_held(self, book: str) -> bool:
         """Whether an Exit all holds ``book`` now (M5.13: the kill switch's resume waits)."""
         with self._lock:

@@ -155,6 +155,14 @@ _NOT_PLACED_YET = {
     WORKING: "Your {0} on {1} is not placed yet: a market order that closes it is still working. "
     "When that has ended in Orders, approve this one again: it is sized on what is left then.",
 }
+#: The same while a conversion holds the position. It can last a minute, or as long as Upstox's figures
+#: do not add up: "another order was being placed at that moment" would send him round for ever.
+_CONVERTED = (
+    "Your {0} on {1} is not placed yet: the position was converted to another product, and Upstox's "
+    "positions do not show that yet, or do not add up with today's orders. Look at Positions in a "
+    "minute, then approve this one again. If it still says this, place it in the Upstox app and "
+    "reject this one."
+)
 _WHAT_RESTS = {"SL": "stop", "SL-M": "stop", "LIMIT": "target or limit order"}
 
 #: Approve all names this many of the orders that did not go as asked; the page lists every one.
@@ -253,6 +261,7 @@ class _Asked:
     quantity: int
     rests: bool
     still_held: int = 0  # what was left to close, before whole lots
+    converted: bool = False  # a conversion of the position is what is in its way
 
     @classmethod
     def of(cls, kind: str, order: dict[str, Any], held_to: str) -> _Asked:
@@ -348,7 +357,8 @@ class _Asked:
         name, product = self._name(), self.position[2]
         said = ours.format(name, product) if ours else str(response.get("message") or "")
         if in_the_way:
-            said = _NOT_PLACED_YET[why].format(self._what(), name)
+            converted = self.converted and why == surface_exits.BUSY
+            said = (_CONVERTED if converted else _NOT_PLACED_YET[why]).format(self._what(), name)
         body = {**response, "message": said}
         if waits:
             body[kept.STILL_WAITS] = (
@@ -430,6 +440,8 @@ def _sized_and_sent(
         rests = {"rests": asked.kind} if asked.rests else {}
         return (ok, {**response, **found, **rests}, status) if smaller else answer
     if surface_exits.held(response, status):
+        book = "sandbox" if sandbox else "live"
+        asked.converted = exit_guard.EXITS.converted(book, asked.position)
         return asked.not_sent(answer, listed)
     return surface_exits.not_confirmed(answer)
 

@@ -219,6 +219,26 @@ def test_a_stop_for_the_rest_outlives_a_part_close_that_upstox_is_late_with(live
     assert (live.net(), live.resting()) == (LOT, [("SELL", LOT, "SL-M")])
 
 
+def test_beside_a_conversion_of_the_position_it_says_that_and_what_to_do_when_it_lasts(live):
+    """The hold of a conversion can last a minute, or for as long as Upstox's figures do not add up. He
+    read "another order for it was being placed at that moment. Approve this one again" every time."""
+    live.hold(LOT)
+    stop = live.leave("app", kind="SL")
+    kept_as = ("NFO", CONTRACT, "MIS")
+    with exit_guard.EXITS.converting("live", POSITION):
+        exit_guard.EXITS.conversion_unseen("live", POSITION, lambda: False, also=kept_as)
+    said = (
+        f"Your stop on {NAME} is not placed yet: the position was converted to another product, and "
+        "Upstox's positions do not show that yet, or do not add up with today's orders. Look at "
+        "Positions in a minute, then approve this one again. If it still says this, place it in the "
+        "Upstox app and reject this one."
+    )
+    _waits_on(live, stop, live.approve(stop), said)
+    exit_guard.EXITS.conversion_settled("live", POSITION)
+    exit_guard.EXITS.__init__()
+    assert (live.approve(stop)["code"], live.resting()) == (200, [("SELL", LOT, "SL")])
+
+
 def test_while_it_is_being_placed_an_exit_reads_what_is_going_on(live):
     live.hold(LOT)
     number, beside = live.leave("app", kind="SL"), []
