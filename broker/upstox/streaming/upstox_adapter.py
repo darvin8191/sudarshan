@@ -664,6 +664,7 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
                 self.batch_timer = None
             self.subscription_queue.clear()
             all_subs = list(self.subscriptions.values())
+            self._day_carry.forget_book()  # SUDARSHAN (M5.22): of the socket before this one
 
         if not all_subs or not self.ws_client:
             return
@@ -857,6 +858,8 @@ class UpstoxWebSocketAdapter(BaseBrokerWebSocketAdapter, AdapterSocketMixin):  #
         # and the day's candle and volume, the book and the other figures as last known.
         ltpc = ltpc_in_tick or sudarshan_payload.carried_ltpc(self._last_ltpc.get(instrument_key))
         with self.lock:
+            if "fullFeed" not in feed_data:  # SUDARSHAN (M5.22): last prices alone, no book
+                self._day_carry.forget_book(instrument_key)
             day = self._day_carry.day(
                 instrument_key,
                 sudarshan_payload.full_feed(feed_data),

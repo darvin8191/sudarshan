@@ -62,9 +62,19 @@ it went, or in the sandbox) is said as waiting, never as sent, and holds nothing
 Every quote tick of Upstox says the best bid and ask (`broker/upstox/streaming/sudarshan_payload.py`,
 `best_prices`), and a price line keeps the time they are of beside the time of its last tick
 (`live/tickTime.ts`). Until v0.29.0 no tick had them: the limit was the ask of the chain, read once a
-minute, plus the step, and the last price ticking made it look current. `priceState` goes by the ask's
-own time, so if ticks ever come without one again a buy says from when the price is and asks first.
-`upstoxTicks.test.ts` runs on the ticks the adapter's own test writes; ticks typed by hand hid this.
+minute, plus the step, and the last price ticking made it look current.
+
+An ask is believed by who says it (`rules.ts`, `askOf`), and the time of one source never vouches for
+the other's:
+
+- a tick's stands until the next one, while no change can have been missed: the same connection, the
+  contract's later ticks brought an ask along, and the feed as a whole has not paused for ten seconds;
+- the chain's is good for ten seconds after it came;
+- anything else says from when it is, and a press asks first. So does one from before today's open.
+
+A strike that was picked and that the money then left is followed by itself, and its price moves like
+the rest. `upstoxTicks.test.ts` runs on the ticks the adapter's own test writes; ticks typed by hand
+hid all this.
 
 ## Known, and left as it is
 

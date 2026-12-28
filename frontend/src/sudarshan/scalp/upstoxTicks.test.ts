@@ -1,17 +1,18 @@
 /**
- * M4.15, E29: the limit a buy goes at, from the ticks the Upstox adapter really sends.
+ * M5.22, E29: the limit a buy goes at, from the ticks the Upstox adapter really sends.
  *
  * `sudarshan/proxy/tests/upstox_quote_ticks.json` is written and checked by the adapter's own test
  * from real protobuf frames. Here each tick goes through the real price store, the option chain's
- * model and this screen's rules. The page's own tests push ticks with an ask in them, which is why
- * they passed while no tick of Upstox had one.
+ * model and this screen's rules, joined as `useQuickChain` joins them. The page's own tests push
+ * ticks with an ask in them, which is why they passed while no tick of Upstox had one.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarketDataManager, type SymbolData } from '@/lib/MarketDataManager'
+import { newestTickAt, tickingSince } from '@/sudarshan/books/feed'
 import { type ChainSnapshot, chainModel } from '@/sudarshan/options/model'
-import { limitFor, priceState } from './rules'
+import { askOf, limitFor, priceState } from './rules'
 
 interface Tick {
   frame: string
@@ -50,24 +51,27 @@ describe('the ask on the Buy button, by Upstox’s own ticks', () => {
     vi.useRealTimers()
   })
 
-  const send = (data: object) => {
-    const message = { type: 'market_data', symbol, exchange, mode: 2, data }
+  const send = (data: object, instrument = { symbol, exchange }) => {
+    // Signed in, as the store is before any tick comes.
+    Object.assign(manager, { connectionState: 'authenticated' })
+    const message = { type: 'market_data', ...instrument, mode: 2, data }
     const event = new MessageEvent('message', { data: JSON.stringify(message) })
     ;(manager as unknown as { handleMessage: (e: MessageEvent) => void }).handleMessage(event)
   }
+  const index = () => send({ ltp: STRIKE }, { symbol: 'NIFTY', exchange: 'NSE_INDEX' })
   /** What the button says and whether its price is current, `now`, by a chain read at `asOf`. */
   const button = (now: number, asOf = SNAPSHOT.as_of) => {
     const line = manager.getCachedData(symbol, exchange) as SymbolData
     const epoch = manager.getState().connectionEpoch
     const lines = new Map([[`${exchange}:${symbol}`, line]])
     const snapshot = { ...SNAPSHOT, as_of: asOf }
-    const ask = chainModel({ snapshot, lines, epoch, followed: null, now }).rows[0].ce?.ask ?? null
+    const { ce } = chainModel({ snapshot, lines, epoch, followed: null, now }).rows[0]
+    if (!ce) throw new Error('the chain has a call')
+    const ticking = { epoch, since: tickingSince() }
     const state = priceState(
       {
-        ask,
-        askAt: line.bookAt ?? null,
-        readAt: asOf,
-        feedTickAt: now,
+        ...askOf(ce, line, { asOf, readAt: asOf }, ticking, now),
+        feedTickAt: newestTickAt(),
         connected: true,
         marketOpen: true,
         openedAt: AT - 3_600_000,
@@ -75,7 +79,7 @@ describe('the ask on the Buy button, by Upstox’s own ticks', () => {
       },
       now
     )
-    return { limit: ask === null ? null : limitFor(ask, 0.5, 0.05), state: state.kind }
+    return { limit: ce.ask === null ? null : limitFor(ce.ask, 0.5, 0.05), state: state.kind }
   }
 
   it('has an ask in every tick but an index’s, so the limit moves with it', () => {
@@ -101,5 +105,34 @@ describe('the ask on the Buy button, by Upstox’s own ticks', () => {
     expect(button(AT + 40_000)).toEqual({ limit: 89.7, state: 'old' })
     // Within seconds of a read the chain's own ask is as good as a tick's.
     expect(button(AT + 40_000, AT + 38_000)).toEqual({ limit: 89.7, state: 'ok' })
+  })
+
+  it('says so too when ticks that had an ask stop bringing one', () => {
+    send(TICKS[0].data)
+    expect(button(AT)).toEqual({ limit: 102.05, state: 'ok' })
+    for (let s = 1; s <= 50; s += 1) {
+      vi.setSystemTime(AT + s * 1_000)
+      send({ ltp: 101.5 + s, timestamp: AT + s * 1_000 })
+    }
+    expect(button(AT + 50_000)).toEqual({ limit: 102.05, state: 'old' })
+  })
+
+  it('says so after Upstox was away, until the contract itself ticks again', () => {
+    send(TICKS[0].data)
+    vi.setSystemTime(AT + 45_000)
+    index()
+    expect(button(AT + 45_000)).toEqual({ limit: 102.05, state: 'old' })
+    vi.setSystemTime(AT + 45_300)
+    send({ ...TICKS[1].data, timestamp: AT + 45_300 })
+    expect(button(AT + 45_300)).toEqual({ limit: 96.4, state: 'ok' })
+  })
+
+  it('stands for a quiet contract while the feed ticks, however long ago its own tick was', () => {
+    send(TICKS[0].data)
+    for (let s = 5; s <= 300; s += 5) {
+      vi.setSystemTime(AT + s * 1_000)
+      index()
+    }
+    expect(button(AT + 300_000)).toEqual({ limit: 102.05, state: 'ok' })
   })
 })

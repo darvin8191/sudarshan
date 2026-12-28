@@ -8,11 +8,14 @@
  *   allows over the ask is a rupee figure for the quantity on the screen.
  * - One order is at most what the exchange takes in one (the freeze quantity), in whole lots, and
  *   never more than the scalping terminal's own cap (`blueprints/scalping.py`, MAX_LOTS).
- * - A price is current only while its own ticks arrive in this connection, from today's session.
- *   Anything else says so first (`priceState`), and a shut market or a stopped contract sells
- *   nothing here.
+ * - A price is current only while whoever says it can be believed (`askOf`) and it is of today's
+ *   session. Anything else says so first (`priceState`), and a shut market or a stopped contract
+ *   sells nothing here.
  */
+import type { SymbolData } from '@/lib/MarketDataManager'
 import { STALE_MS } from '@/sudarshan/dashboard/live'
+import { bookKept } from '@/sudarshan/live/tickTime'
+import type { LegView } from '@/sudarshan/options/model'
 import { atmStrike } from '@/sudarshan/options/window'
 import { daysLeft } from '@/sudarshan/options/words'
 
@@ -126,14 +129,50 @@ export type PriceState =
   /** The ask is current and the market's hours could not be read. */
   | { kind: 'hours' }
 
-/** What the screen knows of one contract's ask. */
-export interface AskFacts {
+/** One contract's ask, and whether whoever says it can be believed now. */
+export interface Ask {
   ask: number | null
-  /** The last tick that brought the ask, on the connection that is up now. One that moved the last
-   *  price alone says nothing of it. */
+  /** What moment it is of, by the exchange's time: its tick's, or the chain's read. Null when that is
+   *  not known. */
   askAt: number | null
-  /** When the chain it was first read from was read. */
-  readAt: number | null
+  current: boolean
+}
+
+/**
+ * The ask of a leg, by who says it. A tick's stands until the next one, while no change can have been
+ * missed (`bookKept`); the chain's is a word of its moment, good for `STALE_MS` after it came. One
+ * source's time is never taken for the other's: on 28 Dec 2026 the last price ticking made the ask of
+ * a chain read a minute before look current.
+ */
+export function askOf(
+  leg: Pick<LegView, 'ask' | 'askTicked' | 'askRead'>,
+  line: SymbolData | undefined,
+  chain: {
+    /** When the server read it. */
+    asOf: number | null
+    /** When it came here, by this phone's clock. */
+    readAt: number | null
+  },
+  feed: {
+    /** The connection that is up now. */
+    epoch: number
+    /** Since when its ticks have come without a pause. */
+    since: number | null
+  },
+  now: number
+): Ask {
+  const times = [leg.askTicked ? line?.bookAt : null, leg.askRead ? chain.asOf : null]
+  const known = times.filter((at): at is number => typeof at === 'number')
+  const read = leg.askRead && chain.readAt !== null && now - chain.readAt <= STALE_MS
+  return {
+    ask: leg.ask,
+    askAt: known.length > 0 ? Math.max(...known) : null,
+    current: read || (leg.askTicked && bookKept(line, feed.epoch, feed.since)),
+  }
+}
+
+/** What the screen knows of one contract's ask. */
+export interface AskFacts extends Ask {
   /** The newest tick of anything the screen follows. */
   feedTickAt: number | null
   /** The market-data socket is up and signed in. */
@@ -146,22 +185,16 @@ export interface AskFacts {
 }
 
 /**
- * A quiet contract on a feed that ticks is current: its book has not changed. One whose ask no tick
- * brought on this connection is current only while the chain was read in the last `STALE_MS`, and
- * nothing is current while the socket is down or silent, or from before today's open.
+ * A quiet contract on a feed that ticks is current: its book has not changed (`askOf`). Nothing is
+ * while the socket is down or silent, or from before today's open.
  */
 export function priceState(facts: AskFacts, now: number): PriceState {
   if (facts.stopsAt !== null && now >= facts.stopsAt) return { kind: 'stopped', at: facts.stopsAt }
   if (facts.marketOpen === false) return { kind: 'closed' }
   if (facts.ask === null || !(facts.ask > 0)) return { kind: 'none' }
-  const today = (at: number | null): at is number =>
-    at !== null && (facts.openedAt === null || at >= facts.openedAt)
+  const today = facts.askAt !== null && (facts.openedAt === null || facts.askAt >= facts.openedAt)
   const alive = facts.connected && facts.feedTickAt !== null && now - facts.feedTickAt <= STALE_MS
-  const read = today(facts.readAt) && now - facts.readAt <= STALE_MS
-  if (!alive || !(today(facts.askAt) || read)) {
-    const known = [facts.askAt, facts.readAt].filter((at): at is number => at !== null)
-    return { kind: 'old', at: known.length > 0 ? Math.max(...known) : null }
-  }
+  if (!alive || !today || !facts.current) return { kind: 'old', at: facts.askAt }
   return facts.marketOpen === null ? { kind: 'hours' } : { kind: 'ok' }
 }
 

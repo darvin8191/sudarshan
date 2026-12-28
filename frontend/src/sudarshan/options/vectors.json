@@ -934,7 +934,7 @@
    }
   },
   {
-   "name": "only the middle strike is followed: the wings carry the snapshot's time",
+   "name": "only the middle strike is in the window: the wings carry the snapshot's time, and a leg of theirs followed by itself its own ticks",
    "now": 1000500,
    "snapshot": {
     "as_of": 1000000,
@@ -1078,13 +1078,24 @@
     "rows": {
      "100": {
       "ce": {
-       "ltp": 22,
-       "oi": 100
+       "ltp": 99,
+       "oi": 999
+      },
+      "pe": {
+       "ltp": 1,
+       "oi": 500
       },
       "live": false
      },
      "120": {
       "live": true
+     },
+     "140": {
+      "ce": {
+       "ltp": 1,
+       "oi": 400
+      },
+      "live": false
      }
     }
    }

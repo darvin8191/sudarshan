@@ -31,7 +31,7 @@ import type {
   StateListener,
   SymbolData,
 } from '@/lib/MarketDataManager'
-import { bookAtOf } from '@/sudarshan/live/tickTime'
+import { bookAtOf, PAUSE_MS } from '@/sudarshan/live/tickTime'
 
 type Mode = 'LTP' | 'Quote' | 'Depth'
 
@@ -78,6 +78,8 @@ export const feed = {
   cache: new Map<string, SymbolData>(),
   listeners: new Set<StateListener>(),
   state: fresh(),
+  /** The newest tick, and the first since the last pause (the real store's `getTickingSince`). */
+  ticking: null as { at: number; since: number } | null,
 
   /** Forget everything. Call from `beforeEach`. */
   reset(): void {
@@ -88,6 +90,7 @@ export const feed = {
     feed.cache.clear()
     feed.listeners.clear()
     feed.state = fresh()
+    feed.ticking = null
   },
 
   /** The keys of the subscriptions that are open right now. */
@@ -132,6 +135,10 @@ export const feed = {
       bookAt: bookAtOf(data, at, existing, epoch),
     }
     feed.cache.set(key, updated)
+    if (source === 'websocket') {
+      const held = feed.ticking
+      feed.ticking = { at, since: held !== null && at - held.at <= PAUSE_MS ? held.since : at }
+    }
     for (const entry of feed.open) {
       if (entry.symbol === updated.symbol && entry.exchange === updated.exchange) {
         entry.callback(updated)
@@ -167,6 +174,10 @@ export class MarketDataManager {
 
   getState() {
     return feed.state
+  }
+
+  getTickingSince(): number | null {
+    return feed.ticking?.since ?? null
   }
 
   isFallback(): boolean {

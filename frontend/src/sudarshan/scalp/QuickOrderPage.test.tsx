@@ -310,6 +310,64 @@ describe('what the screen shows', () => {
     }
   })
 
+  // Before v0.29.1 went out: such a strike was followed, its ticks left aside and its price called
+  // current for them, so a press sent the ask of the chain read up to a minute before.
+  it('a limit that follows the ask of a picked strike the money has left far behind', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    press(cell('ce:25950'))
+    await tick()
+    const far = 25_950 - 8 * 50
+    chain.mockImplementation(async () => {
+      const read = chainOf({ spot: far, asOf: Date.now() })
+      Object.assign(read.strikes.find((each) => each.strike === 25_950)?.ce ?? {}, { ask: 40 })
+      return { state: 'ok', words: null, chain: read }
+    })
+    const PICKED = symbolOf(25_950, 'CE')
+    const both = (ask: number) =>
+      act(() => {
+        feed.push('NIFTY', 'NSE_INDEX', { ltp: far, prev_close: 25_800 } as never)
+        feed.push(PICKED, 'NFO', { ltp: ask - 0.1, bid_price: ask - 0.2, ask_price: ask } as never)
+        frames.flush()
+      })
+    await tick(31_000)
+    both(40)
+    await settle()
+    expect(cell('ce:25950')).toBeNull() // the ladder went with the money, the pick stays
+    expect(buy('ce')).toHaveTextContent('Buy 25,950 CElimit 40.50')
+    for (let s = 1; s <= 40; s += 1) {
+      await tick(1_000)
+      both(40 + s * 0.2)
+    }
+    expect(buy('ce')).toHaveTextContent('limit 48.50')
+    await tick(JUST_MOVED_MS)
+    press(buy('ce'))
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(place.mock.calls[0][0]).toMatchObject({ symbol: PICKED, price: 48.5 })
+  })
+
+  it('asks first while the ask is from before the feed paused', async () => {
+    noQuestions()
+    await open()
+    await ticks()
+    expect(cell('ce:25900')).toHaveAttribute('data-price', 'ok')
+    await tick(45_000)
+    act(() => {
+      feed.push('NIFTY', 'NSE_INDEX', { ltp: 25_912.35, prev_close: 25_800 } as never)
+      frames.flush()
+    })
+    await tick()
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('This price is from 10:42:05, not now.')
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
+    await goesTo({ ltp: 108, bid_price: 107.9, ask_price: 108.1 }, RELEASE_MS)
+    expect(cell('ce:25900')).toHaveAttribute('data-price', 'ok')
+  })
+
   it('asks first for a price no tick brought, whatever the last price does', async () => {
     noQuestions()
     await open()

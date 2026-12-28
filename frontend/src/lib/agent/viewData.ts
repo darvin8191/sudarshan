@@ -206,8 +206,9 @@ export function liveShape(name: string, symbol: string, exchange: string, cached
     volume: data.volume ?? null,
     change: data.change ?? null,
     change_percent: data.change_percent ?? null,
-    bid: data.bid_price ?? null,
-    ask: data.ask_price ?? null,
+    // SUDARSHAN (M5.22): a tick says 0 for a side nobody quotes, which is no price.
+    bid: data.bid_price || null,
+    ask: data.ask_price || null,
   }
 }
 

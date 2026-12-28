@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import type { SymbolData } from '@/lib/MarketDataManager'
 import { STALE_MS } from '@/sudarshan/dashboard/live'
 import {
   type AskFacts,
+  askOf,
   askReasons,
   clampLots,
   INDICES,
@@ -132,10 +134,62 @@ describe('a market order', () => {
   })
 })
 
+describe('whose word the ask is', () => {
+  const READ = NOW - 40_000
+  const feed = { epoch: 3, since: NOW - 600_000 }
+  const chain = { asOf: READ, readAt: READ + 300 }
+  const line = (over: Partial<SymbolData> = {}): SymbolData => ({
+    symbol: 'TESTCE',
+    exchange: 'NFO',
+    data: {},
+    updateSource: 'websocket',
+    connectionEpoch: 3,
+    lastUpdate: NOW - 100,
+    bookAt: NOW - 200,
+    ...over,
+  })
+  const [TICKED, AS_READ, BOTH] = [
+    { ask: 102.4, askTicked: true, askRead: false },
+    { ask: 102.4, askTicked: false, askRead: true },
+    { ask: 102.4, askTicked: true, askRead: true },
+  ]
+  const of = (leg: typeof TICKED, held?: SymbolData, over: Partial<typeof chain> = {}) => {
+    const { askAt, current } = askOf(leg, held, { ...chain, ...over }, feed, NOW)
+    return [askAt, current]
+  }
+
+  it('a tick’s, until the next one, however long the contract is quiet', () => {
+    expect(of(TICKED, line())).toEqual([NOW - 200, true])
+    const quiet = { lastUpdate: NOW - 300_000, bookAt: NOW - 300_000 }
+    expect(of(TICKED, line(quiet))).toEqual([NOW - 300_000, true])
+  })
+
+  it('a tick’s no more once a change can have been missed', () => {
+    const doubted = (over: Partial<SymbolData>) => expect(of(TICKED, line(over))[1]).toBe(false)
+    doubted({ connectionEpoch: 2 }) // another connection
+    doubted({ updateSource: 'rest', connectionEpoch: undefined }) // a poll
+    doubted({ bookAt: NOW - 100 - STALE_MS - 1 }) // its later ticks came without an ask
+    doubted({ bookAt: undefined })
+    doubted({ lastUpdate: feed.since - 1, bookAt: feed.since - 1 }) // the feed paused since
+    expect(of(TICKED)).toEqual([null, false])
+  })
+
+  it('the chain’s, for as long as its read is fresh, and never by a tick’s time', () => {
+    expect(of(AS_READ, line())).toEqual([READ, false])
+    expect(of(AS_READ, line(), { readAt: NOW - 4_000 })).toEqual([READ, true])
+    expect(of(TICKED, line({ connectionEpoch: 2 }), { readAt: NOW - 100 })[1]).toBe(false)
+  })
+
+  it('both’s: a read since says what the last tick said, so it stands as a tick’s', () => {
+    const quiet = { lastUpdate: READ - 90_000, bookAt: READ - 90_000 }
+    expect(of(BOTH, line(quiet))).toEqual([READ, true])
+  })
+})
+
 const LIVE: AskFacts = {
   ask: 102.4,
   askAt: NOW - 200,
-  readAt: NOW - 40_000,
+  current: true,
   feedTickAt: NOW - 100,
   connected: true,
   marketOpen: true,
@@ -159,20 +213,15 @@ describe('whether a price can be bought at', () => {
     expect(priceState({ ...LIVE, feedTickAt: null }, NOW).kind).toBe('old')
   })
 
-  it('is old for a contract with no tick on this connection, unless the chain was just read', () => {
-    const untouched = { ...LIVE, askAt: null }
-    expect(priceState(untouched, NOW)).toEqual({ kind: 'old', at: NOW - 40_000 })
-    expect(priceState({ ...untouched, readAt: NOW - 4_000 }, NOW)).toEqual({ kind: 'ok' })
+  it('is old when whoever says it can not be believed now, and when its time is not known', () => {
+    const doubted = { ...LIVE, askAt: NOW - 40_000, current: false }
+    expect(priceState(doubted, NOW)).toEqual({ kind: 'old', at: NOW - 40_000 })
+    expect(priceState({ ...LIVE, askAt: null }, NOW)).toEqual({ kind: 'old', at: null })
   })
 
   it('is old for a price from before today’s open, however lively the feed', () => {
     const at = OPENED + 1_000
-    const before = {
-      ...LIVE,
-      askAt: OPENED - 60_000,
-      readAt: OPENED - 2_000,
-      feedTickAt: at - 100,
-    }
+    const before = { ...LIVE, askAt: OPENED - 2_000, feedTickAt: at - 100 }
     expect(priceState(before, at)).toEqual({ kind: 'old', at: OPENED - 2_000 })
     expect(priceState({ ...before, askAt: OPENED + 500 }, at)).toEqual({ kind: 'ok' })
   })

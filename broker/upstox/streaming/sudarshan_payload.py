@@ -151,7 +151,8 @@ class DayCarry:
     subscriber was sent five empty levels a side, and one without the average
     price, the total quantities, open interest, IV or greeks keeps those. The
     adapter forgets a key when its feed is released and clears everything on
-    disconnect.
+    disconnect. A book goes sooner: nobody keeps it up while its key streams
+    last prices alone, nor while the socket is closed (`forget_book`).
     """
 
     def __init__(self) -> None:
@@ -194,6 +195,15 @@ class DayCarry:
     def forget(self, key: str) -> None:
         for held in (self._candles, self._volumes, self._books, self._figures):
             held.pop(key, None)
+
+    def forget_book(self, key: str | None = None) -> None:
+        """This key's book, or every key's, is not known any more: changes were missed. The next
+        frame that has one starts it afresh. Until then a payload says no bid and no ask, where
+        an old one would go out with the time of now, and an order's limit is made from it."""
+        if key is None:
+            self._books.clear()
+        else:
+            self._books.pop(key, None)
 
     def clear(self) -> None:
         for held in (self._candles, self._volumes, self._books, self._figures):

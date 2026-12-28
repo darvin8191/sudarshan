@@ -74,6 +74,19 @@ export function newestTickAt(): number | null {
 }
 
 /**
+ * Since when that socket's ticks have come without a pause of ten seconds, by this phone's clock,
+ * or null before the first. A price from before a pause may have changed unseen, however new the
+ * first tick after it is (`live/tickTime.ts`, bookKept).
+ */
+export function tickingSince(): number | null {
+  try {
+    return MarketDataManager.getInstance().getTickingSince()
+  } catch {
+    return null
+  }
+}
+
+/**
  * The status line for a table, and its stale test for one row. Re-renders the
  * caller once a second while the page is in view, so an age or a stale mark
  * is current even when no tick comes to prompt it.

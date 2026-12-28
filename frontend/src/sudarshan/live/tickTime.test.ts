@@ -1,7 +1,7 @@
-/** M4.15, E29: what moment a line's bid and ask are of, by the real price store. */
+/** M5.22, E29: what moment a line's bid and ask are of, by the real price store. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarketDataManager, type SubscriptionMode } from '@/lib/MarketDataManager'
-import { bookAtOf, tickAtOf } from './tickTime'
+import { bookAtOf, bookKept, PAUSE_MS, tickAtOf } from './tickTime'
 
 const CALL = 'NIFTY29DEC2625300CE'
 /** Mon 28 Dec 2026, 14:20:05 in India. */
@@ -52,11 +52,14 @@ describe('the bid and ask of the shared price store', () => {
 
   const follow = (mode: SubscriptionMode) => manager.subscribe(CALL, 'NFO', mode, () => {})
   const held = () => manager.getCachedData(CALL, 'NFO')
-  const tick = (at: number, data: object) => {
+  const tick = (at: number, data: object, symbol = CALL, exchange = 'NFO') => {
     vi.setSystemTime(at)
-    const message = { type: 'market_data', symbol: CALL, exchange: 'NFO', data }
+    const message = { type: 'market_data', symbol, exchange, data }
     inside.handleMessage(new MessageEvent('message', { data: JSON.stringify(message) }))
   }
+  const index = (at: number) => tick(at, { ltp: 25_300 }, 'NIFTY', 'NSE_INDEX')
+  /** Whether the call's bid and ask are still its book, as a screen asks after the last message. */
+  const kept = () => bookKept(held(), inside.connectionEpoch, manager.getTickingSince())
 
   it('keep the time they came while the last price ticks on without them', () => {
     follow('Quote')
@@ -89,6 +92,40 @@ describe('the bid and ask of the shared price store', () => {
     expect(held()).toMatchObject({ data: { ltp: 90 }, bookAt: undefined })
   })
 
+  it('are its book for as long as the feed ticks, though the contract itself is quiet', () => {
+    follow('Quote')
+    expect([manager.getTickingSince(), kept()]).toEqual([null, false])
+    tick(NOW, { ltp: 90, ask_price: 88.7 })
+    expect(kept()).toBe(true)
+    for (let ms = PAUSE_MS; ms <= 60_000; ms += PAUSE_MS) index(NOW + ms)
+    expect([manager.getTickingSince(), kept()]).toEqual([NOW, true])
+  })
+
+  it('are not after the whole feed has paused, until the contract’s own next book', () => {
+    follow('Quote')
+    tick(NOW, { ltp: 90, ask_price: 88.7 })
+    const back = NOW + 45_000
+    index(back) // another instrument is the first to tick again
+    expect([manager.getTickingSince(), kept()]).toEqual([back, false])
+    tick(back + 100, { ltp: 95.9 }) // its last price first
+    expect(kept()).toBe(false)
+    tick(back + 200, { ltp: 95.9, ask_price: 95.95 })
+    expect(kept()).toBe(true)
+  })
+
+  it('are not once its ticks have come without them for ten seconds, nor on a new connection', () => {
+    follow('Quote')
+    tick(NOW, { ltp: 90, ask_price: 88.7 })
+    tick(NOW + PAUSE_MS, { ltp: 91 })
+    expect(kept()).toBe(true)
+    tick(NOW + PAUSE_MS + 1, { ltp: 91.5 })
+    expect(kept()).toBe(false)
+    tick(NOW + PAUSE_MS + 2, { ltp: 91.5, ask_price: 91.6 })
+    expect(kept()).toBe(true)
+    inside.connectionEpoch += 1
+    expect(kept()).toBe(false)
+  })
+
   it('take a poll’s time when it answers a bid and an ask', async () => {
     const data = { ltp: 96, bid: 95.9, ask: 96.05 }
     const results = [{ symbol: CALL, exchange: 'NFO', data }]
@@ -108,5 +145,6 @@ describe('the bid and ask of the shared price store', () => {
       updateSource: 'rest',
       data: { ask_price: 96.05 },
     })
+    expect(kept()).toBe(false) // a poll says nothing of what changes after it
   })
 })

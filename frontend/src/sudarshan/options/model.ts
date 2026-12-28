@@ -2,7 +2,8 @@
  * The option chain as the four tabs read it (M11.1 to M11.5, O3), free of React: one snapshot and one
  * set of ticks in, every figure out. Time and inputs are arguments; nothing here reads a clock.
  *
- * Order of trust. Inside the followed window a tick newer than the snapshot always wins; the snapshot
+ * Order of trust. For an instrument the socket follows, a tick newer than the snapshot always wins:
+ * the window's strikes, and a strike outside it that a sheet or a pick follows by itself. The snapshot
  * fills what no tick has brought, and alone gives the previous open interest. A tick older than the
  * snapshot loses to it. A price of 0 is no price, and a figure nobody sent is null, never 0.
  *
@@ -73,6 +74,10 @@ export interface LegView {
   ltp: number | null
   bid: number | null
   ask: number | null
+  /** The ask is what the last tick with one says (its time is the line's `bookAt`). */
+  askTicked: boolean
+  /** The ask is what the snapshot says. Both may say the same. */
+  askRead: boolean
   /** The previous close. */
   close: number | null
   change: number | null
@@ -97,7 +102,7 @@ export interface StrikeView {
   /** Put open interest over call open interest at this strike. */
   pcr: number | null
   atm: boolean
-  /** Both legs are followed on the socket; otherwise the figures are the snapshot's. */
+  /** In the followed window; otherwise the figures are the snapshot's, but for a leg followed by itself. */
   live: boolean
 }
 
@@ -191,6 +196,7 @@ function legView(
   const ltp = positive(pick(data?.ltp, newer, leg.ltp).value)
   const close = positive(pick(data?.close, newer, leg.close).value)
   const oi = pick(data?.oi, newer, leg.oi)
+  const ask = positive(pick(data?.ask_price, bookNewer, leg.ask).value)
   const previous = finite(leg.prev_oi)
   const change = ltp !== null && close !== null ? ltp - close : null
   const oiChange = oi.value !== null && previous !== null ? oi.value - previous : null
@@ -202,7 +208,9 @@ function legView(
     tick: leg.tick,
     ltp,
     bid: positive(pick(data?.bid_price, bookNewer, leg.bid).value),
-    ask: positive(pick(data?.ask_price, bookNewer, leg.ask).value),
+    ask,
+    askTicked: ask !== null && ask === finite(data?.ask_price),
+    askRead: ask !== null && ask === finite(leg.ask),
     close,
     change,
     changePct: change !== null && close !== null ? (change / close) * 100 : null,
@@ -292,11 +300,12 @@ export function chainModel({
   ratePct = 0,
 }: {
   snapshot: ChainSnapshot
-  /** The newest cache line of each followed instrument, by EXCHANGE:SYMBOL. */
+  /** The newest cache line of each followed instrument, by EXCHANGE:SYMBOL: a strike picked or
+   *  opened outside the window has its own here too. */
   lines: ReadonlyMap<string, SymbolData>
   /** The connection that is up now (`FeedState.epoch`): a line of an earlier one missed ticks. */
   epoch?: number | null
-  /** The strikes followed on the socket; null when every strike is. */
+  /** The strikes of the followed window; null when every strike is. */
   followed: ReadonlySet<number> | null
   /** The underlying's live price; the snapshot's when there is none. */
   spot?: number | null
@@ -311,8 +320,8 @@ export function chainModel({
   const atm = atmStrike(spot, strikes)
   const rows: StrikeView[] = snapshot.strikes.map((each) => {
     const live = followed === null || followed.has(each.strike)
-    const lineOf = (leg: SnapLeg) => (live ? lines.get(`${leg.exchange}:${leg.symbol}`) : undefined)
-    const of = (leg: SnapLeg | undefined) => (leg ? legView(leg, lineOf(leg), asOf, epoch) : null)
+    const of = (leg: SnapLeg | undefined) =>
+      leg ? legView(leg, lines.get(`${leg.exchange}:${leg.symbol}`), asOf, epoch) : null
     const ce = of(each.ce)
     const pe = of(each.pe)
     const ceOi = ce?.oi ?? null

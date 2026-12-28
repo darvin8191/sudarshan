@@ -292,6 +292,13 @@ describe('live fields', () => {
     expect(outline.length).toBeGreaterThan(0)
     expect(Object.keys(shaped)).toEqual(expect.arrayContaining(outline))
   })
+
+  // SUDARSHAN (M5.22): the views work out a spread from these.
+  it('give a side nobody quotes as no price, never as 0', () => {
+    const cached = { data: { ltp: 95.9, bid_price: 95.85, ask_price: 0 }, lastUpdate: 1 }
+    const shaped = liveShape('live_quote', 'SBIN', 'NSE', cached as never)
+    expect(shaped).toMatchObject({ bid: 95.85, ask: null })
+  })
 })
 
 describe('reads off screen', () => {

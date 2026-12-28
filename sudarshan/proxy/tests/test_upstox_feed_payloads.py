@@ -606,6 +606,30 @@ def test_no_book_is_left_out_and_never_a_bid_of_0(make_adapter) -> None:
         assert not set(BEST) & set(quote)
 
 
+@pytest.mark.parametrize("missed", ["it was down to last prices", "the socket was another"])
+def test_a_book_nobody_kept_up_is_not_sent_as_the_book_of_now(make_adapter, missed) -> None:
+    """A held strike leaves the ladder (Quote released, its last price still followed) and comes
+    back minutes later, or Upstox reconnects. A first frame that has no book said the old ask with
+    the time of now, which a phone takes for current (review of v0.29.1)."""
+    adapter = make_adapter()
+    _hold(adapter, OPTION, 2)
+    _feed(adapter, option_full_frame())
+    if missed == "the socket was another":
+        adapter._on_connect()
+    else:
+        last_price = _response()
+        _ltpc(last_price.feeds[OPTION[2]].ltpc, 120.0, 95.25)
+        _feed(adapter, last_price)
+    _feed(adapter, _trade_only(OPTION, 141.5, 95.25, 75))
+    ((_topic, quote),) = adapter.published
+    assert quote["ltp"] == 141.5 and not set(BEST) & set(quote)
+    assert (quote["volume"], quote["oi"]) == (123450, 4567800)  # the day's own figures stay
+
+    _feed(adapter, _book_only(OPTION, [(75, 141.45, 300, 141.6)]))
+    ((_topic, quote),) = adapter.published
+    assert (quote["bid_price"], quote["ask_price"]) == (141.45, 141.6)
+
+
 def test_a_total_that_falls_to_nothing_reads_0_and_not_its_last_value(make_adapter) -> None:
     """At an upper circuit nobody sells: proto3 leaves the 0 off the wire, and the last total
     must not stand in for it. The two totals are sent together, so one alone says so."""

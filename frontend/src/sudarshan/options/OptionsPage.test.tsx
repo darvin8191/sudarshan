@@ -888,6 +888,14 @@ describe('the options page', () => {
     expect(feed.live()).toHaveLength(86)
     expect(feed.live()).toContain(`NFO:${symbolOf(24_500, 'CE')}:Quote`)
     expect(feed.live()).toContain(`NFO:${symbolOf(24_500, 'PE')}:Quote`)
+    // They move its premium, as the page says ("followed while shown"): it stood at the last read.
+    const premium = () => document.querySelector('[data-straddle-premium]')?.textContent
+    act(() => {
+      feed.push(symbolOf(24_500, 'CE'), 'NFO', { ltp: 1_400 })
+      feed.push(symbolOf(24_500, 'PE'), 'NFO', { ltp: 3.25 })
+      frames.flush()
+    })
+    expect(premium()).toBe('1,403.25')
     fireEvent.click(screen.getByRole('tab', { name: 'OI' }))
     await settle()
     expect(feed.live()).toHaveLength(84)

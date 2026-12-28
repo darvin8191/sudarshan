@@ -182,7 +182,7 @@ describe('the chain model', () => {
 })
 
 /**
- * M4.15, E29: a tick against the snapshot, which is read once a minute. The bid and ask go by the
+ * M11.3, E29: a tick against the snapshot, which is read once a minute. The bid and ask go by the
  * tick that brought them, a read never takes a price back in time, and this phone's clock has no
  * say in either.
  */
@@ -234,6 +234,25 @@ describe('the newer of a tick and the snapshot', () => {
     expect(earlier(1_000, { connectionEpoch: EPOCH - 1 })).toEqual(AS_READ)
     const polled = { updateSource: 'rest', connectionEpoch: undefined } as const
     expect(earlier(1_000, polled)).toEqual(AS_READ)
+  })
+
+  it('says who the ask is from, so that one’s time is never taken for the other’s', () => {
+    const says = (at: number, ask_price?: number, read = 89.2) => {
+      const of = structuredClone(snapshot)
+      Object.assign(of.strikes[0].ce ?? {}, { ask: read })
+      const line = { symbol: 'TEST120CE', exchange: 'NFO', data: { ask_price }, lastUpdate: at }
+      const held = { ...line, updateSource: 'websocket', connectionEpoch: EPOCH, bookAt: at }
+      const lines = new Map([[KEY, held as SymbolData]])
+      const { rows } = chainModel({ snapshot: of, lines, epoch: EPOCH, followed: null, now: READ })
+      const { ask, askTicked, askRead } = rows[0].ce ?? {}
+      return { ask, askTicked, askRead }
+    }
+    expect(says(READ + 5_000, 95.95)).toEqual({ ask: 95.95, askTicked: true, askRead: false })
+    expect(says(READ - 60_000, 95.95)).toEqual({ ask: 89.2, askTicked: false, askRead: true })
+    // Quiet for longer than the lead, and the read says the same: the tick's word stands.
+    expect(says(READ - 60_000, 89.2)).toEqual({ ask: 89.2, askTicked: true, askRead: true })
+    expect(says(READ + 5_000, 0)).toEqual({ ask: null, askTicked: false, askRead: false })
+    expect(says(READ + 5_000, undefined, 0)).toMatchObject({ ask: null, askRead: false })
   })
 
   it('goes by the tick’s own time on a phone whose clock is three minutes slow', () => {

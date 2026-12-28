@@ -5,7 +5,7 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
-import { newestTickAt } from '@/sudarshan/books/feed'
+import { newestTickAt, tickingSince } from '@/sudarshan/books/feed'
 import type { MarketOpen } from '@/sudarshan/dashboard/live'
 import { useIstDay } from '@/sudarshan/dashboard/MarketCalendar'
 import { nextOpenAt } from '@/sudarshan/dashboard/marketPhase'
@@ -14,7 +14,7 @@ import { type Listing, type ListingAnswer, readListing } from '@/sudarshan/optio
 import type { LegView, StrikeView } from '@/sudarshan/options/model'
 import { type LiveChain, useChainModel } from '@/sudarshan/options/useChainModel'
 import { around } from '@/sudarshan/options/window'
-import { type Index, nextAtm, type PriceState, priceState, type Side } from './rules'
+import { askOf, type Index, nextAtm, type PriceState, priceState, type Side } from './rules'
 
 /** Strikes followed either side of the money: more than are drawn, so a step of the ATM is live at once. */
 const FOLLOW_SIDE = 6
@@ -132,14 +132,11 @@ export function useQuickChain({
   const { feed, lines } = live
   // Any instrument's tick on this connection shows that the feed is alive.
   const feedTickAt = newestTickAt()
-  const priceOf = (leg: LegView): PriceState => {
-    const line = lines.get(leg.key)
-    const ticked = line?.updateSource === 'websocket' && line.connectionEpoch === feed.epoch
-    return priceState(
+  const ticking = { epoch: feed.epoch, since: tickingSince() }
+  const priceOf = (leg: LegView): PriceState =>
+    priceState(
       {
-        ask: leg.ask,
-        askAt: ticked ? (line.bookAt ?? null) : null,
-        readAt,
+        ...askOf(leg, lines.get(leg.key), { asOf, readAt }, ticking, now),
         feedTickAt,
         connected: feed.connected,
         marketOpen,
@@ -148,7 +145,6 @@ export function useQuickChain({
       },
       now
     )
-  }
 
   return {
     read: {
