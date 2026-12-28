@@ -27,12 +27,14 @@ PATH = "/v2/market/{who}"
 TIMEOUT = httpx.Timeout(8.0, connect=1.0, pool=2.0)
 #: Upstox's refusal of a token that is wrong, lapsed or revoked.
 TOKEN_REFUSED = (401, 403)
+#: Its refusal of the question itself: of a day it has nothing for, as far as we can tell.
+QUESTION_REFUSED = (400, 404)
 
 
 class Outcome(NamedTuple):
     """``kind``: ``ok`` (``answer`` is the parsed body), ``token`` (Upstox refused the token),
-    ``wait`` (Upstox, or the Upstox plugin's limiter, asks us to slow down) or ``failed`` (no
-    usable answer)."""
+    ``wait`` (Upstox, or the Upstox plugin's limiter, asks us to slow down), ``refused`` (Upstox
+    does not take the question) or ``failed`` (no usable answer)."""
 
     kind: str
     answer: Any = None
@@ -70,5 +72,5 @@ def fetch(token: str, who: str, params: Mapping[str, str]) -> Outcome:
         return Outcome("wait")
     if status != 200 or not isinstance(body, dict) or body.get("status") == "error":
         logger.warning("Market: Upstox refused a read of %s (status %s)", who, status)
-        return Outcome("failed")
+        return Outcome("refused" if status in QUESTION_REFUSED else "failed")
     return Outcome("ok", body)

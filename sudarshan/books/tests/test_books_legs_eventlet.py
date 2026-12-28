@@ -74,8 +74,9 @@ class Pipe:
         filled = time.monotonic() - self.began > self.fills_after
         return {{i: legs._seen("complete" if filled else "open", q if filled else 0, q, 1.0, "")
                  for i, q in wanted.items()}}
-# The app has loaded all that a set needs long before; here the first one loads it (116 modules,
-# 0.3 s from a cold disk), so one goes before the one that is timed.
+# A set here writes to the error log: this Pipe has no broker whose books say whether a leg closes a
+# position. The first such line loads Flask and its kin (116 modules, 0.3 s from a cold disk), which
+# the app has loaded long before, so one set goes before the one that is timed.
 first = legs.Run("request-9998", "live", legs_of("C", "D"), at=9998.0)
 legs.RUNS.begin(first, again=True)
 legs._place_all(first, Pipe(0))

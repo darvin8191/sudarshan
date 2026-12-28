@@ -150,8 +150,12 @@ def rows(answer: Any, kinds: Iterable[str], monthly: bool) -> dict[str, dict[str
     """Each kind's figures by day (YYYY-MM-DD), or by month (YYYY-MM): ``Cash`` for the cash kind,
     a tuple of ``Open`` for the others. A record without its figures is left out, never read as 0.
     None for a kind whose records came in another shape than the one above, whatever the others
-    are; nothing yet for a kind is an empty map."""
-    data = answer.get("data") if isinstance(answer, Mapping) else None
+    are; nothing yet for a kind is an empty map, and so is an answer whose ``data`` is empty."""
+    if not isinstance(answer, Mapping) or "data" not in answer:
+        return dict.fromkeys(kinds)
+    data = answer["data"]
+    if data is None or data == []:
+        return {kind: {} for kind in kinds}
     if not isinstance(data, Mapping):
         return dict.fromkeys(kinds)
     out: dict[str, dict[str, Any] | None] = {}

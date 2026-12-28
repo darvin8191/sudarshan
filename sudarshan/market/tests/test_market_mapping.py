@@ -71,15 +71,16 @@ def test_a_day_of_zeros_or_before_the_first_day_says_nothing():
 
 
 def test_an_answer_of_another_shape_is_unreadable_and_its_names_can_be_logged():
-    for answer in (None, [], {}, {"data": None}, {"data": []}):
+    for answer in (None, [], {}, {"data": "none"}, {"data": [up.FII_SAMPLE]}):
         assert mapping.rows(answer, ["cash"], False) == {"cash": None}
     renamed = {"data": {up.CASH: [{"date": "2026-12-22", "net": 12345.678}]}}
     assert mapping.rows(renamed, ["cash"], False) == {"cash": None}
     said = mapping.shape_of(renamed, "cash")
     assert "date" in said and "net" in said and "12345" not in said
     assert mapping.rows({"data": {"cash": [up.FII_SAMPLE]}}, ["cash"], False) == {"cash": None}
-    # nothing yet for the days asked is not a wrong shape
-    assert mapping.rows({"data": {}}, ["cash"], False) == {"cash": {}}
+    # nothing yet for the days asked is not a wrong shape, however that is written
+    for data in ({}, None, []):
+        assert mapping.rows({"data": data}, ["cash"], False) == {"cash": {}}
     assert mapping.rows({"data": {up.CASH: []}}, ["cash"], False) == {"cash": {}}
 
 

@@ -61,9 +61,11 @@ class FakeUpstox:
 
     def __init__(self):
         self.calls, self.answers, self.violations, self.hold = [], {}, [], None
-        #: The other way it could answer for a day it has nothing of yet: with nothing at all.
+        #: The other way it could answer for a day it has nothing of yet: with nothing at all, and
+        #: for a read of which no kind has a day, with this in its place.
         self.nothing_before_its_time = False
-        self.refuse_day = None
+        self.all_empty = None
+        self.fail_day = None
 
     def give(self, who, answer, monthly=False):
         self.answers[(who, "1M" if monthly else "1D")] = answer
@@ -81,7 +83,7 @@ class FakeUpstox:
             raise answer
         if isinstance(answer, Reply):
             return answer
-        if params["from"] == self.refuse_day:
+        if params["from"] == self.fail_day:
             return Reply(500, {"status": "error"})
         part = back_from(answer, params["from"], params["interval"] == "1M")
         asked = params["data_type"].split(",")
@@ -91,6 +93,8 @@ class FakeUpstox:
             for kind, rows in part["data"].items():
                 if not rows or up.day_of(rows[0])[:end] != params["from"][:end]:
                     part["data"][kind] = []
+            if self.all_empty is not None and not any(part["data"].values()):
+                return self.all_empty
         return Reply(200, part)
 
     def asked(self):
@@ -297,19 +301,43 @@ def test_an_evening_whose_figures_are_not_out_shows_the_last_ones_after_a_restar
     assert again["from"] == "2026-12-22" and up.CASH not in again["data_type"]
 
 
+@pytest.mark.parametrize("nothing", [
+    Reply(200, {"status": "success", "data": {}}), Reply(200, {"status": "success", "data": None}),
+    Reply(200, {"status": "success", "data": []}), Reply(404, {"status": "error"}),
+    Reply(400, {"status": "error", "errors": [{"errorCode": "UDAPI100011"}]}),
+])  # fmt: skip
+def test_however_a_day_without_figures_is_answered_the_last_ones_show(world, nothing):
+    world.fake.nothing_before_its_time, world.fake.all_empty = True, nothing
+    world.move_to("2026-12-23", "18:05")
+    for part in ("cash", "fo"):
+        data = world.read(part)
+        assert (data["state"], data["words"], data["awaited"]) == ("ok", None, "2026-12-23")
+    assert world.read("cash")["figures"]["dii"]["day"] == "2026-12-22"
+    assert [each["day"] for each in world.read("fo")["figures"]] == ["2026-12-22"] * 4
+    assert len(world.fake.calls) == 4
+
+
+def test_a_read_that_broke_is_not_asked_again_at_once_and_a_refused_day_only_once(world):
+    world.fake.give("fii", Reply(500, {}))
+    world.fake.give("dii", Reply(404, {}))
+    assert world.read("cash")["words"] == words.FAILED
+    assert [params["from"] for _, params, _ in world.fake.calls] == [
+        "2026-12-22", "2026-12-22", "2026-12-21"]  # fmt: skip
+
+
 def test_a_second_question_that_fails_is_said_only_where_figures_are_missing(world):
     world.fake.nothing_before_its_time = True
     first = up.fii_days()
     first["data"][up.CASH].insert(0, up.cash("2026-12-23", 9_000.0, 8_000.0))
     world.fake.give("fii", first)
     world.fake.give("dii", up.body(cash=[up.cash("2026-12-23", 9.0, 8.0)]))
-    world.fake.refuse_day = "2026-12-22"
+    world.fake.fail_day = "2026-12-22"
     world.move_to("2026-12-23", "18:45")
     cash, contracts = world.read("cash"), world.read("fo")
     assert (cash["state"], cash["words"], cash["awaited"]) == ("ok", None, None)
     assert (contracts["state"], contracts["words"]) == ("unavailable", words.FAILED)
     assert contracts["figures"] is None and len(world.fake.calls) == 3
-    world.fake.refuse_day = None
+    world.fake.fail_day = None
     world.state["clock"] += flows.AGAIN_S["failed"] + 1
     assert [each["day"] for each in world.read("fo")["figures"]] == ["2026-12-22"] * 4
 

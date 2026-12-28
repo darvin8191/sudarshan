@@ -18,7 +18,8 @@ taken as that day's: it is asked for again once it is due.
 * otherwise one flight per read for every device, one read after the other, none ever retried. A
   refused login or a request to wait ends them; one that failed does not stop the next. A figure
   that came without a single day while none is held (after a restart, on an evening whose figures
-  are not out) is asked for once more from the session before, so the last ones show.
+  are not out; a question Upstox refuses counts so) is asked for once more from the session before,
+  so the last ones show.
 
 What is held is answered in every state with the day each figure is of, beside the sentence that
 says why no newer one came. ``state``: ``ok``, ``signin`` (today's Upstox login is needed), ``wait``
@@ -158,6 +159,8 @@ def _ask(
     that came without a day while none is held."""
     read = READS[name]
     out = client.fetch(token, read.who, mapping.params(kinds, read.monthly, newest))
+    if out.kind == "refused":
+        return "failed", tuple(kind for kind in kinds if not _rows(name, kind))
     if out.kind != "ok":
         return out.kind, ()
     found = mapping.rows(out.answer, kinds, read.monthly)
