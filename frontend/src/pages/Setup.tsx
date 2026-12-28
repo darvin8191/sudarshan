@@ -170,9 +170,9 @@ export default function Setup() {
             <Info />
             <AlertDescription className="text-text-2">
               <strong className="mb-0.5 block font-medium text-foreground">First Time Setup</strong>
-              This form will create the initial administrator account. After signing in, open your
-              Profile and scan the TOTP QR code there to enable two-factor authentication and
-              TOTP-based password resets.
+              This form will create the initial administrator account. After signing in, open
+              Profile, TOTP: get the key there into your authenticator app, then turn on two-factor
+              authentication and TOTP-based password resets.
             </AlertDescription>
           </Alert>
         </div>

@@ -15,7 +15,8 @@ const routes = watchUnrouted()
 const KEY = 'MADEUPKEYFORTHISTESTONLYAAAAAAAA' // made up here
 const DOT =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-const DATA = { key: KEY, link: `otpauth://totp/SUDARSHAN:owner?secret=${KEY}`, qr: DOT }
+const MADE = '28 Dec 16.40'
+const DATA = { key: KEY, link: `otpauth://totp/SUDARSHAN:owner?secret=${KEY}`, qr: DOT, made: MADE }
 const ON = {
   status: 'success',
   totp_enabled: true,
@@ -53,9 +54,16 @@ async function open(page: Page, waiting = false) {
     '/api/websocket/apikey': { status: 'success', api_key: 'test-key' },
     '/api/master-contract/status': { status: 'success', total_symbols: 120_345 },
     '/sudarshan/risk/state': said({ stage: 'off' }),
-    '/sudarshan/login-key/api/state': said({ two_factor: true, waiting }),
+    '/sudarshan/login-key/api/state': said({ two_factor: true, waiting, made: waiting ? MADE : '' }),
     '/sudarshan/login-key/api/new': said(DATA),
-    '/sudarshan/login-key/api/confirm': said({}),
+    '/sudarshan/login-key/api/confirm': said({ made: MADE }),
+    '/sudarshan/login-key/api/drop': {
+      status: 'error',
+      kind: 'nothing_waits',
+      message:
+        'No new key waits here any more: it is kept for 10 minutes. To see which entry in your app is ' +
+        'the right one, type its code here. Or close this and make a new key again.',
+    },
   }
   const posted: { path: string; body: unknown }[] = []
   for (const [path, body] of Object.entries(answers))
@@ -141,6 +149,11 @@ for (const phone of [
       await open(page, true)
       await check(page, 'waits', '6-closed-meanwhile')
       await expect(page.getByText(/it waits for its first code/)).toBeVisible()
+      await page.getByRole('button', { name: 'Keep the old key' }).tap()
+      await expect(page.getByRole('button', { name: 'Check it' })).toBeVisible()
+      await check(page, 'waits', '7-waits-no-more')
+      await page.getByRole('button', { name: 'Close' }).tap()
+      await check(page, 'rest', '8-rest-again')
     })
   })
 }

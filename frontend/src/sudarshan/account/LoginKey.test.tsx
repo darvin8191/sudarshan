@@ -13,10 +13,17 @@ import { NO_ANSWER } from './loginKey'
 
 const API = '/sudarshan/login-key/api'
 const KEY = 'MADEUPKEYFORTHISTESTONLYAAAAAAAA' // made up here
-const DATA = { key: KEY, link: `otpauth://totp/SUDARSHAN:x?secret=${KEY}`, qr: 'aGVsbG8=' }
+const MADE = '28 Dec 16.40'
+const USED = {
+  key: KEY,
+  link: `otpauth://totp/SUDARSHAN:x?secret=${KEY}`,
+  qr: 'aGVsbG8=',
+  made: '',
+}
+const DATA = { ...USED, made: MADE }
 const ok = (data: object) => Promise.resolve({ data: { status: 'success', data } })
-const refused = (message: string) =>
-  Promise.reject({ response: { data: { status: 'error', message } } })
+const refused = (message: string, kind?: string) =>
+  Promise.reject({ response: { data: { status: 'error', message, kind } } })
 
 const button = (name: string) => screen.getByRole('button', { name })
 const press = (name: string) => fireEvent.click(button(name))
@@ -25,11 +32,11 @@ const type = (label: string, value: string) =>
 const problem = () => screen.getByRole('alert')
 const phone = (agent: string) => vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent)
 
-let state = { two_factor: true, waiting: false }
+let state = { two_factor: true, waiting: false, made: '' }
 const write = vi.fn(async (_text: string) => {})
 
 beforeEach(() => {
-  state = { two_factor: true, waiting: false }
+  state = { two_factor: true, waiting: false, made: '' }
   get.mockReset().mockImplementation(() => ok(state))
   post.mockReset()
   toast.success.mockReset()
@@ -69,7 +76,7 @@ describe('the key of the login codes', () => {
     post.mockImplementationOnce(() => refused('That is not the password.'))
     press('Get the key')
     await waitFor(() => expect(problem()).toHaveTextContent('That is not the password.'))
-    post.mockImplementationOnce(() => ok(DATA))
+    post.mockImplementationOnce(() => ok(USED))
     press('Get the key')
     await screen.findByRole('button', { name: 'Copy the key' })
     expect(post).toHaveBeenLastCalledWith(`${API}/show`, { password: 'wrong' })
@@ -78,6 +85,7 @@ describe('the key of the login codes', () => {
     expect(screen.queryByAltText('QR code of the key')).toBeNull()
     press('Copy the key')
     expect(write).toHaveBeenCalledWith(KEY)
+    expect(screen.getByText(/Name it SUDARSHAN; the type is Time based/)).toBeInTheDocument()
     press('Show the key and its QR code')
     expect(screen.getByText(KEY)).toBeInTheDocument()
     expect(screen.getByAltText('QR code of the key')).toHaveAttribute(
@@ -97,6 +105,7 @@ describe('the key of the login codes', () => {
       'href',
       DATA.link
     )
+    expect(screen.getByText(/Name it SUDARSHAN 28 Dec 16\.40; the type/)).toBeInTheDocument()
     // Getting the key into the app asks the server nothing, whatever stands in the code's field.
     type('The code of the new entry', '654321')
     for (const name of ['Copy the key', 'Show the key and its QR code']) press(name)
@@ -112,9 +121,11 @@ describe('the key of the login codes', () => {
     await waitFor(() => expect(problem()).toHaveTextContent('That code is from the old key.'))
     expect(screen.getByLabelText('The code of the new entry')).toHaveValue('')
     type('The code of the new entry', '777888')
-    post.mockImplementationOnce(() => ok({}))
+    post.mockImplementationOnce(() => ok({ made: MADE }))
     press('Use the new key')
-    expect(await screen.findByRole('status')).toHaveTextContent('The new key is in use.')
+    const done = await screen.findByRole('status')
+    expect(done).toHaveTextContent('The new key is in use. Delete the old entry')
+    expect(done).toHaveTextContent(`The one to keep has ${MADE} in its name.`)
     expect(post).toHaveBeenLastCalledWith(`${API}/confirm`, { code: '777888' })
     press('Done')
     expect(button('Make a new key')).toBeInTheDocument()
@@ -130,10 +141,49 @@ describe('the key of the login codes', () => {
     expect(button('Make a new key')).toBeEnabled()
   })
 
+  it('says that the new key is in use when "Keep the old key" comes too late for it', async () => {
+    await made()
+    type('The code of the new entry', '777888')
+    post.mockImplementationOnce(() => Promise.reject(new Error('Network Error')))
+    press('Use the new key') // it reached the server, and its answer never came
+    await waitFor(() => expect(problem()).toHaveTextContent(NO_ANSWER))
+    const words = 'The new key is in use already. Keep the entry with 28 Dec 16.40 in its name.'
+    post.mockImplementationOnce(() => refused(words, 'in_use'))
+    press('Keep the old key')
+    expect(await screen.findByRole('status')).toHaveTextContent(words)
+    expect(screen.queryByRole('button', { name: 'Keep the old key' })).toBeNull()
+  })
+
+  it('once no new key waits, checks which entry is right and offers no old key to keep', async () => {
+    await made()
+    type('The code of the new entry', '777888')
+    post.mockImplementationOnce(() => refused('That code is not from the key.', 'nothing_waits'))
+    press('Use the new key')
+    await waitFor(() => expect(problem()).toHaveTextContent('That code is not from the key.'))
+    for (const name of ['Use the new key', 'Keep the old key', 'Copy the key'])
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    type('The code of an entry in your app', '123456')
+    post.mockImplementationOnce(() => refused('Keep this entry.', 'in_use'))
+    press('Check it')
+    expect(await screen.findByRole('status')).toHaveTextContent('Keep this entry.')
+    expect(post).toHaveBeenLastCalledWith(`${API}/confirm`, { code: '123456' })
+  })
+
+  it('leaves by Close without asking the server once no new key waits', async () => {
+    await made()
+    post.mockImplementationOnce(() => refused('No new key waits here any more.', 'nothing_waits'))
+    press('Keep the old key')
+    await waitFor(() => expect(problem()).toHaveTextContent('No new key waits here any more.'))
+    const asked = post.mock.calls.length
+    press('Close')
+    expect(button('Make a new key')).toBeInTheDocument()
+    expect(post).toHaveBeenCalledTimes(asked)
+  })
+
   it('goes on where it was when the phone closed the page meanwhile', async () => {
-    state.waiting = true
+    Object.assign(state, { waiting: true, made: MADE })
     await open()
-    expect(await screen.findByText(/it waits for its first code/)).toBeInTheDocument()
+    expect(await screen.findByText(/it waits for its first code/)).toHaveTextContent(MADE)
     expect(screen.queryByRole('button', { name: 'Copy the key' })).toBeNull()
     post.mockImplementationOnce(() => ok({}))
     press('Keep the old key')

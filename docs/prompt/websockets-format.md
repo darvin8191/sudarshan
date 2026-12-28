@@ -350,7 +350,7 @@ The Upstox adapter publishes these fields, each where Upstox sent the value:
 | `open`, `high`, `low` | Quote, Depth | Today's candle |
 | `volume` | Quote, Depth | Volume traded today |
 | `last_trade_quantity` | Quote, Depth | Quantity of the trade this tick reports; `0` when it reports none |
-| `bid_price`, `bid_size`, `ask_price`, `ask_size` | Quote, Depth | The best level of each side; `0` while nobody quotes that side. An index has none |
+| `bid_price`, `bid_size`, `ask_price`, `ask_size` | Quote, Depth | The best level of each side; `0` while nobody quotes that side. Left out while no book is known: an index has none, and after a reconnect to Upstox there is none until the first frame with one |
 | `average_price`, `total_buy_quantity`, `total_sell_quantity` | Quote, Depth | The day's average price and the book's totals |
 | `oi`, `iv` | Quote, Depth | Open interest and implied volatility, when above 0 |
 | `greeks` | Quote, Depth | Options only: `{delta, gamma, theta, vega, rho}`; a greek Upstox could not compute is `null` |

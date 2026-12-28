@@ -1486,18 +1486,24 @@ and `frontend/src/sudarshan/signout.test.tsx`.
 The key that your authenticator app makes the 6-digit codes from is on Profile, TOTP, "Key of your
 login codes". It is shown for your password only, and not even then as text until you ask for it:
 with a picture of it, and your mail address, anyone can set a new password. **Never send a
-screenshot of it to anybody.**
+screenshot of it to anybody.** Telegram tells you when it was shown.
 
 1. Profile, TOTP, **Make a new key**. Type your password and, while 2FA is on, the code your app
    shows now.
 2. **Open in the authenticator app** adds it there; or **Copy the key** and, in Google
    Authenticator, tap +, Enter a setup key, and paste it.
 3. Come back and type the code that the new entry shows, then **Use the new key**. From that moment
-   the old entry's codes are refused; delete it. Telegram tells you of the change.
+   the old entry's codes are refused; delete it. The new one has the day and time it was made in its
+   name, as in "28 Dec 16.40", so the two are told apart. Telegram tells you of the change.
 
-Until step 3 the old key works as before, and a new key waits 10 minutes for its first code. If the
-app with the old key is gone, there is no code for step 1: the kit on the laptop has `login_key.bat`,
-which makes a new key on the server and switches 2FA off until you switch it on with the new one.
+Until step 3 the old key works as before, and a new key waits 10 minutes for its first code. When
+that time is over, or an answer was lost on the way, the page does not guess which entry is the right
+one: type the code of an entry there, and it says whether to keep it.
+
+If the app with the old key is gone, there is no code for step 1. While a phone or computer is still
+signed in, **Get the key** there gives you the one in use for your password: put it into the new app,
+then make a new key. If none is, the kit on the laptop has `login_key.bat`, which makes a new key on
+the server and switches 2FA off until you switch it on with the new one.
 
 Tests: `sudarshan/tests/test_login_key.py`, `frontend/src/sudarshan/account/LoginKey.test.tsx` and
 `frontend/e2e/sd-login-key.spec.ts`.

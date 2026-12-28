@@ -8,6 +8,8 @@
  * - A new key counts once its first code was right; until then the old one works as it did. The
  *   phone may close this page while the authenticator app is open, so the page asks on opening
  *   whether a new key still waits, and goes on from there.
+ * - Which entry to keep and which to delete is the server's to say, once it has checked: whoever
+ *   deletes the wrong one can not sign in. The new entry has its day and time in its name.
  */
 import { CircleCheck, Copy, KeyRound, Loader2, QrCode, Smartphone } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react'
@@ -16,16 +18,18 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { showToast } from '@/utils/toast'
-import { type Answer, type KeyData, loginKey } from './loginKey'
+import { type Answer, type KeyData, loginKey, type Refusal } from './loginKey'
 
 type Step =
   | { at: 'rest' }
   /** Asking for the password, and for the code of now where a new key needs it. */
   | { at: 'ask'; for: 'show' | 'new'; needsCode: boolean }
   | { at: 'shown'; data: KeyData }
-  /** A new key waits for its first code. Its data is gone where the page was closed meanwhile. */
-  | { at: 'waits'; data: KeyData | null }
-  | { at: 'done' }
+  /** A new key waits for its first code. Its data is gone where the page was closed meanwhile, and
+   *  `lapsed` once the server says that none waits any more. */
+  | { at: 'waits'; data: KeyData | null; made: string; lapsed?: boolean }
+  /** Which entry of the app to keep, and which to delete. */
+  | { at: 'done'; words: string }
 
 const SMALL = 'text-xs leading-4 text-text-2'
 /** 48 on a phone, on its side too, as every button of ours; the page's own 36 from 1024. */
@@ -43,6 +47,9 @@ function copy(text: string) {
       showToast.error('The key could not be copied. Show it, then type it.', 'clipboard')
     )
 }
+
+const IN_USE = (made: string) =>
+  `The new key is in use. Delete the old entry in your authenticator app: its codes no longer work. The one to keep has ${made} in its name.`
 
 /** The ways to get a key into an authenticator app, its text and picture last. It stands inside the
  *  form that takes the first code, so its buttons say that they are not the form's. */
@@ -69,8 +76,8 @@ function KeyWays({ data }: { data: KeyData }) {
         Copy the key
       </Button>
       <p className={SMALL}>
-        To paste it in Google Authenticator: tap +, then Enter a setup key. Give it a name you can
-        tell from the old entry; the type is Time based.
+        To paste it in Google Authenticator: tap +, then Enter a setup key. Name it SUDARSHAN
+        {data.made && ` ${data.made}`}; the type is Time based.
       </p>
       <Button
         type="button"
@@ -129,8 +136,9 @@ export function LoginKey() {
   useEffect(() => {
     let here = true
     loginKey.state().then((answer) => {
-      if (here && answer.ok && answer.data.waiting)
-        setStep((now) => (now.at === 'rest' ? { at: 'waits', data: null } : now))
+      if (!here || !answer.ok || !answer.data.waiting) return
+      const { made } = answer.data
+      setStep((now) => (now.at === 'rest' ? { at: 'waits', data: null, made } : now))
     })
     return () => {
       here = false
@@ -138,7 +146,11 @@ export function LoginKey() {
   }, [])
 
   /** One question at a time; what went wrong stays under the fields until the next try. */
-  const send = async <T,>(ask: () => Promise<Answer<T>>, then: (data: T) => void) => {
+  const send = async <T,>(
+    ask: () => Promise<Answer<T>>,
+    then: (data: T) => void,
+    refused?: (kind: Refusal, words: string) => void
+  ) => {
     if (busy) return
     setBusy(true)
     setProblem(null)
@@ -147,6 +159,12 @@ export function LoginKey() {
     if (answer.ok) return then(answer.data)
     setCode('')
     setProblem(answer.words)
+    if (answer.kind) refused?.(answer.kind, answer.words)
+  }
+  /** While a new key waits: it is in use already (its answer was lost), or it waits no more. */
+  const onRefused = (kind: Refusal, words: string) => {
+    if (kind === 'in_use') return go({ at: 'done', words })
+    setStep((now) => (now.at === 'waits' ? { ...now, lapsed: true } : now))
   }
 
   const begin = (what: 'show' | 'new') => {
@@ -167,7 +185,7 @@ export function LoginKey() {
     else
       void send(
         () => loginKey.make(password, code),
-        (data) => go({ at: 'waits', data })
+        (data) => go({ at: 'waits', data, made: data.made })
       )
   }
 
@@ -176,7 +194,8 @@ export function LoginKey() {
     if (code.length !== 6) return
     void send(
       () => loginKey.confirm(code),
-      () => go({ at: 'done' })
+      ({ made }) => go({ at: 'done', words: IN_USE(made) }),
+      onRefused
     )
   }
 
@@ -236,8 +255,8 @@ export function LoginKey() {
           <>
             <p className={SMALL}>
               Your authenticator app makes the 6-digit codes from this key. Whoever has it can make
-              them too, so it is shown for your password only. Make a new one if somebody may have
-              seen it.
+              them too, so it is shown for your password only, and Telegram tells you of it. Make a
+              new one if somebody may have seen it.
             </p>
             <Problem text={problem} />
             <div className="flex gap-2">
@@ -284,7 +303,19 @@ export function LoginKey() {
           </>
         )}
 
-        {step.at === 'waits' && (
+        {step.at === 'waits' && step.lapsed && (
+          <form onSubmit={onFirstCode} className="flex flex-col gap-3">
+            {codeField('The code of an entry in your app')}
+            <Problem text={problem} />
+            {buttons(
+              'Check it',
+              code.length === 6,
+              leave('Close', () => go({ at: 'rest' }))
+            )}
+          </form>
+        )}
+
+        {step.at === 'waits' && !step.lapsed && (
           <form onSubmit={onFirstCode} className="flex flex-col gap-3">
             {step.data ? (
               <>
@@ -296,19 +327,23 @@ export function LoginKey() {
               </>
             ) : (
               <p className={SMALL}>
-                You made a new key here, and it waits for its first code. If it is not in your
-                authenticator app yet, press Keep the old key and make one again.
+                You made a new key here, and it waits for its first code. If no entry in your
+                authenticator app has {step.made} in its name, press Keep the old key and make one
+                again.
               </p>
             )}
             {codeField('The code of the new entry')}
             <p className={SMALL}>
-              The new key waits 10 minutes for this code. The old key works until then.
+              The new key waits 10 minutes for this code. The old one works until the code was
+              right.
             </p>
             <Problem text={problem} />
             {buttons(
               'Use the new key',
               code.length === 6,
-              leave('Keep the old key', () => send(loginKey.drop, () => go({ at: 'rest' })))
+              leave('Keep the old key', () =>
+                send(loginKey.drop, () => go({ at: 'rest' }), onRefused)
+              )
             )}
           </form>
         )}
@@ -317,8 +352,7 @@ export function LoginKey() {
           <>
             <output className="flex items-start gap-2 text-sm font-medium">
               <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-profit" />
-              The new key is in use. Delete the old entry in your authenticator app: its codes no
-              longer work.
+              {step.words}
             </output>
             <div className="flex">{leave('Done', () => go({ at: 'rest' }))}</div>
           </>

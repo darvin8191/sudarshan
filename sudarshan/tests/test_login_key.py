@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pyotp
 import pytest
 from flask import Flask
+from sqlalchemy.exc import OperationalError
 
 import blueprints.auth as auth_module
 import blueprints.sudarshan_login_key as bridge
@@ -130,10 +131,11 @@ def test_the_key_is_shown_for_the_password_only(world):
     old = world.account().get_totp_secret()
     for body in ({}, {"password": ""}, {"password": "Wrong-Pass-123!"}, {"password": ["x"]}):
         assert words(world.ask("show", **body)) == (403, bridge.WRONG_PASSWORD)
-    assert world.noted == [(NAME, "login key", "wrong password")] * 4
+    assert world.noted == [(NAME, "login key", "wrong password")] * 4 and world.told == []
     answer = world.ask("show", password=PASSWORD)
     data = answer.get_json()["data"]
     assert data["key"] == old and answer.headers["Cache-Control"] == "no-store"
+    assert world.told == [bridge.TOLD_SHOWN]  # whoever saw it can make the codes
     assert data["link"].startswith("otpauth://totp/SUDARSHAN:trader%40example.invalid?secret=")
     assert f"secret={old}&" in data["link"] and data["link"].endswith("issuer=SUDARSHAN")
     assert base64.b64decode(data["qr"]).startswith(b"\x89PNG")
@@ -178,7 +180,7 @@ def test_a_new_key_counts_once_its_first_code_was_right_and_the_old_one_no_more(
     assert signs_in_with(world, old) and not signs_in_with(world, new)
 
     answer = world.ask("confirm", code=f"{code_of(new)[:3]} {code_of(new)[3:]}")
-    assert answer.get_json() == {"status": "success", "data": {}}
+    assert answer.get_json()["status"] == "success"
     user = world.account()
     assert user.get_totp_secret() == new and new not in user.totp_secret  # sealed as before
     assert user.totp_enabled and user.totp_required_for_login  # the switches stay
@@ -208,7 +210,6 @@ def test_while_2fa_is_on_a_new_key_needs_the_code_of_now_beside_the_password(wor
     Clock.at += 60
     assert words(world.ask("new", password=PASSWORD, code=late)) == (403, bridge.WRONG_CODE)
     assert world.noted == [(NAME, "login key", "wrong password"), (NAME, "login key", "wrong code")]
-    assert words(world.ask("confirm", code=code_of(old))) == (409, bridge.NOT_WAITING)
 
 
 def test_a_wrong_first_code_changes_nothing_and_the_old_keys_own_is_named(world):
@@ -234,34 +235,95 @@ def test_the_code_a_phone_makes_must_be_the_one_sign_in_would_take(world):
     assert world.ask("confirm", code=code_of(new)).status_code == 200
 
 
-def test_a_key_waits_ten_minutes_and_not_over_a_restart(world, monkeypatch):
-    new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+def refusal(answer) -> tuple[int, str, str]:
+    return *words(answer), answer.get_json()["kind"]
+
+
+def forget_what_waits(monkeypatch):
+    """Ten minutes later, or after a restart."""
     monkeypatch.setattr(bridge, "_waiting", LockedTTLCache(maxsize=8, ttl=bridge.WAITS_S))
-    assert words(world.ask("confirm", code=code_of(new))) == (409, bridge.NOT_WAITING)
-    assert bridge.WAITS_S == 600 and "10 minutes" in bridge.NOT_WAITING
+
+
+def test_a_key_waits_ten_minutes_and_not_over_a_restart(world, monkeypatch):
+    old = world.account().get_totp_secret()
+    new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    forget_what_waits(monkeypatch)
+    lapsed = refusal(world.ask("confirm", code=code_of(new)))
+    assert lapsed == (409, bridge.NOT_THIS_ONE, "nothing_waits")
+    assert refusal(world.ask("drop")) == (409, bridge.NOT_WAITING, "nothing_waits")
+    # The entry that is right is named by its own code, and by nothing else.
+    assert refusal(world.ask("confirm", code=code_of(old))) == (409, bridge.THIS_ONE, "in_use")
+    assert world.account().get_totp_secret() == old and world.told == []
+    assert bridge.WAITS_S == 600
+    assert "10 minutes" in bridge.NOT_WAITING and "10 minutes" in bridge.NOT_THIS_ONE
+
+
+@pytest.mark.parametrize("later", [False, True])
+def test_a_change_whose_answer_was_lost_is_never_said_to_have_kept_the_old_key(
+    world, monkeypatch, later
+):
+    """Review of v0.29.1: "Keep the old key" said yes, and a code sent after ten minutes was told
+    "the old key still works", while only the new one signed in."""
+    world.two_factor(True)
+    old = world.account().get_totp_secret()
+    data = world.ask("new", password=PASSWORD, code=code_of(old)).get_json()["data"]
+    new, in_use = data["key"], bridge.IN_USE.format(made=data["made"])
+    assert world.ask("confirm", code=code_of(new)).status_code == 200  # and the phone never heard
+    if later:
+        forget_what_waits(monkeypatch)
+        assert refusal(world.ask("drop")) == (409, bridge.NOT_WAITING, "nothing_waits")
+        assert refusal(world.ask("confirm", code=code_of(old)))[2] == "nothing_waits"
+        assert refusal(world.ask("confirm", code=code_of(new))) == (409, bridge.THIS_ONE, "in_use")
+    else:
+        assert refusal(world.ask("drop")) == (409, in_use, "in_use")
+        assert refusal(world.ask("confirm", code=code_of(old))) == (409, in_use, "in_use")
+        assert world.ask("confirm", code=code_of(new)).status_code == 200
+    assert signs_in_with(world, new) and not signs_in_with(world, old)
+    assert world.told == [bridge.TOLD]
 
 
 def test_a_page_that_was_closed_finds_the_key_still_waiting_and_can_drop_it(world):
-    assert state_of(world) == {"two_factor": False, "waiting": False}
+    assert state_of(world) == {"two_factor": False, "waiting": False, "made": ""}
     world.two_factor(True)
     old = world.account().get_totp_secret()
-    new = world.ask("new", password=PASSWORD, code=code_of(old)).get_json()["data"]["key"]
-    assert state_of(world) == {"two_factor": True, "waiting": True}  # that it waits, not the key
+    data = world.ask("new", password=PASSWORD, code=code_of(old)).get_json()["data"]
+    waits = {"two_factor": True, "waiting": True, "made": data["made"]}
+    assert state_of(world) == waits  # that it waits and its name, not the key
     assert world.ask("drop").status_code == 200 and not state_of(world)["waiting"]
-    assert words(world.ask("confirm", code=code_of(new))) == (409, bridge.NOT_WAITING)
+    assert world.ask("confirm", code=code_of(data["key"])).status_code == 409
     assert world.account().get_totp_secret() == old
 
 
-def test_a_change_that_cannot_be_saved_says_so_and_can_be_tried_again(world, monkeypatch):
+def test_each_new_entry_has_its_own_name_in_the_app(world, monkeypatch):
+    """Two entries of one name, and "Delete the old entry": the wrong one is a lock-out."""
+    at = {"now": datetime(2026, 12, 28, 16, 40, 5, tzinfo=bridge.IST)}
+    clock = SimpleNamespace(now=lambda zone: at["now"].astimezone(zone))
+    monkeypatch.setattr(bridge, "datetime", clock)
+    first = world.ask("new", password=PASSWORD).get_json()["data"]
+    at["now"] = datetime(2027, 1, 3, 9, 5, tzinfo=bridge.IST)
+    second = world.ask("new", password=PASSWORD).get_json()["data"]
+    assert (first["made"], second["made"]) == ("28 Dec 16.40", "3 Jan 09.05")
+    for data in (first, second):
+        entry = pyotp.parse_uri(data["link"])
+        assert (entry.issuer, entry.name) == ("SUDARSHAN", f"{MAIL} {data['made']}")
+        assert entry.secret == data["key"]
+    answer = world.ask("confirm", code=code_of(second["key"]))
+    assert answer.get_json()["data"] == {"made": "3 Jan 09.05"}
+
+
+def test_a_change_that_cannot_be_saved_says_so_and_can_be_tried_again(world, monkeypatch, caplog):
     old = world.account().get_totp_secret()
     new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    sealed = bridge._waiting.get(world.account().id).sealed
 
-    def full():
-        raise OSError("disk full")
+    def locked():
+        # As SQLAlchemy says it: with the statement's values, the sealed key among them.
+        raise OperationalError("UPDATE users SET totp_secret=?", (sealed, 1), OSError("locked"))
 
     with monkeypatch.context() as patch:
-        patch.setattr(user_db.db_session, "commit", full, raising=False)
+        patch.setattr(user_db.db_session, "commit", locked, raising=False)
         assert words(world.ask("confirm", code=code_of(new))) == (500, bridge.NOT_SAVED)
+    assert "could not be saved (OperationalError)" in caplog.text and sealed not in caplog.text
     assert world.account().get_totp_secret() == old and world.told == []
     assert world.ask("confirm", code=code_of(new)).status_code == 200
 
@@ -272,8 +334,10 @@ def test_a_reset_the_old_key_approved_ends_with_it(world):
     approved = thief.post("/auth/reset-password",
                           json={"step": "totp", "email": MAIL, "totp_code": code_of(old)})  # fmt: skip
     token = approved.get_json()["token"]
+    assert user_db.PasswordResetGrant.query.count() == 1
     new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
     assert world.ask("confirm", code=code_of(new)).status_code == 200
+    assert user_db.PasswordResetGrant.query.count() == 0  # in the change itself, not after it
     late = thief.post("/auth/reset-password", json={
         "step": "password", "email": MAIL, "token": token, "password": "Other-Pass-123!"})  # fmt: skip
     assert late.status_code == 400 and world.account().check_password(PASSWORD)
@@ -297,6 +361,19 @@ def test_a_flood_of_tries_is_told_to_wait_in_words(world, monkeypatch):
     answers = [world.ask("show", password="no") for _ in range(6)]
     assert [a.status_code for a in answers] == [403] * 5 + [429]
     assert answers[-1].get_json()["message"] == bridge.TOO_MANY
+    limiter.reset()
+
+
+def test_a_visitor_who_is_not_signed_in_uses_up_none_of_the_owners_tries(world, monkeypatch):
+    """Behind nginx everybody has the one address that the tries are counted by."""
+    monkeypatch.setattr(limiter, "enabled", True)
+    limiter.reset()
+    stranger = world.app.test_client()
+    for what in ("show", "new", "confirm"):
+        for _ in range(8):
+            assert stranger.post(f"{API}/{what}", json={"password": "no"}).status_code == 401
+    answers = [world.ask(what, password="no").status_code for what in ("show", "new", "confirm")]
+    assert answers == [403, 403, 409]
     limiter.reset()
 
 

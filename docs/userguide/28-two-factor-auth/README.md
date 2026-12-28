@@ -10,11 +10,13 @@ OpenAlgo TOTP is separate from any TOTP or PIN required by a broker adapter.
 
 1. Sign in and open **Profile**.
 2. Select the **TOTP** tab.
-3. Scan the displayed QR code with a compatible authenticator, or enter the displayed secret manually.
+3. Press **Get the key** and give your password. Add the key to a compatible authenticator: open it there, copy it, or scan its QR code with another device.
 4. Enter the current six-digit code to verify the authenticator.
 5. Enable TOTP and choose the purposes that should require it.
 
-The user record receives a random TOTP secret when it is created. That secret is encrypted at rest with the installation's token-encryption key. The Profile route decrypts it only for the authenticated setup view.
+The user record receives a random TOTP secret when it is created. That secret is encrypted at rest with the installation's token-encryption key. Profile shows it only for the account's password, never by itself, and tells the owner on Telegram that it did.
+
+**Make a new key** replaces it: the password and a current code, then the first code of the new key. Until that code was right the old key works.
 
 ## Purpose Controls
 

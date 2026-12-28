@@ -11,6 +11,8 @@ export interface KeyData {
   link: string
   /** The same as a picture for another device's camera: a PNG in base64. */
   qr: string
+  /** When a new key was made, as its entry's name ends: "28 Dec 16.40". Empty for the one in use. */
+  made: string
 }
 
 export interface KeyState {
@@ -18,9 +20,13 @@ export interface KeyState {
   two_factor: boolean
   /** A new key was made here and has not had its first code. */
   waiting: boolean
+  /** When it was made, as its entry is named. */
+  made: string
 }
 
-export type Answer<T> = { ok: true; data: T } | { ok: false; words: string }
+/** What a refusal changes for the page: the new key is in use already, or none waits any more. */
+export type Refusal = 'in_use' | 'nothing_waits'
+export type Answer<T> = { ok: true; data: T } | { ok: false; words: string; kind?: Refusal }
 
 const API = '/sudarshan/login-key/api'
 export const NO_ANSWER = 'No answer came. Check the connection, then try again.'
@@ -28,13 +34,16 @@ export const NO_ANSWER = 'No answer came. Check the connection, then try again.'
 interface Body<T> {
   status?: string
   message?: unknown
+  kind?: Refusal
   data?: T
 }
 
 /** A refusal in the server's own words; without any, that nothing came. */
-const refusal = (body: Body<unknown> | undefined): { ok: false; words: string } => {
+const refusal = (body: Body<unknown> | undefined): Extract<Answer<never>, { ok: false }> => {
   const said = body?.message
-  return { ok: false, words: typeof said === 'string' && said !== '' ? said : NO_ANSWER }
+  return typeof said === 'string' && said !== ''
+    ? { ok: false, words: said, kind: body?.kind }
+    : { ok: false, words: NO_ANSWER }
 }
 
 async function asked<T>(send: () => Promise<{ data: Body<T> }>): Promise<Answer<T>> {
@@ -53,6 +62,6 @@ export const loginKey = {
   state: () => asked<KeyState>(() => webClient.get(`${API}/state`)),
   show: (password: string) => post<KeyData>('show', { password }),
   make: (password: string, code: string) => post<KeyData>('new', { password, code }),
-  confirm: (code: string) => post<object>('confirm', { code }),
+  confirm: (code: string) => post<{ made: string }>('confirm', { code }),
   drop: () => post<object>('drop', {}),
 }
