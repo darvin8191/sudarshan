@@ -77,6 +77,35 @@ def test_a_folder_the_job_cannot_list_under_any_other_name_is_still_told(server,
     assert backup.discover(server.settings()).skipped == ["ring/sudarshan-other/"]
 
 
+def test_the_notes_of_the_laptop_kit_do_not_make_the_night_incomplete(server, foreign):
+    """28 Dec 2026: "The nightly backup is incomplete: ring/sudarshan-update/ could not be saved."
+    server_update.bat had left its notes there the day before; nothing of the ring's was missing."""
+    server.populate()
+    notes = server.var / "sudarshan-update"
+    (notes / "nginx-before").mkdir(parents=True)
+    (notes / "update.log").write_text("PASS\n")
+    foreign.add(str(notes))
+    result = go(server)
+    assert (result.outcome, result.failures) == (OK, [])
+    archive = Archive(server.archive_dir / ARCHIVE)
+    assert not [name for name in archive.files if "sudarshan-update" in name]
+    assert [name for name in archive.files if name.startswith("ring/sudarshan-alerts/")]
+    assert server.events() == []
+
+
+def test_no_service_keeps_its_state_where_the_job_does_not_look():
+    units = sorted((Path(backup.__file__).parent / "systemd").glob("*.service"))
+    kept = {
+        name
+        for unit in units
+        for line in unit.read_text(encoding="utf-8").splitlines()
+        if line.startswith("StateDirectory=")
+        for name in line.partition("=")[2].split()
+    }
+    assert {"sudarshan-alerts", "sudarshan-journal"} <= kept
+    assert kept & set(backup.NOT_THE_RINGS) == {"sudarshan-family"}
+
+
 def test_only_the_store_copy_is_taken_from_the_export_folder(server, foreign):
     """The folder is written by the family account, which takes input from outside the server."""
     _own, copy = family_server(server, foreign)

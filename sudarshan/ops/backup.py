@@ -154,6 +154,10 @@ OWN_DIR = re.compile(r"sudarshan-[a-z0-9-]{1,60}")
 FAMILY_STATE = "sudarshan-family"
 FAMILY_EXPORT = "sudarshan-family-export"
 FAMILY_COPY = "family-copy.db"
+#: Root's own folder, where the laptop kit's server scripts keep their notes and what to put back
+#: (since 27 Dec 2026). No service's state and closed (0700) to this job: passed over by name too.
+KIT_NOTES = "sudarshan-update"
+NOT_THE_RINGS = (FAMILY_STATE, KIT_NOTES)
 WATCH_STATE = "sudarshan-watch"
 SIDE_FILES = (".db-wal", ".db-shm", ".db-journal")  # a database's own, never packed apart from it
 MAX_PLAIN_FILE = 32 << 20  # a plain file bigger than this is not a key or a setting
@@ -459,11 +463,12 @@ def _add_sealed(found: Found, folder: os.DirEntry, info: os.stat_result) -> None
 
 def _add_ring(found: Found, settings: Settings) -> None:
     """The databases in the state folders of the ring's services (not this job's own, and not the
-    family service's, whose store comes as the copy it leaves in its export folder)."""
+    family service's, whose store comes as the copy it leaves in its export folder). The kit's notes
+    are in no service's folder."""
     own_state = settings.state_dir.resolve()
     for entry in _entries(settings.ring_var, found, "ring"):
         info = _stat(entry)
-        if not _is_dir(info) or not OWN_DIR.fullmatch(entry.name) or entry.name == FAMILY_STATE:
+        if not _is_dir(info) or not OWN_DIR.fullmatch(entry.name) or entry.name in NOT_THE_RINGS:
             continue
         if Path(entry.path).resolve() == own_state:
             continue

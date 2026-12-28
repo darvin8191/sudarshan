@@ -386,10 +386,12 @@ of what the server cannot rebuild:
 | `MANIFEST.json` | written last: every file with its size and SHA-256, the release installed, anything that could not be saved |
 
 Left out on purpose: `historify.duckdb` (market history, fetched again; DuckDB has no online
-backup), nginx and the certificates (root's, issued again in minutes), and links, which are never
-followed (a link could lead into another system's files). The archive holds the keys that protect
-it (the `.env` is in it), so keep it as private as the `.env` itself and encrypt it before it
-leaves the server (the offsite step below does, to the owner's public certificate).
+backup), nginx and the certificates (root's, issued again in minutes), `/var/lib/sudarshan-update`
+(root's own folder with the notes of the laptop kit's server scripts, passed over by name), and
+links, which are never followed (a link could lead into another system's files). The archive holds
+the keys that protect it (the `.env` is in it), so keep it as private as the `.env` itself and
+encrypt it before it leaves the server (the offsite step below does, to the owner's public
+certificate).
 
 **Never left out quietly.** Inside the places the job takes whole (`/etc/sudarshan`, the sealed
 folders under `db/`, the `.env`), and for a database, what it does not take is named, not skipped:

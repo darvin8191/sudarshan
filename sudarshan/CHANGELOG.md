@@ -7,9 +7,10 @@ back if the app does not come up healthy.
 
 ## v0.29.1 (28 Dec 2026)
 
-Four mends on top of v0.29.0, three of them found on your phone on 28 December. **Quick order's limit
+Five mends on top of v0.29.0, four of them found on your phone on 28 December. **Quick order's limit
 now follows the price.** Market today shows the FII and DII figures of every new day. The key of your
-login codes can be changed in the app. And the tests no longer stop a release from 30 December on.
+login codes can be changed in the app. The nightly backup is complete again. And the tests no longer
+stop a release from 30 December on.
 **No new switch, no new way to place an order, and nothing is sent that v0.29.0 did not send.**
 
 ### What changes for you from the day you install it
@@ -33,6 +34,10 @@ login codes can be changed in the app. And the tests no longer stop a release fr
 - **That key is not on the page by itself any more.** It is shown for your password only, and as text
   or QR code on one more tap; Telegram tells you that it was. Never send a picture of it to anybody.
 - **"Last TOTP verification"** shows the right time. It was 5:30 hours early.
+- **No more "The nightly backup is incomplete: ring/sudarshan-update/ could not be saved".** Nothing
+  of yours was missing. `server_update.bat` had left a folder on the server on 27 December, with its
+  own notes and open to root alone, and the backup took it for a service's. It passes that one over
+  now. A service's folder it cannot read is told as before.
 
 ### What the install does this time
 - **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
@@ -55,6 +60,7 @@ login codes can be changed in the app. And the tests no longer stop a release fr
    later in the evening), and "By month" begins with last month. Its November should be close to the
    sum the page showed for November: FII +1,35,884 and DII -57,760 crore.
 5. **The option chain, in market hours:** the IV of the strike at the money moves between two reads.
+6. **The backup:** after the next 16:30 no message calls it incomplete.
 
 ### For your own programs
 - **A Quote or Depth tick of Upstox has four new fields:** `bid_price`, `bid_size`, `ask_price` and
