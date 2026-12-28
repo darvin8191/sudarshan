@@ -5,6 +5,81 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.29.1 (28 Dec 2026)
+
+Four mends on top of v0.29.0, three of them found on your phone on 28 December. **Quick order's limit
+now follows the price.** Market today shows the FII and DII figures of every new day. The key of your
+login codes can be changed in the app. And the tests no longer stop a release from 30 December on.
+**No new switch, no new way to place an order, and nothing is sent that v0.29.0 did not send.**
+
+### What changes for you from the day you install it
+- **Quick order: the limit on the Buy buttons moves with the ask,** tick by tick. In v0.29.0 it was
+  the ask of the option chain, read once a minute, plus your step: a call went from 90 to 95.90 while
+  its button said "limit 89.20". Such an order waits instead of filling when the price rises, and
+  pays up to its limit when it falls. A strike you picked keeps moving when the index has left it far
+  behind. **Do not use Quick order in Live on v0.29.0.**
+- **A price that is not current says so.** When Upstox's prices paused for more than ten seconds, or
+  come without an ask, the button says from when its price is until the contract's own next tick, and
+  a press asks first, whatever "Ask before each order" is set to.
+- **The option chain's IV and Greeks,** the forward, the expected move and the skew move with the bid
+  and ask of each tick. They waited for the same read. So did the straddle and the strike sheet of a
+  far strike. Bid and Ask in the order ticket and in a price alert's form move too.
+- **Market today: FII and DII of the last session,** cash and futures and options, from the evening
+  of its own day, and "By month" from April on. It stood on 30 November for all of December.
+- **Profile, TOTP: "Key of your login codes".** "Make a new key" takes your password and the code of
+  now, gives the new key to your authenticator app, and uses it once its first code was right. Until
+  then the old key works. The new entry has its day and time in its name, so you can tell it from the
+  old one. Telegram tells you of the change.
+- **That key is not on the page by itself any more.** It is shown for your password only, and as text
+  or QR code on one more tap; Telegram tells you that it was. Never send a picture of it to anybody.
+- **"Last TOTP verification"** shows the right time. It was 5:30 hours early.
+
+### What the install does this time
+- **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
+  to v0.29.0.
+- **Nothing else:** no new setting, service, package or step in OpenAlgo's upgrade list (58).
+
+### What you must do
+- **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a trading
+  day, once its build is done (about an hour).
+- **Then make a new key** for your login codes (check 2). Nothing on the server.
+
+### Checks after the install
+1. **The install:** About shows v0.29.1; Telegram said "v0.29.1 installed at ... A backup was taken."
+2. **The key:** Profile, TOTP, Make a new key; add it to your authenticator app; its first code; "The
+   new key is in use". Delete the old entry, not the one with today's day and time in its name. The
+   next sign-in takes a code of the new one.
+3. **Quick order in Analyze mode, in market hours:** watch a Buy button for a minute. The limit moves
+   with the price above it and stays your step over the ask. Buy one lot and exit it.
+4. **Market today after 18:00 of a trading day:** FII and DII name that day (Upstox may bring them
+   later in the evening), and "By month" begins with last month. Its November should be close to the
+   sum the page showed for November: FII +1,35,884 and DII -57,760 crore.
+5. **The option chain, in market hours:** the IV of the strike at the money moves between two reads.
+
+### For your own programs
+- **A Quote or Depth tick of Upstox has four new fields:** `bid_price`, `bid_size`, `ask_price` and
+  `ask_size`, 0 while nobody quotes that side. An index has none, and after a reconnect to Upstox
+  there is none until the first tick with a book.
+- **`GET /auth/profile-data` no longer carries the key of the login codes:** `totp_secret` and
+  `qr_code` are null.
+
+### Still to check, or not covered
+- **Upstox's own ticks through the new code** are first seen in market hours. The tests run on frames
+  of Upstox's own format, made here.
+- **Quick order in Live stays your separate choice,** after check 3.
+- **How Upstox answers for a day whose FII and DII figures are not out** is not known yet. Whatever
+  it is, the last ones stay on the page.
+- **If the app with the old key is lost,** "Get the key" on a phone or computer that is still signed
+  in gives the old key to the new app. If none is signed in, use `login_key.bat` on the laptop.
+- What v0.29.0's notes say under "Still to check" stands.
+
+### Reviews
+- **Every change was read by someone who had not built it,** and what that found is mended, each with
+  a test that fails without its mend. The serious one: a strike picked in Quick order and left seven
+  strikes or more behind by the index still had the ask of the last read on its button. The others:
+  a price could be called current by the time of another one, the key's page could name the wrong
+  entry after a lost answer, and an old bid and ask could go out as new after Upstox reconnected.
+
 ## v0.29.0 (27 Dec 2026)
 
 Stops that are not lost, closes that never open, and a screener that is ready at the first candle,
