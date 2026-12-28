@@ -57,9 +57,13 @@ def _build():
     def test_holds():
         """The instance as it stands: files it holds open, every order it has kept, what
         OpenAlgo's log of API calls names (it is called ``order_logs`` and keeps some reads too),
-        and who sees a request first."""
+        and who sees a request first. The log of requests writes its lines one after another on a
+        thread of its own, behind the answers: it is waited for, or its open database is counted."""
         from sqlalchemy import create_engine, inspect, text
 
+        from utils.traffic_logger import _traffic_log_executor
+
+        _traffic_log_executor.submit(int).result(60)
         orders, called = {}, []
         for name in ("DATABASE_URL", "SANDBOX_DATABASE_URL", "LOGS_DATABASE_URL"):
             engine = create_engine(os.environ[name])

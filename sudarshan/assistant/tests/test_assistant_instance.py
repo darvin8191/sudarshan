@@ -442,33 +442,16 @@ def test_a_slow_service_never_stops_the_worker(instance, access, services):
     assert time.monotonic() - started < 6.5, took  # 2.5 s each, together
 
 
-def left_open(holds) -> int:
-    """How many files the app keeps open: the least of six looks, further and further apart. The log
-    of requests writes its line after the answer, on a thread of its own, so on a slow machine one
-    look can meet that write still going on, which holds its database open as five files."""
-    looks = [holds()["fds"]]
-    for rest in (0.05, 0.1, 0.2, 0.4, 0.8):
-        time.sleep(rest)
-        looks.append(holds()["fds"])
-    return min(looks)
-
-
-def test_what_is_open_in_passing_is_not_left_open():
-    """28 Dec 2026: the one look after the hundred questions met such a write, 20 files for 15."""
-    looks = iter([20, 20, 15, 15, 20, 15])
-    assert left_open(lambda: {"fds": next(looks)}) == 15
-
-
 def test_a_hundred_questions_leave_nothing_open(instance):
     """Three passes, because one pass may ask 60 questions a minute."""
     passes = [instance.forged(SCOPES) for _ in range(3)]
     for _ in range(10):
         instance.text(passes[0], "alert_list")
-    before = left_open(instance.holds)
+    before = instance.holds()["fds"]
     for n in range(100):
         name = ("alert_list", "journal_day", "risk_state", "server_health")[n % 4]
         instance.text(passes[1 + n % 2], name)
-    assert left_open(instance.holds) <= before + 4
+    assert instance.holds()["fds"] <= before + 4
 
 
 @pytest.mark.parametrize("way", ["disconnect", "kill_switch"])
