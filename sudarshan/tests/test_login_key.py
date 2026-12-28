@@ -231,8 +231,41 @@ def test_the_code_a_phone_makes_must_be_the_one_sign_in_would_take(world):
     new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
     a_minute_ago = code_of(new)
     Clock.at += 60
-    assert world.ask("confirm", code=a_minute_ago).status_code == 403
+    assert words(world.ask("confirm", code=a_minute_ago)) == (403, bridge.WRONG_NEW_CODE)
     assert world.ask("confirm", code=code_of(new)).status_code == 200
+
+
+def test_a_code_that_ran_out_as_it_was_typed_is_not_called_another_keys(world, monkeypatch):
+    """Second look at v0.29.1: the form that says which entry to keep named the right one wrong."""
+    old = world.account().get_totp_secret()
+    new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    late, olds = code_of(new), code_of(old)
+    Clock.at += 30
+    assert words(world.ask("confirm", code=late)) == (403, bridge.RAN_OUT)
+    assert words(world.ask("confirm", code=olds)) == (403, bridge.OLD_KEYS_CODE)
+    assert world.account().get_totp_secret() == old  # the words only: it is still refused
+    forget_what_waits(monkeypatch)
+    late = code_of(old)
+    Clock.at += 30
+    assert refusal(world.ask("confirm", code=late)) == (409, bridge.RAN_OUT, "nothing_waits")
+    assert refusal(world.ask("confirm", code=code_of(old))) == (409, bridge.THIS_ONE, "in_use")
+
+
+@pytest.mark.parametrize("used", [False, True])
+def test_a_key_is_put_in_the_place_of_the_one_it_was_made_over_only(world, used):
+    """The kit on the laptop makes a key of its own, within the ten minutes of a change that went
+    wrong: a code of the key before it put that one back, with no password asked."""
+    first = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    if used:
+        assert world.ask("confirm", code=code_of(first)).status_code == 200
+    by_the_kit = pyotp.random_base32()
+    user = world.account()
+    user.totp_secret = auth_db.encrypt_token(by_the_kit)
+    user_db.db_session.commit()
+    assert not state_of(world)["waiting"]
+    assert refusal(world.ask("confirm", code=code_of(first)))[2] == "nothing_waits"
+    assert refusal(world.ask("drop"))[2] == "nothing_waits"
+    assert world.account().get_totp_secret() == by_the_kit
 
 
 def refusal(answer) -> tuple[int, str, str]:

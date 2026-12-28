@@ -75,10 +75,12 @@ IST = ZoneInfo("Asia/Kolkata")
 
 
 class Waiting(NamedTuple):
-    """A new key: sealed, and when it was made as its entry in the app names it."""
+    """A new key, sealed; when it was made, as its entry in the app names it; and the sealed key it
+    was made over. It can take the place of that one only."""
 
     sealed: str
     made: str
+    over: str
 
 
 #: ``users.id`` to the new key that waits for its first code.
@@ -101,6 +103,7 @@ WRONG_NEW_CODE = (
     "That code is not from the new key, so the old key still works. Add the new key to your app, "
     f"then type the code its new entry shows. {CLOCK}"
 )
+RAN_OUT = f"That code has just run out. Type the next one that the same entry shows. {CLOCK}"
 OLD_KEYS_CODE = (
     "That code is from the old key. Type the one that the new entry in your app shows. The old key "
     "still works until then."
@@ -114,8 +117,9 @@ NOT_THIS_ONE = (
     "minutes. Type the code of the other entry in your app, or close this and make a new key again."
 )
 THIS_ONE = (
-    "That code is from the key in use. Keep this entry in your authenticator app, and delete any "
-    "other one of SUDARSHAN or OpenAlgo there."
+    "That code is from the key in use: keep this entry in your authenticator app. Any other one for "
+    "your own sign-in here does not work and can be deleted. One named Family view belongs to a "
+    "family member: keep it."
 )
 #: ``{made}`` is when the key was made, as its entry's name ends.
 IN_USE = (
@@ -183,6 +187,22 @@ def _note(why: str) -> None:
                       status="failed", login_type="login key", failure_reason=why)  # fmt: skip
 
 
+def _held(user: User) -> Waiting | None:
+    """The new key that waits, or that has just taken its place. One whose place another key has
+    taken meanwhile is forgotten: the kit on the laptop makes keys too."""
+    held = _waiting.get(user.id)
+    if held is not None and user.totp_secret not in (held.over, held.sealed):
+        _waiting.pop(user.id, None)
+        return None
+    return held
+
+
+def _ran_out(key: str, code: str) -> bool:
+    """Whether a refused code is this key's of a moment ago. Typing one takes seconds of its 30, and
+    to be told that it is another key's would have the owner delete the entry that is right."""
+    return bool(code) and pyotp.TOTP(key).verify(code, valid_window=1)
+
+
 def _code(asked: dict) -> str:
     """The six digits typed, or "" for anything else."""
     typed = asked.get("code")
@@ -213,7 +233,7 @@ def _shown(user: User, key: str, made: str = ""):
 @sudarshan_login_key_bp.route("/api/state", methods=["GET"])
 @_owners
 def state(user: User):
-    held = _waiting.get(user.id)
+    held = _held(user)
     waits = held is not None and held.sealed != user.totp_secret
     data = {"two_factor": bool(user.totp_enabled), "waiting": waits}
     return jsonify({"status": "success", "data": {**data, "made": held.made if waits else ""}})
@@ -247,7 +267,7 @@ def new(user: User):
     key = pyotp.random_base32()
     now = datetime.now(IST)
     made = f"{now.day} {now:%b %H.%M}"
-    _waiting[user.id] = Waiting(encrypt_token(key), made)
+    _waiting[user.id] = Waiting(encrypt_token(key), made, user.totp_secret)
     logger.info("Login key: a new one was made and waits for its first code")
     return _shown(user, key, made)
 
@@ -256,19 +276,24 @@ def new(user: User):
 @_owners
 @limiter.limit(TRIES)
 def confirm(user: User):
-    held = _waiting.get(user.id)
+    held = _held(user)
     code = _code(_asked())
     if held is None:
         if code and user.verify_totp(code):
             return _said(409, THIS_ONE, "in_use")
         _note("wrong code")
-        return _said(409, NOT_THIS_ONE, "nothing_waits")
+        late = _ran_out(user.get_totp_secret(), code)
+        return _said(409, RAN_OUT if late else NOT_THIS_ONE, "nothing_waits")
     in_use = held.sealed == user.totp_secret  # its answer was lost, and it was sent again
-    if not (code and pyotp.TOTP(decrypt_token(held.sealed)).verify(code)):
+    new_key = decrypt_token(held.sealed)
+    if not (code and pyotp.TOTP(new_key).verify(code)):
         _note("wrong code")
         if in_use:
             return _said(409, IN_USE.format(made=held.made), "in_use")
-        return _said(403, OLD_KEYS_CODE if code and user.verify_totp(code) else WRONG_NEW_CODE)
+        if _ran_out(new_key, code):
+            return _said(403, RAN_OUT)
+        old = _ran_out(user.get_totp_secret(), code)
+        return _said(403, OLD_KEYS_CODE if old else WRONG_NEW_CODE)
     if not in_use:
         try:
             user.totp_secret = held.sealed
@@ -288,7 +313,7 @@ def confirm(user: User):
 @sudarshan_login_key_bp.route("/api/drop", methods=["POST"])
 @_owners
 def drop(user: User):
-    held = _waiting.get(user.id)
+    held = _held(user)
     if held is None:
         return _said(409, NOT_WAITING, "nothing_waits")
     if held.sealed == user.totp_secret:
