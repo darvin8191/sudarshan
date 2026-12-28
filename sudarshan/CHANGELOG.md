@@ -18,9 +18,9 @@ login codes can be changed in the app. And the tests no longer stop a release fr
   its button said "limit 89.20". Such an order waits instead of filling when the price rises, and
   pays up to its limit when it falls. A strike you picked keeps moving when the index has left it far
   behind. **Do not use Quick order in Live on v0.29.0.**
-- **A price that is not current says so.** When Upstox's prices paused for more than ten seconds, or
-  come without an ask, the button says from when its price is until the contract's own next tick, and
-  a press asks first, whatever "Ask before each order" is set to.
+- **A price that is not current says so.** When prices paused for more than ten seconds, come without
+  an ask, or come more than ten seconds late over a weak connection, the button says from when its
+  price is, and a press asks first, whatever "Ask before each order" is set to.
 - **The option chain's IV and Greeks,** the forward, the expected move and the skew move with the bid
   and ask of each tick. They waited for the same read. So did the straddle and the strike sheet of a
   far strike. Bid and Ask in the order ticket and in a price alert's form move too.
@@ -77,8 +77,9 @@ login codes can be changed in the app. And the tests no longer stop a release fr
 - **Every change was read by someone who had not built it,** and what that found is mended, each with
   a test that fails without its mend. The serious one: a strike picked in Quick order and left seven
   strikes or more behind by the index still had the ask of the last read on its button. The others:
-  a price could be called current by the time of another one, the key's page could name the wrong
-  entry after a lost answer, and an old bid and ask could go out as new after Upstox reconnected.
+  a price could be called current by the time of another one or when it came late, the key's page
+  could name the wrong entry after a lost answer or a code that had just run out, and an old bid and
+  ask could go out as new after Upstox reconnected.
 
 ## v0.29.0 (27 Dec 2026)
 
