@@ -4,7 +4,7 @@
  */
 import { act, render, renderHook, screen } from '@testing-library/react'
 import { AxiosError, AxiosHeaders, type AxiosResponse } from 'axios'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const CALL = 'NIFTY29DEC2625900CE'
 const NAME = 'NIFTY 25,900 CE · 29 Dec'
@@ -68,7 +68,12 @@ async function shown(answer: unknown = none) {
 }
 
 beforeEach(() => {
+  // NAME leaves the year out, as a contract's words do in the year it expires only.
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 28, 5) })
   for (const each of [...Object.values(api), ...Object.values(toasts)]) each.mockReset()
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('stops that could not be read', () => {

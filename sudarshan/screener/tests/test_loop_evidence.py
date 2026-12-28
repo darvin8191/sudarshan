@@ -12,10 +12,14 @@ import time
 
 import loop_evidence
 import pytest
-from loop_evidence import Evidence
+from loop_evidence import Evidence, counters
 
 from sudarshan.screener import store as store_module
 from sudarshan.screener.store import OWNER, ScreenerStore
+
+#: ``counters`` leaves out what a kernel does not keep, and GitHub's x86 machines keep no time for
+#: each thread (``schedstat``). The machines that run CI and the release build do.
+each_thread = pytest.mark.skipif(not counters().threads, reason="this kernel times no thread")
 
 
 @pytest.fixture
@@ -39,6 +43,7 @@ def written(seen: Evidence, store, fn) -> dict:
     return seen.facts()
 
 
+@each_thread
 def test_a_write_that_sleeps_shows_a_long_run_and_a_thread_without_work(store):
     """A stall inside the write (a slow disk) is in its run, and the store thread had no CPU."""
     seen = Evidence()
@@ -76,6 +81,7 @@ def test_a_read_that_held_the_store_thread_is_named(store):
     assert "for the store thread (it did read held " in seen.line(), seen.line()
 
 
+@each_thread
 def test_the_thread_that_had_the_cpu_is_named():
     """A thread of another test that works while the loop stands still is named with its CPU time,
     and the process's own total is beside it."""

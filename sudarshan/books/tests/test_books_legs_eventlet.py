@@ -35,9 +35,9 @@ def ticker():
         eventlet.sleep(0.01)
 eventlet.spawn(ticker)
 
-def legs_of():
+def legs_of(bought="A", sold="B"):
     return [legs.Leg("NFO", name, side, 65, "NRML", "MARKET", 0.0)
-            for name, side in (("A", "BUY"), ("B", "SELL"))]
+            for name, side in ((bought, "BUY"), (sold, "SELL"))]
 
 # 1. one claim, forty greenlets and four real threads at once
 won, refused = [], []
@@ -64,17 +64,23 @@ legs.RUNS.end(won[0])
 # 2. a set whose bought leg fills after 1.2 s: the hub keeps running through the waits
 class Pipe:
     api_key = token = ""
-    def __init__(self):
-        self.sent, self.began = [], time.monotonic()
+    def __init__(self, fills_after):
+        self.sent, self.began, self.fills_after = [], time.monotonic(), fills_after
     def send(self, order):
         eventlet.sleep(0.05)
         self.sent.append(order["symbol"])
         return True, {{"orderid": order["symbol"]}}, 200
     def look(self, wanted):
-        filled = time.monotonic() - self.began > 1.2
+        filled = time.monotonic() - self.began > self.fills_after
         return {{i: legs._seen("complete" if filled else "open", q if filled else 0, q, 1.0, "")
                  for i, q in wanted.items()}}
-pipe, run = Pipe(), legs.Run("request-9999", "live", legs_of(), at=9999.0)
+# The app has loaded all that a set needs long before; here the first one loads it (116 modules,
+# 0.3 s from a cold disk), so one goes before the one that is timed.
+first = legs.Run("request-9998", "live", legs_of("C", "D"), at=9998.0)
+legs.RUNS.begin(first, again=True)
+legs._place_all(first, Pipe(0))
+legs.RUNS.end(first)
+pipe, run = Pipe(1.2), legs.Run("request-9999", "live", legs_of(), at=9999.0)
 legs.RUNS.begin(run, again=True)
 start = time.monotonic()
 stopped = legs._place_all(run, pipe)

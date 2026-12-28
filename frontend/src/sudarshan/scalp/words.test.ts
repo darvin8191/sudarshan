@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RiskState } from '@/api/risk'
 import type { Buy, BuyPhase, Seen } from './buys'
 import { screenBlock, sideBlock } from './gate'
@@ -18,6 +18,14 @@ import {
 
 /** Mon 16 Nov 2026, 10:42:06 in India. */
 const NOW = Date.UTC(2026, 10, 16, 5, 12, 6)
+
+// A contract's words leave the year out in the year it expires only, so "today" is that day here.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const buy = (phase: BuyPhase, over: Partial<Buy> = {}): Buy => ({
   id: 'x.1',

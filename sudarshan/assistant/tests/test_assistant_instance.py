@@ -186,6 +186,9 @@ class Instance:
             "http_proxy": f"http://127.0.0.1:{trap.port}",
             "PYTHONWARNINGS": "ignore",
         })  # fmt: skip
+        # The date sentinel moves this process's clock (libfaketime): the instance beside it reads
+        # the same one, or nothing sealed for a minute here opens there.
+        env.update({n: os.environ[n] for n in ("LD_PRELOAD", "FAKETIME") if n in os.environ})
         self.secrets = [env["APP_KEY"], env["API_KEY_PEPPER"], env["BROKER_API_SECRET"],
                         "throwaway-openalgo-key", "throwaway-broker-token", "g5.invalid", "g5-owner",
                         "127.0.0.1", "Asha", str(here)]  # fmt: skip

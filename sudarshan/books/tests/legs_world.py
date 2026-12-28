@@ -32,6 +32,9 @@ REAL_BOOK = surface_exits.upstox_book
 LOT = 65
 _IST = timezone(timedelta(hours=5, minutes=30))
 LONG_CE, SHORT_CE = "NIFTY29DEC2625900CE", "NIFTY29DEC2626000CE"
+#: A session before that expiry. The sandbox refuses a contract that has stopped trading, so it
+#: judges these on this day and not on the day the tests happen to run.
+TRADING = datetime(2026, 12, 22, 11, 0, tzinfo=_IST)
 LONG_PE, SHORT_PE = "NIFTY29DEC2625700PE", "NIFTY29DEC2625800PE"
 TOKENS = {symbol: f"NSE_FO|{1001 + n}" for n, symbol in enumerate(
     (LONG_CE, SHORT_CE, LONG_PE, SHORT_PE))}  # fmt: skip
@@ -226,6 +229,7 @@ def sandbox(monkeypatch, prices: dict[str, float]) -> Clock:
         lambda self, symbol, exchange: {
             "ltp": prices[symbol], "bid": prices[symbol], "ask": prices[symbol]},
     )  # fmt: skip
+    monkeypatch.setattr("sandbox.position_manager._now_ist", lambda: TRADING)
     init_db()
     db_session.remove()
     for model in (SandboxOrders, SandboxTrades, SandboxPositions, SandboxFunds):

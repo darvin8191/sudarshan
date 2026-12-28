@@ -85,7 +85,9 @@ def test_lives_own_limits_are_never_mixed_with_the_sandboxes(asked, monkeypatch)
     assert figures["price band around the market"] == "not set"
 
 
-def test_what_the_layer_did_newest_first_with_how_often(asked, risk_store):
+def test_what_the_layer_did_newest_first_with_how_often(asked, risk_store, monkeypatch):
+    later = datetime(2026, 12, 2, 4, tzinfo=UTC)  # the year is left out in the same year only
+    monkeypatch.setattr(risk, "now_ms", lambda: int(later.timestamp() * 1000))
     for n in range(20):
         risk_store.audit("refused", f"Refused order {n}.", pipe="sandbox", surface="app",
                          count=n + 1, at=datetime(2026, 12, 1, 4, n, tzinfo=UTC))  # fmt: skip

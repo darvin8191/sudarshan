@@ -6,6 +6,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -23,7 +25,16 @@ from sudarshan.portfolio.views import Prices
 from sudarshan.vault import PORTFOLIO_API_INFO, fernet_for
 from utils.thread_safe_cache import LockedTTLCache
 
+IST = ZoneInfo("Asia/Kolkata")
 READ_AT = 1_797_998_525_000  # 23 Dec 2026, 09:32:05 IST
+
+
+def days_ago(n: int) -> int:
+    """A day as the store keeps it. The service works its returns out on the day it runs, and says
+    a yearly one only once a year has passed, so the entries are dated from that day too."""
+    return int((datetime.now(IST) - timedelta(days=n)).strftime("%Y%m%d"))
+
+
 HOLDINGS = [
     {"instrument_token": "NSE_EQ|INE000Z01011", "company_name": "Small Company", "isin": "INE0",
      "quantity": 100, "t1_quantity": 0, "average_price": 100, "last_price": 110,
@@ -106,7 +117,7 @@ def desk(tmp_path_factory):
         )
         entry = {
             "kind": "BUY",
-            "trade_date": 20260105 + n,
+            "trade_date": days_ago(200 - n),
             "account_id": bank["id"],
             "asset_id": asset["id"],
             "qty_u": grams * 1_000_000,
@@ -119,7 +130,7 @@ def desk(tmp_path_factory):
             saved["tab"]["version"] if "tab" in saved else saved.get("tab_version", version + 1)
         )
         if n == 0:
-            owner("price_point_set", id=asset["id"], day=20261201, price_u=8_000 * 10_000)
+            owner("price_point_set", id=asset["id"], day=days_ago(20), price_u=8_000 * 10_000)
     old = owner("tab_create", request_id="t-2", name="Old funds", kind="mf", pinned=False)
     owner("tab_create", request_id="t-3", name="Cash", kind="cash", pinned=False)
     owner("tab_update", id=old["id"], version=old["version"], archived=True)
