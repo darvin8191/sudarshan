@@ -642,6 +642,9 @@ def program(server: Server, *args: str, **env: str) -> subprocess.Popen:
         "PYTHONPATH": str(REPO),
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONUNBUFFERED": "1",
+        # The date sentinel moves this process's clock (libfaketime); the program reads the same one,
+        # or its market hours are not those of the day the test opened.
+        **{name: os.environ[name] for name in ("LD_PRELOAD", "FAKETIME") if name in os.environ},
         **server.env(**env),
     }
     with open(server.root / "program.log", "ab") as log:
