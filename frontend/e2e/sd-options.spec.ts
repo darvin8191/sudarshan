@@ -397,10 +397,11 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
     for (const socket of open)
       socket.send(JSON.stringify({ type: 'market_data', symbol, exchange, data }))
   }
-  /** One tick of everything subscribed: the broker's state on subscribing, or a move. */
-  const ticks = (step = 0, slice: number | null = null) => {
+  /** One tick of everything subscribed, or of `only` these: the state on subscribing, or a move. */
+  const ticks = (step = 0, slice: number | null = null, only: ReadonlySet<string> | null = null) => {
     let index = -1
     for (const [key, mode] of seen.subscribed) {
+      if (only && !only.has(key)) continue
       index += 1
       // A slice is every tenth instrument: the tape spreads one round of ticks over ten sends.
       if (slice !== null && index % 10 !== slice) continue
@@ -453,10 +454,16 @@ async function serve(page: Page, state: State, path = '/options/NFO/NIFTY', head
           if (message.action === 'authenticate')
             socket.send(JSON.stringify({ type: 'auth', status: 'success' }))
           if (message.action === 'subscribe') {
-            for (const each of message.symbols ?? [message])
-              seen.subscribed.set(`${each.exchange}:${each.symbol}`, String(message.mode))
+            const asked = new Set<string>()
+            for (const each of message.symbols ?? [message]) {
+              const key = `${each.exchange}:${each.symbol}`
+              asked.add(key)
+              seen.subscribed.set(key, String(message.mode))
+            }
             socket.send(JSON.stringify({ type: 'subscribe', status: 'success' }))
-            if (state.marketOpen) ticks()
+            // As Upstox does, the state of what was asked for alone. The wide chain asks leg by
+            // leg: everything followed, each time, was thousands of messages and 5 s of this run.
+            if (state.marketOpen) ticks(0, null, asked)
           }
           if (message.action === 'unsubscribe') {
             for (const each of message.symbols ?? [message])
