@@ -31,6 +31,7 @@ import type {
   StateListener,
   SymbolData,
 } from '@/lib/MarketDataManager'
+import { bookAtOf } from '@/sudarshan/live/tickTime'
 
 type Mode = 'LTP' | 'Quote' | 'Depth'
 
@@ -120,13 +121,15 @@ export const feed = {
   ): void {
     const key = `${exchange.toUpperCase()}:${symbol.toUpperCase()}`
     const existing = feed.cache.get(key)
+    const epoch = source === 'websocket' ? feed.state.connectionEpoch : undefined
     const updated: SymbolData = {
       symbol: symbol.toUpperCase(),
       exchange: exchange.toUpperCase(),
       data: { ...(existing?.data ?? {}), ...data },
       lastUpdate: at,
       updateSource: source,
-      connectionEpoch: source === 'websocket' ? feed.state.connectionEpoch : undefined,
+      connectionEpoch: epoch,
+      bookAt: bookAtOf(data, at, existing, epoch),
     }
     feed.cache.set(key, updated)
     for (const entry of feed.open) {

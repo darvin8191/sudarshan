@@ -350,16 +350,19 @@ The Upstox adapter publishes these fields, each where Upstox sent the value:
 | `open`, `high`, `low` | Quote, Depth | Today's candle |
 | `volume` | Quote, Depth | Volume traded today |
 | `last_trade_quantity` | Quote, Depth | Quantity of the trade this tick reports; `0` when it reports none |
-| `average_price`, `total_buy_quantity`, `total_sell_quantity` | Quote, Depth | When the frame carries them |
+| `bid_price`, `bid_size`, `ask_price`, `ask_size` | Quote, Depth | The best level of each side; `0` while nobody quotes that side. An index has none |
+| `average_price`, `total_buy_quantity`, `total_sell_quantity` | Quote, Depth | The day's average price and the book's totals |
 | `oi`, `iv` | Quote, Depth | Open interest and implied volatility, when above 0 |
 | `greeks` | Quote, Depth | Options only: `{delta, gamma, theta, vega, rho}`; a greek Upstox could not compute is `null` |
 
-Depth carries every Quote field beside `depth`. Upstox sends incremental frames:
-one that only moves the book still carries the last trade's price and time and
-the day's candle and volume, with a traded quantity of `0`. A value a frame does
-not carry is left out rather than sent as `0`, so merge each tick into the last
-one, as `MarketDataManager` does. A frame with only the last trade carries no
-`depth`. No number is ever NaN or Infinity.
+Depth carries every Quote field beside `depth`. Upstox sends incremental frames,
+and what one leaves out is sent as last known: a frame that only moves the book
+still carries the last trade's price and time and the day's candle and volume,
+with a traded quantity of `0`, and one that only reports a trade carries the last
+book. A value Upstox has never sent for the instrument is left out rather than
+sent as `0`, and a frame of the `ltpc` kind, which can still come just after a
+subscription moved up, has neither the book nor the day: merge each tick into the
+last one, as `MarketDataManager` does. No number is ever NaN or Infinity.
 
 #### Slow clients
 

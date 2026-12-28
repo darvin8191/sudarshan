@@ -274,13 +274,14 @@ export function useChainModel({
         ? chainModel({
             snapshot,
             lines: enabled ? quote.lines : NO_LINES,
+            epoch: feed.epoch,
             followed: plan.strikes,
             spot: spotLtp,
             future: futureLtp,
             now,
           })
         : null,
-    [snapshot, quote.lines, plan.strikes, spotLtp, futureLtp, second, enabled]
+    [snapshot, quote.lines, feed.epoch, plan.strikes, spotLtp, futureLtp, second, enabled]
   )
 
   let lastTickAt: number | null = null

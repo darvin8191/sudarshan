@@ -129,8 +129,9 @@ export type PriceState =
 /** What the screen knows of one contract's ask. */
 export interface AskFacts {
   ask: number | null
-  /** The contract's last tick, when it came on the connection that is up now. */
-  tickAt: number | null
+  /** The last tick that brought the ask, on the connection that is up now. One that moved the last
+   *  price alone says nothing of it. */
+  askAt: number | null
   /** When the chain it was first read from was read. */
   readAt: number | null
   /** The newest tick of anything the screen follows. */
@@ -145,8 +146,8 @@ export interface AskFacts {
 }
 
 /**
- * A quiet contract on a feed that ticks is current: its book has not changed. A contract with no
- * tick on this connection is current only while the chain was read in the last `STALE_MS`, and
+ * A quiet contract on a feed that ticks is current: its book has not changed. One whose ask no tick
+ * brought on this connection is current only while the chain was read in the last `STALE_MS`, and
  * nothing is current while the socket is down or silent, or from before today's open.
  */
 export function priceState(facts: AskFacts, now: number): PriceState {
@@ -157,8 +158,8 @@ export function priceState(facts: AskFacts, now: number): PriceState {
     at !== null && (facts.openedAt === null || at >= facts.openedAt)
   const alive = facts.connected && facts.feedTickAt !== null && now - facts.feedTickAt <= STALE_MS
   const read = today(facts.readAt) && now - facts.readAt <= STALE_MS
-  if (!alive || !(today(facts.tickAt) || read)) {
-    const known = [facts.tickAt, facts.readAt].filter((at): at is number => at !== null)
+  if (!alive || !(today(facts.askAt) || read)) {
+    const known = [facts.askAt, facts.readAt].filter((at): at is number => at !== null)
     return { kind: 'old', at: known.length > 0 ? Math.max(...known) : null }
   }
   return facts.marketOpen === null ? { kind: 'hours' } : { kind: 'ok' }

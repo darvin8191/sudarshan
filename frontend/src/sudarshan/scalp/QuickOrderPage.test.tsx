@@ -286,6 +286,41 @@ describe('what the screen shows', () => {
     expect(screen.getByText('up to ₹32.50 more')).toBeInTheDocument()
   })
 
+  // 28 Dec 2026: a call went from 90 to 95.90 with "limit 89.20" on its button all the while. No
+  // tick had an ask then, and the last price ticking was taken for the ask being current.
+  const [AT_THE_MONEY, AGO] = [symbolOf(25_900, 'CE'), 40_000]
+  const goesTo = async (data: object, ms = 0) => {
+    await tick(ms)
+    act(() => {
+      feed.push(AT_THE_MONEY, 'NFO', data as never)
+      frames.flush()
+    })
+    await tick()
+  }
+
+  it('a limit that follows the ask, tick by tick', async () => {
+    await open()
+    await ticks()
+    for (const [ask, limit] of [
+      [107.95, '108.45'],
+      [95.9, '96.40'],
+    ] as const) {
+      await goesTo({ ltp: ask - 0.05, bid_price: ask - 0.1, ask_price: ask }, 1_000)
+      expect(buy('ce')).toHaveTextContent(`limit ${limit}`)
+    }
+  })
+
+  it('asks first for a price no tick brought, whatever the last price does', async () => {
+    noQuestions()
+    await open()
+    await goesTo({ ltp: 108 }, AGO)
+    expect(cell('ce:25900')).toHaveTextContent('108.00')
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('This price is from 10:42:05, not now.')
+  })
+
   it('two strikes either side when that is chosen', async () => {
     changeSettings({ sides: 2 })
     await open()

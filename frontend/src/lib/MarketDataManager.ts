@@ -16,6 +16,7 @@
 
 import { fetchCSRFToken } from '@/api/client'
 import { readJsonReply } from '@/lib/jsonReply'
+import { bookAtOf } from '@/sudarshan/live/tickTime' // SUDARSHAN (M4.15)
 
 export interface DepthLevel {
   price: number
@@ -130,6 +131,8 @@ export interface SymbolData {
   updateSource?: 'websocket' | 'rest'
   /** Authentication epoch that produced the WebSocket update. */
   connectionEpoch?: number
+  /** SUDARSHAN (M4.15): what moment the bid and ask in `data` are of (live/tickTime.ts). */
+  bookAt?: number
 }
 
 export type SubscriptionMode = 'LTP' | 'Quote' | 'Depth'
@@ -395,6 +398,7 @@ export class MarketDataManager {
         const dataKey = `${exchange}:${symbol}`
         this.dataCache.delete(dataKey)
       }
+      this.forgetBook(symbol, exchange) // SUDARSHAN (M4.15)
 
       // SUDARSHAN (M11.3): release this exact mode on the server, whatever other
       // mode of the symbol stays. The proxy reads an unsubscribe without a mode as
@@ -422,6 +426,16 @@ export class MarketDataManager {
     const { buy, sell } = book
     if (!((buy?.length ?? 0) > BOOK_LEVELS || (sell?.length ?? 0) > BOOK_LEVELS)) return book
     return { ...book, buy: buy?.slice(0, BOOK_LEVELS), sell: sell?.slice(0, BOOK_LEVELS) }
+  }
+
+  /** SUDARSHAN (M4.15): with only last prices followed, the bid and ask of a line are no longer
+   *  kept up, so their time goes and a later reader waits for their next tick. */
+  private forgetBook(symbol: string, exchange: string): void {
+    const key = `${exchange}:${symbol}`
+    const held = this.dataCache.get(key)
+    if (held?.bookAt === undefined) return
+    if (this.subscriptions.has(`${key}:Quote`) || this.subscriptions.has(`${key}:Depth`)) return
+    this.dataCache.set(key, { ...held, bookAt: undefined })
   }
 
   /** SUDARSHAN (M8.2): the answer to a subscribe, for whoever asked for 30 levels. */
@@ -848,6 +862,7 @@ export class MarketDataManager {
             lastUpdate: Date.now(),
             updateSource: 'websocket',
             connectionEpoch: this.connectionEpoch,
+            bookAt: bookAtOf(marketDataPayload, Date.now(), existing, this.connectionEpoch), // SUDARSHAN (M4.15)
           }
           this.dataCache.set(dataKey, updatedSymbolData)
 
@@ -1095,12 +1110,14 @@ export class MarketDataManager {
             oi: result.data.oi ?? newData.oi,
           })
 
+          const { bid: bid_price, ask: ask_price } = result.data // SUDARSHAN (M4.15)
           const updatedSymbolData: SymbolData = {
             ...existing,
             data: newData,
             lastUpdate: Date.now(),
             updateSource: 'rest',
             connectionEpoch: undefined,
+            bookAt: bookAtOf({ bid_price, ask_price }, Date.now(), existing, undefined), // SUDARSHAN (M4.15)
           }
           this.dataCache.set(dataKey, updatedSymbolData)
 

@@ -57,13 +57,17 @@ whole position, goes at once in either order mode. The scalping terminal's own C
 route and says that it `may_wait`. A half that was kept all the same (the order mode was switched as
 it went, or in the sandbox) is said as waiting, never as sent, and holds nothing.
 
+## The ask a limit is made from
+
+Every quote tick of Upstox says the best bid and ask (`broker/upstox/streaming/sudarshan_payload.py`,
+`best_prices`), and a price line keeps the time they are of beside the time of its last tick
+(`live/tickTime.ts`). Until v0.29.0 no tick had them: the limit was the ask of the chain, read once a
+minute, plus the step, and the last price ticking made it look current. `priceState` goes by the ask's
+own time, so if ticks ever come without one again a buy says from when the price is and asks first.
+`upstoxTicks.test.ts` runs on the ticks the adapter's own test writes; ticks typed by hand hid this.
+
 ## Known, and left as it is
 
-- A strike that is also held, followed again after it left the ladder, can show the ask it had
-  when it left until its next quote tick: the held list keeps its last price flowing, and the
-  feed's cache marks the whole line as ticked. A limit buy then goes at that ask plus the step
-  (it fills at the market's ask if that is lower, and waits if it is higher). The cure is in the
-  feed manager (when the ask itself last came), an upstream file.
 - In the sandbox, which has no one-exit-at-a-time guard, an Exit pressed while an earlier half
   of the same position is still unfilled can leave a sandbox position the other way.
 - An order is told by its likeness only within a minute of the press by this phone's clock. A

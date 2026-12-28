@@ -134,7 +134,7 @@ describe('a market order', () => {
 
 const LIVE: AskFacts = {
   ask: 102.4,
-  tickAt: NOW - 200,
+  askAt: NOW - 200,
   readAt: NOW - 40_000,
   feedTickAt: NOW - 100,
   connected: true,
@@ -149,18 +149,18 @@ describe('whether a price can be bought at', () => {
   })
 
   it('is current for a quiet contract on a feed that ticks: its book has not changed', () => {
-    expect(priceState({ ...LIVE, tickAt: NOW - 50_000 }, NOW)).toEqual({ kind: 'ok' })
+    expect(priceState({ ...LIVE, askAt: NOW - 50_000 }, NOW)).toEqual({ kind: 'ok' })
   })
 
   it('is old when the whole feed has gone silent, when the socket is down, and says from when', () => {
-    const silent = { ...LIVE, tickAt: NOW - 12_000, feedTickAt: NOW - STALE_MS - 1 }
+    const silent = { ...LIVE, askAt: NOW - 12_000, feedTickAt: NOW - STALE_MS - 1 }
     expect(priceState(silent, NOW)).toEqual({ kind: 'old', at: NOW - 12_000 })
     expect(priceState({ ...LIVE, connected: false }, NOW)).toEqual({ kind: 'old', at: NOW - 200 })
     expect(priceState({ ...LIVE, feedTickAt: null }, NOW).kind).toBe('old')
   })
 
   it('is old for a contract with no tick on this connection, unless the chain was just read', () => {
-    const untouched = { ...LIVE, tickAt: null }
+    const untouched = { ...LIVE, askAt: null }
     expect(priceState(untouched, NOW)).toEqual({ kind: 'old', at: NOW - 40_000 })
     expect(priceState({ ...untouched, readAt: NOW - 4_000 }, NOW)).toEqual({ kind: 'ok' })
   })
@@ -169,12 +169,12 @@ describe('whether a price can be bought at', () => {
     const at = OPENED + 1_000
     const before = {
       ...LIVE,
-      tickAt: OPENED - 60_000,
+      askAt: OPENED - 60_000,
       readAt: OPENED - 2_000,
       feedTickAt: at - 100,
     }
     expect(priceState(before, at)).toEqual({ kind: 'old', at: OPENED - 2_000 })
-    expect(priceState({ ...before, tickAt: OPENED + 500 }, at)).toEqual({ kind: 'ok' })
+    expect(priceState({ ...before, askAt: OPENED + 500 }, at)).toEqual({ kind: 'ok' })
   })
 
   it('sells nothing with the market shut, the contract stopped or no ask', () => {

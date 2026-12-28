@@ -13,6 +13,9 @@ Field contract, in every mode where Upstox sent the value:
   `volume` is the volume traded today, plus `oi`, `iv` and, for options,
   `greeks` {delta, gamma, theta, vega, rho}; `ltt` and `last_quantity` are
   OpenAlgo's other names for `last_trade_time` and `last_trade_quantity`;
+- Quote and Depth: `bid_price`, `bid_size`, `ask_price` and `ask_size`, the best
+  level of the book as last known: 0 while nobody quotes that side, and left out
+  until Upstox has sent a book (an index has none);
 - Depth is a superset of Quote: the same fields beside `depth`.
 
 Upstox sends incremental frames: one that only moves the book carries no LTPC,
@@ -300,6 +303,24 @@ def figures(ff: dict[str, Any]) -> dict[str, Any]:
     return sent
 
 
+def best_prices(book: dict[str, list[dict[str, Any]]] | None) -> dict[str, Any]:
+    """The best bid and ask with their quantities, under OpenAlgo's names for them.
+
+    Every payload of a key says them, not only its Depth: a screen that follows the last price
+    took a bid and an ask from a snapshot read once a minute, and Quick order made its limit
+    from that ask while the price moved on.
+    """
+    if not book:
+        return {}
+    bid, ask = book["buy"][0], book["sell"][0]
+    return {
+        "bid_price": bid["price"],
+        "bid_size": bid["quantity"],
+        "ask_price": ask["price"],
+        "ask_size": ask["quantity"],
+    }
+
+
 def quote_fields(ff: dict[str, Any], ltpc: dict[str, Any], day: dict[str, Any]) -> dict[str, Any]:
     """The Quote field set, shared by the Quote and Depth payloads.
 
@@ -312,11 +333,12 @@ def quote_fields(ff: dict[str, Any], ltpc: dict[str, Any], day: dict[str, Any]) 
     here (Zerodha, Fyers, Kotak, Motilal). 0.0 when Upstox sent no previous
     close, which the frontend treats as unknown.
 
-    `day` comes from DayCarry: the day's candle and volume (vtt), and the
-    average price, the total quantities, `oi`, `iv` and `greeks`, all as last
-    known; one Upstox never sent is left out, never a 0 that means "not in this
-    frame". `prev_close` and `last_trade_time` appear only when the LTPC has
-    them. `last_trade_quantity` is 0 unless this frame reports a trade.
+    `day` comes from DayCarry: the day's candle and volume (vtt), the best bid
+    and ask, and the average price, the total quantities, `oi`, `iv` and
+    `greeks`, all as last known; one Upstox never sent is left out, never a 0
+    that means "not in this frame". `prev_close` and `last_trade_time` appear
+    only when the LTPC has them. `last_trade_quantity` is 0 unless this frame
+    reports a trade.
     """
     prev_close = positive_number(ltpc.get("cp"), float)
 
@@ -335,4 +357,5 @@ def quote_fields(ff: dict[str, Any], ltpc: dict[str, Any], day: dict[str, Any]) 
         fields["ltt"] = fields["last_trade_time"]
     known = day["figures"] if "figures" in day else figures(ff)
     fields.update({name: value for name, value in known.items() if value is not None})
+    fields.update(best_prices(day.get("book")))
     return fields

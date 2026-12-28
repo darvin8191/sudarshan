@@ -12,8 +12,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import threading
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -191,7 +193,7 @@ BANKNIFTY_QUOTE = _base(BANKNIFTY) | {
     "last_trade_quantity": 0,
     "last_quantity": 0,  # OpenAlgo's own name for it, and ltt for last_trade_time
     "volume": 0,
-    # An index has no average price or book totals: left out, not sent as 0.
+    # An index has no average price, no book and no totals: left out, not sent as 0.
     "prev_close": 55800.0,
     "last_trade_time": LTT,
     "ltt": LTT,
@@ -210,6 +212,10 @@ RELIANCE_QUOTE = _base(RELIANCE) | {
     "average_price": 1419.35,
     "total_buy_quantity": 250000,
     "total_sell_quantity": 310000,
+    "bid_price": 1423.9,  # the best level of the book, with its quantity
+    "bid_size": 50,
+    "ask_price": 1424.1,
+    "ask_size": 47,
     "prev_close": 1418.0,
     "last_trade_time": LTT,
     "ltt": LTT,
@@ -228,6 +234,10 @@ OPTION_QUOTE = _base(OPTION) | {
     "average_price": 99.87,
     "total_buy_quantity": 50025,
     "total_sell_quantity": 60075,
+    "bid_price": 101.45,
+    "bid_size": 750,
+    "ask_price": 101.55,
+    "ask_size": 1500,
     "prev_close": 95.25,
     "last_trade_time": LTT,
     "ltt": LTT,
@@ -408,7 +418,7 @@ def test_a_book_only_frame_carries_the_last_trade_fields_and_day_candle(make_ada
     assert _feed(adapter, book_only) == {
         "NSE_RELIANCE_DEPTH": _canon(
             RELIANCE_QUOTE
-            | {"last_trade_quantity": 0, "last_quantity": 0}
+            | {"last_trade_quantity": 0, "last_quantity": 0, "bid_size": 55}
             | {"depth": _levels(moved) | {"timestamp": TS}}
         )
     }
@@ -527,6 +537,75 @@ def test_a_book_that_empties_is_shown_empty(make_adapter) -> None:
     assert {level["price"] for side in ("buy", "sell") for level in depth["depth"][side]} == {0.0}
 
 
+# The best bid and ask of a Quote (v0.29.1). Quick order makes its limit from the ask, and took it
+# from the option chain's snapshot, read once a minute, because no tick had one: on 28 Dec 2026 a
+# call moved from 90 to 95.90 while the button still said "limit 89.20".
+
+TICKS = Path(__file__).with_name("upstox_quote_ticks.json")
+
+
+BEST = ("bid_price", "bid_size", "ask_price", "ask_size")
+
+
+def quote_ticks(adapter) -> list[dict[str, Any]]:
+    """An option's Quote ticks, one for each kind of frame Upstox sends, with what is true then."""
+    moved = [(300, 95.85, 225, 95.9), (75, 95.8, 975, 96.0)]
+    nobody_sells = [(300, 95.85, 0, 0.0)]
+    emptied = _response()
+    emptied.feeds[OPTION[2]].fullFeed.marketFF.marketLevel.SetInParent()
+    out = []
+    for says, frame in (
+        ("a trade and the book", option_full_frame()),
+        ("the book alone, moved", _book_only(OPTION, moved)),
+        ("a trade alone", _trade_only(OPTION, 95.9, 95.25, 75)),
+        ("nobody sells", _book_only(OPTION, nobody_sells)),
+        ("nobody quotes", emptied),
+        ("the book again", _book_only(OPTION, moved)),
+    ):
+        _feed(adapter, frame)
+        ((_topic, quote),) = adapter.published
+        out.append({"frame": says, "data": quote})
+    return out
+
+
+def test_a_quote_carries_the_best_bid_and_ask_as_the_book_moves(make_adapter) -> None:
+    adapter = make_adapter()
+    _hold(adapter, OPTION, 2)
+    ticks = quote_ticks(adapter)
+    assert [tuple(tick["data"][name] for name in BEST) for tick in ticks] == [
+        (101.45, 750, 101.55, 1500),
+        (95.85, 300, 95.9, 225),
+        (95.85, 300, 95.9, 225),  # a trade alone: the book is as it was
+        (95.85, 300, 0.0, 0),
+        (0.0, 0, 0.0, 0),
+        (95.85, 300, 95.9, 225),
+    ]
+    assert [tick["data"]["ltp"] for tick in ticks] == [101.5, 101.5, 95.9, 95.9, 95.9, 95.9]
+
+
+def test_the_phone_is_tested_on_the_ticks_this_adapter_sends(make_adapter) -> None:
+    """``upstox_quote_ticks.json`` is what the front end's tests feed its price store
+    (``scalp/upstoxTicks.test.ts``). Their own hand-made ticks had an ask that no real one had.
+    After a change to a tick's fields write it anew: SD_WRITE_TICKS=1 with this test."""
+    adapter = make_adapter()
+    _hold(adapter, OPTION, 2)
+    ticks = quote_ticks(adapter)
+    if os.environ.get("SD_WRITE_TICKS"):
+        TICKS.write_text(json.dumps(ticks, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    assert json.loads(TICKS.read_text(encoding="utf-8")) == json.loads(json.dumps(ticks))
+
+
+def test_no_book_is_left_out_and_never_a_bid_of_0(make_adapter) -> None:
+    """An index has no book, and a key taken up by a frame without one has none yet."""
+    adapter = make_adapter()
+    for instrument in (BANKNIFTY, OPTION, SBIN):
+        _hold(adapter, instrument, 2)
+    for frame in (index_full_frame(), _trade_only(OPTION, 101.6, 95.25, 75), ltpc_only_frame()):
+        _feed(adapter, frame)
+        ((_topic, quote),) = adapter.published
+        assert not set(BEST) & set(quote)
+
+
 def test_a_total_that_falls_to_nothing_reads_0_and_not_its_last_value(make_adapter) -> None:
     """At an upper circuit nobody sells: proto3 leaves the 0 off the wire, and the last total
     must not stand in for it. The two totals are sent together, so one alone says so."""
@@ -569,7 +648,7 @@ def test_a_key_released_and_taken_again_starts_from_nothing(make_adapter) -> Non
     _hold(adapter, OPTION, 3)
     _feed(adapter, _trade_only(OPTION, 101.6, 95.25, 75))
     ((_topic, depth),) = adapter.published
-    assert not {"oi", "iv", "greeks", "average_price", "total_buy_quantity"} & set(depth)
+    assert not {"oi", "iv", "greeks", "average_price", "total_buy_quantity", *BEST} & set(depth)
     assert depth["depth"]["buy"][0]["price"] == 0.0
 
 

@@ -14,6 +14,7 @@
  */
 import type { SymbolData } from '@/lib/MarketDataManager'
 import { chainGreeks, forwardFromParity, type Greeks, priceForGreeks } from '@/lib/optionGreeks'
+import { tickAtOf } from '@/sudarshan/live/tickTime'
 import { settledLeg, timeValueEnds } from './settled'
 import { atmStrike } from './window'
 
@@ -147,17 +148,23 @@ const finite = (value: number | undefined | null): number | null =>
 const positive = (value: number | null): number | null =>
   value !== null && value > 0 ? value : null
 
+/**
+ * How much older than the snapshot a tick of the connection that is up now may be and still be the
+ * newer word. Every change since would have come as a tick too, and the chain Upstox answers with
+ * can be some seconds behind its own stream: without this each read put the prices back in time
+ * until their next tick. An older tick loses, so a contract whose ticks stopped is put right.
+ */
+export const STREAM_LEAD_MS = 10_000
+
 /** A tick's figure when it is newer than the snapshot or the snapshot has none; else the snapshot's. */
 function pick(
   tick: number | undefined,
-  tickAt: number | null,
-  snap: number | undefined,
-  asOf: number
+  newer: boolean,
+  snap: number | undefined
 ): { value: number | null; from: 'tick' | 'snapshot' | null } {
   const ticked = finite(tick)
   const read = finite(snap)
-  if (ticked !== null && (read === null || (tickAt !== null && tickAt > asOf)))
-    return { value: ticked, from: 'tick' }
+  if (ticked !== null && (read === null || newer)) return { value: ticked, from: 'tick' }
   return read === null ? { value: null, from: null } : { value: read, from: 'snapshot' }
 }
 
@@ -168,12 +175,22 @@ export function buildUpOf(change: number | null, oiChange: number | null): Build
   return change > 0 ? 'short_covering' : 'long_unwinding'
 }
 
-function legView(leg: SnapLeg, line: SymbolData | undefined, asOf: number): LegView {
+function legView(
+  leg: SnapLeg,
+  line: SymbolData | undefined,
+  asOf: number,
+  epoch: number | null
+): LegView {
   const data = line?.data
-  const at = line?.lastUpdate ?? null
-  const ltp = positive(pick(data?.ltp, at, leg.ltp, asOf).value)
-  const close = positive(pick(data?.close, at, leg.close, asOf).value)
-  const oi = pick(data?.oi, at, leg.oi, asOf)
+  const streams = line?.updateSource === 'websocket' && line.connectionEpoch === epoch
+  const newerThanRead = (at: number | null) =>
+    at !== null && at + (streams ? STREAM_LEAD_MS : 0) > asOf
+  const newer = newerThanRead(tickAtOf(line))
+  // The bid and the ask by their own time: a tick may move the last price without them.
+  const bookNewer = newerThanRead(line?.bookAt ?? null)
+  const ltp = positive(pick(data?.ltp, newer, leg.ltp).value)
+  const close = positive(pick(data?.close, newer, leg.close).value)
+  const oi = pick(data?.oi, newer, leg.oi)
   const previous = finite(leg.prev_oi)
   const change = ltp !== null && close !== null ? ltp - close : null
   const oiChange = oi.value !== null && previous !== null ? oi.value - previous : null
@@ -184,8 +201,8 @@ function legView(leg: SnapLeg, line: SymbolData | undefined, asOf: number): LegV
     lot: leg.lot,
     tick: leg.tick,
     ltp,
-    bid: positive(pick(data?.bid_price, at, leg.bid, asOf).value),
-    ask: positive(pick(data?.ask_price, at, leg.ask, asOf).value),
+    bid: positive(pick(data?.bid_price, bookNewer, leg.bid).value),
+    ask: positive(pick(data?.ask_price, bookNewer, leg.ask).value),
     close,
     change,
     changePct: change !== null && close !== null ? (change / close) * 100 : null,
@@ -195,7 +212,7 @@ function legView(leg: SnapLeg, line: SymbolData | undefined, asOf: number): LegV
     oiChangePct:
       oiChange !== null && previous !== null && previous > 0 ? (oiChange / previous) * 100 : null,
     buildUp: buildUpOf(change, oiChange),
-    volume: pick(data?.volume, at, leg.volume, asOf).value,
+    volume: pick(data?.volume, newer, leg.volume).value,
     greeks: null,
     brokerIv: finite(data?.iv) ?? finite(leg.iv),
   }
@@ -267,6 +284,7 @@ const ivOf = (leg: LegView | null | undefined): number | null => positive(leg?.g
 export function chainModel({
   snapshot,
   lines,
+  epoch = null,
   followed,
   spot: liveSpot = null,
   future = null,
@@ -276,6 +294,8 @@ export function chainModel({
   snapshot: ChainSnapshot
   /** The newest cache line of each followed instrument, by EXCHANGE:SYMBOL. */
   lines: ReadonlyMap<string, SymbolData>
+  /** The connection that is up now (`FeedState.epoch`): a line of an earlier one missed ticks. */
+  epoch?: number | null
   /** The strikes followed on the socket; null when every strike is. */
   followed: ReadonlySet<number> | null
   /** The underlying's live price; the snapshot's when there is none. */
@@ -291,8 +311,8 @@ export function chainModel({
   const atm = atmStrike(spot, strikes)
   const rows: StrikeView[] = snapshot.strikes.map((each) => {
     const live = followed === null || followed.has(each.strike)
-    const of = (leg: SnapLeg | undefined) =>
-      leg ? legView(leg, live ? lines.get(`${leg.exchange}:${leg.symbol}`) : undefined, asOf) : null
+    const lineOf = (leg: SnapLeg) => (live ? lines.get(`${leg.exchange}:${leg.symbol}`) : undefined)
+    const of = (leg: SnapLeg | undefined) => (leg ? legView(leg, lineOf(leg), asOf, epoch) : null)
     const ce = of(each.ce)
     const pe = of(each.pe)
     const ceOi = ce?.oi ?? null

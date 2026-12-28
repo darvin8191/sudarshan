@@ -138,7 +138,7 @@ export function useQuickChain({
     return priceState(
       {
         ask: leg.ask,
-        tickAt: ticked ? (line.lastUpdate ?? null) : null,
+        askAt: ticked ? (line.bookAt ?? null) : null,
         readAt,
         feedTickAt,
         connected: feed.connected,

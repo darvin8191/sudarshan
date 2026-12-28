@@ -10,6 +10,7 @@ import {
   type ChainSnapshot,
   chainModel,
   maxPain,
+  STREAM_LEAD_MS,
 } from './model'
 import vectors from './vectors.json'
 import { atmStrike } from './window'
@@ -177,6 +178,69 @@ describe('the chain model', () => {
 
   it('has no max pain without any open interest', () => {
     expect(maxPain([{ strike: 100, ceOi: null, peOi: 0 }], 100)).toBeNull()
+  })
+})
+
+/**
+ * M4.15, E29: a tick against the snapshot, which is read once a minute. The bid and ask go by the
+ * tick that brought them, a read never takes a price back in time, and this phone's clock has no
+ * say in either.
+ */
+describe('the newer of a tick and the snapshot', () => {
+  const READ = at('2026-12-28T14:20:00')
+  const [EPOCH, KEY] = [4, 'NFO:TEST120CE']
+  const snapshot = pairs([[120, 89.1, 60]], 120, at('2026-12-29T15:30'))
+  Object.assign(snapshot, { as_of: READ })
+  Object.assign(snapshot.strikes[0].ce ?? {}, { bid: 89.05, ask: 89.2 })
+
+  const leg = (over: Partial<SymbolData>) => {
+    const line = { symbol: 'TEST120CE', exchange: 'NFO', data: {}, ...over }
+    const lines = new Map([[KEY, { updateSource: 'websocket', connectionEpoch: EPOCH, ...line }]])
+    const model = chainModel({
+      snapshot,
+      lines: lines as ReadonlyMap<string, SymbolData>,
+      epoch: EPOCH,
+      followed: null,
+      now: READ + 40_000,
+    })
+    const { ltp, bid, ask } = model.rows[0].ce ?? {}
+    return { ltp, bid, ask }
+  }
+  const moved = { ltp: 95.9, bid_price: 95.85, ask_price: 95.95 }
+  const TICKED = { ltp: 95.9, bid: 95.85, ask: 95.95 }
+  const AS_READ = { ltp: 89.1, bid: 89.05, ask: 89.2 }
+
+  it('takes the bid and ask of a tick, and never one that an earlier tick brought', () => {
+    const late = READ + 40_000
+    expect(leg({ data: moved, lastUpdate: late, bookAt: late })).toEqual(TICKED)
+    // The last price ticked now; its bid and ask are of long before the read.
+    const stale = leg({ data: moved, lastUpdate: late, bookAt: READ - 60_000 })
+    expect(stale).toEqual({ ...AS_READ, ltp: 95.9 })
+    expect(leg({ data: { ltp: 95.9 }, lastUpdate: late })).toEqual({ ...AS_READ, ltp: 95.9 })
+  })
+
+  it('shows a side nobody quotes as none, not as the snapshot had it', () => {
+    const late = READ + 5_000
+    const data = { ...moved, ask_price: 0 }
+    expect(leg({ data, lastUpdate: late, bookAt: late })).toEqual({ ...TICKED, ask: null })
+  })
+
+  it('keeps the tick of a second ago when the chain is read again', () => {
+    const earlier = (ms: number, over: Partial<SymbolData> = {}) =>
+      leg({ data: moved, lastUpdate: READ - ms, bookAt: READ - ms, ...over })
+    expect(earlier(1_000)).toEqual(TICKED)
+    expect(earlier(STREAM_LEAD_MS)).toEqual(AS_READ) // its ticks stopped: the read puts it right
+    // After a reconnect ticks were missed, and a poll is only as new as its own time.
+    expect(earlier(1_000, { connectionEpoch: EPOCH - 1 })).toEqual(AS_READ)
+    const polled = { updateSource: 'rest', connectionEpoch: undefined } as const
+    expect(earlier(1_000, polled)).toEqual(AS_READ)
+  })
+
+  it('goes by the tick’s own time on a phone whose clock is three minutes slow', () => {
+    const own = READ + 20_000
+    const here = own - 180_000
+    const data = { ...moved, timestamp: own as unknown as string }
+    expect(leg({ data, lastUpdate: here, bookAt: own })).toEqual(TICKED)
   })
 })
 
