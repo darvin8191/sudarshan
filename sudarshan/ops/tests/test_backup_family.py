@@ -94,7 +94,8 @@ def test_the_notes_of_the_laptop_kit_do_not_make_the_night_incomplete(server, fo
 
 
 def test_no_service_keeps_its_state_where_the_job_does_not_look():
-    units = sorted((Path(backup.__file__).parent / "systemd").glob("*.service"))
+    ops = Path(backup.__file__).parent
+    units = [*ops.glob("systemd/*.service"), *ops.parent.glob("switches/root/*.service")]
     kept = {
         name
         for unit in units
@@ -102,7 +103,7 @@ def test_no_service_keeps_its_state_where_the_job_does_not_look():
         if line.startswith("StateDirectory=")
         for name in line.partition("=")[2].split()
     }
-    assert {"sudarshan-alerts", "sudarshan-journal"} <= kept
+    assert {"sudarshan-alerts", "sudarshan-journal", "sudarshan-switches"} <= kept
     assert kept & set(backup.NOT_THE_RINGS) == {"sudarshan-family"}
 
 

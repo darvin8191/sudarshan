@@ -18,7 +18,8 @@ What goes in, of what exists (a source that is there and cannot be read makes a 
                              private as the .env itself, and encrypt it before it leaves the server)
 
 Not in it: historify.duckdb (market history that is fetched again; DuckDB has no online backup),
-nginx and the certificates (root's, and re-issued in minutes).
+nginx and the certificates (root's, and re-issued in minutes), /var/lib/sudarshan-update (root's
+own notes, ``KIT_NOTES`` below).
 
 How a database is copied: SQLite's backup, from a read-only connection, into a private work folder;
 the copy is checked (``PRAGMA quick_check``) and only then packed. Never a plain copy of a live
