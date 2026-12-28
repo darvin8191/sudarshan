@@ -137,7 +137,7 @@ describe('a market order', () => {
 describe('whose word the ask is', () => {
   const READ = NOW - 40_000
   const feed = { epoch: 3, since: NOW - 600_000 }
-  const chain = { asOf: READ, readAt: READ + 300 }
+  const chain = { asOf: READ, askedAt: READ - 300 }
   const line = (over: Partial<SymbolData> = {}): SymbolData => ({
     symbol: 'TESTCE',
     exchange: 'NFO',
@@ -171,13 +171,14 @@ describe('whose word the ask is', () => {
     doubted({ bookAt: NOW - 100 - STALE_MS - 1 }) // its later ticks came without an ask
     doubted({ bookAt: undefined })
     doubted({ lastUpdate: feed.since - 1, bookAt: feed.since - 1 }) // the feed paused since
+    doubted({ behind: STALE_MS + 1 }) // it came late, as every tick on a weak link does
     expect(of(TICKED)).toEqual([null, false])
   })
 
   it('the chain’s, for as long as its read is fresh, and never by a tick’s time', () => {
     expect(of(AS_READ, line())).toEqual([READ, false])
-    expect(of(AS_READ, line(), { readAt: NOW - 4_000 })).toEqual([READ, true])
-    expect(of(TICKED, line({ connectionEpoch: 2 }), { readAt: NOW - 100 })[1]).toBe(false)
+    expect(of(AS_READ, line(), { askedAt: NOW - 4_000 })).toEqual([READ, true])
+    expect(of(TICKED, line({ connectionEpoch: 2 }), { askedAt: NOW - 100 })[1]).toBe(false)
   })
 
   it('both’s: a read since says what the last tick said, so it stands as a tick’s', () => {

@@ -1,7 +1,7 @@
 /** M5.22, E29: what moment a line's bid and ask are of, by the real price store. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarketDataManager, type SubscriptionMode } from '@/lib/MarketDataManager'
-import { bookAtOf, bookKept, PAUSE_MS, tickAtOf } from './tickTime'
+import { bookAtOf, bookKept, PAUSE_MS, TickPace, tickAtOf } from './tickTime'
 
 const CALL = 'NIFTY29DEC2625300CE'
 /** Mon 28 Dec 2026, 14:20:05 in India. */
@@ -24,6 +24,26 @@ describe('the time of a price line', () => {
   it('takes a side nobody quotes for a word of the book, and depth alone for none', () => {
     expect(bookAtOf({ ask_price: 0 }, NOW, undefined, 1)).toBe(NOW)
     expect(bookAtOf({ depth: { buy: [], sell: [] } }, NOW, undefined, 1)).toBeUndefined()
+  })
+})
+
+describe('the pace of a socket’s ticks', () => {
+  /** How late a tick is said to be that left at `own` and came at `here`, on this phone's clock. */
+  const of = (pace: TickPace, own: number | null, here: number, epoch = 1) =>
+    pace.note(own === null ? {} : ({ timestamp: own } as object), here, epoch)
+
+  it.each([0, 180_000, -180_000])('says how late a tick comes on a phone %d ms off', (off) => {
+    const pace = new TickPace()
+    const late = [120, 80, 900, 80 + 34_000].map((way) => of(pace, NOW, NOW + way + off))
+    expect(late).toEqual([0, 0, 820, 34_000])
+  })
+
+  it('starts afresh with a connection, and says nothing of a tick without a time of its own', () => {
+    const pace = new TickPace()
+    expect(of(pace, NOW, NOW + 100)).toBe(0)
+    expect(of(pace, null, NOW + 60_000)).toBe(0)
+    expect(of(pace, NOW, NOW + 30_100)).toBe(30_000)
+    expect(of(pace, NOW, NOW + 30_100, 2)).toBe(0)
   })
 })
 

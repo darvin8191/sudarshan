@@ -68,8 +68,10 @@ An ask is believed by who says it (`rules.ts`, `askOf`), and the time of one sou
 the other's:
 
 - a tick's stands until the next one, while no change can have been missed: the same connection, the
-  contract's later ticks brought an ask along, and the feed as a whole has not paused for ten seconds;
-- the chain's is good for ten seconds after it came;
+  contract's later ticks brought an ask along, the feed as a whole has not paused for ten seconds, and
+  the tick did not come more than ten seconds later than the quickest one of the connection (on a weak
+  link ticks queue up on the way, and arrive one after another as if of now);
+- the chain's is good for ten seconds after it was asked for;
 - anything else says from when it is, and a press asks first. So does one from before today's open.
 
 A strike that was picked and that the money then left is followed by itself, and its price moves like

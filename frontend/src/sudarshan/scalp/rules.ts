@@ -140,9 +140,9 @@ export interface Ask {
 
 /**
  * The ask of a leg, by who says it. A tick's stands until the next one, while no change can have been
- * missed (`bookKept`); the chain's is a word of its moment, good for `STALE_MS` after it came. One
- * source's time is never taken for the other's: on 28 Dec 2026 the last price ticking made the ask of
- * a chain read a minute before look current.
+ * missed (`bookKept`); the chain's is a word of its moment, good for `STALE_MS` after it was asked
+ * for. One source's time is never taken for the other's: on 28 Dec 2026 the last price ticking made
+ * the ask of a chain read a minute before look current.
  */
 export function askOf(
   leg: Pick<LegView, 'ask' | 'askTicked' | 'askRead'>,
@@ -150,8 +150,8 @@ export function askOf(
   chain: {
     /** When the server read it. */
     asOf: number | null
-    /** When it came here, by this phone's clock. */
-    readAt: number | null
+    /** When it was asked for, by this phone's clock. */
+    askedAt: number | null
   },
   feed: {
     /** The connection that is up now. */
@@ -163,7 +163,7 @@ export function askOf(
 ): Ask {
   const times = [leg.askTicked ? line?.bookAt : null, leg.askRead ? chain.asOf : null]
   const known = times.filter((at): at is number => typeof at === 'number')
-  const read = leg.askRead && chain.readAt !== null && now - chain.readAt <= STALE_MS
+  const read = leg.askRead && chain.askedAt !== null && now - chain.askedAt <= STALE_MS
   return {
     ask: leg.ask,
     askAt: known.length > 0 ? Math.max(...known) : null,

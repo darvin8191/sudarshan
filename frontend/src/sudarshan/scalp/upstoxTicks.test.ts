@@ -70,7 +70,7 @@ describe('the ask on the Buy button, by Upstox’s own ticks', () => {
     const ticking = { epoch, since: tickingSince() }
     const state = priceState(
       {
-        ...askOf(ce, line, { asOf, readAt: asOf }, ticking, now),
+        ...askOf(ce, line, { asOf, askedAt: asOf }, ticking, now),
         feedTickAt: newestTickAt(),
         connected: true,
         marketOpen: true,
@@ -125,6 +125,18 @@ describe('the ask on the Buy button, by Upstox’s own ticks', () => {
     vi.setSystemTime(AT + 45_300)
     send({ ...TICKS[1].data, timestamp: AT + 45_300 })
     expect(button(AT + 45_300)).toEqual({ limit: 96.4, state: 'ok' })
+  })
+
+  it('says so of ticks that a weak link brings later and later, and names their own time', () => {
+    // Each tick two seconds later than the one before it, and none of them missing.
+    const states = []
+    for (let s = 0; s <= 10; s += 1) {
+      const [own, here] = [AT + s * 1_000, AT + 80 + s * 3_000]
+      vi.setSystemTime(here)
+      send({ ...TICKS[s % 2].data, timestamp: own })
+      states.push(button(here).state)
+    }
+    expect(states).toEqual([...Array(6).fill('ok'), ...Array(5).fill('old')])
   })
 
   it('stands for a quiet contract while the feed ticks, however long ago its own tick was', () => {

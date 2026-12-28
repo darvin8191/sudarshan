@@ -16,7 +16,7 @@
 
 import { fetchCSRFToken } from '@/api/client'
 import { readJsonReply } from '@/lib/jsonReply'
-import { bookAtOf, PAUSE_MS } from '@/sudarshan/live/tickTime' // SUDARSHAN (M5.22)
+import { bookAtOf, TickPace } from '@/sudarshan/live/tickTime' // SUDARSHAN (M5.22)
 
 export interface DepthLevel {
   price: number
@@ -133,6 +133,8 @@ export interface SymbolData {
   connectionEpoch?: number
   /** SUDARSHAN (M5.22): what moment the bid and ask in `data` are of (live/tickTime.ts). */
   bookAt?: number
+  /** SUDARSHAN (M5.22): how late the last tick came, by the quickest one of its connection (ms). */
+  behind?: number
 }
 
 export type SubscriptionMode = 'LTP' | 'Quote' | 'Depth'
@@ -255,8 +257,8 @@ export class MarketDataManager {
   // SUDARSHAN P6 D2: set only on a manager made by `create`.
   private transport: ManagerTransport | null = null
 
-  // SUDARSHAN (M5.22): the newest tick of anything, and the first one since the last pause.
-  private ticking: { at: number; since: number } | null = null
+  // SUDARSHAN (M5.22): whether the socket's ticks paused, and whether they come late.
+  private readonly pace = new TickPace()
 
   private constructor(transport: ManagerTransport | null = null) {
     // Private constructor for singleton pattern
@@ -434,12 +436,7 @@ export class MarketDataManager {
   /** SUDARSHAN (M5.22): since when ticks have come without a pause, by this phone's clock; null
    *  before the first. A price from before that may have changed unseen (live/tickTime.ts). */
   getTickingSince(): number | null {
-    return this.ticking?.since ?? null
-  }
-
-  private noteTick(at: number): void {
-    const held = this.ticking
-    this.ticking = { at, since: held !== null && at - held.at <= PAUSE_MS ? held.since : at }
+    return this.pace.since
   }
 
   /** SUDARSHAN (M5.22): with only last prices followed, the bid and ask of a line are no longer
@@ -878,7 +875,13 @@ export class MarketDataManager {
             connectionEpoch: this.connectionEpoch,
             bookAt: bookAtOf(marketDataPayload, Date.now(), existing, this.connectionEpoch), // SUDARSHAN (M5.22)
           }
-          this.noteTick(updatedSymbolData.lastUpdate as number) // SUDARSHAN (M5.22)
+          // SUDARSHAN (M5.22): one moment for the line and for the pace.
+          const arrived = updatedSymbolData.lastUpdate as number
+          updatedSymbolData.behind = this.pace.note(
+            marketDataPayload,
+            arrived,
+            this.connectionEpoch
+          )
           this.dataCache.set(dataKey, updatedSymbolData)
 
           // Fan out to all callbacks for this symbol (across all modes)

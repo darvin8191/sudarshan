@@ -122,10 +122,6 @@ export function useQuickChain({
   const atm = useAtm(chain, strikes, live.spot.ltp)
   const shown = useMemo(() => around(strikes, atm, sides), [strikes, atm, sides])
 
-  // By this phone's own clock: when the chain now drawn first came to it.
-  const asOf = live.model?.asOf ?? null
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the moment the chain changed is the point
-  const readAt = useMemo(() => (asOf === null ? null : Date.now()), [asOf, chain])
   const hours = facts?.tradingDay ? facts.exchanges[index.exchange] : undefined
   const stopsAt = listing?.expiries.find((each) => each.date === expiry)?.stops_at ?? null
 
@@ -133,10 +129,11 @@ export function useQuickChain({
   // Any instrument's tick on this connection shows that the feed is alive.
   const feedTickAt = newestTickAt()
   const ticking = { epoch: feed.epoch, since: tickingSince() }
+  const read = { asOf: live.model?.asOf ?? null, askedAt: live.askedAt }
   const priceOf = (leg: LegView): PriceState =>
     priceState(
       {
-        ...askOf(leg, lines.get(leg.key), { asOf, readAt }, ticking, now),
+        ...askOf(leg, lines.get(leg.key), read, ticking, now),
         feedTickAt,
         connected: feed.connected,
         marketOpen,

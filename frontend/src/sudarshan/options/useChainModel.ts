@@ -42,6 +42,9 @@ export interface SnapshotStatus {
 
 export interface LiveChain {
   model: ChainModel | null
+  /** When the snapshot held was asked for, by this phone's clock: its figures may be that old, and
+   *  on a slow link much older than its arrival. */
+  askedAt: number | null
   status: SnapshotStatus
   /** What the line over the window says. */
   line: FeedLine
@@ -90,6 +93,7 @@ export function useChainModel({
   const [held, setHeld] = useState<{
     key: string
     snapshot: ChainSnapshot | null
+    askedAt: number | null
     status: SnapshotStatus
   } | null>(null)
   const mine = held !== null && held.key === chainKey ? held : null
@@ -177,13 +181,15 @@ export function useChainModel({
       reading.current?.stop.abort()
       const stop = new AbortController()
       reading.current = { key: chainKey, stop }
-      lastRead.current = { key: chainKey, at: Date.now() }
+      const askedAt = Date.now()
+      lastRead.current = { key: chainKey, at: askedAt }
       setHeld((previous) =>
         previous?.key === chainKey
           ? previous
           : {
               key: chainKey,
               snapshot: null,
+              askedAt: null,
               status: { state: 'reading', words: null, source: null },
             }
       )
@@ -202,6 +208,7 @@ export function useChainModel({
             return {
               key: chainKey,
               snapshot: answer.chain,
+              askedAt,
               status: { state: 'ok', words: null, source: 'upstox' },
             }
           const snapshot = kept?.snapshot ?? fallback
@@ -209,6 +216,7 @@ export function useChainModel({
           return {
             key: chainKey,
             snapshot: answer.state === 'signin' || answer.state === 'none' ? null : snapshot,
+            askedAt: kept?.snapshot ? kept.askedAt : askedAt,
             status: { state: answer.state, words: answer.words, source },
           }
         })
@@ -310,6 +318,7 @@ export function useChainModel({
   const change = shownSpot !== null && prevClose !== null ? shownSpot - prevClose : null
   return {
     model,
+    askedAt: snapshot ? (mine?.askedAt ?? null) : null,
     status: mine?.status ?? { state: 'reading', words: null, source: null },
     line,
     feed,

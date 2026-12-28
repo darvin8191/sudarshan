@@ -368,6 +368,42 @@ describe('what the screen shows', () => {
     expect(cell('ce:25900')).toHaveAttribute('data-price', 'ok')
   })
 
+  it('asks first when every tick comes late, as on a weak link', async () => {
+    noQuestions()
+    await open()
+    const left = (ms: number, ask: number) => ({
+      ltp: ask - 0.1,
+      bid_price: ask - 0.2,
+      ask_price: ask,
+      timestamp: Date.now() - ms,
+    })
+    await goesTo(left(80, 102), 1_000)
+    expect(cell('ce:25900')).toHaveAttribute('data-price', 'ok')
+    for (let s = 1; s <= 25; s += 1) await goesTo(left(s * 1_000, 102 + s), 1_000)
+    press(buy('ce'))
+    await settle()
+    expect(place).not.toHaveBeenCalled()
+    expect(dialog()).toHaveTextContent('This price is from 10:42:05, not now.')
+  })
+
+  it('counts a chain that took long to come from when it was asked for', async () => {
+    const answer = chainOf()
+    chain.mockImplementation(
+      () =>
+        new Promise((answered) => {
+          setTimeout(() => answered({ state: 'ok', words: null, chain: answer }), 12_000)
+        })
+    )
+    await open()
+    await tick(12_000)
+    act(() => {
+      feed.push('NIFTY', 'NSE_INDEX', { ltp: 25_912.35, prev_close: 25_800 } as never)
+      frames.flush()
+    })
+    await settle()
+    expect(cell('ce:25900')).toHaveAttribute('data-price', 'old')
+  })
+
   it('asks first for a price no tick brought, whatever the last price does', async () => {
     noQuestions()
     await open()
