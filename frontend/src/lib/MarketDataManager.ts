@@ -878,7 +878,7 @@ export class MarketDataManager {
             connectionEpoch: this.connectionEpoch,
             bookAt: bookAtOf(marketDataPayload, Date.now(), existing, this.connectionEpoch), // SUDARSHAN (M5.22)
           }
-          this.noteTick(Date.now()) // SUDARSHAN (M5.22)
+          this.noteTick(updatedSymbolData.lastUpdate as number) // SUDARSHAN (M5.22)
           this.dataCache.set(dataKey, updatedSymbolData)
 
           // Fan out to all callbacks for this symbol (across all modes)

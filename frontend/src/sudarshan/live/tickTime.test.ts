@@ -113,6 +113,23 @@ describe('the bid and ask of the shared price store', () => {
     expect(kept()).toBe(true)
   })
 
+  it('are again with the contract’s own first tick after a pause, though the clock ticks on', () => {
+    follow('Quote')
+    tick(NOW, { ltp: 90, ask_price: 88.7 })
+    // A millisecond passes at every look at the clock, within one message too.
+    let now = NOW + 45_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now++)
+    const message = {
+      type: 'market_data',
+      symbol: CALL,
+      exchange: 'NFO',
+      data: { ask_price: 95.95 },
+    }
+    inside.handleMessage(new MessageEvent('message', { data: JSON.stringify(message) }))
+    vi.mocked(Date.now).mockRestore()
+    expect(kept()).toBe(true)
+  })
+
   it('are not once its ticks have come without them for ten seconds, nor on a new connection', () => {
     follow('Quote')
     tick(NOW, { ltp: 90, ask_price: 88.7 })
