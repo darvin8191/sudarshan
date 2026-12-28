@@ -41,8 +41,23 @@ class Reply:
         return self._body
 
 
+def back_from(answer: dict, newest: str, monthly: bool) -> dict:
+    """The part of an answer that Upstox sends for a ``from``: that day (or its month) and what
+    came before it, the newest 30 sessions or 12 months. Records of another shape stay as given."""
+    end = 7 if monthly else 10
+
+    def part(records):
+        if not all("time_stamp" in record for record in records):
+            return records
+        days = {up.day_of(r): r for r in records if up.day_of(r)[:end] <= newest[:end]}
+        return [days[day] for day in sorted(days, reverse=True)][: 12 if monthly else 30]
+
+    return {**answer, "data": {kind: part(rows) for kind, rows in answer["data"].items()}}
+
+
 class FakeUpstox:
-    """Answers by path and interval; a call with no answer waiting is one the test fails on."""
+    """Answers by path and interval, back from the day it is asked for as Upstox does; a call with
+    no answer waiting is one the test fails on."""
 
     def __init__(self):
         self.calls, self.answers, self.violations, self.hold = [], {}, [], None
@@ -61,7 +76,9 @@ class FakeUpstox:
             raise AssertionError("Upstox was called where it must not be")
         if isinstance(answer, Exception):
             raise answer
-        return answer if isinstance(answer, Reply) else Reply(200, answer)
+        if isinstance(answer, Reply):
+            return answer
+        return Reply(200, back_from(answer, params["from"], params["interval"] == "1M"))
 
     def asked(self):
         return [(who, params["interval"]) for who, params, _ in self.calls]
@@ -220,22 +237,44 @@ def test_what_upstox_is_asked(world):
     assert params == {
         "data_type": "NSE_EQ|CASH,NSE_FO|INDEX_FUTURES,NSE_FO|INDEX_OPTIONS,"
                      "NSE_FO|STOCK_FUTURES,NSE_FO|STOCK_OPTIONS",
-        "interval": "1D", "from": "2026-11-28",
+        "interval": "1D", "from": "2026-12-22",
     }  # fmt: skip
     assert kw["headers"]["Authorization"] == f"Bearer {TOKEN}" and kw["timeout"].connect == 1.0
     assert kw["extensions"] == {client.NO_READ_RETRY: True} and kw["follow_redirects"] is False
     assert world.fake.calls[1][1]["data_type"] == "NSE_EQ|CASH"
     assert world.fake.calls[2][1] == {"data_type": "NSE_EQ|CASH", "interval": "1M",
-                                      "from": "2026-04-01"}  # fmt: skip
+                                      "from": "2026-11-30"}  # fmt: skip
 
 
-@pytest.mark.parametrize("due, first", [("2026-12-31", "2026-12-01"), ("2026-12-03", "2026-11-09")])
-def test_the_days_asked_hold_ten_sessions_and_the_month_within_thirty(due, first):
-    start = flows._start("fii", date.fromisoformat(due))
-    assert start.isoformat() == first
-    weekdays = [d for d in range(start.toordinal(), date.fromisoformat(due).toordinal() + 1)
-                if date.fromordinal(d).weekday() < 5]  # fmt: skip
-    assert 10 <= len(weekdays) <= 30
+@pytest.mark.parametrize(
+    "due, months",
+    [("2026-12-31", "2026-11-30"), ("2026-12-01", "2026-11-30"), ("2027-01-04", "2026-12-31"),
+     ("2027-03-01", "2027-02-28")],
+)  # fmt: skip
+def test_the_day_asked_for_is_the_newest_one_wanted(due, months):
+    assert flows._newest("fii", date.fromisoformat(due)).isoformat() == due
+    assert flows._newest("dii_months", date.fromisoformat(due)).isoformat() == months
+
+
+def test_every_day_that_is_due_comes_and_the_whole_month_so_far_with_it(world):
+    """28 Dec 2026: the first day of the month was asked for, and Upstox answers back from the day
+    it is asked for, so the page stood on 30 November all month and named one month, April."""
+    weekdays = [d for n in range(70) if (d := date.fromordinal(date(2026, 12, 31).toordinal() - n))
+                not in SHUT and d.weekday() < 5]  # fmt: skip
+    whole = up.body(cash=[up.cash(d.isoformat(), 5_000.0, 4_000.0) for d in weekdays])
+    for who in ("fii", "dii"):
+        world.fake.give(who, whole)
+        world.fake.give(who, up.months(3e5, 2e5, *(f"2026-{m:02}" for m in range(4, 13))), True)
+    for day, sessions in (("2026-12-24", 18), ("2026-12-31", 22)):
+        world.move_to(day, "18:30")
+        data = world.read("cash")
+        assert data["awaited"] is None and data["figures"]["fii"]["day"] == day
+        assert len(data["figures"]["days"]) == 10
+        month = data["figures"]["month"]
+        assert (month["month"], month["fii"]) == ("2026-12", sessions * 1_000.0)
+        assert month["dii_sessions"] == sessions
+    data = world.read("months")
+    assert [row["month"] for row in data["figures"]] == [f"2026-{m:02}" for m in range(11, 3, -1)]
 
 
 # ------------------------------------------------------------------- when Upstox is asked again

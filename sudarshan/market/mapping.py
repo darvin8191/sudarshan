@@ -10,6 +10,10 @@ Read on 25 Dec 2026 on two pages of Upstox's developer documents, "FII Activity 
   (required) is ``1D``, at most 30 trading days a request, or ``1M``, at most 12 months. ``from``
   (YYYY-MM-DD) is optional and there is no ``to``. Figures begin on 1 April 2026. A wrong
   ``data_type`` is UDAPI1198, a wrong ``interval`` UDAPI1199.
+* **``from`` is the newest day of the answer.** The pages call it the start of the range, but the
+  API counts back from it, that day (or its month) included. Seen live on 28 Dec 2026: from 30 Nov
+  brought 30 Nov and the sessions before it and nothing of December, from 1 April the month of
+  April alone, whole.
 * ``data`` is a map of the data type to its records. A record holds ``time_stamp`` (epoch ms; the
   FII sample's is midnight in India, the DII sample's is not, so the day is always taken in India),
   ``buy_amount`` and ``sell_amount``, ``buy_contracts`` and ``sell_contracts``, ``oi_contracts`` and
@@ -27,12 +31,11 @@ either side is in the thousands of crore (tens of billions of rupees), so the tw
 reading as a day's record: in the sample a stamp is the day it speaks of (midnight that begins it),
 not the end of a period, so nothing is taken off it. The first or the last day of a month both name
 that month. Were a month stamped on the first of the next one, every label here would be a month
-late; that cannot be told from the answer itself, so the first live read is compared with a
-published month.
+late; that cannot be told from one answer, so a month is compared with the sum of its days.
 
-**Not on the pages, to confirm on the first live read:** when a day's figures appear; that an
-options record fills the four call and put fields (where it does not, the totals are shown, calls
-and puts together); and the day a monthly record is stamped with.
+**Not on the pages, to confirm on a live read:** when a day's figures appear; that an options
+record fills the four call and put fields (where it does not, the totals are shown, calls and puts
+together); and the day a monthly record is stamped with.
 """
 
 from __future__ import annotations
@@ -81,12 +84,13 @@ class Open(NamedTuple):
     short: int
 
 
-def params(kinds: Iterable[str], monthly: bool, start: date) -> dict[str, str]:
-    """What one request asks: the data types, the interval and the first day."""
+def params(kinds: Iterable[str], monthly: bool, newest: date) -> dict[str, str]:
+    """What one request asks: the data types, the interval and the newest day (a day of the newest
+    month), which Upstox names ``from`` and answers back from."""
     return {
         "data_type": ",".join(DATA_TYPES[kind] for kind in kinds),
         "interval": "1M" if monthly else "1D",
-        "from": max(start, FIRST_DAY).isoformat(),
+        "from": newest.isoformat(),
     }
 
 

@@ -46,11 +46,8 @@ logger = get_logger(__name__)
 KEPT_S = 7 * 86_400
 #: How long after a read that brought nothing newer the next one may go, by how the read ended.
 AGAIN_S = {"ok": 900, "token": 60, "wait": 60, "failed": 30, "unread": 900}
-#: Sessions the page lists, and the days before the due one that surely hold them.
+#: Sessions the page lists. An answer holds 30, so the whole month so far is always in it too.
 SESSIONS = 10
-SPAN_DAYS = 24
-#: Months a request may ask for, this one among them.
-MONTHS = 12
 
 
 class Read(NamedTuple):
@@ -128,20 +125,16 @@ def _missing(part: str, due: date) -> list[str]:
     return list(dict.fromkeys(name for name, kind in PARTS[part] if _lacks(name, kind, due)))
 
 
-def _start(name: str, due: date) -> date:
-    """The first day asked for: the listed sessions and the whole month so far (at most 30 trading
-    days go in a request); for the months, a year of them."""
-    first = due.replace(day=1)
-    if not READS[name].monthly:
-        return min(first, due - timedelta(days=SPAN_DAYS))
-    year, month = divmod(first.year * 12 + first.month - MONTHS, 12)
-    return date(year, month + 1, 1)
+def _newest(name: str, due: date) -> date:
+    """The newest day asked for: the due session, or for the months the last day of the month that
+    ended last. Upstox answers back from it, 30 sessions or 12 months."""
+    return due.replace(day=1) - timedelta(days=1) if READS[name].monthly else due
 
 
 def _read(name: str, token: str, due: date) -> str:
     """Make one read once and hold what came. How it ended: a key of ``AGAIN_S``."""
     read = READS[name]
-    asked = mapping.params(read.kinds, read.monthly, _start(name, due))
+    asked = mapping.params(read.kinds, read.monthly, _newest(name, due))
     out = client.fetch(token, read.who, asked)
     if out.kind != "ok":
         return out.kind

@@ -45,6 +45,11 @@ def at(day: str, clock: str = "00:00") -> int:
     return int(datetime(on.year, on.month, on.day, hour, minute, tzinfo=IST).timestamp()) * 1000
 
 
+def day_of(record: dict) -> str:
+    """The day in India (YYYY-MM-DD) a record is of."""
+    return datetime.fromtimestamp(record["time_stamp"] / 1000, IST).date().isoformat()
+
+
 def cash(day: str, bought: float, sold: float) -> dict:
     return {**dict.fromkeys(FII_SAMPLE, 0), "time_stamp": at(day), "buy_amount": bought,
             "sell_amount": sold}  # fmt: skip

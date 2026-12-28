@@ -106,5 +106,4 @@ def test_what_a_request_asks():
     assert mapping.params(["cash", "index_futures"], False, date(2026, 12, 1)) == {
         "data_type": "NSE_EQ|CASH,NSE_FO|INDEX_FUTURES", "interval": "1D", "from": "2026-12-01",
     }  # fmt: skip
-    # never a day the API has no figures of
-    assert mapping.params(["cash"], True, date(2026, 1, 1))["from"] == "2026-04-01"
+    assert mapping.params(["cash"], True, date(2026, 11, 30))["interval"] == "1M"
