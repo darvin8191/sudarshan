@@ -61,6 +61,9 @@ class FakeUpstox:
 
     def __init__(self):
         self.calls, self.answers, self.violations, self.hold = [], {}, [], None
+        #: The other way it could answer for a day it has nothing of yet: with nothing at all.
+        self.nothing_before_its_time = False
+        self.refuse_day = None
 
     def give(self, who, answer, monthly=False):
         self.answers[(who, "1M" if monthly else "1D")] = answer
@@ -78,7 +81,17 @@ class FakeUpstox:
             raise answer
         if isinstance(answer, Reply):
             return answer
-        return Reply(200, back_from(answer, params["from"], params["interval"] == "1M"))
+        if params["from"] == self.refuse_day:
+            return Reply(500, {"status": "error"})
+        part = back_from(answer, params["from"], params["interval"] == "1M")
+        asked = params["data_type"].split(",")
+        part["data"] = {kind: rows for kind, rows in part["data"].items() if kind in asked}
+        if self.nothing_before_its_time:
+            end = 7 if params["interval"] == "1M" else 10
+            for kind, rows in part["data"].items():
+                if not rows or up.day_of(rows[0])[:end] != params["from"][:end]:
+                    part["data"][kind] = []
+        return Reply(200, part)
 
     def asked(self):
         return [(who, params["interval"]) for who, params, _ in self.calls]
@@ -256,6 +269,61 @@ def test_the_day_asked_for_is_the_newest_one_wanted(due, months):
     assert flows._newest("dii_months", date.fromisoformat(due)).isoformat() == months
 
 
+def test_an_evening_whose_figures_are_not_out_shows_the_last_ones_after_a_restart(world):
+    """How Upstox answers for a day it has nothing of yet is not known. Were it with nothing, the
+    session before is asked for, once, and only while the server holds none (a restart)."""
+    world.fake.nothing_before_its_time = True
+    world.move_to("2026-12-23", "18:05")
+    data = world.read("cash")
+    assert (data["state"], data["awaited"]) == ("ok", "2026-12-23")
+    assert data["figures"]["fii"]["day"] == data["figures"]["dii"]["day"] == "2026-12-22"
+    asked = lambda: [params["from"] for _, params, _ in world.fake.calls]  # noqa: E731
+    assert asked() == ["2026-12-23", "2026-12-22"] * 2
+    assert [each["day"] for each in world.read("fo")["figures"]] == ["2026-12-22"] * 4
+    world.move_to("2026-12-23", "18:30")  # held now: one question each, from the day that is due
+    assert world.read("cash")["figures"]["fii"]["day"] == "2026-12-22"
+    assert asked()[4:] == ["2026-12-23"] * 2
+
+    # Futures and options can come later in the evening than the cash figures of the same read.
+    world.fake.calls.clear()
+    flows._held.clear()
+    first = up.fii_days()
+    first["data"][up.CASH].insert(0, up.cash("2026-12-23", 9_000.0, 8_000.0))
+    world.fake.give("fii", first)
+    world.move_to("2026-12-23", "18:45")
+    assert world.read("cash")["figures"]["fii"]["day"] == "2026-12-23"
+    assert [each["day"] for each in world.read("fo")["figures"]] == ["2026-12-22"] * 4
+    again = world.fake.calls[1][1]
+    assert again["from"] == "2026-12-22" and up.CASH not in again["data_type"]
+
+
+def test_a_second_question_that_fails_is_said_only_where_figures_are_missing(world):
+    world.fake.nothing_before_its_time = True
+    first = up.fii_days()
+    first["data"][up.CASH].insert(0, up.cash("2026-12-23", 9_000.0, 8_000.0))
+    world.fake.give("fii", first)
+    world.fake.give("dii", up.body(cash=[up.cash("2026-12-23", 9.0, 8.0)]))
+    world.fake.refuse_day = "2026-12-22"
+    world.move_to("2026-12-23", "18:45")
+    cash, contracts = world.read("cash"), world.read("fo")
+    assert (cash["state"], cash["words"], cash["awaited"]) == ("ok", None, None)
+    assert (contracts["state"], contracts["words"]) == ("unavailable", words.FAILED)
+    assert contracts["figures"] is None and len(world.fake.calls) == 3
+    world.fake.refuse_day = None
+    world.state["clock"] += flows.AGAIN_S["failed"] + 1
+    assert [each["day"] for each in world.read("fo")["figures"]] == ["2026-12-22"] * 4
+
+
+def test_the_first_evening_of_a_month_shows_the_months_before_it(world):
+    world.fake.nothing_before_its_time = True
+    world.move_to("2027-01-01", "18:05")  # December has ended, and its record is not there yet
+    for who in ("fii", "dii"):
+        world.fake.give(who, up.months(3e5, 2e5, "2026-10", "2026-11"), monthly=True)
+    data = world.read("months")
+    assert data["awaited"] == "2026-12"
+    assert [row["month"] for row in data["figures"]] == ["2026-11", "2026-10"]
+
+
 def test_every_day_that_is_due_comes_and_the_whole_month_so_far_with_it(world):
     """28 Dec 2026: the first day of the month was asked for, and Upstox answers back from the day
     it is asked for, so the page stood on 30 November all month and named one month, April."""
@@ -313,11 +381,13 @@ def test_a_holiday_and_a_weekend_wait_for_nothing(world):
     world.fake.give("fii", up.body(cash=[up.cash("2026-12-24", 9.0, 8.0)]))
     world.fake.give("dii", up.body(cash=[up.cash("2026-12-24", 9.0, 8.0)]))
     world.read()
+    assert world.fake.asked() == [("fii", "1D"), ("fii", "1D"), ("dii", "1D")]
+    assert up.CASH not in world.fake.calls[1][1]["data_type"]  # once more for what had no day
     for day in ("2026-12-25", "2026-12-26", "2026-12-27"):
         world.move_to(day, "20:00")
         data = world.read()
         assert data["awaited"] is None and data["figures"]["fii"]["day"] == "2026-12-24"
-    assert len(world.fake.calls) == 2
+    assert len(world.fake.calls) == 3
 
 
 def test_a_new_month_reads_the_month_that_ended(world):

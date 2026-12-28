@@ -16,7 +16,9 @@ taken as that day's: it is asked for again once it is due.
 * a read that brought nothing newer, or was refused, is not made again at once (``AGAIN_S``), so
   two phones or a page opened over and over cost one read;
 * otherwise one flight per read for every device, one read after the other, none ever retried. A
-  refused login or a request to wait ends them; one that failed does not stop the next.
+  refused login or a request to wait ends them; one that failed does not stop the next. A figure
+  that came without a single day while none is held (after a restart, on an evening whose figures
+  are not out) is asked for once more from the session before, so the last ones show.
 
 What is held is answered in every state with the day each figure is of, beside the sentence that
 says why no newer one came. ``state``: ``ok``, ``signin`` (today's Upstox login is needed), ``wait``
@@ -30,7 +32,7 @@ Kept in memory only: after a restart they are read again. No thread, timer or re
 from __future__ import annotations
 
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, NamedTuple
 
 from sudarshan.market import client, days, mapping, words
@@ -131,14 +133,34 @@ def _newest(name: str, due: date) -> date:
     return due.replace(day=1) - timedelta(days=1) if READS[name].monthly else due
 
 
+def _before(name: str, newest: date) -> date | None:
+    """The session (for the months, the last day of the month) before one that was asked for."""
+    if READS[name].monthly:
+        return _newest(name, newest)
+    midnight = datetime(newest.year, newest.month, newest.day, tzinfo=days.IST)
+    return days.due_day(int(midnight.timestamp()) * 1000)
+
+
 def _read(name: str, token: str, due: date) -> str:
-    """Make one read once and hold what came. How it ended: a key of ``AGAIN_S``."""
+    """Make one read and hold what came; once more, from the session before, for a kind that has
+    nothing at all. How it ended: a key of ``AGAIN_S``."""
+    newest = _newest(name, due)
+    ended, nothing = _ask(name, token, due, READS[name].kinds, newest)
+    if nothing and (before := _before(name, newest)) is not None:
+        ended, _ = _ask(name, token, due, nothing, before)
+    return ended
+
+
+def _ask(
+    name: str, token: str, due: date, kinds: tuple[str, ...], newest: date
+) -> tuple[str, tuple[str, ...]]:
+    """One request, back from ``newest``, and what it brought held. How it ended, and the kinds
+    that came without a day while none is held."""
     read = READS[name]
-    asked = mapping.params(read.kinds, read.monthly, _newest(name, due))
-    out = client.fetch(token, read.who, asked)
+    out = client.fetch(token, read.who, mapping.params(kinds, read.monthly, newest))
     if out.kind != "ok":
-        return out.kind
-    found = mapping.rows(out.answer, read.kinds, read.monthly)
+        return out.kind, ()
+    found = mapping.rows(out.answer, kinds, read.monthly)
     # The running month is added up from its days, never from a part of it.
     until = _due_key(name, due)
     for kind, rows in found.items():
@@ -147,7 +169,9 @@ def _read(name: str, token: str, due: date) -> str:
             _log_unread(name, kind, out.answer)
         elif rows := {key: row for key, row in rows.items() if key <= until}:
             _held[(name, kind)] = rows
-    return "unread" if all(rows is None for rows in found.values()) else "ok"
+    if any(rows is None for rows in found.values()):  # another shape: asking again changes nothing
+        return ("unread" if all(rows is None for rows in found.values()) else "ok"), ()
+    return "ok", tuple(kind for kind, rows in found.items() if not (rows or _rows(name, kind)))
 
 
 def _refresh(part: str, user: str, broker: str | None, due: date) -> str:
@@ -171,10 +195,10 @@ def _refresh(part: str, user: str, broker: str | None, due: date) -> str:
             else:
                 how = _read(name, token, due)
                 _asked[key] = (monotonic(), how)
-        if how in ("token", "wait"):
-            return how
         ended = how if how != "ok" else ended
-    return ended
+        if how in ("token", "wait"):
+            break
+    return ended if _missing(part, due) else "ok"  # what a read of another part lacked is not ours
 
 
 def _net(row: mapping.Cash | None) -> float | None:
