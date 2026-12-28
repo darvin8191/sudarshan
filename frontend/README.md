@@ -126,14 +126,14 @@ under a pixel at 320 and 360 px, and those checks fail.
 
 ### In CI
 
-The `phone-specs` job of `.github/workflows/sudarshan-ci.yml` runs on every run of that workflow:
-`npm ci`, the headless Chromium of the Playwright version `package-lock.json` holds (with its
-system libraries), `vite build`, then every spec against the build with `SD_PREVIEW=1`, two tests
-at a time and no retry. A test that fails fails the job; a test that cannot run there skips with
-its reason in the log. When a test fails the job keeps `playwright-report/` and `test-results/`
-(the failed tests' traces, screenshots and the specs' own pictures) as the artifact
-`phone-specs-report` for seven days: download it and open `playwright-report/index.html`, or a
-trace with `npx playwright show-trace <trace.zip>`.
+The `phone-specs` job of `.github/workflows/sudarshan-ci.yml` runs on every run of that workflow,
+in two halves side by side (`--shard`): `npm ci`, the headless Chromium of the Playwright version
+`package-lock.json` holds (with its system libraries), `vite build`, then its half of the specs
+against the build with `SD_PREVIEW=1`, two tests at a time and no retry. A test that fails fails the
+job; a test that cannot run there skips with its reason in the log. When a test fails the job keeps
+`playwright-report/` and `test-results/` (the failed tests' traces, screenshots and the specs' own
+pictures) as the artifact `phone-specs-report-1` or `-2` for seven days: download it and open
+`playwright-report/index.html`, or a trace with `npx playwright show-trace <trace.zip>`.
 
 ### Writing one
 

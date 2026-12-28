@@ -51,9 +51,14 @@ jobs:
   # so nothing reaches a backend. Chromium is the build of the Playwright version
   # package-lock.json holds. The cost runs skip here: they belong to a quiet machine.
   # frontend/README.md, "The phone specs", says how to run the same thing on your own machine.
+  # Two halves side by side: on 28 Dec 2026 one job ran into its 20 minutes 14 tests before the end.
   phone-specs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         working-directory: frontend
@@ -88,14 +93,14 @@ jobs:
       # The bundle only: the frontend job checks the types.
       - run: npx vite build
       - name: The phone specs (e2e/sd-*.spec.ts)
-        run: npx playwright test -c playwright.sd.config.ts
+        run: npx playwright test -c playwright.sd.config.ts --shard=${{ matrix.shard }}/2
         env:
           SD_PREVIEW: "1"
       - name: Keep the report and traces of a failed run
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: phone-specs-report
+          name: phone-specs-report-${{ matrix.shard }}
           path: |
             frontend/playwright-report
             frontend/test-results
