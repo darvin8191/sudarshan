@@ -5,7 +5,6 @@ import {
   Bug,
   Check,
   CheckCircle2,
-  Copy,
   FileWarning,
   FolderCheck,
   Key,
@@ -60,6 +59,7 @@ import { RULE } from '@/lib/classes'
 import { cn } from '@/lib/utils'
 import { type AlertCategories, type ToastPosition, useAlertStore } from '@/stores/alertStore'
 import { useAuthStore } from '@/stores/authStore'
+import { LoginKey } from '@/sudarshan/account/LoginKey'
 import { DisplaySettings } from '@/sudarshan/DisplaySettings'
 import { type FirstRead, NotRead, unread } from '@/sudarshan/NotRead'
 import { showToast, toast } from '@/utils/toast'
@@ -134,8 +134,6 @@ interface ProfileData {
     smtp_from_email: string
     smtp_helo_hostname: string
   } | null
-  qr_code: string | null
-  totp_secret: string | null
 }
 
 interface PasswordRequirements {
@@ -700,17 +698,6 @@ export default function ProfilePage() {
     } finally {
       setIsDebugging(false)
     }
-  }
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        showToast.success('Copied to clipboard', 'clipboard')
-      })
-      .catch(() => {
-        showToast.error('Failed to copy', 'clipboard')
-      })
   }
 
   const strength = getPasswordStrength()
@@ -1983,7 +1970,7 @@ export default function ProfilePage() {
             </div>
           </TabsContent>
 
-          {/* TOTP Tab: 2FA Enforcement first, the QR aside from 1024 and under
+          {/* TOTP Tab: 2FA Enforcement first, the key aside from 1024 and under
               it on narrower screens, then About TOTP. */}
           <TabsContent value="totp">
             <div className={LEAD}>
@@ -1997,68 +1984,8 @@ export default function ProfilePage() {
               </div>
 
               <div className={cn('lg:col-start-2 lg:row-span-2 lg:row-start-1', ASIDE)}>
-                {profileData?.qr_code && profileData?.totp_secret ? (
-                  <Card className={PANEL}>
-                    <CardHeader>
-                      <h3 className="text-sm leading-5 font-semibold">Your TOTP QR Code</h3>
-                    </CardHeader>
-                    <CardContent className="flex flex-col gap-4">
-                      {/* QR Code: scanners need dark modules on light, so the tile is white in every
-                          look; its 1px edge keeps it from melting into the white Live light panel. */}
-                      <div className="flex justify-center">
-                        <div className="rounded-lg border border-line bg-white p-4">
-                          <img
-                            src={`data:image/png;base64,${profileData.qr_code}`}
-                            alt="TOTP QR Code"
-                            className="h-48 w-48"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Manual Entry: first on a phone, where the key is added to an app on the same screen. */}
-                      <div className="order-first space-y-2 md:order-none">
-                        <h4 className={MICRO}>Manual Entry</h4>
-                        <p className="text-xs text-text-2">Secret key for manual entry:</p>
-                        <div className="flex items-center gap-2 rounded-md border border-line bg-raised py-0.5 pr-0.5 pl-3">
-                          <code className="min-w-0 flex-1 font-mono text-xs break-all">
-                            {profileData.totp_secret}
-                          </code>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-11 md:size-8"
-                            onClick={() => copyToClipboard(profileData.totp_secret!)}
-                            aria-label="Copy TOTP secret"
-                          >
-                            <Copy className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-
-                      {/* Instructions */}
-                      <div className="space-y-2">
-                        <p className="text-sm font-medium">Setup Instructions:</p>
-                        <ol className="list-decimal space-y-1 pl-5 text-xs leading-4 text-text-2 marker:font-mono marker:text-text-3">
-                          <li>Install an authenticator app (Google Authenticator, Authy, etc.)</li>
-                          <li>Scan the QR code above or enter the secret key manually</li>
-                          <li>Save your backup codes in a safe place</li>
-                          <li>
-                            You&apos;ll need the TOTP code to reset your password if you forget it
-                          </li>
-                        </ol>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <div className={cn('border-b border-line p-3 xl:p-4', RULE)}>
-                    <Alert variant="destructive">
-                      <AlertTitle>TOTP Not Available</AlertTitle>
-                      <AlertDescription>
-                        Unable to load TOTP setup. Please contact your administrator.
-                      </AlertDescription>
-                    </Alert>
-                  </div>
-                )}
+                {/* SUDARSHAN (M2.1): the key is shown for the password, and changed, here. */}
+                <LoginKey />
               </div>
 
               <div className="lg:col-start-1 lg:row-start-2 lg:self-start">

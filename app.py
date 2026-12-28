@@ -123,6 +123,7 @@ from blueprints.sudarshan_bracket import sudarshan_bracket_bp  # SUDARSHAN M5.20
 from blueprints.sudarshan_charts import sudarshan_charts_bp  # SUDARSHAN M4.18 charts across devices
 from blueprints.sudarshan_family import sudarshan_family_bp  # SUDARSHAN M20.6 family view bridge
 from blueprints.sudarshan_journal import sudarshan_journal_bp  # SUDARSHAN M14.1 journal bridge
+from blueprints.sudarshan_login_key import sudarshan_login_key_bp  # SUDARSHAN M2.1 login key
 from blueprints.sudarshan_market import sudarshan_market_bp  # SUDARSHAN D24 Market today
 from blueprints.sudarshan_options import sudarshan_options_bp  # SUDARSHAN M11.1 option chain
 from blueprints.sudarshan_portfolio import sudarshan_portfolio_bp  # SUDARSHAN M7.18 portfolio bridge
@@ -440,6 +441,7 @@ def create_app():
     app.register_blueprint(sudarshan_push_bp)  # SUDARSHAN M10.6: sudarshan/push/README.md
     app.register_blueprint(sudarshan_charts_bp)  # SUDARSHAN M4.18: sudarshan/charts/README.md
     app.register_blueprint(sudarshan_books_bp)  # SUDARSHAN M5.20 N10.4: sudarshan/books/LEGS.md
+    app.register_blueprint(sudarshan_login_key_bp)  # SUDARSHAN M2.1: a new key for the login codes
 
     # Remote MCP (HTTP + OAuth) — opt-in via MCP_HTTP_ENABLED. Off by default.
     # Pre-flight refusal: must NEVER coexist with FLASK_DEBUG=True (debug-mode

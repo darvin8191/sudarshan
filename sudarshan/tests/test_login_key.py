@@ -1,0 +1,311 @@
+"""M2.1: the key of the login codes on the Profile page (``blueprints/sudarshan_login_key.py``).
+
+The routes run beside OpenAlgo's own auth routes on an app of their own, with a real account in a
+throwaway database, so "the new key counts" is judged by the sign-in, the 2FA switches and the
+password reset themselves. Every password and key is made up here.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pyotp
+import pytest
+from flask import Flask
+
+import blueprints.auth as auth_module
+import blueprints.sudarshan_login_key as bridge
+import utils.session as session_utils
+from database import auth_db, user_db
+from limiter import limiter
+from sudarshan.guard import gate
+from sudarshan.tests.session_clock import login_stamp
+from utils.thread_safe_cache import LockedTTLCache
+
+API = "/sudarshan/login-key/api"
+NAME, MAIL = "trader", "trader@example.invalid"
+PASSWORD = "Fake-Pass-123!"  # pragma: allowlist secret
+NOW = 1_798_446_000  # inside one 30-second step of the codes, 28 Dec 2026
+
+
+class Clock:
+    """The moment the codes are made and checked at, on the phone and on the server."""
+
+    at = NOW
+
+
+@pytest.fixture
+def world(monkeypatch):
+    user_db.Base.metadata.create_all(user_db.engine)
+    auth_db.Base.metadata.create_all(auth_db.engine)
+    for model in (user_db.PasswordResetGrant, user_db.User):
+        model.query.delete()
+    user_db.db_session.commit()
+    user_db.username_cache.clear()
+    user_db.add_user(NAME, MAIL, PASSWORD, is_admin=True)
+
+    told: list[str] = []
+    noted: list[tuple] = []
+    note = lambda who, *a, **kw: noted.append((who, kw["login_type"], kw.get("failure_reason")))  # noqa: E731
+    verify = pyotp.TOTP.verify
+
+    def at_the_clock(totp, code, for_time=None, valid_window=0):
+        return verify(totp, code, for_time or datetime.fromtimestamp(Clock.at), valid_window)
+
+    monkeypatch.setattr(Clock, "at", NOW)
+    monkeypatch.setattr(pyotp.TOTP, "verify", at_the_clock)
+    monkeypatch.setattr(gate, "_tell_owner", told.append)
+    monkeypatch.setattr(bridge, "log_login_attempt", note)
+    monkeypatch.setattr(auth_db, "log_login_attempt", note)
+    monkeypatch.setattr(bridge, "_waiting", LockedTTLCache(maxsize=8, ttl=1e9))
+    monkeypatch.setattr(session_utils, "sign_in_revoked", lambda: False)
+    monkeypatch.setattr(auth_module, "_try_resume_broker_session", lambda username: None)
+
+    limited_before = limiter.initialized and limiter.enabled
+    app = Flask("sudarshan-login-key-tests")
+    app.secret_key = "test-only-secret-key-" + "5" * 32  # pragma: allowlist secret
+    app.config.update(TESTING=True, RATELIMIT_ENABLED=True)
+    limiter.init_app(app)
+    monkeypatch.setattr(limiter, "enabled", False)
+    app.register_blueprint(auth_module.auth_bp)
+    app.register_blueprint(bridge.sudarshan_login_key_bp)
+
+    @app.teardown_appcontext
+    def remove_sessions(exception=None):
+        user_db.db_session.remove()
+        auth_db.db_session.remove()
+
+    def account():
+        user_db.db_session.expire_all()
+        return user_db.find_user_by_exact_username(NAME)
+
+    def signed_in(name=NAME):
+        web = app.test_client()
+        with web.session_transaction() as cookie:
+            cookie.update(user=name, logged_in=True, broker="upstox", login_time=login_stamp())
+        return web
+
+    def two_factor(on: bool):
+        user = account()
+        user.totp_enabled = user.totp_required_for_login = on
+        user_db.db_session.commit()
+
+    web = signed_in()
+    ask = lambda what, **body: web.post(f"{API}/{what}", json=body)  # noqa: E731
+    yield SimpleNamespace(app=app, web=web, ask=ask, signed_in=signed_in, account=account,
+                          two_factor=two_factor, told=told, noted=noted)  # fmt: skip
+    user_db.db_session.remove()
+    monkeypatch.undo()
+    limiter.enabled = limited_before  # one limiter serves the process: other tests' are not counted
+
+
+def code_of(key: str) -> str:
+    return pyotp.TOTP(key).at(Clock.at)
+
+
+def signs_in_with(world, key: str) -> bool:
+    """Whether a fresh browser gets in with the password and a code of this key."""
+    web = world.app.test_client()
+    first = web.post("/auth/login", data={"username": NAME, "password": PASSWORD})
+    assert first.get_json()["status"] == "totp_required"
+    return web.post("/auth/login/totp", json={"totp_code": code_of(key)}).status_code == 200
+
+
+def state_of(world) -> dict:
+    return world.web.get(f"{API}/state").get_json()["data"]
+
+
+def words(answer) -> tuple[int, str]:
+    return answer.status_code, answer.get_json()["message"]
+
+
+# ------------------------------------------------------------------------------ the key in use
+
+
+def test_the_key_is_shown_for_the_password_only(world):
+    old = world.account().get_totp_secret()
+    for body in ({}, {"password": ""}, {"password": "Wrong-Pass-123!"}, {"password": ["x"]}):
+        assert words(world.ask("show", **body)) == (403, bridge.WRONG_PASSWORD)
+    assert world.noted == [(NAME, "login key", "wrong password")] * 4
+    answer = world.ask("show", password=PASSWORD)
+    data = answer.get_json()["data"]
+    assert data["key"] == old and answer.headers["Cache-Control"] == "no-store"
+    assert data["link"].startswith("otpauth://totp/SUDARSHAN:trader%40example.invalid?secret=")
+    assert f"secret={old}&" in data["link"] and data["link"].endswith("issuer=SUDARSHAN")
+    assert base64.b64decode(data["qr"]).startswith(b"\x89PNG")
+
+
+def test_the_profile_page_is_given_no_key(world, monkeypatch):
+    monkeypatch.setattr(auth_module, "get_smtp_settings", lambda: None)
+    answer = world.web.get("/auth/profile-data")
+    assert answer.get_json()["data"]["username"] == NAME
+    assert world.account().get_totp_secret() not in answer.get_data(as_text=True)
+    assert not answer.get_json()["data"].get("qr_code")
+
+
+def test_nobody_else_is_answered(world):
+    stranger = world.app.test_client()
+    assert stranger.get(f"{API}/state").headers["Location"] == "/auth/login"
+    for what in ("show", "new", "confirm", "drop"):
+        answer = stranger.post(f"{API}/{what}", json={"password": PASSWORD})
+        assert answer.status_code == 401 and "data" not in answer.get_json()
+        assert world.web.get(f"{API}/{what}").status_code == 405
+    user_db.add_user("family-viewer", "viewer@example.invalid", PASSWORD, is_admin=False)
+    viewer = world.signed_in("family-viewer")
+    assert words(viewer.get(f"{API}/state")) == (403, bridge.OWNER_ONLY)
+    for what in ("show", "new", "confirm", "drop"):
+        answer = viewer.post(f"{API}/{what}", json={"password": PASSWORD, "code": "123456"})
+        assert words(answer) == (403, bridge.OWNER_ONLY)
+
+
+# ----------------------------------------------------------------------------------- a new key
+
+
+@pytest.mark.parametrize("two_factor", [False, True])
+def test_a_new_key_counts_once_its_first_code_was_right_and_the_old_one_no_more(world, two_factor):
+    world.two_factor(True)  # so that a sign-in asks for a code
+    old = world.account().get_totp_secret()
+    if not two_factor:
+        world.two_factor(False)
+    new = world.ask("new", password=PASSWORD, code=code_of(old)).get_json()["data"]["key"]
+    assert new != old and len(new) == 32
+    assert world.account().get_totp_secret() == old and world.told == []  # it only waits
+    world.two_factor(True)
+    assert signs_in_with(world, old) and not signs_in_with(world, new)
+
+    answer = world.ask("confirm", code=f"{code_of(new)[:3]} {code_of(new)[3:]}")
+    assert answer.get_json() == {"status": "success", "data": {}}
+    user = world.account()
+    assert user.get_totp_secret() == new and new not in user.totp_secret  # sealed as before
+    assert user.totp_enabled and user.totp_required_for_login  # the switches stay
+    assert signs_in_with(world, new) and not signs_in_with(world, old)
+    assert world.told == [bridge.TOLD]
+    # The switches and the password reset go by the new key too.
+    said = {"totp_enabled": True, "totp_required_for_login": True}
+    turn = lambda key: world.web.post(  # noqa: E731
+        "/auth/2fa/configure", json={**said, "totp_code": code_of(key)}).status_code  # fmt: skip
+    assert (turn(old), turn(new)) == (401, 200)
+    reset = {"step": "totp", "email": MAIL}
+    asks = lambda key: world.app.test_client().post(  # noqa: E731
+        "/auth/reset-password", json={**reset, "totp_code": code_of(key)}).status_code  # fmt: skip
+    assert (asks(old), asks(new)) == (400, 200)
+    # Sent again because its answer was lost: it is in use, and that is told once.
+    assert world.ask("confirm", code=code_of(new)).status_code == 200
+    assert world.told == [bridge.TOLD] and not state_of(world)["waiting"]
+
+
+def test_while_2fa_is_on_a_new_key_needs_the_code_of_now_beside_the_password(world):
+    world.two_factor(True)
+    old = world.account().get_totp_secret()
+    assert words(world.ask("new", password="no", code=code_of(old))) == (403, bridge.WRONG_PASSWORD)
+    for typed in (None, "", "12345", "12a456", "１２３４５６", 123456):
+        assert words(world.ask("new", password=PASSWORD, code=typed)) == (400, bridge.NEEDS_CODE)
+    late = code_of(old)
+    Clock.at += 60
+    assert words(world.ask("new", password=PASSWORD, code=late)) == (403, bridge.WRONG_CODE)
+    assert world.noted == [(NAME, "login key", "wrong password"), (NAME, "login key", "wrong code")]
+    assert words(world.ask("confirm", code=code_of(old))) == (409, bridge.NOT_WAITING)
+
+
+def test_a_wrong_first_code_changes_nothing_and_the_old_keys_own_is_named(world):
+    old = world.account().get_totp_secret()
+    new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    wrong = next(c for c in ("000000", "111111", "222222") if c not in (code_of(new), code_of(old)))
+    assert words(world.ask("confirm", code=wrong)) == (403, bridge.WRONG_NEW_CODE)
+    assert words(world.ask("confirm")) == (403, bridge.WRONG_NEW_CODE)
+    assert words(world.ask("confirm", code=code_of(old))) == (403, bridge.OLD_KEYS_CODE)
+    assert world.account().get_totp_secret() == old and world.told == []
+    # A second start replaces the first: only the key shown last can take the old one's place.
+    newer = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    assert world.ask("confirm", code=code_of(new)).status_code == 403
+    assert world.ask("confirm", code=code_of(newer)).status_code == 200
+
+
+def test_the_code_a_phone_makes_must_be_the_one_sign_in_would_take(world):
+    """A phone a minute off would pass a kinder check here and then be refused at every sign-in."""
+    new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    a_minute_ago = code_of(new)
+    Clock.at += 60
+    assert world.ask("confirm", code=a_minute_ago).status_code == 403
+    assert world.ask("confirm", code=code_of(new)).status_code == 200
+
+
+def test_a_key_waits_ten_minutes_and_not_over_a_restart(world, monkeypatch):
+    new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    monkeypatch.setattr(bridge, "_waiting", LockedTTLCache(maxsize=8, ttl=bridge.WAITS_S))
+    assert words(world.ask("confirm", code=code_of(new))) == (409, bridge.NOT_WAITING)
+    assert bridge.WAITS_S == 600 and "10 minutes" in bridge.NOT_WAITING
+
+
+def test_a_page_that_was_closed_finds_the_key_still_waiting_and_can_drop_it(world):
+    assert state_of(world) == {"two_factor": False, "waiting": False}
+    world.two_factor(True)
+    old = world.account().get_totp_secret()
+    new = world.ask("new", password=PASSWORD, code=code_of(old)).get_json()["data"]["key"]
+    assert state_of(world) == {"two_factor": True, "waiting": True}  # that it waits, not the key
+    assert world.ask("drop").status_code == 200 and not state_of(world)["waiting"]
+    assert words(world.ask("confirm", code=code_of(new))) == (409, bridge.NOT_WAITING)
+    assert world.account().get_totp_secret() == old
+
+
+def test_a_change_that_cannot_be_saved_says_so_and_can_be_tried_again(world, monkeypatch):
+    old = world.account().get_totp_secret()
+    new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+
+    def full():
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(user_db.db_session, "commit", full, raising=False)
+        assert words(world.ask("confirm", code=code_of(new))) == (500, bridge.NOT_SAVED)
+    assert world.account().get_totp_secret() == old and world.told == []
+    assert world.ask("confirm", code=code_of(new)).status_code == 200
+
+
+def test_a_reset_the_old_key_approved_ends_with_it(world):
+    old = world.account().get_totp_secret()
+    thief = world.app.test_client()
+    approved = thief.post("/auth/reset-password",
+                          json={"step": "totp", "email": MAIL, "totp_code": code_of(old)})  # fmt: skip
+    token = approved.get_json()["token"]
+    new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+    assert world.ask("confirm", code=code_of(new)).status_code == 200
+    late = thief.post("/auth/reset-password", json={
+        "step": "password", "email": MAIL, "token": token, "password": "Other-Pass-123!"})  # fmt: skip
+    assert late.status_code == 400 and world.account().check_password(PASSWORD)
+
+
+def test_no_key_is_in_the_log_or_in_the_cookie(world, caplog):
+    with caplog.at_level(logging.DEBUG):
+        old = world.ask("show", password=PASSWORD).get_json()["data"]["key"]
+        new = world.ask("new", password=PASSWORD).get_json()["data"]["key"]
+        with world.web.session_transaction() as cookie:
+            held = json.dumps(dict(cookie), default=str)
+        assert world.ask("confirm", code=code_of(new)).status_code == 200
+    for key in (old, new):
+        assert key not in caplog.text and key not in held
+    assert "the new one is in use" in caplog.text
+
+
+def test_a_flood_of_tries_is_told_to_wait_in_words(world, monkeypatch):
+    monkeypatch.setattr(limiter, "enabled", True)
+    limiter.reset()
+    answers = [world.ask("show", password="no") for _ in range(6)]
+    assert [a.status_code for a in answers] == [403] * 5 + [429]
+    assert answers[-1].get_json()["message"] == bridge.TOO_MANY
+    limiter.reset()
+
+
+# ------------------------------------------------------------------------------- the last code
+
+
+def test_the_last_codes_time_has_its_zone(world):
+    with world.web.session_transaction() as cookie:
+        cookie["totp_verified_at"] = "2026-12-28T08:12:05.123456"
+    said = world.web.get("/auth/2fa/status").get_json()["last_totp_verified_at"]
+    assert datetime.fromisoformat(said) == datetime(2026, 12, 28, 8, 12, 5, 123456, tzinfo=UTC)
+    assert world.signed_in().get("/auth/2fa/status").get_json()["last_totp_verified_at"] is None

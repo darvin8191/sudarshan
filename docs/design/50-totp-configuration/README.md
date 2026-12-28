@@ -19,6 +19,9 @@ Initial user setup generates a base32 secret and stores Fernet ciphertext. `get_
 
 The Profile page can display the QR code and plaintext secret to the authenticated user for enrollment. That response is sensitive and must never be cached or logged.
 
+<!-- SUDARSHAN (M2.1) -->
+In SUDARSHAN `GET /auth/profile-data` no longer returns the secret. The Profile page asks for the account password first, and can give the account a new secret, which counts once a code made from it was right: `blueprints/sudarshan_login_key.py`.
+
 ## Login Flow
 
 When login TOTP is enabled, a correct password creates a short-lived `pending_totp_user` and does not establish the authenticated user session. `/auth/login/totp` validates the six-digit code inside the pending window, promotes the session, records `totp_verified_at`, and then attempts broker-session resume.

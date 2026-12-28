@@ -1461,7 +1461,9 @@ What they do not change:
 If a phone is lost, or a session may have been copied:
 
 1. On another device, change your password: Profile, Account, Change Password. Every device is
-   signed out; log in again with the new password.
+   signed out; log in again with the new password. If the lost phone also had your authenticator
+   app, or somebody may have seen the key it makes the login codes from, give the codes a new key
+   too: "A new key for the login codes" below.
 2. Open API Key in the profile menu, choose Regenerate and confirm, then Copy the new key.
 3. Put the new key into every TradingView alert (and into Amibroker and your strategies, if you
    use them). From now on an alert that still carries the old key is refused.
@@ -1478,6 +1480,27 @@ signed out, the server could not record the time: log in and log out once more.
 
 Tests: `sudarshan/alerts/tests/test_sessions_valid_after.py`, `test/test_gthread_sessions_valid_after.py`
 and `frontend/src/sudarshan/signout.test.tsx`.
+
+## A new key for the login codes (M2.1)
+
+The key that your authenticator app makes the 6-digit codes from is on Profile, TOTP, "Key of your
+login codes". It is shown for your password only, and not even then as text until you ask for it:
+with a picture of it, and your mail address, anyone can set a new password. **Never send a
+screenshot of it to anybody.**
+
+1. Profile, TOTP, **Make a new key**. Type your password and, while 2FA is on, the code your app
+   shows now.
+2. **Open in the authenticator app** adds it there; or **Copy the key** and, in Google
+   Authenticator, tap +, Enter a setup key, and paste it.
+3. Come back and type the code that the new entry shows, then **Use the new key**. From that moment
+   the old entry's codes are refused; delete it. Telegram tells you of the change.
+
+Until step 3 the old key works as before, and a new key waits 10 minutes for its first code. If the
+app with the old key is gone, there is no code for step 1: the kit on the laptop has `login_key.bat`,
+which makes a new key on the server and switches 2FA off until you switch it on with the new one.
+
+Tests: `sudarshan/tests/test_login_key.py`, `frontend/src/sudarshan/account/LoginKey.test.tsx` and
+`frontend/e2e/sd-login-key.spec.ts`.
 
 ## nginx lines for the AI assistant (M19.3)
 
@@ -1679,7 +1702,8 @@ log or a screenshot that showed it), not by the calendar.
 |---|---|---|---|
 | OpenAlgo's `APP_KEY` and `API_KEY_PEPPER` | OpenAlgo's `.env` in the app folder | The pepper is the root of everything sealed: the owner vault (auto-login's TOTP key and PIN), every sealed route between the services, the stored Upstox token and the API key. A new pepper orphans all of them | **Do not change it.** It is restored with the archive it came from, never typed anew. If it ever must change, that is a planned evening with a support session |
 | OpenAlgo API key | `db/openalgo.db`, sealed | Every TradingView alert, Amibroker and your own strategies carry it; the Telegram bot was linked with it. The SUDARSHAN services read the new one by themselves | API Key in the profile menu, Regenerate; then steps 2 and 3 of "Signing out every device, and a lost phone" |
-| Your SUDARSHAN password and login code | `db/openalgo.db` (hashed; the code's key sealed) | Every device is signed out and the AI assistant is disconnected | Profile, Account, Change Password |
+| Your SUDARSHAN password | `db/openalgo.db`, hashed | Every device is signed out and the AI assistant is disconnected. The login codes stay as they are | Profile, Account, Change Password |
+| The key of your login codes (2FA) | `db/openalgo.db`, sealed, and your authenticator app | Codes made from the old key are refused at sign-in, password reset and the 2FA switches. No device is signed out | Profile, TOTP, Make a new key ("A new key for the login codes") |
 | Upstox app key and secret | OpenAlgo's `.env` (`BROKER_API_KEY`, `BROKER_API_SECRET`) | The daily Upstox login, until the new values are in place | Make new ones in Upstox's My Apps, put them where the old ones are, restart OpenAlgo, then "Test now" on the Auto login page |
 | Auto-login's TOTP key and Upstox PIN | the owner vault, `db/sudarshan-vault/` (sealed with a key derived from the pepper) | Auto-login pauses until both are saved again | The Auto login page; they are never shown again once saved |
 | Upstox Analytics Token | `/etc/sudarshan/upstox_analytics_token` (root-provisioned), and the family account's own copy in `/etc/sudarshan-family/feed-token` | The price feed, the Portfolio page and the family view. **It is shared with TRINETRA: making a new one in Upstox ends the old one for TRINETRA too.** Never make a new one casually | Only together with TRINETRA's operators: new token in Upstox, then the file here and TRINETRA's own copy by its own runbook |

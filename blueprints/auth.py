@@ -105,6 +105,12 @@ def _utcnow_iso() -> str:
     return datetime.utcnow().isoformat()
 
 
+def _with_zone(marker: str | None) -> str | None:  # SUDARSHAN (M2.1)
+    """A marker of ``_utcnow_iso`` for a browser, which reads a time without a zone as its own:
+    Profile showed the last code 5:30 hours early."""
+    return f"{marker}Z" if marker else None
+
+
 # How long the password→TOTP step is allowed to dawdle before the pending
 # session marker is expired. Short window — we want a stolen browser session
 # without the TOTP app to time out, not allow indefinite retry.
@@ -744,7 +750,7 @@ def two_factor_status():
             "totp_required_for_login": bool(user.totp_required_for_login),
             "totp_required_for_mcp": bool(user.totp_required_for_mcp),
             "totp_required_for_password_reset": bool(user.totp_required_for_password_reset),
-            "last_totp_verified_at": session.get("totp_verified_at"),
+            "last_totp_verified_at": _with_zone(session.get("totp_verified_at")),  # SUDARSHAN
         }
     )
 
@@ -1813,7 +1819,9 @@ def get_profile_data():
             smtp_settings["smtp_password"] = False
 
         # Generate TOTP QR code
-        user = User.query.filter_by(username=username).first()
+        # SUDARSHAN (M2.1): not in this answer any more, for any account: the key of the login codes
+        # is shown for the password, and changed, by blueprints/sudarshan_login_key.py.
+        user = None
         qr_code = None
         totp_secret = None
 

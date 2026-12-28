@@ -34,6 +34,14 @@ describe('Profile, opened from the alert settings', () => {
     expect(screen.getByRole('tab', { name: 'Display' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('has the key of the login codes on TOTP, asked for and not shown (M2.1)', async () => {
+    renderAt('/profile?tab=totp')
+
+    expect(await screen.findByText('Key of your login codes')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Make a new key' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /QR/ })).toBeNull()
+  })
+
   it('opens on Account when the address names no tab', async () => {
     renderAt('/profile')
 
