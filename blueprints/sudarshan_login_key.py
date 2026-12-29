@@ -127,7 +127,8 @@ THIS_ONE = (
 )
 NOT_IN_USE = (
     "That code is not from the key in use. Type the code of another SUDARSHAN entry in your app. If "
-    "none of them is right, press Get the key and add it to your app while you are signed in here."
+    "none of them is right, set the phone's date and time to automatic and try again: a code is made "
+    "from the time. Then press Get the key and add it to your app while you are signed in here."
 )
 WAITS_YET = (
     "That code is from the new key, which is not in use yet. Close this page and open it again to "
