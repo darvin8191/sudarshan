@@ -5,6 +5,82 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.29.3 (30 Dec 2026)
+
+Small mends on top of v0.29.2, all found on 29 December on your phone and your laptop. **A day's closing
+value stands in its last candle on every chart.** Upstox's ranked lists open in the Watchlist. A
+TradingView list brings your options and futures too. And a loss is a number in the CSV files, so a sum
+counts it.
+**No new switch, no new way to place an order, and no order is sent that v0.29.2 did not send.**
+
+### What changes for you from the day you install it
+- **Charts: the closing value is in the day's last candle.** Upstox's history gives an index, and a
+  share with futures, candles after 15:30: one at 15 minutes, two at 5, nine at 1. So the day's close
+  stood in two candles, and an average or an RSI moved with them. They are folded into the last candle
+  now, on every chart and in a backtest, as the screener and the alerts do already. NIFTY's 15-minute
+  chart of 29 December ends with one candle that closes at 25,274.85.
+- **An option's chart says its name:** "NIFTY 25,250 CE", with the expiry and the exchange below it. The
+  code was cut short there. A long name takes two lines.
+- **"Closing value"** stands above an index's chart all evening. Opened after 15:45 it said "Market
+  closed", though the price was the closing value.
+- **The line under the CE and PE of an index's chart** gives the time of the options' last trade, not
+  of the moment you opened the page.
+- **Watchlist, All lists: Upstox's rankings open** (Top traded, OI gainers, Price gainers, IV gainers
+  and the others). Every one said that it could not be read. They need the day's Upstox login.
+- **Import from TradingView reads options and dated futures,** the futures of FINNIFTY, MIDCPNIFTY and
+  NIFTYNXT50, and SENSEX, BANKEX and SENSEX50 on BSE. A contract that has expired says so. Until now
+  only NIFTY's and BANKNIFTY's rolling futures came in.
+- **The export writes the same names.** A dated future stays that month's future on TradingView; it was
+  written as the rolling one, which moves on by itself.
+- **CSV files of Positions, Holdings, Orders, Trades and GTT:** a loss is a number. It had a ' in front,
+  so Excel took it for text and left it out of a sum. The same for a share that fell in a screener's
+  file.
+- **A closed position on a wide screen has no percentage.** It read "+0.00%" in green beside a loss.
+- **Historify, Added:** the right day. In the evening it said the next one. The times on that page have
+  the day first.
+- **A market alert's form offers NSE and BSE only** when you search the instrument, and no ÷ − + × keys.
+- **Phone notifications: "Possible spam".** Chrome judges each message on the phone and folds the ones it
+  is unsure of. The page says what to tap: Show notifications, then Always allow. So does the family's
+  page.
+
+### What the install does this time
+- **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
+  to v0.29.2.
+- **Nothing else:** no new setting, service, package or step in OpenAlgo's upgrade list (58).
+
+### What you must do
+- **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a trading
+  day, once its build is done (about an hour). Nothing on the server or the laptop.
+- **On your phone, once:** when Chrome says "Possible spam", tap Show notifications, then Always allow.
+  Leave Unsubscribe alone: it turns the app's notifications off.
+
+### Checks after the install
+1. **The install:** About shows v0.29.3; Telegram said "v0.29.3 installed at ... A backup was taken."
+2. **NIFTY's chart at 5 minutes, after 15:45 on a trading day:** the last candle is the one of 15:25,
+   it closes at the closing value above the chart, and the line there says "Closing value".
+3. **Watchlist, All lists, "Index options · OI gainers":** rows with a figure each, and "Ranked by
+   Upstox" with its age. Then "IV gainers": compare one IV with the option chain's.
+4. **Your TradingView list:** TradingView, the list's menu, Export list; then Watchlist, its menu,
+   Import from TradingView. The page says what came in, what has expired and what is not Indian.
+5. **Positions, Export:** the sum of the P&L column in Excel equals the total on the page.
+
+### For your own programs
+- **`added_at` in `/historify/api/watchlist`** is the server's own time as `2026-12-29T20:05:11`. It was
+  that time as "Tue, 29 Dec 2026 20:05:11 GMT".
+- **`/api/v1/history` is as it was:** the candles after 15:30 are still in its answers, as Upstox gives
+  them. Only the app's own charts and backtests fold them.
+
+### Still to check, or not covered
+- **TradingView ends the day at the last trade of 15:29,** and draws nothing after it. So its last candle
+  of an index differs from this one by the closing value: NIFTY's of 29 December closes there at
+  25,223.30. Zerodha's Kite puts the closing value in, as here. Say so if you want it TradingView's way.
+- **The rankings were mended from Upstox's own documents.** Its first answers on your server will show the
+  unit of the traded value and of the premium, and whether an IV comes as a percentage.
+- **Whether Chrome calls a message spam is Chrome's own decision.** The page tells you the way out; it
+  cannot prevent it.
+- **A future or an option of a share on BSE** is left out of a TradingView list, both ways: TradingView
+  names it by a code of BSE's own.
+
 ## v0.29.2 (29 Dec 2026)
 
 Five mends on top of v0.29.1, all found on your phone on 28 and 29 December. **The price in the order
