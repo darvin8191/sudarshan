@@ -1709,15 +1709,18 @@ function AppBar({
   /** A market alert on this instrument (M10.2); absent where market alerts do not reach. */
   onAlert?(): void
 }) {
-  // v0.29.3: a contract by its words, as every book names it: its code did not fit the bar.
+  // v0.29.3: a contract by its words, as every book names it: its code did not fit the bar. Its
+  // strike and side come last, so where the words are too long they take a second line, uncut.
   const named = describe(symbol, exchange)
   const contract = named.title !== symbol
   const title = (
     <span className="flex min-w-0 flex-col">
       <span
         className={cn(
-          'truncate leading-tight font-semibold',
-          contract ? 'text-[0.9375rem]' : 'text-[1.0625rem]'
+          'font-semibold',
+          contract ? 'line-clamp-2 text-[0.9375rem]' : 'truncate text-[1.0625rem]',
+          // After the size: `cn` drops a line height that stands before one.
+          'leading-tight'
         )}
       >
         {named.title}
@@ -1757,7 +1760,11 @@ function AppBar({
           type="button"
           onClick={onSearch}
           aria-label="Search instruments"
-          className="inline-flex size-12 shrink-0 items-center justify-center rounded-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            'inline-flex size-12 shrink-0 items-center justify-center rounded-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            // The name beside it opens the same search, and on the narrowest phone needs its place.
+            contract && 'max-[359px]:hidden'
+          )}
         >
           <Search aria-hidden="true" className="size-5" />
         </button>

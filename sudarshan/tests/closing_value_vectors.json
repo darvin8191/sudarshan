@@ -26,11 +26,11 @@
       "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Closing value · 15:44"
     },
     {
-      "name": "Thu 19:00, a quote alone: it closes the candle, and with no time the marker names none",
+      "name": "Thu 19:00, a quote alone: it closes the candle, and the marker names it, with no time of its own",
       "at": "2026-12-10T19:00:00", "symbol": "NIFTY", "exchange": "NSE_INDEX",
       "facts": { "closing": { "from": "2026-12-10T15:30", "until": "2026-12-10T15:45" }, "last_closing": null },
       "price": { "value": 25931.5, "previous_close": 0 },
-      "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Market closed"
+      "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Closing value"
     },
     {
       "name": "Fri 08:45, the next morning: Thursday's closing value still stands, named with its day",
@@ -50,7 +50,7 @@
         "last_closing": { "day": "2026-12-10", "from": "2026-12-10T15:30", "until": "2026-12-10T15:45", "holds_until": "2026-12-11T09:00" }
       },
       "price": { "value": 25931.5, "previous_close": 25840 },
-      "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Market closed"
+      "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Closing value · Thu"
     },
     {
       "name": "Fri 09:00:10, before the pre-open's first value: the stream still sends Thursday's, beside Wednesday's close",

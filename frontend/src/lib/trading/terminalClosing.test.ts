@@ -282,7 +282,7 @@ describe("/trading: an index's closing value (v0.26.0)", () => {
     // No price had come when the facts did: one quote gave the closing value.
     expect(quoted).toEqual(['NIFTY'])
     expect(pane.ltps.at(-1)).toBe(CLOSING)
-    expect(pane.words()).toBe('Market closed')
+    expect(pane.words()).toBe('Closing value · Thu') // a quote carries no time of its own
     pane.frame(CLOSING, dec(10, 15, 44, 49), 25_840)
     expect(pane.state.rawBars.at(-1)).toMatchObject({ time: dec(10, 15, 25), close: CLOSING })
     expect(pane.drawn().at(-1)).toMatchObject({ time: dec(10, 15, 25), close: CLOSING })

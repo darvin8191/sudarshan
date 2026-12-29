@@ -3148,6 +3148,35 @@ for (const size of [
       await checkScreen(page)
     })
 
+    // v0.29.3: the bar cut a contract's code short, and its strike and side come last.
+    test("a contract's name is whole on the bar, the longest index's too", async ({ page }, info) => {
+      await serve(page, { now: ist(10, 0, 30) })
+      for (const [symbol, name] of [
+        ['NIFTY27OCT2625900CE', 'NIFTY 25,900 CE'],
+        ['MIDCPNIFTY27OCT2612950PE', 'MIDCPNIFTY 12,950 PE'],
+      ]) {
+        await open(page, `/chart/NFO/${symbol}`)
+        const bar = page.getByRole('button', { name: `${name}, NFO · 27 Oct 2026. Change instrument` })
+        await expect(bar).toBeVisible()
+        const drawn = await bar.evaluate((el) => {
+          const lines = [...el.querySelectorAll('span span')]
+          const header = (el.closest('header') as HTMLElement).getBoundingClientRect()
+          return {
+            cut: lines
+              .filter((line) => line.scrollWidth > line.clientWidth + 1 || line.scrollHeight > line.clientHeight + 1)
+              .map((line) => line.textContent),
+            above: header.top - Math.min(...lines.map((line) => line.getBoundingClientRect().top)),
+            below: Math.max(...lines.map((line) => line.getBoundingClientRect().bottom)) - header.bottom,
+          }
+        })
+        expect(drawn.cut, 'no line of the name is cut').toEqual([])
+        expect(drawn.above, 'the name stays inside the bar').toBeLessThanOrEqual(0)
+        expect(drawn.below, 'the name stays inside the bar').toBeLessThanOrEqual(0)
+        await page.screenshot({ path: info.outputPath(`bar-${symbol}-${size.width}.png`) })
+        await checkScreen(page)
+      }
+    })
+
     test('an index at 09:05 says the pre-open, as the dashboard does', async ({ page }, info) => {
       const now = ist(9, 5)
       await serve(page, { now })
