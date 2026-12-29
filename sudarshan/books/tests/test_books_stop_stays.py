@@ -578,7 +578,7 @@ def test_two_workers_close_what_is_left_of_a_split_once(live, split):
     live.sent_now()
     live.fresh()
     state = dict(split.monitor._states[split.key])
-    work = lambda: split.monitor._exit_worker(split.key, dict(state), "sl", 100.0)  # noqa: E731
+    work = lambda: split.monitor._exit_and_after(split.key, dict(state), "sl", 100.0)  # noqa: E731
     assert together(work, work) == []
     split.tick()
     assert (live.sent_now(), live.net(), split.set()) == ([_part_sold(LOT)], 0, False)
@@ -930,7 +930,7 @@ def test_two_workers_on_one_stop_send_one_close(live, round_):
     watch = hold_and_watch(live, "auto")
     state = dict(watch.monitor._states[watch.key])
     live.fresh()
-    work = lambda: watch.monitor._exit_worker(watch.key, dict(state), "sl", 100.0)  # noqa: E731
+    work = lambda: watch.monitor._exit_and_after(watch.key, dict(state), "sl", 100.0)  # noqa: E731
     assert together(work, work) == []
     watch.tick()
     assert (live.sent_now(), live.net(), watch.set()) == (SOLD, 0, False)
@@ -947,7 +947,7 @@ def test_a_worker_whose_stop_went_meanwhile_sends_nothing(world):
     watch.tick()
     assert world.sent_now() == SOLD
     world.monkeypatch.setattr(exit_guard, "EXITS", exit_guard.ExitsInFlight())
-    watch.monitor._exit_worker(watch.key, state, "sl", 100.0)
+    watch.monitor._exit_and_after(watch.key, state, "sl", 100.0)
     assert (world.sent_now(), world.net(), watch.set()) == ([], 0, False)
 
 

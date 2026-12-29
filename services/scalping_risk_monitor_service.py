@@ -52,6 +52,7 @@ from __future__ import annotations
 import atexit
 import threading
 import time
+from collections.abc import Callable  # SUDARSHAN M6.9 E23
 
 from utils import real_threading as _real_threading
 from utils.logging import get_logger
@@ -664,7 +665,7 @@ class ScalpingRiskMonitor:
             self._exit_inflight.add(key)
             snapshot = dict(state)
         worker = threading.Thread(
-            target=self._exit_worker,
+            target=self._exit_and_after,  # SUDARSHAN M6.9 E23
             args=(key, snapshot, reason, ltp),
             name=f"scalping-exit-{snapshot.get('symbol')}",
             daemon=True,
@@ -700,7 +701,16 @@ class ScalpingRiskMonitor:
         except Exception:  # a word that cannot be said never costs the exit after it
             logger.exception("Whether a scalping exit has been answered could not be told")
 
-    def _exit_worker(self, key: str, state: dict, reason: str | None, ltp: float) -> None:
+    def _exit_and_after(self, key: str, state: dict, reason: str | None, ltp: float) -> None:
+        """SUDARSHAN M6.9 E23: one exit, and then, on the same worker, what becomes of a close that went
+        out in Live. The exit has ended by then as it did before."""
+        after = self._exit_worker(key, state, reason, ltp)
+        if after is not None:
+            after()
+
+    def _exit_worker(
+        self, key: str, state: dict, reason: str | None, ltp: float
+    ) -> Callable[[], None] | None:  # SUDARSHAN M6.9 E23: what is left to do after it
         symbol = state["symbol"]
         exchange = state["exchange"]
         product = state["product"]
@@ -727,7 +737,7 @@ class ScalpingRiskMonitor:
                     sl_mode,
                     cur_mode,
                 )
-                return
+                return None
             auth = self._resolve_auth()
             if auth is None:
                 logger.error(
@@ -735,7 +745,7 @@ class ScalpingRiskMonitor:
                 )
                 hit.no_key()  # SUDARSHAN M6.9
                 why = "no key"
-                return
+                return None
             exit_api_key, auth_token, broker = auth
             # SUDARSHAN M6.9: the book of the mode the stop was set in, sized as the close will be.
             # One that could not be read is not a flat position: the stop stays, and is tried again.
@@ -749,7 +759,7 @@ class ScalpingRiskMonitor:
             net_qty = book.held
             if self._mode() != cur_mode:  # SUDARSHAN M6.9: it may be the other mode's book, as above
                 logger.info("Scalping auto-exit for %s skipped — mode changed as it was read", symbol)
-                return
+                return None
             mode = state.get("mode")
             if net_qty is None:
                 logger.warning(
@@ -758,25 +768,25 @@ class ScalpingRiskMonitor:
                 )
                 hit.not_known(book, exit_api_key)
                 why = "not known"
-                return
+                return None
             other_side = scalp_stops.other_side(state, net_qty)  # SUDARSHAN M6.9
             if (net_qty == 0 or other_side) and scalp_stops.just_set(state, time.monotonic()):
                 # SUDARSHAN M6.9: the entry it was set for may be in neither book yet: looked at
                 # again in a moment, and let go of when they still say so then.
                 logger.info("Scalping SL for %s was just set, %s is held — kept", symbol, net_qty)
                 why = "just set"
-                return
+                return None
             if net_qty == 0:
                 hit.nothing_held(book)  # SUDARSHAN M6.9
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s already flat — cleared", symbol)
-                return
+                return None
 
             if other_side:  # SUDARSHAN M6.9: set for the other side
                 hit.other_side(net_qty)
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s is for the other side — cleared, nothing sent", symbol)
-                return
+                return None
 
             action = "SELL" if net_qty > 0 else "BUY"
             qty = abs(net_qty)
@@ -828,8 +838,9 @@ class ScalpingRiskMonitor:
             with self._lock:
                 self._exit_inflight.discard(key)
             self._remove_sessions()
-        if out is not None:  # SUDARSHAN M6.9 E23
-            self._look_after(key, state, out, exit_api_key, hit, began)
+        if out is None:  # SUDARSHAN M6.9 E23
+            return None
+        return lambda: self._look_after(key, state, out, exit_api_key, hit, began)
 
     def _look_after(self, key: str, state: dict, close, api_key: str, hit, began: float) -> None:
         """SUDARSHAN M6.9 E23: look after a close that went out, on the worker that sent it, until it is

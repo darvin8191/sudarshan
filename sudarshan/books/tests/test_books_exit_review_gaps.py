@@ -107,19 +107,9 @@ def test_s1_a_scalping_close_after_an_earlier_exit_that_completed_goes(scalping,
 def test_s1b_the_scalping_stop_fires_after_an_earlier_exit_that_completed(scalping, monkeypatch):
     """The trailing-stop engine's own exit (services/scalping_risk_monitor_service.py), whose
     _resolve_auth answers (api_key, None, None): the stop must go, not wait out 150 s."""
-    import broker.upstox.api.order_api as upstox
     from services.scalping_risk_monitor_service import ScalpingRiskMonitor
-    from sudarshan.books import stop_done
 
     _book(monkeypatch, "complete", 65, 0)
-    [earlier] = upstox.get_order_book("tok")["data"]
-
-    def orders(auth):  # v0.30.0: the stop's own order is seen done before the stop is let go of
-        own = [{**earlier, "order_id": f"2610270000{n + 2:02d}"} for n in range(len(scalping.sent))]
-        return {"status": "success", "data": [earlier, *own]}
-
-    monkeypatch.setattr(upstox, "get_order_book", orders)
-    monkeypatch.setattr(stop_done, "LOOKS_S", (0.0,))
     monitor = ScalpingRiskMonitor()
     monkeypatch.setattr(monitor, "_mode", lambda: "live")
     monkeypatch.setattr(monitor, "_resolve_auth", lambda: ("key", None, None))  # as it answers

@@ -68,7 +68,8 @@ upstox.down = set()
 state = dict(monitor._states[watch.key])
 def both():
     upstox.on = {{"place": [lambda: time.sleep(0.3)]}}
-    pair = [eventlet.spawn(monitor._exit_worker, watch.key, dict(state), "sl", 100.0) for _ in "ab"]
+    work = lambda: monitor._exit_and_after(watch.key, dict(state), "sl", 100.0)
+    pair = [eventlet.spawn(work) for _ in "ab"]
     for each in pair:
         each.wait()
 upstox.says = [refusal(), refusal()]

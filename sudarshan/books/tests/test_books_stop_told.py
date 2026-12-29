@@ -640,7 +640,7 @@ def test_two_workers_refused_at_the_same_moment_tell_him_once(live, clock, round
     _refuse(live, times=2)
     live.fresh()
     state = dict(watch.monitor._states[watch.key])
-    work = lambda: watch.monitor._exit_worker(watch.key, dict(state), "sl", 100.0)  # noqa: E731
+    work = lambda: watch.monitor._exit_and_after(watch.key, dict(state), "sl", 100.0)  # noqa: E731
     assert together(work, work) == []
     assert len(watch.told) == 1
 

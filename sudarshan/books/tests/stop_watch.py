@@ -111,7 +111,7 @@ class Watch:
             patch(self.monitor, name, value)
         patch(service, "EXIT_RETRY_COOLDOWN_SEC", 0.0)
         patch(scalp_stops, "SETTLES_S", 0.0)  # set long ago, unless a test says otherwise
-        patch(self.monitor, "_dispatch_exit", self.monitor._exit_worker)
+        patch(self.monitor, "_dispatch_exit", self.monitor._exit_and_after)
         patch(self.monitor, "_resolve_auth", lambda: (KEY, None, None))  # as it answers
         patch(self.monitor, "_emit_update", lambda *args, **kwargs: None)
         # Asked for from here on it runs at once, not on a thread of its own.
