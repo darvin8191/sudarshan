@@ -16,7 +16,7 @@ export const share = (percent: number): string => `${formatAmount(percent, 1)}%`
 /** How far one share is from another in points, between the two figures as `share` writes them
  *  (E32, v0.29.2): 23.7% under 23.4% is 0.3, where the figures behind them were 0.2 apart. */
 export const shareMoved = (now: number, before: number): number => {
-  const tenths = (percent: number) => Math.round(Number(percent.toFixed(1)) * 10)
+  const tenths = (percent: number) => Math.round(Number(formatAmount(percent, 1)) * 10)
   return (tenths(now) - tenths(before)) / 10
 }
 

@@ -83,6 +83,9 @@ describe('FII in futures and options in the evening', () => {
     [23.44, 23.66, '23.4% long', /−0\.3\s?from 23\.7% on Tue 22 Dec/],
     [23.44, 23.36, '23.4% long', /The same as on Tue 22 Dec/],
     [23.46, 23.44, '23.5% long', /\+0\.1\s?from 23\.4% on Tue 22 Dec/],
+    // Halves, which two ways of rounding write differently.
+    [23.65, 23.44, '23.7% long', /\+0\.3\s?from 23\.4% on Tue 22 Dec/],
+    [10.35, 10.2, '10.4% long', /\+0\.2\s?from 10\.2% on Tue 22 Dec/],
   ])('moves by what its two figures say: %d after %d', (now, before, long, moved) => {
     const side = (share: number) => ({ name: 'all', long: share, short: 100 - share, share })
     const figures = {
