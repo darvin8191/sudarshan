@@ -5,6 +5,61 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.30.0 (30 Dec 2026)
+
+Two mends in what looks after your money, both before the scalping page or Semi-Auto goes Live. **In Live,
+the app now looks what became of a stop's order after Upstox has taken it.** Upstox can still reject it a
+second later, and the position then stood open without a stop. And **a basket that waited for your approval
+goes only while what it closes is still held.**
+**No new switch, no new page and no new way to place an order. In Analyze mode a stop works as it did.**
+
+### What changes for you from the day you install it
+- **The scalping page's stop, target and trail, in Live.** When the price reaches one, its order goes out
+  and the stop ends, as before. New: the app then looks in Upstox's order book, after 1, 2, 5 and 10
+  seconds and every ten after that.
+  - **Filled:** nothing more.
+  - **Rejected:** the stop is set again as it was. Telegram and the screen say so at once, with Upstox's
+    reason, and the next price past it tries again for what is still open.
+  - **Cancelled,** by you or by the exchange: it is not sent again, so nothing goes beside the way out you
+    chose. Telegram says that no stop is set on what you still hold.
+  - **Still working after ten seconds:** Telegram says so, and nothing more is sent.
+- **A basket in Semi-Auto,** from the Strategy Builder or the Arbitrage page. As it starts to wait, the app
+  notes which of its orders close something you hold, and the Action Center says how many. As you approve
+  it, the app looks again. If such a position is closed by then, or smaller, or an exit of it is on its way,
+  nothing of the basket is sent: it waits on, and the words name the contract. That order used to open a
+  position the other way round.
+- **When what you hold cannot be read as you place such a basket,** nothing waits, and the app asks you to
+  place it again in a moment.
+- **Approve all:** baskets that close something go before new entries, the oldest first. An old basket sold
+  a new entry of the same contract there.
+
+### What the install does this time
+- **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
+  to v0.29.3.
+- **Nothing else:** no new setting, service, package or step in OpenAlgo's upgrade list (58).
+
+### What you must do
+- **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a trading
+  day, once its build is done (about an hour). Nothing on the server or the laptop.
+
+### Checks after the install
+1. **The install:** About shows v0.30.0; Telegram said "v0.30.0 installed at ... A backup was taken."
+2. **In Analyze mode, a stop on the scalping page:** buy one lot, set a stop just below the price and let it
+   be hit. The position closes and the stop's line goes, as in v0.29.3.
+3. **In Analyze mode, with the order mode on Semi-Auto:** hold one lot of an option as NRML. In the Strategy
+   Builder add that option as a Sell and another one as a Buy, then Execute. The Action Center says "One of
+   its orders closes what you held". Exit the lot in Positions, then approve the basket: it says that the
+   contract is no longer held, and still waits. Reject it there.
+
+### Still to check, or not covered
+- **A stop's order in Live has only been tried against a stand-in for Upstox.** Your first small Live test
+  is the first real one: read what Telegram says of it.
+- **There is no switch for this.** It sends nothing that a stop did not send before, and only while the
+  position is still open. Say so if you want one.
+- **Restarted in the seconds in which a stop's order is out,** the app does not look after it. The order's
+  own message on Telegram still says what became of it.
+- **A basket or an options order from TradingView, a script or Flow** goes as it came, as before.
+
 ## v0.29.3 (30 Dec 2026)
 
 Small mends on top of v0.29.2, all found on 29 December on your phone and your laptop. **A day's closing
