@@ -24,6 +24,7 @@ from sudarshan.ops import events
 from sudarshan.ops.events import Event, parse_line, read_events, record
 from sudarshan.ops.files import read_regular
 from sudarshan.ops.release import installed_release
+from sudarshan.tests.fdwatch import FdWatch
 
 NOW = 1_792_000_000.0  # 2026-10-14, a number the tests only compare
 
@@ -540,7 +541,7 @@ def test_a_record_leaves_no_file_open(tmp_path, monkeypatch):
     path = tmp_path / "events.jsonl"
     fields = {"kind": "waiting", "at": NOW, "run": "r", "src": "backup"}
     assert record(path, event_id="first", **fields) is True
-    before = len(os.listdir("/proc/self/fd"))
+    open_files = FdWatch()
     for n in range(20):
         assert record(path, event_id=f"e{n}", **fields) is True
     monkeypatch.setattr(events, "LOCK_WAIT_S", 0.05)
@@ -550,7 +551,7 @@ def test_a_record_leaves_no_file_open(tmp_path, monkeypatch):
         assert record(path, event_id="refused", **fields) is False
     finally:
         os.close(held)
-    assert len(os.listdir("/proc/self/fd")) == before
+    open_files.assert_clean()
 
 
 # ---- files.read_regular -----------------------------------------------------------------------

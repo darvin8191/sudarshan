@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from push_testkit import b64url, point
 
 from sudarshan.push import MAX_PAYLOAD, Outcome, PushSender, Subscription, Vapid
+from sudarshan.tests.fdwatch import FdWatch
 
 PACKAGE = Path(__file__).resolve().parents[1]
 SOURCES = sorted(PACKAGE.glob("*.py"))
@@ -207,10 +208,9 @@ def test_descriptors_stay_flat_over_many_sends_and_key_loads(tmp_path):
 
     asyncio.run(rounds(20))  # warm up whatever the first use opens once
     CountedStream.closed = 0
-    before = len(os.listdir("/proc/self/fd"))
+    open_files = FdWatch()
     sent = asyncio.run(rounds(300))
     for _ in range(100):
         Vapid.from_files(private, public)
-    after = len(os.listdir("/proc/self/fd"))
-    assert after == before
+    open_files.assert_clean()
     assert CountedStream.closed == sent == 300  # every answer was read to its end and closed

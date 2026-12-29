@@ -10,7 +10,6 @@ from __future__ import annotations
 import ast
 import base64
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
@@ -32,6 +31,7 @@ from sudarshan.portfolio import export, export_pdf
 from sudarshan.portfolio.core import kinds
 from sudarshan.portfolio.core import words as W
 from sudarshan.portfolio.ops import REGISTRY, export_ops
+from sudarshan.tests.fdwatch import FdWatch
 
 RENDER = Path(D.__file__).parent
 # The journal's reader, loaded under a name of this file's own. It is never put in ``sys.modules``
@@ -336,10 +336,10 @@ async def test_a_pdf_that_cannot_be_made_is_said_in_words_and_refusals_are_the_c
 def test_making_pdfs_leaves_no_file_open():
     sheet = export.Sheet("holdings", TAB, NOW, (("Value", export.Amount(100)),), ())
     export_pdf.pdf_bytes(sheet)  # the first one loads the library and reads the fonts
-    before = len(os.listdir("/proc/self/fd"))
+    open_files = FdWatch()
     for _ in range(5):
         assert export_pdf.pdf_bytes(sheet).startswith(b"%PDF-")
-    assert len(os.listdir("/proc/self/fd")) == before
+    open_files.assert_clean()
 
 
 def test_the_journals_pdf_reader_is_left_as_the_journal_wrote_it():

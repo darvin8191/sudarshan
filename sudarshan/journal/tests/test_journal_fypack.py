@@ -12,10 +12,8 @@ from __future__ import annotations
 import contextlib
 import csv
 import dataclasses
-import gc
 import io
 import json
-import os
 import sqlite3
 import zipfile
 from datetime import UTC, date, datetime
@@ -41,6 +39,7 @@ from sudarshan.journal.jobs import fypack
 from sudarshan.journal.schedule import FY_AGAIN_AT, once_a_day
 from sudarshan.journal.store import Scope
 from sudarshan.ops import retention
+from sudarshan.tests.fdwatch import FdWatch
 
 OWNER = Scope.owner()
 #: The year FY 2026-27 and the four instants at its edges, as (India day, clock, inside?).
@@ -527,11 +526,7 @@ def test_the_same_records_make_the_same_bytes_and_nothing_is_written_or_left_ope
     seen = {str(f): {p.name: (p.stat().st_size, p.stat().st_mtime_ns) for p in f.iterdir()}
             for f in folders}  # fmt: skip
     fypack.assemble(year.svc, span, now, True)  # the store's own handles open on first use
-    # Collected before the count as well as after: a descriptor an earlier test left to the
-    # garbage collector would otherwise be let go by the collect below and read as one fewer
-    # than the count taken here (CI, 7 Dec: 38 against 39).
-    gc.collect()
-    open_before = len(os.listdir("/proc/self/fd"))
+    open_files = FdWatch()  # names what stays open: a count took another test's for its own
     first = fypack.assemble(year.svc, span, now, True)
     again = fypack.assemble(year.svc, span, now, True)
     (settings.alerts_dir / DB_FILENAME).write_bytes(b"not a database at all")
@@ -544,8 +539,7 @@ def test_the_same_records_make_the_same_bytes_and_nothing_is_written_or_left_ope
     # A file SQLite refuses is let go by the garbage collector, not at once: the driver's own
     # error holds its connection in a cycle (measured: two descriptors, gone after a collect).
     # That is OpenAlgo's reader as it was; what is checked here is that nothing stays for good.
-    gc.collect()
-    assert len(os.listdir("/proc/self/fd")) == open_before
+    open_files.assert_clean()
     assert first[0] == again[0] and first[1] == again[1]
     del seen[str(settings.alerts_dir)]  # this test broke that one itself
     for folder in (settings.openalgo_db.parent, settings.watch_dir / "log"):
