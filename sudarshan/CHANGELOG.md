@@ -34,8 +34,7 @@ goes only while what it closes is still held.**
 - **When what you hold cannot be read as you place such a basket,** nothing waits, and the app asks you to
   place it again in a moment.
 - **Approve all:** baskets that close something go before new entries, the oldest first. An old basket sold
-  a new entry of the same contract there. And a close whose position is gone no longer holds back the stop
-  of a new entry: since v0.29.0 the entry went and its stop stayed waiting.
+  a new entry of the same contract there.
 
 ### What the install does this time
 - **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
@@ -63,6 +62,9 @@ goes only while what it closes is still held.**
 - **Restarted in the seconds in which a stop's order is out,** the app does not look after it. The order's
   own message on Telegram still says what became of it.
 - **A basket or an options order from TradingView, a script or Flow** goes as it came, as before.
+- **Approve all with an old single close whose position is gone** (since v0.29.0): a new entry of the same
+  contract goes, but its stop waits on and says so. Approve that stop by itself, or reject the old close
+  first. An old basket does not do this.
 
 ## v0.29.3 (30 Dec 2026)
 
