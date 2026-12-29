@@ -39,9 +39,11 @@ _DECIDED_IN = "decided_in"
 #: its approval compares it: the safe reading is the one that needs no word.
 CLOSES, OPENS = "closes", "opens"
 UNREAD = "not_compared"  # said to the page only; never written
+#: The numbers of a basket's orders that only closed what was held (``approved_basket``).
+CLOSING_LEGS = "closing_legs"
 
-#: OpenAlgo's kinds of a waiting order that hold one order for one contract, and its GTT.
-SINGLE, GTT = ("placeorder", "splitorder"), "placegttorder"
+#: OpenAlgo's kinds of a waiting order that hold one order for one contract, its GTT, and its basket.
+SINGLE, GTT, BASKET = ("placeorder", "splitorder"), "placegttorder", "basketorder"
 MARKET = "MARKET"
 #: Marks an approval that sent nothing and left the order waiting: the sentence that says why.
 STILL_WAITS = "still_waits"
@@ -101,20 +103,23 @@ def or_refused(answer: tuple[bool, Any, int]) -> tuple[bool, Any, int]:
     return False, {"status": "error", "message": NOT_KEPT, "nothing_sent": True}, 424
 
 
-def noted(order_data: dict[str, Any], does: str | None = None) -> dict[str, Any]:
+def noted(order_data: dict[str, Any], does: str | tuple[int, ...] | None = None) -> dict[str, Any]:
     """``order_data`` as it is kept: with the app's note when it is a close or the request named its
-    mode, else as it came. ``does``: what the server found it does (``compared.at_the_door``)."""
+    mode, else as it came. ``does``: what the server found it does (``compared.at_the_door``); for a
+    basket, the numbers of its orders that only close."""
     closing = _closing.get()
     decided_in = expected_mode.decided_in() or closing
     if decided_in is None:
         return order_data
     if closing is not None:
         does = CLOSES
-    found = {does: True} if does in (CLOSES, OPENS) else {}
+    found: dict[str, Any] = {does: True} if does in (CLOSES, OPENS) else {}
+    if does and isinstance(does, tuple):
+        found = {CLOSING_LEGS: list(does)}
     return {**order_data, KEY: {_DECIDED_IN: decided_in, **found}}
 
 
-def told(does: str | None) -> dict[str, bool]:
+def told(does: str | tuple[int, ...] | None) -> dict[str, bool]:
     """What the page that placed the order is told beside "it waits"; nothing for a plain order."""
     return {does: True} if does in (CLOSES, UNREAD) else {}
 
@@ -126,6 +131,7 @@ class Note:
     decided_in: str | None = None
     closes: bool = False  # it closes a position: approved, it is sized on what is held then
     opens: bool = False  # compared as it was kept, and it does more than close: a plain order
+    closing_legs: tuple[int, ...] = ()  # of a basket: its orders that have to close, approved
     _held: Any = field(default=None, repr=False)
 
     @property
@@ -179,11 +185,14 @@ def taken(order_data: dict[str, Any]) -> tuple[dict[str, Any], Note]:
     if not isinstance(note, dict):
         return order_data, Note()
     rest = {key: value for key, value in order_data.items() if key != KEY}
-    decided_in = note.get(_DECIDED_IN)
+    decided_in, legs = note.get(_DECIDED_IN), note.get(CLOSING_LEGS)
     return rest, Note(
         decided_in if decided_in in _NAMES else None,
         closes=note.get(CLOSES) is True,
         opens=note.get(OPENS) is True,
+        closing_legs=tuple(each for each in legs if type(each) is int and each >= 0)
+        if isinstance(legs, list)
+        else (),
     )
 
 
@@ -213,7 +222,7 @@ def _read(row: Any) -> _Row:
         held_to = approved.terms(kind, order, note)  # its turn is that of what its approval does
         return _Row(
             what if all(what) else (),
-            ours=held_to is not None,
+            ours=held_to is not None and kind != BASKET,  # a basket may open, too: it goes last
             sure=held_to != approved.NOT_COMPARED,
             kind=GTT if kind == GTT else _kind(order),
             price=float(order.get("price") or 0),

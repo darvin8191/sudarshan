@@ -11,8 +11,10 @@ book the order is for, Upstox's or the sandbox's, and compares (``effect``).
 - What is held could not be read: kept as not compared (``kept.UNREAD``). The approval reads the
   books, and sends it only if it closes what is held then (``approved.close``).
 
-Asked only for a single order (``kept.SINGLE``) of a request that named its mode, which only the app's
-own pages do: an alert's or a script's order is kept byte for byte as it was, and nothing is read for
+A basket is looked at order by order the same way (``approved_basket``).
+
+Asked only for a single order (``kept.SINGLE``) or a basket of a request that named its mode, which only
+the app's own pages do: an alert's or a script's order is kept byte for byte as it was, and nothing is read for
 it. Each read is cut off after a few seconds (``guard.readers.limited``), so a page is never left
 waiting on a slow Upstox. This is a note, never a permission: whatever it says, the approval of an
 order that closes reads the books again, under the claim every exit takes.
@@ -124,18 +126,24 @@ def of(order: dict[str, Any]) -> exit_guard.Position:
 
 def at_the_door(
     api_key: str, order: dict[str, Any], kind: str
-) -> tuple[str | None, expected_mode.Answer | None]:
+) -> tuple[str | tuple[int, ...] | None, expected_mode.Answer | None]:
     """What to keep with an order that has to wait for approval, as ``kept.noted`` takes it.
 
     Returns:
-        ``(what it does, None)``; the first is None for an order nobody compares. Or, when the app
-        was switched while the books were read, ``(None, the refusal)``: it is not kept waiting in
-        the other mode.
+        ``(what it does, None)``; the first is None for an order nobody compares, and for a basket the
+        numbers of its orders that only close (``approved_basket``). Or, when the app was switched
+        while the books were read, ``(None, the refusal)``: it is not kept waiting in the other mode.
     """
     if expected_mode.decided_in() is None or kept.is_a_close():
         return None, None
     if kind == kept.GTT:
         return (kept.CLOSES if protect_check.is_protect(order) else None), None
+    if kind == kept.BASKET:
+        from sudarshan.books import approved_basket  # it reads this module
+
+        sandbox = expected_mode.decided_in() == expected_mode.ANALYZE
+        legs = approved_basket.closing_legs(api_key, order, sandbox)
+        return legs, expected_mode.refused_now()
     if kind not in kept.SINGLE:
         return None, None
     does = _looked_at(api_key, order)

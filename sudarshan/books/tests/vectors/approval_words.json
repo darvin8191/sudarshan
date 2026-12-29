@@ -113,6 +113,20 @@
       "says": "Placed in Live."
     },
     {
+      "name": "a basket of which one order closes",
+      "api_type": "basketorder",
+      "note": {"decided_in": "live", "closing_legs": [0]},
+      "row": {"placed_in": "Live", "closing_legs": 1},
+      "says": "Placed in Live. One of its orders closes what you held. Approved, it goes whole only while you still hold that. If not, nothing goes out and it stays here."
+    },
+    {
+      "name": "a basket of which two close",
+      "api_type": "basketorder",
+      "note": {"decided_in": "analyze", "closing_legs": [0, 2]},
+      "row": {"placed_in": "Analyze mode", "closing_legs": 2},
+      "says": "Placed in Analyze mode. 2 of its orders close what you held. Approved, it goes whole only while you still hold that. If not, nothing goes out and it stays here."
+    },
+    {
       "name": "an alert's",
       "note": null,
       "row": {},

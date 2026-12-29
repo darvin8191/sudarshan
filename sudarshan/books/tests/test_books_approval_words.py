@@ -13,7 +13,7 @@ from sudarshan.books import approved, expected_mode, kept
 
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "approval_words.json").read_text())
 CASES = VECTORS["cases"]
-OURS = ("placed_in", "closes", "not_compared")
+OURS = ("placed_in", "closes", "not_compared", "closing_legs")
 
 
 def _order(case: dict) -> dict:
@@ -57,7 +57,9 @@ def test_the_words_and_the_approval_are_one_rule(case):
     kind, note = case.get("api_type", "placeorder"), case["note"]
     order = {**_order(case), **({kept.KEY: note} if note else {})}
     held_to = approved.terms(kind, *kept.taken(order))
-    said = {approved.CLOSE: "closes", approved.NOT_COMPARED: "not_compared"}.get(held_to)
+    said = {
+        approved.CLOSE: "closes", approved.NOT_COMPARED: "not_compared", approved.LEGS: "closing_legs",
+    }.get(held_to)  # fmt: skip
     assert ({said} if said else set()) == set(case["row"]) - {"placed_in"}
 
 

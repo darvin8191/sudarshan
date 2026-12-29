@@ -23,6 +23,8 @@ a strategy got a moment ago is not its answer (``fresh``).
 - **One that was never compared** (``NOT_COMPARED``) goes only if it closes what is held now. It could
   be an entry, so where it would open, add to or turn a position nothing is sent and it waits on, with
   what to do.
+- **A basket of which some orders closed** as it was kept (``LEGS``) goes whole while each of them still
+  does, and else not at all (``approved_basket``).
 - **An alert's resting order beside a close of its contract** in one Approve all (``BESIDE``,
   ``kept.beside_a_close``) is held to the same: sent as it is, it would rest on for a position the same
   press closed.
@@ -111,7 +113,7 @@ _NOTHING_TO_EXIT = "No open position found. Not placing exit order."
 _ON_ITS_WAY = "An exit for {0} is already on its way. Check Orders."
 
 #: How an approved order is held to what is held now (``terms``).
-CLOSE, NOT_COMPARED, BESIDE = "close", "not_compared", "beside_a_close"
+CLOSE, NOT_COMPARED, BESIDE, LEGS = "close", "not_compared", "beside_a_close", "legs"
 #: Why nothing was sent, beside ``exit_once``'s own reasons: less is held than one lot; an order
 #: approved a moment ago is not in Upstox's order book yet; the order cannot be held to it at all.
 _LESS_THAN_A_LOT, _UNSEEN, _NOT_ONE_ORDER = "less_than_a_lot", "unseen", "not_one_order"
@@ -179,6 +181,8 @@ def terms(kind: str, order: dict[str, Any], note: kept.Note, beside: bool = Fals
             return CLOSE
         never = compared.never_closes(compared.of(order), order.get("action"))
         return NOT_COMPARED if note.not_compared and not never else None
+    if kind == kept.BASKET:
+        return LEGS if note.closing_legs else None
     protects = kind == kept.GTT and note.decided_in is not None
     return CLOSE if protects and protect_check.is_protect(order) else None
 
@@ -190,6 +194,8 @@ def shown(order_data: dict[str, Any], kind: str) -> dict[str, Any]:
     order, note = kept.taken(order_data)
     said: dict[str, Any] = {"placed_in": note.placed_in} if note.placed_in else {}
     held_to = terms(kind, order, note)
+    if held_to == LEGS:
+        return {**said, kept.CLOSING_LEGS: len(note.closing_legs)}
     found = {CLOSE: kept.CLOSES, NOT_COMPARED: kept.UNREAD}.get(held_to or "")
     return {**said, found: True} if found else said
 

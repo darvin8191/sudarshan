@@ -85,6 +85,8 @@ interface PendingOrder {
   closes?: true
   /** SUDARSHAN M6.9: whether it closes one was not looked at, or could not be: `waitsNote`. */
   not_compared?: true
+  /** SUDARSHAN M6.9: of a basket, how many of its orders closed something when it was kept. */
+  closing_legs?: number
   /** What the broker said once the order was sent, e.g. open, complete, rejected. */
   broker_status?: string | null
   broker_order_id?: string | null

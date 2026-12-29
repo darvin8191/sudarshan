@@ -12,7 +12,7 @@ from database.action_center_db import (
     update_broker_status,
 )
 from database.auth_db import get_api_key_for_tradingview, get_auth_token
-from sudarshan.books import approved, kept  # SUDARSHAN D22, M6.9
+from sudarshan.books import approved, approved_basket, kept  # SUDARSHAN D22, M6.9
 from utils.broker_backpressure import BrokerBusyError, RefusalRecorder
 from utils.logging import get_logger
 
@@ -217,7 +217,13 @@ def execute_approved_order(
             # 3. Execute order with proper authentication
 
             held_to = approved.terms(api_type, order_data, note, beside_a_close)
-            if held_to:
+            if held_to == approved.LEGS:
+                # SUDARSHAN M6.9 E24: whole, while each of its orders that closed still does
+                success, response_data, status_code = approved_basket.send(
+                    order_data, note.closing_legs, api_key, auth_token, broker
+                )
+
+            elif held_to:
                 # SUDARSHAN M6.9: at what is held now, under the claim every exit takes
                 success, response_data, status_code = approved.close(
                     api_type, order_data, api_key, auth_token, broker, held_to

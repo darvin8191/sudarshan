@@ -93,6 +93,8 @@ interface WaitingOrder {
   placed_in?: string
   closes?: true
   not_compared?: true
+  /** Of a basket: how many of its orders closed something when it was kept (`approved_basket.py`). */
+  closing_legs?: number
   api_type?: string
   price_type?: string
   status?: string
@@ -103,6 +105,13 @@ function approvalDoes(order: WaitingOrder): string | null {
   if (order.status && order.status !== 'pending') return null
   if (order.not_compared) {
     return 'Approved, it goes only if it closes what you hold then. If not, nothing goes out and it stays here.'
+  }
+  if (order.closing_legs) {
+    const some =
+      order.closing_legs === 1
+        ? 'One of its orders closes'
+        : `${order.closing_legs} of its orders close`
+    return `${some} what you held. Approved, it goes whole only while you still hold that. If not, nothing goes out and it stays here.`
   }
   if (!order.closes) return null
   if (order.api_type === 'placegttorder') {
