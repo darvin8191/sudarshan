@@ -546,13 +546,23 @@ class OrderBook(dict):
         statuses: ``{order id: status}``.
         market_working: ``(position, side) -> [WorkingOrder, ...]`` from the rows the statuses
             were read from, answering None when it cannot say (the broker module builds it).
+        said: ``{order id: the broker's words}`` for the orders it says something of: why one was
+            rejected.
     """
 
     def __init__(
-        self, statuses: dict[str, str], market_working: Callable[[Position, str], list | None]
+        self,
+        statuses: dict[str, str],
+        market_working: Callable[[Position, str], list | None],
+        said: dict[str, str] | None = None,
     ) -> None:
         super().__init__(statuses)
         self._market_working = market_working
+        self._said = said or {}
+
+    def said_of(self, order_id: str) -> str:
+        """The broker's own words about one order, empty when it said none."""
+        return self._said.get(order_id, "")
 
     def market_working(self, position: Position, side: str) -> list | None:
         """The market orders working on ``side`` of ``position``, or None when it cannot say."""

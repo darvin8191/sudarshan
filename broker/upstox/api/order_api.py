@@ -447,7 +447,9 @@ def _order_statuses(rows):
         working = _working_exits(rows)[0].get(closing, [])
         return [order for order in working if order.kind == "MARKET"]
 
-    return exit_guard.OrderBook(statuses, market_working)
+    said = {str(row["order_id"]): str(row["status_message"]).strip() for row in rows
+            if row.get("order_id") and row.get("status_message")}  # fmt: skip
+    return exit_guard.OrderBook(statuses, market_working, said)
 
 
 def _reduces_or_crosses(current, target):

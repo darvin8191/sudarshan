@@ -37,5 +37,6 @@ services/agent/documents.py::_Sheet.data::self._value_length  # benign: each rea
 utils/logging.py::SensitiveDataFilter.filter::record.exc_text  # benign: each log record belongs to the one call that emits it
 utils/logging.py::SensitiveDataFilter.filter::record.stack_info  # benign: each log record belongs to the one call that emits it
 upgrade/migrate_smtp_simple.py::setup_unicode_output::sys.stdout  # benign: a one-shot command line migration, single threaded
+services/scalping_risk_monitor_service.py::ScalpingRiskMonitor._tell_unwatched::self._unwatched_told  # benign: only the sync worker reads and changes it, and one runs at a time (_sync_lock, _sync_thread)
 
 # --- Real races, fixes owned elsewhere --------------------------------------

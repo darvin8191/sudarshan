@@ -18,8 +18,9 @@ On breach the monitor fires a freeze-safe, whole-lot risk-reducing exit
 clears the SL only on a confirmed exit.
 
 SUDARSHAN M6.9: that is one that went out whole or waits for approval, or a book that
-says that nothing is held (sudarshan/books/scalp_stops.py, ``lets_go``). Anything else
-leaves the stop set and is tried again, and the owner is told (stop_told.py beside it).
+says that nothing is held (sudarshan/books/scalp_stops.py, ``lets_go``); in Live one that
+went out also has to be seen done (stop_done.py beside it). Anything else leaves the stop
+set and is tried again, and the owner is told (stop_told.py).
 The watch also takes its stops up again after a switch of the mode, and asks for the
 feed until it is there.
 
@@ -197,6 +198,10 @@ class ScalpingRiskMonitor:
         self._ws = None
         self._callbacks_registered = False
         self._exit_inflight: set[str] = set()
+        # SUDARSHAN M6.9 E23: of those, the ones Upstox has answered and that are looked after until
+        # they are done; and what ends that when the app stops.
+        self._looked_after: set[str] = set()
+        self._stopping = _real_threading.Event()
         self._last_exit_attempt: dict[str, float] = {}
         self._last_persist: dict[str, float] = {}
         self._last_emit: dict[str, float] = {}
@@ -229,6 +234,7 @@ class ScalpingRiskMonitor:
     def start(self) -> None:
         """Initial reconcile at boot (non-blocking). Idles when nothing is set."""
         self._sync_again = True  # SUDARSHAN M6.9
+        self._stopping.clear()  # SUDARSHAN M6.9 E23
         self.request_sync()
 
     def request_sync(self, read: bool = True) -> None:
@@ -340,6 +346,7 @@ class ScalpingRiskMonitor:
         """Tear down the feed subscription/connection (FD hygiene)."""
         self._sync_again = False  # SUDARSHAN M6.9: the sync worker waits for nothing more
         self._sync_asked.set()
+        self._stopping.set()  # SUDARSHAN M6.9 E23: nor does the look after a close
         ws = self._ws
         if ws is not None:
             try:
@@ -673,7 +680,9 @@ class ScalpingRiskMonitor:
         the feed's thread, from memory; told on a thread of its own, as an exit is made."""
         try:
             with self._lock:
-                began = self._last_exit_attempt.get(key) if key in self._exit_inflight else None
+                # SUDARSHAN M6.9 E23: not of one that is answered and is looked after
+                out = key in self._exit_inflight and key not in self._looked_after
+                began = self._last_exit_attempt.get(key) if out else None
                 snapshot = dict(state)
             if began is None:
                 return
@@ -701,7 +710,7 @@ class ScalpingRiskMonitor:
         hit = None  # SUDARSHAN M6.9
         why = None  # SUDARSHAN M6.9: why this try left the stop set, for the pace of the next
         try:
-            from sudarshan.books import scalp_stops, stop_told
+            from sudarshan.books import scalp_stops, stop_done, stop_told
 
             # SUDARSHAN M6.9: this try, and what the owner is told of it: once a hit and cause.
             hit = stop_told.Hit(state, reason, ltp, lambda: self._still_set(key, state))
@@ -780,11 +789,21 @@ class ScalpingRiskMonitor:
             answer = scalp_stops.close(
                 state, action, qty, exit_api_key, lambda: self._still_set(key, state)
             )
-            hit.answered(answer, action, qty)
+            # SUDARSHAN M6.9 E23: in Live a close that went out can still be refused or cancelled, or
+            # rest: the stop is let go of when it is seen done.
+            out = stop_done.looked_after(state, answer, action, qty, exit_api_key)
+            if out is None:
+                hit.answered(answer, action, qty)
+            else:
+                why = self._until_done(key, state, out, exit_api_key, hit)
             _ok, resp, _code = answer
             if scalp_stops.not_set_any_more(answer):
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s was removed or changed — nothing sent", symbol)
+            elif why is not None:  # SUDARSHAN M6.9 E23
+                logger.error(
+                    "Scalping auto-exit for %s went out and is not done — still set: %s", symbol, why
+                )
             elif scalp_stops.lets_go(answer):  # SUDARSHAN M6.9: not with a part refused or lost
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info(
@@ -813,7 +832,26 @@ class ScalpingRiskMonitor:
             self._tried(state, why)
             with self._lock:
                 self._exit_inflight.discard(key)
+                self._looked_after.discard(key)  # SUDARSHAN M6.9 E23
             self._remove_sessions()
+
+    def _until_done(self, key: str, state: dict, out, api_key: str, hit) -> str | None:
+        """SUDARSHAN M6.9 E23: look after a close that went out, on this worker, until it is known what
+        became of it (sudarshan/books/stop_done.py): None when the stop is done, else why it stays set.
+        The stop stays in flight meanwhile, so no other try of it is made."""
+        from sudarshan.books import stop_done
+
+        with self._lock:
+            self._looked_after.add(key)
+        self._remove_sessions()  # none is held while it waits
+
+        def still_set() -> bool:
+            return self._still_set(key, state)
+
+        def stops(seconds: float) -> bool:
+            return _real_threading.wait_for(self._stopping, seconds, poll=0.1)
+
+        return stop_done.until_done(state, out, api_key, hit, still_set, stops)
 
     def _pause(self, state: dict, now: float) -> float:
         """SUDARSHAN M6.9: how long after its last try this stop is tried again: 3 seconds at first,
@@ -878,7 +916,11 @@ class ScalpingRiskMonitor:
             self._remove_session("database.scalping_db")
         symkey = _symkey(symbol, exchange)
         with self._lock:
-            if only is not None and not same_stop(self._states.get(key, only), only):
+            # SUDARSHAN M6.9 E23: nor is the same stop of the other mode, watched since a switch
+            now_set = self._states.get(key, only)
+            if only is not None and not (
+                same_stop(now_set, only) and now_set.get("mode") == only.get("mode")
+            ):
                 return
             self._states.pop(key, None)
             self._last_persist.pop(key, None)

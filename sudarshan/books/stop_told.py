@@ -6,17 +6,18 @@ A stop, a target or a trail of the scalping terminal stays set until its work is
 every order mode, on Telegram (by the path the risk guard's messages take) and on every open screen (by
 the event the terminal's stops have):
 
-- **at once** when its close, or a part of it, was refused; when it waits for his approval; and when the
-  position is held in another product now, or on the other side than the stop was set for, where the
-  stop ends with nothing sent;
+- **at once** when its close, or a part of it, was refused; when Upstox took it and it was rejected or
+  cancelled after that (``stop_done``); when it waits for his approval; and when the position is held in
+  another product now, or on the other side than the stop was set for, where the stop ends with nothing
+  sent;
 - **after about ten seconds** (``WAIT_S``) when it could not be sent: what is held could not be read,
-  another exit is on its way or not seen ended, the app is not logged in, something went wrong; and when
-  Upstox has not answered it for that long, which can take two minutes with no other try made meanwhile. A
-  moment that passes by itself is no news;
+  another exit is on its way or not seen ended, the app is not logged in, something went wrong; when
+  Upstox has not answered it for that long, which can take two minutes with no other try made meanwhile;
+  and when Upstox has it and it has not filled. A moment that passes by itself is no news;
 - **once for each of these causes while one hit lasts**, never once a try. A hit is over when no try has
   failed for ``OVER_S``: the price went back;
-- **once more** when the close has gone out after all, or the book says that nothing is held any more:
-  his last message said that the position is open.
+- **once more** when the close has gone out after all (in Live: is done), or the book says that nothing is
+  held any more: his last message said that the position is open.
 
 Each names the contract, what was hit, at which price and when, and the way to be out: Exit in Positions,
 or the Upstox app where the app cannot read or send. Nothing is told of a stop he has removed or changed
@@ -49,11 +50,13 @@ logger = get_logger(__name__)
 #: The event the terminal's stops have already: ``says`` is the sentence for the screen, ``tone`` its kind.
 STOP_EVENT = "scalping_sl_update"
 
-#: Why a close did not go, or did not go whole. The first three are told at once.
+#: Why a close did not go, did not go whole, or was not done after it had gone. The first five are told
+#: at once.
 REFUSED, PART, MOVED, TURNED = "refused", "part", "moved", "turned"
+UNDONE = "undone"
 NOT_KNOWN, HELD, NOT_SENT, BROKE = "not_known", "held", "not_sent", "broke"
-NO_ANSWER = "no_answer"
-_AT_ONCE = frozenset({REFUSED, PART, MOVED, TURNED})
+NO_ANSWER, WORKS, NOT_SEEN = "no_answer", "works", "not_seen"
+_AT_ONCE = frozenset({REFUSED, PART, MOVED, TURNED, UNDONE})
 #: The ones that end the stop with nothing sent: nothing is owed to him after them.
 _ENDS = frozenset({MOVED, TURNED})
 
@@ -196,8 +199,55 @@ class Hit:
         self._failed(TURNED, lambda hit: self._turned_words(hit, held), cleared=True)
 
     @_quietly
+    def done(self, asked: str) -> None:
+        """The close that went out has filled, all of it, by Upstox's order book (``stop_done``)."""
+        self._over = True
+        if HITS.ended(self._stop):
+            self._tell(self._after_all_words(asked), "success", cleared=True)
+
+    @_quietly
+    def not_done_yet(self, asked: str, works: bool) -> None:
+        """The close that went out has not filled, or it cannot be read what became of it."""
+        if works:
+            said = (
+                f": Upstox has it, {asked}, and it is still working. The position may still be open. "
+                "Nothing more is sent while it works. To be out another way, cancel it in Orders first."
+            )
+        else:
+            said = (
+                f": Upstox has it, {asked}, and its order list does not say yet what became of it. The "
+                f"position may still be open. The {self._what} stays set until that is known. Look at "
+                "Orders."
+            )
+        self._not_done(WORKS if works else NOT_SEEN, said)
+
+    @_quietly
+    def undone(self, asked: str, quantity: int, ended: str, why: str, held: int | None) -> None:
+        """Upstox took its close, and it ended with less than all of it filled.
+
+        Args:
+            asked, quantity: What the close was, in words, and how much it was for.
+            ended: "rejected" or "cancelled"; empty when Upstox's order list never showed it.
+            why: Upstox's words for a rejection.
+            held: What is still held on the stop's side (signed); None when that is not known.
+        """
+        part = held is not None and abs(held) < quantity
+        if ended:
+            then = f"{'part of it' if part else 'it'} was then {ended}"
+            then += _because(why) if ended == "rejected" else "."
+        else:
+            then = "its order list does not show it."
+        if held is None:
+            left = "How much you still hold is not known, and the position may still be open."
+        else:
+            left = f"{abs(held)} are still open." if part else "The position is still open."
+        keep = f" To keep the position, remove the {self._what}." if ended == "cancelled" else ""
+        said = f". Upstox took its close, {asked}, but {then} {left} {self._stays} {EXIT_IN_POSITIONS}{keep}"
+        self._failed(UNDONE, lambda hit: self._lead(hit) + said)
+
+    @_quietly
     def answered(self, answer: Answer, action: str, quantity: int) -> None:
-        """Its close was answered (``scalp_stops.close``)."""
+        """Its close was answered (``scalp_stops.close``), and what became of it is said by the answer."""
         _ok, response, _status = answer
         body = response if isinstance(response, dict) else {}
         asked = f"{action.lower()} {body.get('sent_quantity') or quantity}"

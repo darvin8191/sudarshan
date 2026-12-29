@@ -16,7 +16,8 @@ owner approves, the position is open and the terminal no longer looks after it.
 held, or the reverse, and it sends nothing, is done, and the owner is told.
 
 **In every order mode, a stop is let go only when the book says that nothing is held, or its close went
-out or waits.** What is held is read from the book of the mode the stop was set in, as the close itself is
+out or waits.** In Live, one that went out has to be seen done in Upstox's order book first
+(``stop_done``). What is held is read from the book of the mode the stop was set in, as the close itself is
 sized (``held_now``). A book that could not be read is not a flat position: the stop stays set and is tried
 again with the next price, three seconds on at first and then less often (``Pace``).
 
@@ -201,11 +202,12 @@ def not_set_any_more(answer: Answer) -> bool:
 
 
 def lets_go(answer: Answer) -> bool:
-    """Whether the stop is done with this answer of its close: all of it went out, it waits for approval,
-    or the books read as it was sized say that nothing is held any more. A close above the freeze
-    quantity goes as several orders: with one refused, or not answered, the stop stays, and what is left
-    goes with the next try, for what the book says is held then. So does what was filled between the
-    watch's look and the book its close was sized by."""
+    """Whether the stop is done with this answer of its close: all of it went out (in Live it is then
+    looked after until it is done, ``stop_done``), it waits for approval, or the books read as it was
+    sized say that nothing is held any more. A close above the freeze quantity goes as several orders:
+    with one refused, or not answered, the stop stays, and what is left goes with the next try, for what
+    the book says is held then. So does what was filled between the watch's look and the book its close
+    was sized by."""
     _ok, response, status = answer
     if approval.waits(answer):
         return True
@@ -304,13 +306,19 @@ def presses(state: dict[str, Any]) -> int:
 _FIGURE = re.compile(r"\d[\d,.]*")
 
 
+def without_figures(said: object) -> str:
+    """A refusal's words as they stay from try to try: "you need 5,234.50 more" and "you need 5,301.00
+    more" are one reason."""
+    return _FIGURE.sub("#", str(said or ""))
+
+
 def why_not(answer: Answer) -> str:
     """The reason a close did not go, as one word or sentence that stays the same from try to try:
     ``exit_once``'s own reason where it has one (its sentences carry a time), else what was said
-    without its figures: "you need 5,234.50 more" and "you need 5,301.00 more" are one reason."""
+    without its figures."""
     _ok, response, status = answer
     body = response if isinstance(response, dict) else {}
-    return f"{status}: {body.get('why') or _FIGURE.sub('#', str(body.get('message') or ''))}"
+    return f"{status}: {body.get('why') or without_figures(body.get('message'))}"
 
 
 def mode_switched() -> None:

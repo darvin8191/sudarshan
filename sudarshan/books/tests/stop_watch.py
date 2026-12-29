@@ -60,6 +60,28 @@ class Feed:
         self.callbacks.setdefault(kind, []).append(call)
 
 
+class Looks:
+    """The waits between two looks at a close that went out (``stop_done``): none of them lasts, and after
+    ``left`` of them the app stops. ``between``: what happens in the next ones, one each."""
+
+    def __init__(self, left: int = 3) -> None:
+        self.left, self.waited, self.between = left, [], []
+
+    def wait(self, seconds: float) -> bool:
+        self.waited.append(seconds)
+        if self.between:
+            self.between.pop(0)()
+        self.left -= 1
+        return self.left < 0
+
+    def is_set(self) -> bool:
+        """Asked instead of ``wait`` under eventlet, where the waits are real (real_threading.wait_for)."""
+        return False
+
+    def set(self) -> None: ...
+    def clear(self) -> None: ...
+
+
 class Watch:
     """The server's watch with one stop set on the contract; a tick's exit runs before it returns."""
 
@@ -71,6 +93,7 @@ class Watch:
         from sudarshan.guard import gate
 
         self.world, self.told, self.events, self.feed = world, [], [], Feed()
+        self.looks = Looks()
         self.monitor, self.key = service.ScalpingRiskMonitor(), STOP_KEY
         patch = world.monkeypatch.setattr
         self.stop = {
@@ -83,7 +106,8 @@ class Watch:
             ("_states", {self.key: saved}), ("_exit_inflight", set()), ("_last_exit_attempt", {}),
             ("_last_persist", {}), ("_last_emit", {}), ("_ws", self.feed), ("_subscribed", set()),
             ("_cleared", {}), ("_syncs_in_flight", {}), ("_sync_again", False),
-            ("_unwatched_told", set()), ("_stops_read", True),
+            ("_unwatched_told", set()), ("_stops_read", True), ("_looked_after", set()),
+            ("_stopping", self.looks),
         ):  # fmt: skip
             patch(self.monitor, name, value)
         patch(service, "EXIT_RETRY_COOLDOWN_SEC", 0.0)
