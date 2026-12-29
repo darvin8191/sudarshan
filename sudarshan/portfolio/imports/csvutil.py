@@ -42,6 +42,8 @@ _DAY_FIRST = re.compile(r"([0-9]{1,2})([-/])([0-9]{1,2})\2([0-9]{4})")
 _RATIO = re.compile(r"([0-9]{1,6})(?:\s*[:/]\s*([0-9]{1,6}))?")
 #: What a spreadsheet reads as the start of a formula, behind any apostrophes already there.
 _FORMULA = re.compile(r"'*[=+\-@\t\r]")
+#: A plain number, a minus and all: nothing in it a spreadsheet could run.
+_PLAIN = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 
 
 class BadFile(ValueError):
@@ -73,6 +75,12 @@ class Table(NamedTuple):
 def guard(cell: str) -> str:
     """The cell as written to a file: a formula gets an apostrophe in front, which makes it text."""
     return "'" + cell if _FORMULA.match(cell) else cell
+
+
+def plain_or_guarded(cell: str) -> str:
+    """The cell as ``guard`` writes it, except that a plain number is left as it is: with the
+    apostrophe a loss is text, and a sum or a sort in the spreadsheet leaves it out."""
+    return cell if _PLAIN.fullmatch(cell) else guard(cell)
 
 
 def unguard(cell: str) -> str:

@@ -96,6 +96,10 @@ def test_a_cell_a_spreadsheet_would_run_is_written_as_text(service):  # noqa: F8
     lines = rows_of(text)
     assert lines[1][0] == "'+SUM(A1)" and ["'=cmd()"] in lines
     assert lines[-1] == ["1", "'=HYPERLINK(1)", "NSE", "", "", "'-1 below", "forming"]
+    # A share that fell: its change is a number a spreadsheet can sort, not a text.
+    row.update(symbol="BBB", ltp=98_50, change_pct=-1.234, values="-1.2")
+    lines = rows_of(screen_ops.csv_text("x", run, [row], {"count": 0, "groups": []}))
+    assert lines[-1] == ["1", "BBB", "NSE", "98.50", "-1.23", "-1.2", "forming"]
 
 
 def test_a_run_with_no_match_says_so_and_a_run_that_is_gone_is_said(service):  # noqa: F811

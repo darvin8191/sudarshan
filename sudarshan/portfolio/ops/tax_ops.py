@@ -18,7 +18,7 @@ save says what it would change in the year's figures and writes nothing. Every o
 
 ``tax_csv`` writes one schedule of the paper for the CA, under the working-paper sentence;
 ``report_csv`` writes Upstox's report rows as the reader kept them. A number is written plain and
-any text that a spreadsheet would read as a formula gets an apostrophe (``csvutil.guard``).
+any text that a spreadsheet would read as a formula gets an apostrophe (``csvutil.plain_or_guarded``).
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ from ..core.kinds import (
     WORDS,
 )
 from ..errors import ApiError
-from ..imports.csvutil import guard
+from ..imports.csvutil import plain_or_guarded
 from ..migrations import tax_mode_of
 from ..resolver import SEGMENT, ResolverUnavailable
 from ..store import Invalid, NotFound, Refused, VersionConflict
@@ -593,7 +593,6 @@ NOT_READ = (
     "Upstox's report for this year and segment is not read yet. Read it on the Upstox tab, then "
     "download it."
 )
-PLAIN = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 TERMS = {"short": "Short-term", "long": "Long-term"}
 STATUS = {"ok": "Counted", "needs_fmv": "Needs the 31 Jan 2018 price",
           "unknown_cost": "No purchase record", "exempt_buyback": "Buyback, exempt"}  # fmt: skip
@@ -613,8 +612,7 @@ CHARGES = (("total", "Total"), ("brokerage", "Brokerage"), ("gst", "GST"), ("stt
 
 
 def _cell(value: Any) -> str:
-    text = "" if value is None else str(value)
-    return text if PLAIN.fullmatch(text) else guard(text)
+    return "" if value is None else plain_or_guarded(str(value))
 
 
 def _csv(rows: list[list[Any]]) -> str:

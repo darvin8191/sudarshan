@@ -33,7 +33,7 @@ from typing import Any
 
 from sudarshan.alerts.market.sessions import day_key, epoch_ms, key_day, sessions_of
 from sudarshan.autologin.schedule import IST
-from sudarshan.portfolio.imports.csvutil import BOM, guard
+from sudarshan.portfolio.imports.csvutil import BOM, plain_or_guarded
 
 from . import alerting as al
 from . import catalog as cat
@@ -1167,7 +1167,8 @@ def csv_text(
     """The file: who made it and which run, the matches as the screen ranks them, then what was
     not checked, grouped. Plain numbers (rupees with two decimals, a percentage without its
     sign), a text cell that a spreadsheet would run as a formula written as text
-    (``csvutil.guard``), CRLF lines and a byte-order mark, as every SUDARSHAN export."""
+    (``csvutil.plain_or_guarded``: a fall stays a number), CRLF lines and a byte-order mark, as
+    every SUDARSHAN export."""
     moment = datetime.fromtimestamp(run["at"] / 1000, IST)
     lines: list[Sequence[str]] = [
         ("सुदर्शन SUDARSHAN", "Screener results"),
@@ -1201,7 +1202,7 @@ def csv_text(
         ]
     out = io.StringIO(newline="")
     csv.writer(out, lineterminator="\r\n").writerows(
-        [[guard(cell) for cell in line] for line in lines]
+        [[plain_or_guarded(cell) for cell in line] for line in lines]
     )
     return BOM + out.getvalue()
 
