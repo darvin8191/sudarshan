@@ -9,18 +9,26 @@ byte, in `test_books_route_matrix.py`.
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
+from datetime import datetime, timedelta
 
 import approvals_world
 import httpx
 import pytest
-from approvals_world import CONTRACT, LOT, NAME, PRICES, SHARE, WORLDS, refusal
+from approvals_world import CONTRACT, LOT, NAME, PRICES, SHARE, WORLDS, Reply, refusal
 
-from sudarshan.books import approved_basket, compared, exit_guard, expected_mode, kept
+import broker.upstox.api.order_api as order_api
+from sudarshan.books import compared, exit_guard, expected_mode, kept, surface_exits
 from sudarshan.guard import readers
 from utils import httpx_client
 
 OPTION = {"symbol": CONTRACT, "exchange": "NFO", "product": "NRML"}
 SHARES = {"symbol": SHARE, "exchange": "NSE", "product": "CNC"}  # taken at any hour, unlike MIS
+WHERE = ("NFO", CONTRACT, "NRML")
+NOT_KEPT = (
+    "What you hold could not be read just now, so the app cannot tell which of these orders close a "
+    "position. Nothing was sent, and nothing waits for your approval. Place the basket again in a moment."
+)
 WAITS = "Nothing was sent, and this basket still waits here."
 THEN = "Reject it, or place a new one for what you hold."
 LOST = httpx.ReadTimeout("The read operation timed out")
@@ -108,16 +116,66 @@ def test_what_an_outside_program_sends_is_kept_as_it_came_and_nothing_is_read(li
     assert live.sent_now() == [("SELL", LOT, "MARKET")]  # as OpenAlgo sends it
 
 
+def _refused(world, *orders: dict) -> None:
+    """He places it, and is asked to place it again: nothing waits."""
+    world.switch(world.pipe, "semi_auto")
+    reply = world.post("/api/v1/basketorder", orders=list(orders), expected_mode=world.pipe)
+    assert (reply.status_code, reply.get_json()) == (
+        424, {"status": "error", "message": NOT_KEPT, "nothing_sent": True},
+    )  # fmt: skip
+    assert (world.waiting(), world.sent_now()) == ([], [])
+
+
 @pytest.mark.parametrize("book", ["positions", "orders"])
-def test_books_that_cannot_be_read_leave_it_as_it_was_before(live, book):
+def test_with_books_that_cannot_be_read_it_is_not_kept(live, book):
     live.hold(LOT)
     live.upstox.down.add(book)
-    assert live.note(leave(live, order("SELL", LOT))) == {"decided_in": "live"}
+    _refused(live, order("SELL", LOT))
     assert set(live.upstox.timeouts.values()) == {readers.READ_LIMIT_S}
 
 
-def test_a_book_that_breaks_costs_no_basket(live, monkeypatch):
-    monkeypatch.setattr(approved_basket, "_legs", lambda _orders: 1 / 0)
+def test_with_a_book_that_breaks_it_is_not_kept(world, monkeypatch):
+    def broken(*_args):
+        raise RuntimeError("no such column")
+
+    where = surface_exits if world.pipe == "live" else compared
+    monkeypatch.setattr(where, "upstox_books" if world.pipe == "live" else "sandbox_book", broken)
+    world.hold(LOT)
+    world.sent_now()
+    _refused(world, order("SELL", LOT))
+
+
+def test_an_order_approved_a_moment_ago_and_not_listed_yet_it_is_not_kept(live):
+    live.hold(LOT)
+    compared.SENT.note(CONTRACT, "never listed")
+    _refused(live, order("SELL", LOT))
+
+
+def test_both_books_are_read_once_for_all_of_its_orders(live):
+    live.hold(LOT)
+    live.upstox.hold(5, symbol=SHARE, product="MIS")
+    live.fresh()
+    live.upstox.reads.clear()
+    orders = order("SELL", LOT), order("SELL", 5, {**SHARES, "product": "MIS"})
+    number = leave(live, *orders)
+    assert live.note(number)["closing_legs"] == [0, 1]
+    assert live.upstox.reads == ["positions", "orders"]
+    live.upstox.reads.clear()
+    live.upstox.timeouts.clear()
+    live.approve(number)
+    assert live.upstox.reads[:2] == ["positions", "orders"] and len(live.sent_now()) == 2
+    assert live.upstox.timeouts["positions"] == readers.READ_LIMIT_S
+
+
+def test_with_nothing_that_can_close_no_book_is_read(live):
+    live.upstox.reads.clear()
+    assert live.note(leave(live, order("BUY", 5, SHARES))) == {"decided_in": "live"}
+    assert live.upstox.reads == []
+
+
+def test_another_broker_s_books_are_not_read_and_the_basket_is_kept(live, monkeypatch):
+    live.hold(LOT)
+    monkeypatch.setattr(surface_exits, "_session", lambda *_args: ("token", "zerodha"))
     assert live.note(leave(live, order("SELL", LOT))) == {"decided_in": "live"}
 
 
@@ -196,6 +254,29 @@ def test_held_again_it_goes_when_it_is_approved_again(world):
     assert (world.sent_now(), world.net(), world.waiting()) == ([("SELL", LOT, "MARKET")], 0, [])
 
 
+def test_closed_and_gone_from_the_positions_it_reads_as_closed(live):
+    """Bought and sold today, minutes ago, and Upstox has no row for it any more."""
+    live.hold(LOT)
+    number = leave(live, order("SELL", LOT))
+    live.closed_by_hand("SELL", LOT)
+    live.upstox.rows = []
+    for row in live.upstox.orders:
+        row["order_timestamp"] = row["exchange_timestamp"] = approvals_world._stamp(600.0)
+    assert f"{NAME} is no longer held as NRML" in live.approve(number)["message"]
+    assert live.sent_now() == []
+
+
+def test_switched_while_the_books_are_read_nothing_of_it_goes(live):
+    """What was read was the Live book, so it may not go to the sandbox."""
+    live.hold(LOT)
+    number = leave(live, order("SELL", LOT))
+    live.upstox.on = {"orders": [lambda: live.switch("analyze")]}
+    answer = live.approve(number)
+    live.switch("live")
+    assert (live.sent_now(), len(live.waiting())) == ([], 1)
+    assert "This order was placed in Live, and the app is in Analyze mode now" in answer["message"]
+
+
 @pytest.mark.parametrize("book", ["positions", "orders"])
 def test_what_is_held_cannot_be_read_it_waits_and_says_so(live, book):
     live.hold(LOT)
@@ -217,41 +298,53 @@ def test_an_order_approved_a_moment_ago_that_upstox_does_not_list_yet_is_not_kno
     assert live.sent_now() == []
 
 
-def _being_placed(live):
-    return exit_guard.EXITS.one("live", ("NFO", CONTRACT, "NRML"))
+def _being_placed(_live):
+    return exit_guard.EXITS.one("live", WHERE)
+
+
+def _being_converted(_live):
+    return exit_guard.EXITS.converting("live", WHERE)
 
 
 def _works_still(live):
-    row = live.upstox._order("SELL", LOT, CONTRACT, "D", "MARKET", 0)
-    exit_guard.exit_placed("live", "NFO", CONTRACT, "NRML", (row["order_id"],))
+    row = live.upstox._order("SELL", LOT, CONTRACT, "D", "LIMIT", 0, price=101.0)
+    exit_guard.exit_placed("live", *WHERE, (row["order_id"],))
+
+
+def _not_seen_ended(_live):
+    exit_guard.exit_placed("live", *WHERE, ("never listed",))
 
 
 def _of_another_app(live):
     live.upstox._order("SELL", LOT, CONTRACT, "D", "MARKET", 0)
 
 
-@pytest.mark.parametrize("happens", [_being_placed, _works_still, _of_another_app])
-def test_beside_an_exit_that_is_on_its_way_it_waits(live, happens):
+@pytest.mark.parametrize(
+    ("happens", "says"),
+    [
+        (_being_placed, f"An exit for {NAME} is already on its way"),
+        (_being_converted, f"{NAME} was being converted from NRML"),
+        (_works_still, f"The earlier exit for {NAME} (order ending "),
+        (_not_seen_ended, f"The earlier exit for {NAME} (sent "),
+        (_of_another_app, f"{NAME} has a SELL {LOT} MARKET order (order ending "),
+    ],
+)
+def test_beside_an_exit_that_is_on_its_way_it_waits(live, happens, says):
+    """And says so in the words of whatever is in its way."""
     live.hold(LOT)
     number = leave(live, order("SELL", LOT))
-    claimed = happens(live)
-    says = (
-        f"{WAITS} An exit of {NAME} is on its way, or has not ended yet. Look at Orders, then approve it "
-        "again."
-    )
-    if claimed is None:
-        assert live.approve(number)["message"] == says
-    else:
-        with claimed as busy:
-            assert not busy
-            assert live.approve(number)["message"] == says
-    assert live.sent_now() == []
+    with happens(live) or nullcontext() as busy:
+        assert not busy
+        answer = live.approve(number)["message"]
+    assert answer.startswith(f"{WAITS} {says}") and "this order was not sent" in answer, answer
+    assert (live.sent_now(), len(live.waiting())) == ([], 1)
+    live.upstox.orders[1:] = []
 
 
 def test_an_exit_pressed_while_it_goes_is_held_back_and_after_it_until_it_is_seen_ended(live):
     live.hold(LOT)
     number, said = leave(live, order("SELL", LOT)), []
-    where = "live", ("NFO", CONTRACT, "NRML")
+    where = "live", WHERE
 
     def pressed() -> None:
         with exit_guard.EXITS.one(*where) as busy:
@@ -275,7 +368,18 @@ def test_what_holds_an_exit_back_after_it(live, lost):
     if lost:  # as the shared client notes a write that was sent and not answered
         live.upstox.on = {"place": [lambda: httpx_client._watch.lost.append("POST upstox")]}
     live.approve(number)
-    assert (("NFO", CONTRACT, "NRML") in exit_guard.EXITS.placed_lately("live")) is lost
+    assert (WHERE in exit_guard.EXITS.placed_lately("live")) is lost
+
+
+def test_one_that_upstox_took_without_a_number_holds_an_exit_back(live, monkeypatch):
+    live.hold(LOT)
+    number = leave(live, order("SELL", LOT))
+    live.upstox.says = [Reply(200, {"status": "success", "data": {"order_ids": []}})]
+    live.approve(number)
+    live.upstox._order("SELL", LOT, CONTRACT, "D", "MARKET", 0)  # it is there, and it works
+    monkeypatch.setattr(exit_guard, "EXIT_HOLD_UNCONFIRMED_S", -1.0)
+    statuses = order_api._order_statuses(live.upstox.orders)
+    assert exit_guard.EXITS.hold_verdict("live", WHERE, statuses)
 
 
 def test_one_that_only_rests_leaves_no_hold(live):
@@ -291,6 +395,18 @@ def test_two_of_its_orders_close_one_position(world):
     world.sent_now()
     world.approve(number)
     assert sorted(world.sent_now()) == [("SELL", LOT, "LIMIT"), ("SELL", LOT, "MARKET")]
+
+
+def test_beside_one_that_rests_the_hold_ends_though_that_one_rests_on(live, monkeypatch):
+    """The basket's answer does not say which of the two is which."""
+    live.hold(2 * LOT)
+    number = leave(live, order("SELL", LOT), order("SELL", LOT, kind="LIMIT"))
+    live.approve(number)
+    assert live.resting() == [("SELL", LOT, "LIMIT")]
+    statuses = order_api._order_statuses(live.upstox.orders)
+    assert exit_guard.EXITS.hold_verdict("live", WHERE, statuses)
+    monkeypatch.setattr(exit_guard, "EXIT_HOLD_UNCONFIRMED_S", -1.0)
+    assert exit_guard.EXITS.hold_verdict("live", WHERE, statuses) is None
 
 
 def test_an_entry_goes_as_it_was_placed_whatever_is_held_then(world):
@@ -322,6 +438,61 @@ def test_in_one_approve_all_a_close_goes_before_the_basket_that_closes_the_same(
     assert (world.sent_now(), world.net()) == ([("SELL", LOT, "MARKET")], 0)
     assert world.state(basket)[0] == "pending"
     assert f"{NAME} is no longer held as NRML" in answer["message"]
+
+
+def _older(number: int, minutes: int) -> None:
+    """Give a waiting row an age: two of one test are of the same second."""
+    from database.action_center_db import PendingOrder, db_session
+
+    at = datetime(2026, 12, 1, 4, 0) - timedelta(minutes=minutes)
+    PendingOrder.query.filter_by(id=number).update({"created_at": at})
+    db_session.commit()
+
+
+def test_in_one_approve_all_an_old_basket_does_not_sell_the_new_entry(world):
+    world.hold(LOT)
+    basket = leave(world, order("SELL", LOT))
+    world.closed_by_hand("SELL", LOT)
+    entry = world.leave("app", "BUY", LOT)
+    _older(basket, 5)
+    world.sent_now()
+    world.approve_all()
+    assert (world.sent_now(), world.net()) == ([("BUY", LOT, "MARKET")], LOT)
+    assert (world.state(basket)[0], world.state(entry)[0]) == ("pending", "approved")
+
+
+def test_in_one_approve_all_an_old_basket_goes_before_the_one_that_opens_its_contract_again(world):
+    """The newer closes something too, so both are baskets that close."""
+    world.hold(LOT)
+    old = leave(world, order("SELL", LOT))
+    world.closed_by_hand("SELL", LOT)
+    world.hold(5, symbol=SHARE, product="CNC")
+    new = leave(world, order("SELL", 5, SHARES), order("BUY", LOT))
+    _older(old, 5)
+    world.sent_now()
+    world.approve_all()
+    assert world.net() == LOT
+    assert (world.state(old)[0], world.state(new)[0]) == ("pending", "approved")
+
+
+def test_an_alert_s_order_beside_the_basket_s_close(world):
+    """One that would rest for the position the basket closed waits on, as beside a single close."""
+    world.hold(LOT)
+    leave(world, order("SELL", LOT))
+    alert = world.leave("alert", "SELL", LOT, "LIMIT")
+    world.sent_now()
+    world.approve_all()
+    assert (world.net(), world.resting(), world.state(alert)[0]) == (0, [], "pending")
+
+
+def test_an_alert_s_market_order_goes_before_the_basket_that_closes_the_same(world):
+    world.hold(LOT)
+    basket = leave(world, order("SELL", LOT))
+    world.leave("alert", "SELL", LOT)
+    world.sent_now()
+    world.approve_all()
+    assert (world.sent_now(), world.net()) == ([("SELL", LOT, "MARKET")], 0)
+    assert world.state(basket)[0] == "pending"
 
 
 # -- the page and the note ---------------------------------------------------------------------------------------------

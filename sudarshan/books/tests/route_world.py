@@ -296,6 +296,8 @@ class Routes:
               lambda **kwargs: (True, {"status": "success", "data": row()}, 200))  # fmt: skip
         patch(surface_exits, "upstox_book",
               lambda *args: surface_exits.Book(statuses={}, held=self.held))  # fmt: skip
+        patch(surface_exits, "upstox_books",
+              lambda *args: [surface_exits.Book(statuses={}, held=self.held) for _ in args[2]])  # fmt: skip
         patch(surface_exits, "REFUSALS", surface_exits._Refusals())
         patch(sandbox, "sandbox_get_positions",
               lambda *args: (True, {"status": "success", "data": row()}, 200))  # fmt: skip

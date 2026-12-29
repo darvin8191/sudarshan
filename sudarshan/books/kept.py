@@ -205,11 +205,18 @@ class _Row:
     sure: bool = True  # False: not compared, so it may be an entry
     kind: str = MARKET  # MARKET, LIMIT, SL, SL-M, or a GTT
     price: float = 0.0
+    #: Of a basket: the contract, product and side of its orders that close.
+    closes: frozenset[tuple[str, ...]] = frozenset()
+    number: int = 0  # its id: of two, the older has the lower
 
 
 #: When an order could fill once it is placed: at once, as soon as its price is there, after a trigger.
 _WHEN = {MARKET: 1, "LIMIT": 2, "SL": 3, "SL-M": 3, GTT: 4}
-_LAST = 9
+_BASKET, _AFTER_A_BASKET, _LAST = 7, 8, 9
+
+
+def _what(order: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(str(order.get(name) or "").strip().upper() for name in _SAME_CLOSE)
 
 
 def _read(row: Any) -> _Row:
@@ -218,16 +225,19 @@ def _read(row: Any) -> _Row:
     try:
         order, note = taken(json.loads(row.order_data))
         kind = getattr(row, "api_type", None) or SINGLE[0]
-        what = tuple(str(order.get(name) or "").strip().upper() for name in _SAME_CLOSE)
         held_to = approved.terms(kind, order, note)  # its turn is that of what its approval does
+        if held_to == approved.LEGS:
+            legs = [order["orders"][each] for each in note.closing_legs]
+            return _Row(closes=frozenset(map(_what, legs)), number=int(row.id))
+        what = _what(order)
         return _Row(
             what if all(what) else (),
-            ours=held_to is not None and kind != BASKET,  # a basket may open, too: it goes last
+            ours=held_to is not None,
             sure=held_to != approved.NOT_COMPARED,
             kind=GTT if kind == GTT else _kind(order),
             price=float(order.get("price") or 0),
         )
-    except (TypeError, ValueError, AttributeError):  # its own approval says why
+    except (TypeError, ValueError, AttributeError, LookupError):  # its own approval says why
         return _Row()
 
 
@@ -259,14 +269,24 @@ def _turns(rows: Iterable[Any]) -> list[tuple[Any, bool]]:
       finds nothing. Then stops, and a Protect;
     - an alert's resting order that comes after one which may have filled is held to what is left.
 
+    Then the baskets that close something, the oldest first: one that closes what a single close did
+    finds it gone and waits on, and an old one is asked before a newer one that opens its contract again.
+    An alert's order on what such a basket closes goes as above: at market before it, a resting one after
+    it and held to what is left.
+
     Everything else goes last, in the order it came: an entry sent before an old close of its contract
     would be what that close sells.
     """
     read = [(row, _read(row)) for row in rows]
     closed = {each.what for _row, each in read if each.ours and each.what}
+    in_baskets = {what for _row, each in read for what in each.closes}
 
     def turn(each: _Row) -> tuple[int, float, bool]:
+        if each.closes:
+            return _BASKET, each.number, False
         if not each.ours and each.what not in closed:
+            if each.what in in_baskets:
+                return (0 if each.kind == MARKET else _AFTER_A_BASKET), 0.0, False
             return _LAST, 0.0, False
         if each.kind == MARKET:
             return int(each.ours), 0.0, not each.sure
@@ -280,4 +300,5 @@ def _turns(rows: Iterable[Any]) -> list[tuple[Any, bool]]:
         found.append((row, not each.ours and each.what in may_have_filled))
         if each.what in closed and each.kind in (MARKET, "LIMIT"):
             may_have_filled.add(each.what)
+        may_have_filled |= each.closes
     return found

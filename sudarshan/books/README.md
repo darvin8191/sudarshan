@@ -209,8 +209,8 @@ byte for byte as before.
 - **Approve all** sends the orders on one contract and side in the order in which each could fill
   (`kept._turns`; `approve_all_pairs.json`): an alert's market order before the close, closes at market,
   limit orders nearest the price first, stops, a Protect. An alert's resting order that comes after one
-  which may have closed the position goes only if it still closes something. Everything else goes last,
-  newest first as before.
+  which may have closed the position goes only if it still closes something. Then the baskets that close
+  something (below), the oldest first. Everything else goes last, newest first as before.
 - **A close larger than one order may be** goes as several. Every part refused is a refusal, with
   Upstox's reason and no hold (`split_close.py`); one part placed, or one whose answer is not known,
   is held as any close that may have gone. While a part's answer is not known the hold does not end with
@@ -221,7 +221,16 @@ byte for byte as before.
   notice after Place say what an approval will do (`tests/vectors/approval_words.json`).
 - **Shares for delivery.** A Sell of a holding stays a plain order: Upstox and the sandbox refuse a
   delivery sell with nothing behind it, so it can open nothing. Only today's CNC position is compared.
-- **Not matched:** a basket or an options order that holds the same contract as a waiting close.
+- **Not matched:** an options order that holds the same contract as a waiting close.
+
+**A basket** (v0.30.0; `approved_basket.py`, `test_books_approved_basket.py`). One placed on the app's own
+pages (the Strategy Builder, the Arbitrage page) is compared order by order as it is kept, and the ones that
+only close are noted. When what is held cannot be read then, it is not kept, and he is asked to place it
+again. Approved, each of those has to close what is held as it did then, read under the claim every exit
+takes. If one does not, or an exit of it is on its way, nothing of the basket goes: it waits on, and the
+words name the contract. It is never made smaller, because a spread with one side less is another trade.
+What of it closed at market leaves the hold of any exit. One that only opens, one from an outside program or
+Flow, and an options order go as they were placed.
 
 ## A stop of the scalping terminal in Semi-Auto (M6.9, v0.29.0)
 
@@ -288,8 +297,8 @@ and sends its close.
 - **He is told** (`stop_told.py`, `test_books_stop_told.py`), on Telegram and on whatever page is open, once
   a hit and cause and never once a try. At once when the close or a part of it was refused; after about ten
   seconds when it could not be sent (what is held cannot be read, another exit is in the way, the app is not
-  logged in), or when Upstox has not answered it; once more when it has gone out after all, or the position
-  is held no more. Each message names the contract, the price and the time of the hit, that the position is
+  logged in), or when Upstox has not answered it; once more when it has gone out after all (in Live: has
+  filled), or the position is held no more. Each message names the contract, the price and the time of the hit, that the position is
   or may still be open, and the way out: Exit in Positions, or the Upstox app where the app itself can
   neither read nor send. A stop whose position is held in another product now ends, as before, and he is
   told that too.
@@ -302,9 +311,17 @@ and sends its close.
   that ended left a descriptor open for good; it closes its thread's hub now
   (`services/websocket_client.py`, `_close_loop`; `test_books_stop_eventlet.py`). A switch
   between Live and Analyze makes it take up the stops of the mode the app is in.
-- **Not covered:** an order that Upstox takes and rejects a moment later. The stop is done with the order's
-  number, and it is the order alert that tells him. And a try, or a word about one, comes with a price: for a
-  contract that does not trade there is neither.
+- **An order that Upstox takes and rejects a moment later** (Live, v0.30.0; `stop_done.py`,
+  `test_books_stop_done.py`). The stop is let go of with the order's number, so one set for his next position
+  acts at once. The worker that sent the close then looks in the order book, after 1, 2, 5 and 10 seconds and
+  every ten after that. Rejected, or never listed, with the position still held: the stop is set again as it
+  was, unless he has set another there, he is told at once and why, and the next price past it tries again.
+  Cancelled, by him or by the exchange: it is not set again, because he may be getting out another way and
+  two orders would turn the position, and he is told that nothing looks after it. Still working after about
+  ten seconds: he is told, and nothing goes beside it. Not looked after: the sandbox, whose orders end as they
+  are placed, another broker's orders, and a close that was out when the app stopped.
+- **Not covered:** a try, or a word about one, comes with a price: for a contract that does not trade there is
+  neither.
   Only what the feed's answer names as taken counts as watched: OpenAlgo's client never raises, and "not
   connected", an answer that came too late and a refused contract were all marked as subscribed and never
   asked for again. The watch's own next tries ask the feed only and read no table, so a trail that moved

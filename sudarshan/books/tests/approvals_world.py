@@ -34,7 +34,9 @@ _REAL = {
         name: getattr(order_api, name)
         for name in ("get_order_book", "place_order_api", "place_smartorder_api")
     },
-    surface_exits: {"upstox_book": surface_exits.upstox_book},
+    surface_exits: {
+        name: getattr(surface_exits, name) for name in ("upstox_book", "upstox_books")
+    },
 }
 _POSITIONS = positionbook_service.get_positionbook  # what the terminal and its stops read
 _SANDBOX_CALLS = (

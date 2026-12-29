@@ -131,8 +131,8 @@ def at_the_door(
 
     Returns:
         ``(what it does, None)``; the first is None for an order nobody compares, and for a basket the
-        numbers of its orders that only close (``approved_basket``). Or, when the app was switched
-        while the books were read, ``(None, the refusal)``: it is not kept waiting in the other mode.
+        numbers of its orders that only close (``approved_basket``). Or the second is why it is not kept
+        waiting: the app was switched while the books were read, or a basket could not be compared.
     """
     if expected_mode.decided_in() is None or kept.is_a_close():
         return None, None
@@ -142,8 +142,8 @@ def at_the_door(
         from sudarshan.books import approved_basket  # it reads this module
 
         sandbox = expected_mode.decided_in() == expected_mode.ANALYZE
-        legs = approved_basket.closing_legs(api_key, order, sandbox)
-        return legs, expected_mode.refused_now()
+        legs, unread = approved_basket.closing_legs(api_key, order, sandbox)
+        return legs, expected_mode.refused_now() or unread
     if kind not in kept.SINGLE:
         return None, None
     does = _looked_at(api_key, order)

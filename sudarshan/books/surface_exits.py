@@ -65,7 +65,7 @@ never a limit order left waiting, because SUDARSHAN's own exit can still go and 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -218,6 +218,8 @@ class Book:
 
 #: ``(exchange, symbol, product, side) -> Book``: what ``exit_once`` sizes a close on.
 BookReader = Callable[[object, object, object, object], Book]
+#: The same four, of one of several closes that are sized from one read of the books.
+Asked = tuple[object, object, object, object]
 
 
 class _Refusals:
@@ -388,19 +390,44 @@ def upstox_book(
     """Upstox's positions rows for one instrument, then its order book, as a ``Book`` for one
     close; read through the Upstox module's own readers, the ones a smart order is sized from
     (the positions through its one-second cache, the order book with the single exit's limit)."""
+    return upstox_books(auth_token, broker, [(exchange, symbol, product, side)])[0]
+
+
+def upstox_books(auth_token: str, broker: str, asked: Sequence[Asked]) -> list[Book]:
+    """``upstox_book`` for several closes, all from the same two reads: the positions, then the order
+    book."""
     if str(broker or "").lower() != "upstox":
-        return Book(sized=False)
+        return [Book(sized=False)] * len(asked)
     from broker.upstox.api import order_api as upstox
 
     try:
-        rows = upstox._position_rows(symbol, exchange, auth_token)
+        rows = [
+            upstox._position_rows(symbol, exchange, auth_token) for exchange, symbol, *_ in asked
+        ]
     except Exception:  # a refused or failed read says nothing about the position
         logger.exception("Upstox's positions could not be read to size a close")
-        return Book(positions_read=False, orders_read=False)
+        return [Book(positions_read=False, orders_read=False)] * len(asked)
     orders = upstox._read_order_rows(auth_token, exit_guard.EXIT_ORDERS_READ_S)
     if orders is None:
-        return Book(orders_read=False)
+        return [Book(orders_read=False)] * len(asked)
     statuses = upstox._order_statuses(orders)
+    return [
+        _one_book(mine, orders, statuses, *each) for mine, each in zip(rows, asked, strict=True)
+    ]
+
+
+def _one_book(
+    rows: list[dict[str, Any]],
+    orders: list[dict[str, Any]],
+    statuses: exit_guard.OrderBook,
+    exchange: object,
+    symbol: object,
+    product: object,
+    side: object,
+) -> Book:
+    """What both of Upstox's books, just read, say for one close."""
+    from broker.upstox.api import order_api as upstox
+
     if not rows and not upstox.get_token(symbol, exchange):
         # a contract the books cannot be matched to: not "flat"
         return Book(statuses=statuses, listed=False)
@@ -441,6 +468,20 @@ def _session(
         logger.exception("The broker session for an exit's order book read was not found")
         return None, None
     return (token, name) if token and name else (None, None)
+
+
+def books_reader(
+    api_key: str | None, auth_token: str | None = None, broker: str | None = None
+) -> Callable[[Sequence[Asked]], list[Book]]:
+    """``book_reader`` for an order that closes in several contracts at once (``upstox_books``)."""
+
+    def read(asked: Sequence[Asked]) -> list[Book]:
+        token, name = _session(api_key, auth_token, broker)
+        if not (token and name):
+            return [Book(positions_read=False, orders_read=False)] * len(asked)
+        return upstox_books(token, name, asked)
+
+    return read
 
 
 def book_reader(
