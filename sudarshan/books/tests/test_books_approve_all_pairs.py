@@ -285,14 +285,47 @@ SPREAD = _basket(1, {"action": "SELL"}, {"symbol": "Y", "action": "BUY"}, legs=[
         (_said(None, 500), True),
     ],
 )
-@pytest.mark.parametrize("note", [OPENS, None], ids=["the ticket's", "an alert's"])
-def test_after_a_basket_that_closed_nothing_an_order_goes_as_placed(answer, held_back, note):
+@pytest.mark.parametrize("who", ["the ticket's", "an alert's, with its entries"])
+def test_after_a_basket_that_closed_nothing_an_order_goes_as_placed(answer, held_back, who):
     """Held back, the stop of a new entry stayed waiting and the entry stood without one."""
+    note = OPENS if who == "the ticket's" else None
     stop = _row(2, pricetype="SL", trigger_price=80, note=note)
     hedge = _row(3, symbol="Y", action="BUY", pricetype="LIMIT", price=95, note=note)
-    rows = [stop, hedge, SPREAD]
-    assert _turns(rows) == [1, 2, 3]
+    entries = [] if note else [_row(4, action="BUY"), _row(5, symbol="Y")]
+    rows = [stop, hedge, *entries, SPREAD]
+    assert _turns(rows) == [1, 2, 3, *(row.id for row in entries)]
     assert _beside(rows, {1: answer}) == ({2, 3} if held_back else set())
+
+
+ENTRY = {"action": "BUY"}
+
+
+@pytest.mark.parametrize(
+    ("beside_it", "goes"),
+    [
+        ([], False),
+        ([_row(3, **ENTRY)], True),
+        ([_row(3, **ENTRY, pricetype="LIMIT", price=95)], True),
+        ([_row(3, **ENTRY, pricetype="SL", trigger_price=120)], True),
+        ([_row(3, "placegttorder", **ENTRY)], True),
+        ([_row(3, **ENTRY, note=OPENS)], True),
+        ([_row(3, **ENTRY, note={"decided_in": "live"})], False),  # it goes only if it closes
+        ([_row(3, "smartorder", **ENTRY, position_size=65)], True),
+        ([_row(3, "smartorder", **ENTRY, position_size="65")], True),
+        ([_row(3, "smartorder", **ENTRY, position_size=0)], False),
+        ([_row(3, "smartorder", **ENTRY, position_size="0")], False),
+        ([_row(3, **ENTRY, note=CLOSES)], False),  # a close of a short
+        ([_row(3, **ENTRY, product="NRML")], False),
+        ([_row(3, **ENTRY, symbol="Y")], False),
+        ([_row(3, pricetype="LIMIT", price=120)], False),  # another one that sells
+    ],
+)
+def test_after_it_an_alert_s_stop_goes_only_beside_what_may_open_its_position(beside_it, goes):
+    """Alone it was for the position that is gone: it rested on, and opened one the other way later."""
+    rows = [_row(2, pricetype="SL", trigger_price=80), *beside_it, SPREAD]
+    assert (2 not in _beside(rows, {1: _said("opens")})) == goes
+    assert (2 not in _beside(rows, {1: _said("turns")})) == goes
+    assert 2 in _beside(rows, {1: SENT})
 
 
 def test_an_alert_s_market_order_may_have_closed_what_the_basket_was_for():
@@ -300,14 +333,20 @@ def test_an_alert_s_market_order_may_have_closed_what_the_basket_was_for():
     rows = [SPREAD, _row(2), _row(3, pricetype="SL", trigger_price=80)]
     assert _turns(rows) == [2, 1, 3]
     assert _beside(rows, {1: _said("opens")}) == {3}
-    of_another = [SPREAD, _row(2, product="NRML"), _row(3, pricetype="SL", trigger_price=80)]
+    rows.append(_row(4, action="BUY"))  # an entry, too: whose the stop is nobody knows
+    assert _beside(rows, {1: _said("opens")}) == {3}
+    of_another = [SPREAD, _row(2, product="NRML"), *rows[2:]]
     assert _beside(of_another, {1: _said("opens")}) == set()
 
 
-def test_beside_a_single_close_it_is_as_it_was_whatever_the_basket_found():
-    rows = [SPREAD, _row(2, note=CLOSES), _row(3, pricetype="SL", trigger_price=80)]
-    assert _turns(rows) == [2, 3, 1]
-    assert _beside(rows, {1: _said("opens"), 2: _said("no_position")}) == {3}
+@pytest.mark.parametrize("why", ["no_position", "opens", "turns"])
+@pytest.mark.parametrize("note", [CLOSES, {"decided_in": "live"}], ids=["closes", "not compared"])
+def test_beside_a_single_close_it_is_as_it_was_whatever_came_of_it(note, why):
+    """The stop of a new entry waits on there, too (since v0.29.0)."""
+    rows = [SPREAD, _row(2, note=note), _row(3, pricetype="SL", trigger_price=80)]
+    rows.append(_row(4, **ENTRY))
+    assert _turns(rows) == [2, 3, 1, 4]
+    assert _beside(rows, {1: _said("opens"), 2: _said(why)}) == {3}
 
 
 @pytest.mark.parametrize("who", ["alert", "smart"])

@@ -541,6 +541,22 @@ def test_a_basket_that_found_its_position_gone_holds_back_nothing_of_a_new_one(w
     assert [world.state(each)[0] for each in (old, *new)] == ["pending", *3 * ["approved"]]
 
 
+@pytest.mark.parametrize("beside_it", ["nothing", "an alert's exit"])
+def test_an_alert_s_stop_of_that_old_position_does_not_go_then(world, beside_it):
+    """He closed both by hand. The stop went to Upstox and rested there with nothing held."""
+    world.hold(LOT)
+    stop = world.leave("alert", kind="SL")
+    old = leave(world, order("SELL", LOT))
+    world.closed_by_hand("SELL", LOT)
+    if beside_it != "nothing":
+        world.leave("smart", "BUY")
+    _older(old, 5)
+    said = world.approve_all()["message"]
+    assert (world.net(), world.resting()) == (0, []), said
+    assert [world.state(each)[0] for each in (old, stop)] == ["pending", "pending"]
+    assert "because a close of the same contract was approved with it." in said
+
+
 def test_nor_when_another_of_its_positions_is_the_one_that_is_gone(live):
     """Both of an old spread are closed by hand. The words name one of them."""
     live.hold(LOT)

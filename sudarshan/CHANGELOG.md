@@ -34,7 +34,8 @@ goes only while what it closes is still held.**
 - **When what you hold cannot be read as you place such a basket,** nothing waits, and the app asks you to
   place it again in a moment.
 - **Approve all:** baskets that close something go before new entries, the oldest first. An old basket sold
-  a new entry of the same contract there.
+  a new entry of the same contract there. An alert's old stop or limit order for a position such a basket
+  has closed, or finds closed, waits on and says so. It used to go to Upstox with nothing left to close.
 
 ### What the install does this time
 - **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
