@@ -350,9 +350,7 @@ def _backup_failed(event: Event) -> list[str]:
 
 def _waiting(event: Event, now: datetime) -> list[str]:
     tag = _release(event.fact("tag")) or "A new release"
-    return [
-        f"{tag} is ready. It will be installed when the market is closed. Nothing for you to do."
-    ]
+    return [f"{tag} is ready. It goes on the server by itself after the market closes."]
 
 
 def _webhooks_open(event: Event, now: datetime) -> list[str]:

@@ -13,6 +13,7 @@ import {
   enablePush,
   type PushStatus,
   pushStatus,
+  SPAM_WORDS,
   UNSUPPORTED_WORDS,
 } from '@/sudarshan/pwa/push'
 import { FamilyError, familyApi } from './api'
@@ -188,7 +189,7 @@ export function Notifications() {
               ? BLOCKED_WORDS
               : failing
                 ? FAILING_WORDS
-                : 'The day’s summary and sign-in notices arrive here.'
+                : `The day’s summary and sign-in notices arrive here.${deviceOn ? ` ${SPAM_WORDS}` : ''}`
           }
         />
       )}

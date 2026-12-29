@@ -15,7 +15,7 @@ vi.mock('@/api/client', () => ({ webClient: { request } }))
 import { FakePhone, NOW, recorded } from '@/test/fakePhone'
 import PhoneNotifications, { ARRIVE_MS } from './PhoneNotifications'
 import type { Snapshot } from './types'
-import { EXAMPLE, HIDDEN_LINE, NO_PHONES, NOTHING_ON } from './words'
+import { EXAMPLE, HIDDEN_LINE, NO_PHONES, NOTHING_ON, SPAM_TITLE } from './words'
 
 type Name = Parameters<typeof recorded>[0]
 let phone: FakePhone
@@ -192,6 +192,32 @@ describe('on this phone', () => {
     expect(phone.held).toBeNull()
   })
 
+  // v0.29.3: on 29 Dec Chrome folded two of the app's messages under "Possible spam (2)".
+  it('says the way out when Chrome calls a message possible spam, while on and on a phone only', async () => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get')
+    agent.mockReturnValue(
+      'Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/148 Mobile Safari/537.36'
+    )
+    phone = new FakePhone({ permission: 'granted' })
+    answers.devices = ['added']
+    const view = show()
+    await here('off')
+    expect(screen.queryByRole('heading', { name: SPAM_TITLE })).toBeNull()
+    fireEvent.click(await button('Turn on'))
+    await here('on')
+    expect(screen.getByRole('heading', { name: SPAM_TITLE })).toBeVisible()
+    expect(screen.getByText(/tap Show notifications/)).toBeVisible()
+    expect(screen.getByText(/Then tap Always allow/)).toBeVisible()
+    expect(screen.getByText(/Unsubscribe turns these notifications off/)).toBeVisible()
+    view.unmount()
+    agent.mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/148 Safari/537.36')
+    answers.state = ['added']
+    show()
+    await here('on')
+    expect(screen.queryByRole('heading', { name: SPAM_TITLE })).toBeNull()
+    agent.mockRestore()
+  })
+
   it('says beside the phone when its messages do not arrive', async () => {
     phone = new FakePhone({ permission: 'granted', held: 1 })
     answers.state = ['two_phones']
@@ -272,7 +298,7 @@ describe('the switches', () => {
       expect(await kind('Fills and rejections')).toHaveAttribute('aria-checked', 'true')
     )
     expect(sent('/settings')[0].data).toEqual({ version: 1, kinds: { orders: true } })
-    expect(await kind('Server and login problems')).toHaveAttribute('aria-checked', 'true')
+    expect(await kind('Server and login')).toHaveAttribute('aria-checked', 'true')
     expect(screen.queryByText(NOTHING_ON)).toBeNull()
   })
 

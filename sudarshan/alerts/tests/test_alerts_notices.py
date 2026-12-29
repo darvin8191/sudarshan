@@ -197,8 +197,7 @@ def test_the_services_that_were_refused_are_named_as_a_trader_would_not_as_the_s
 def test_a_waiting_release_says_when_it_will_be_installed():
     text = compose([event("waiting", tag="v0.3.4")], T0)
     assert text == (
-        f"{BRAND}\nv0.3.4 is ready. It will be installed when the market is closed. "
-        "Nothing for you to do."
+        f"{BRAND}\nv0.3.4 is ready. It goes on the server by itself after the market closes."
     )
 
 

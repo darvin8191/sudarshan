@@ -49,7 +49,7 @@ It ships switched off, and every kind of message is off until you turn it on in 
    | Market alerts | each alert as it fires, and checking that stopped or started again | 5 minutes |
    | Screener results | what a screen found or dropped, for the screens that send alerts | 5 minutes |
    | Automation | a TradingView alert that was not sent as an order, and why | 30 minutes |
-   | Server and login problems | the Upstox login failing, a service that stopped, a release or a backup that did not go through | 12 hours |
+   | Server and login | the Upstox login failing, a service that stopped or came back, a release that waits, went on or did not, the backup, the weekly summary | 12 hours |
    | Reports | the day report, the morning brief and the others, when each is ready | 12 hours |
 
 5. Do the same on a second phone if you want one: up to five phones and computers.
@@ -147,6 +147,7 @@ In `/etc/sudarshan/push.env`; a change needs `sudo systemctl restart sudarshan-p
 | "Phone notifications are switched off on the server." | step 1 above |
 | "Blocked." on the page | Chrome or Android does not allow them. The page lists both places; come back and tap Check again |
 | the test is sent and does not show | Android's settings, Apps, Chrome: Notifications on for Chrome and for this app's address; Battery, Unrestricted; Do Not Disturb off |
+| Chrome shows "Possible spam" in place of a message | Chrome on Android judges each message on the phone itself and folds the ones it is unsure of. Open it, tap Show notifications, then Always allow, once on each phone. Unsubscribe there turns this app's notifications off, and "Report as not spam" sends the message and the app's address to Google |
 | "The phone notifications service is not answering." | `systemctl status sudarshan-push`, and its line on the System page. It restarts by itself |
 | "The last 5 messages could not be delivered to this phone." | the phone's subscription is refused: Turn off and Turn on again on that phone |
 | a phone left the list by itself | its subscription ended (Chrome's data cleared, a long time off): open the app on it |

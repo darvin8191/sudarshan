@@ -23,6 +23,9 @@ import { registerFamilyWorker } from './register'
 export const BLOCKED_WORDS =
   "Notifications are blocked for this site in Chrome. Open Chrome's site settings to allow them."
 export const UNSUPPORTED_WORDS = 'This phone cannot show notifications from this app.'
+/** Chrome on Android folds a message it is unsure of; Unsubscribe there turns the app off. */
+export const SPAM_WORDS =
+  'If Chrome says "Possible spam", open that notification, tap Show notifications, then Always allow. Do not tap Unsubscribe.'
 
 const FLAG = 'sd-family-push'
 const LAST = 'sd-family-push-endpoint'

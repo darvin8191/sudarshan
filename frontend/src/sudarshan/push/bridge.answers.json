@@ -46,11 +46,11 @@
       },
       {
        "kind": "server",
-       "label": "Server and login problems",
+       "label": "Server and login",
        "last_sent_ms": null,
        "money": false,
        "on": false,
-       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+       "what": "The Upstox login failing, a service that stopped or came back, a release that waits, went on or did not, the backup, and the weekly summary."
       },
       {
        "kind": "reports",
@@ -114,11 +114,11 @@
       },
       {
        "kind": "server",
-       "label": "Server and login problems",
+       "label": "Server and login",
        "last_sent_ms": null,
        "money": false,
        "on": false,
-       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+       "what": "The Upstox login failing, a service that stopped or came back, a release that waits, went on or did not, the backup, and the weekly summary."
       },
       {
        "kind": "reports",
@@ -191,11 +191,11 @@
       },
       {
        "kind": "server",
-       "label": "Server and login problems",
+       "label": "Server and login",
        "last_sent_ms": null,
        "money": false,
        "on": true,
-       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+       "what": "The Upstox login failing, a service that stopped or came back, a release that waits, went on or did not, the backup, and the weekly summary."
       },
       {
        "kind": "reports",
@@ -281,11 +281,11 @@
       },
       {
        "kind": "server",
-       "label": "Server and login problems",
+       "label": "Server and login",
        "last_sent_ms": null,
        "money": false,
        "on": true,
-       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+       "what": "The Upstox login failing, a service that stopped or came back, a release that waits, went on or did not, the backup, and the weekly summary."
       },
       {
        "kind": "reports",
@@ -390,11 +390,11 @@
       },
       {
        "kind": "server",
-       "label": "Server and login problems",
+       "label": "Server and login",
        "last_sent_ms": null,
        "money": false,
        "on": true,
-       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+       "what": "The Upstox login failing, a service that stopped or came back, a release that waits, went on or did not, the backup, and the weekly summary."
       },
       {
        "kind": "reports",
@@ -491,11 +491,11 @@
       },
       {
        "kind": "server",
-       "label": "Server and login problems",
+       "label": "Server and login",
        "last_sent_ms": null,
        "money": false,
        "on": true,
-       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+       "what": "The Upstox login failing, a service that stopped or came back, a release that waits, went on or did not, the backup, and the weekly summary."
       },
       {
        "kind": "reports",
@@ -581,11 +581,11 @@
       },
       {
        "kind": "server",
-       "label": "Server and login problems",
+       "label": "Server and login",
        "last_sent_ms": null,
        "money": false,
        "on": true,
-       "what": "The Upstox login failing, a service that stopped, a release or a backup that did not go through."
+       "what": "The Upstox login failing, a service that stopped or came back, a release that waits, went on or did not, the backup, and the weekly summary."
       },
       {
        "kind": "reports",

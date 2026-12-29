@@ -125,6 +125,7 @@ describe('Notifications on this phone', () => {
     const toggle = await screen.findByRole('switch', { name: 'Notifications on this phone' })
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'))
     expect(toggle.textContent).toContain('Off')
+    expect(screen.queryByText(/Possible spam/)).toBeNull()
     expect(ask).not.toHaveBeenCalled()
     expect(manager.subscribe).not.toHaveBeenCalled()
     await userEvent.click(toggle)
@@ -135,6 +136,8 @@ describe('Notifications on this phone', () => {
           .getAttribute('aria-checked')
       ).toBe('true')
     )
+    // v0.29.3: what to do when Chrome folds a message under "Possible spam".
+    expect(screen.getByText(/tap Show notifications, then Always allow/)).toBeInTheDocument()
     expect(ask).toHaveBeenCalledTimes(1)
     expect(router.calls.find((call) => call.url === SUBSCRIBE)?.method).toBe('POST')
     expect(onlyFamily(router.urls())).toBe(true)

@@ -48,6 +48,9 @@ import {
   NOTHING_ON,
   SERVER_OFF,
   SERVER_OFF_STEPS,
+  SPAM_ALSO,
+  SPAM_STEPS,
+  SPAM_TITLE,
   secondsClock,
 } from './words'
 
@@ -243,6 +246,12 @@ function HereCard({
             <BellOff aria-hidden="true" className="size-5" />
             Turn off
           </Button>
+        </div>
+      )}
+      {here.state === 'on' && isPhone() && (
+        <div className="flex flex-col gap-1">
+          <Steps title={SPAM_TITLE} steps={SPAM_STEPS} />
+          <p className={SOFT}>{SPAM_ALSO}</p>
         </div>
       )}
       {test && (

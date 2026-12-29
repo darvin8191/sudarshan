@@ -34,7 +34,18 @@ export const BLOCKED_IN_ANDROID = [
   "Turn on notifications for Chrome, and for this app's address in the list of sites below it.",
 ] as const
 
+/** Chrome on Android folds a message it is unsure of under this heading: the way out, once. */
+export const SPAM_STEPS = [
+  'Open that notification and tap Show notifications.',
+  'Then tap Always allow, so Chrome shows every message of this app from then on.',
+] as const
+export const SPAM_TITLE = 'If Chrome says "Possible spam"'
+/** What its other two buttons do: the first ends the app's notifications on the phone. */
+export const SPAM_ALSO =
+  'Leave the other buttons alone: Unsubscribe turns these notifications off, and "Report as not spam" sends the message and this app\'s address to Google.'
+
 export const NOT_SHOWN = [
+  'Look for a notification from Chrome that says "Possible spam": the message is behind it.',
   "Open the phone's Settings, then Apps, then Chrome, then Notifications: they must be on for Chrome and for this app's address.",
   'On the same Chrome screen, open Battery and choose Unrestricted, so Android does not hold messages back.',
   'Check that Do Not Disturb is off.',

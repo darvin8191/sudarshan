@@ -292,7 +292,7 @@ def test_a_release_that_waits_is_told_once_however_often_the_tool_looks(tmp_path
     assert (event.kind, event.id) == ("waiting", "deploy-wait-v1.0.1")
     assert dict(event.facts) == {"tag": "v1.0.1"} and box.deployed() == "v1.0.0"
     assert now_text(box, event).splitlines()[1] == (
-        "v1.0.1 is ready. It will be installed when the market is closed. Nothing for you to do."
+        "v1.0.1 is ready. It goes on the server by itself after the market closes."
     )
 
 

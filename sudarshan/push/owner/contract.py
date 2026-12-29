@@ -105,9 +105,9 @@ KINDS = (
     ),
     Kind(
         "server",
-        "Server and login problems",
-        "The Upstox login failing, a service that stopped, a release or a backup that did not "
-        "go through.",
+        "Server and login",
+        "The Upstox login failing, a service that stopped or came back, a release that waits, went "
+        "on or did not, the backup, and the weekly summary.",
         False,
         12 * HOUR_S,
         NORMAL,
