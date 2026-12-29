@@ -612,23 +612,26 @@ export function PlaceOrderDialog({
   const displayQuantity = quantityMode === 'lots' ? lotMultiplier : formQuantity
 
   // SUDARSHAN (E35, v0.29.2): each box keeps the text typed into it, an empty one too.
-  const quantityBox = useTypedNumber(displayQuantity, handleQuantityChange)
-  const priceBox = useTypedNumber(
-    formPrice,
-    (text) => changePrice(parseFloat(text) || 0),
-    () => {
+  // `seenInputs` is another one each time the form is filled in anew, by an opening or its caller.
+  const quantityBox = useTypedNumber(displayQuantity, handleQuantityChange, { form: seenInputs })
+  const priceBox = useTypedNumber(formPrice, (text) => changePrice(parseFloat(text) || 0), {
+    leave: () => {
       const onTick = roundToTick(formPrice, tickSize)
       if (onTick !== formPrice) changePrice(onTick)
-    }
-  )
+    },
+    form: seenInputs,
+  })
   const triggerBox = useTypedNumber(
     formTriggerPrice,
     (text) => changeTrigger(parseFloat(text) || 0),
-    () => changeTrigger(roundToTick(formTriggerPrice, tickSize))
+    { leave: () => changeTrigger(roundToTick(formTriggerPrice, tickSize)), form: seenInputs }
   )
-  // A step from an emptied price starts at the last price, as it did when that filled the box.
-  const stepPrice = (direction: 'up' | 'down') =>
-    changePrice(adjustPrice(formPrice || ltpPrice, tickSize, direction))
+  // A step from an empty box starts at the last price, as it did when that filled the box. None
+  // goes under one tick: a price of 0 is no price, and the step after it jumped to the last one.
+  const stepPrice = (direction: 'up' | 'down') => {
+    const from = priceBox.value === '' ? ltpPrice : formPrice
+    changePrice(Math.max(tickSize, adjustPrice(from, tickSize, direction)))
+  }
 
   // SUDARSHAN B4: the size the risk allows, in units, into the quantity box.
   const fillQuantity = (units: number) => {

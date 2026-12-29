@@ -609,6 +609,12 @@ export default function OrderBook() {
   // (books/modifyHold.ts): one change however it is pressed, none while an earlier change of
   // the order is held, and the reason said. The call above is unchanged.
   const wideChangeHeld = modifyingOrder ? cancels.changeHeld(modifyingOrder.orderid) : null
+  // SUDARSHAN E35 (v0.29.2): an emptied box is no change to send, as in the dock's form.
+  const { pricetype: wideType } = modifyForm
+  const wideFormLacks =
+    modifyForm.quantity <= 0 ||
+    ((wideType === 'LIMIT' || wideType === 'SL') && modifyForm.price <= 0) ||
+    ((wideType === 'SL' || wideType === 'SL-M') && modifyForm.trigger_price <= 0)
   const handleWideModify = () => {
     if (!modifyingOrder) return
     const sandbox = appMode === 'analyzer'
@@ -1383,7 +1389,7 @@ export default function OrderBook() {
             <Button
               className="max-md:h-11"
               onClick={handleWideModify}
-              disabled={wideChangeHeld !== null}
+              disabled={wideChangeHeld !== null || wideFormLacks}
             >
               Modify Order
             </Button>

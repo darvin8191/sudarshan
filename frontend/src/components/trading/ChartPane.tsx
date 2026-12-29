@@ -121,7 +121,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 import { heldTicket } from '@/sudarshan/ticket/held' // SUDARSHAN M8.2 (v0.25.0)
 import { ticketProduct } from '@/sudarshan/ticket/productPref'
-import { useTypedNumber } from '@/sudarshan/ticket/typedNumber' // SUDARSHAN E35
+import { useTypedNumber, wholeSize } from '@/sudarshan/ticket/typedNumber' // SUDARSHAN E35
 import { showToast } from '@/utils/toast'
 import { ChartStateOverlay } from './ChartStateOverlay'
 import { ChartToolbar } from './ChartToolbar'
@@ -820,14 +820,13 @@ export function ChartPane({
     setSym({ ...sym, product: p })
     terminalRef.current?.setProduct(p)
   }
-  const changeQty = (n: number) => {
-    const v = Math.max(1, Math.floor(n || 1))
+  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125; empty it sends nothing.
+  const qtyBox = useTypedNumber(qty, (text) => {
+    const v = wholeSize(text)
     setQty(v)
     terminalRef.current?.setQty(v)
     return v
-  }
-  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125.
-  const qtyBox = useTypedNumber(qty, (text) => changeQty(Number(text)))
+  })
 
   /* ── right-click order menu ───────────────────────────────────────────── */
   useEffect(() => {

@@ -23,7 +23,7 @@ import {
 import { EXCHANGES, ORDER_ACTIONS, PRICE_TYPES, PRODUCT_TYPES } from '@/lib/flow/constants'
 import { cn } from '@/lib/utils'
 // SUDARSHAN (E35, v0.29.2): an order's size can be emptied, so 1 becomes 25 and not 125.
-import { TypedNumberInput } from '@/sudarshan/ticket/typedNumber'
+import { TypedNumberInput, wholeSize } from '@/sudarshan/ticket/typedNumber'
 import {
   CHOICE_BUY,
   CHOICE_OFF,
@@ -133,12 +133,13 @@ export function QuantityField({
     >
       <TypedNumberInput
         min={min}
+        zero={min === 0}
         className={FIELD_INPUT}
         value={value as number}
         take={(text) => {
-          const parsed = parseInt(text, 10)
-          // An emptied box is not a zero unless zero is a legal size here.
-          const size = Number.isNaN(parsed) || (parsed === 0 && min > 0) ? min : parsed
+          // SUDARSHAN E35: an emptied box is no size. Where 0 is none, the workflow is not saved
+          // or run with it ("quantity must be a positive number"); it stood for one.
+          const size = wholeSize(text)
           onChange(size)
           return size
         }}

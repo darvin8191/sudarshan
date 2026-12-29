@@ -16,7 +16,7 @@ import {
 } from '@/lib/strategyContracts'
 import { strikeMoneyness } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
-import { atLeastOne, useTypedNumber } from '@/sudarshan/ticket/typedNumber'
+import { useTypedNumber, wholeSize } from '@/sudarshan/ticket/typedNumber'
 import type { OptionStrike } from '@/types/option-chain'
 import { MICRO_LABEL, moneynessTagClass, RULE, SEGMENT_TRACK, segmentClass } from './tags'
 
@@ -132,9 +132,9 @@ export function ManualLegBuilder({
   const [optionType, setOptionType] = useState<LegDraftType>('CE')
   const [strike, setStrike] = useState<number | undefined>(undefined)
   const [lots, setLots] = useState(1)
-  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125.
+  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125; the button waits.
   const lotsBox = useTypedNumber(lots, (text) => {
-    const next = atLeastOne(text)
+    const next = wholeSize(text)
     setLots(next)
     return next
   })

@@ -707,7 +707,7 @@ describe('typing on the chart', () => {
     }
     fireEvent.blur(qty)
     expect(qty.value).toBe('25')
-    expect(setQty.mock.calls.flat()).toEqual([1, 2, 25])
+    expect(setQty.mock.calls.flat(), 'an empty box is no size').toEqual([0, 2, 25])
   })
 
   it('leaves keys typed into a field, and a chart that is not selected, alone', async () => {

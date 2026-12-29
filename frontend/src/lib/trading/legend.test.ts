@@ -184,6 +184,7 @@ describe('lotInfoText', () => {
 
   it('has nothing to say without an instrument', () => {
     expect(lotInfoText(null, 1)).toBe('')
+    expect(lotInfoText(fno, 0), 'the quantity box is empty (E35)').toBe('')
   })
 })
 

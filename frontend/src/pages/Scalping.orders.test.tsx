@@ -379,7 +379,7 @@ describe('a book the terminal could not read (M1.11)', () => {
   })
 })
 
-it('its share quantity can be emptied, so 1 becomes 25 and not 125 (E35)', async () => {
+it('its share quantity can be emptied, so 1 becomes 25 and not 125, and empty it buys nothing (E35)', async () => {
   await terminal()
   fireEvent.keyDown(screen.getAllByRole('combobox')[0], { key: 'ArrowDown' })
   fireEvent.click(screen.getByRole('option', { name: 'NSE' }))
@@ -394,4 +394,28 @@ it('its share quantity can be emptied, so 1 becomes 25 and not 125 (E35)', async
   }
   fireEvent.blur(shares[0])
   expect(shares[0]).toHaveValue(25)
+
+  // With a share chosen and One-Click on: the empty box is no size, and the key says so.
+  const found = [{ symbol: 'SBIN', exchange: 'NSE', lotsize: 1 }]
+  const search = vi.spyOn(api, 'search').mockResolvedValue({ status: 'success', data: found })
+  api.placeOrder.mockResolvedValue({ status: 'success', orderid: '1' })
+  fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'SBI' } })
+  await pass(500)
+  fireEvent.mouseDown(screen.getByText('SBIN'))
+  fireEvent.click(screen.getByText('SBIN'))
+  fireEvent.change(shares[0], { target: { value: '' } })
+  fireEvent.blur(shares[0])
+  expect(shares[0].value).toBe('')
+  await key('ArrowUp')
+  expect(api.placeOrder).not.toHaveBeenCalled()
+  expect(toasts.error).toHaveBeenLastCalledWith(
+    'Nothing was sent: the quantity box is empty. Type a quantity.',
+    'orders'
+  )
+  fireEvent.change(shares[0], { target: { value: '25' } })
+  await pass(200)
+  await key('ArrowUp')
+  expect(api.placeOrder).toHaveBeenCalledTimes(1)
+  expect(api.placeOrder.mock.calls[0][0]).toMatchObject({ symbol: 'SBIN', quantity: 25 })
+  search.mockRestore()
 })

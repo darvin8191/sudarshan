@@ -276,6 +276,24 @@ describe('Order book, wide: one change of an order at a time', () => {
     price: 120,
   }
 
+  it('sends no change with an emptied quantity or price (E35)', async () => {
+    render(<OrderBook />)
+    await pass(0)
+    act(() => pencil().click())
+    for (const [label, kept] of [
+      ['Quantity', 65],
+      ['Price', 120],
+    ] as const) {
+      const box = within(dialog()).getByLabelText(label)
+      expect(send()).toBeEnabled()
+      fireEvent.change(box, { target: { value: '' } })
+      expect(send(), label).toBeDisabled()
+      fireEvent.change(box, { target: { value: String(kept) } })
+    }
+    expect(modifyOrder).not.toHaveBeenCalled()
+    act(() => within(dialog()).getByRole('button', { name: 'Cancel' }).click())
+  })
+
   it('sends one change however Modify Order is pressed, with the body it always sent', async () => {
     let answer: (value: unknown) => void = () => {}
     modifyOrder.mockReturnValue(

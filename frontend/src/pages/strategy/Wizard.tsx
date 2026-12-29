@@ -390,8 +390,12 @@ export default function StrategyWizard({ editing }: StrategyWizardProps = {}) {
       }
       // Shares on cash, lots on a derivative. They are not the same number.
       const cap = maxBatchQuantityFor(leg.segment)
+      const counted = leg.segment === 'cash' ? 'quantity' : 'lots'
+      if ((leg.lots ?? 1) < 1) {
+        // SUDARSHAN E35 (v0.29.2): an emptied box is no size; it stood for one.
+        return `Leg ${leg.id}: ${counted} must be a whole number of at least 1`
+      }
       if ((leg.lots ?? 1) > cap) {
-        const counted = leg.segment === 'cash' ? 'quantity' : 'lots'
         return `Leg ${leg.id}: ${counted} cannot be more than ${cap.toLocaleString('en-IN')}`
       }
       if (!TAB_SEGMENTS[tab].includes(leg.segment)) {

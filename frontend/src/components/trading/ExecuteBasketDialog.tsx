@@ -36,7 +36,7 @@ import {
   waitsForApproval,
 } from '@/sudarshan/books/sendOutcome'
 // SUDARSHAN (E35, v0.29.2): a leg's Lots can be emptied, so 1 becomes 25 and not 125.
-import { atLeastOne, TypedNumberInput } from '@/sudarshan/ticket/typedNumber'
+import { TypedNumberInput, wholeSize } from '@/sudarshan/ticket/typedNumber'
 import { showToast } from '@/utils/toast'
 
 /** SUDARSHAN: a basket refused with no sentence of the server's own. */
@@ -228,7 +228,8 @@ export function ExecuteBasketDialog({
     includedRows.length > 0 &&
     strategyName.trim().length > 0 &&
     !!apiKey &&
-    !hasInvalidLimitPrice
+    !hasInvalidLimitPrice &&
+    includedRows.every((r) => r.lots >= 1) // SUDARSHAN E35: an emptied box is no size
 
   const handleExecute = async () => {
     if (!canSubmit) return
@@ -407,6 +408,8 @@ export function ExecuteBasketDialog({
                 // SUDARSHAN v0.26.0: said only while this leg's price is asked for: one sent at the
                 // market, or left out, said its price was wrong.
                 const needsPrice = pricetype === 'LIMIT' && r.include && r.price === null
+                const needsLots = r.include && r.lots < 1
+                const lotsErrorId = `basket-lots-error-${idx}`
                 return (
                   <div
                     key={r.legId}
@@ -480,11 +483,13 @@ export function ExecuteBasketDialog({
                         is computed at payload build time. */}
                     <TypedNumberInput
                       aria-label={`Lots for ${r.symbol}`}
+                      aria-invalid={needsLots}
+                      aria-describedby={needsLots ? lotsErrorId : undefined}
                       min={1}
                       step={1}
                       value={r.lots}
                       take={(text) => {
-                        const lots = atLeastOne(text)
+                        const lots = wholeSize(text)
                         updateRow(r.legId, { lots })
                         return lots
                       }}
@@ -512,6 +517,15 @@ export function ExecuteBasketDialog({
                       placeholder={pricetype === 'MARKET' ? 'MKT' : '0.00'}
                       className="h-11 text-right font-mono text-sm max-sm:col-start-4 max-sm:row-start-2 md:h-8"
                     />
+                    {needsLots && (
+                      <span
+                        id={lotsErrorId}
+                        role="alert"
+                        className="col-span-full text-xs leading-4 text-loss"
+                      >
+                        This leg has no size. Enter its lots, or take its tick away.
+                      </span>
+                    )}
                     {needsPrice && (
                       <span
                         id={priceErrorId}

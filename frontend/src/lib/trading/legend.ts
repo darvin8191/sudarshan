@@ -153,6 +153,7 @@ export function lotInfoText(
 ): string {
   if (!v) return ''
   if (v.lots) {
+    if (qty < 1) return '' // SUDARSHAN E35: the quantity box is empty
     const lots = Math.max(1, Math.floor(qty || 1))
     let t = `${lots} × ${v.lotsize} = ${lots * v.lotsize} qty`
     if (v.freezeQty > 1 && lots * v.lotsize > v.freezeQty) t += ` ⚠ freeze ${v.freezeQty}`

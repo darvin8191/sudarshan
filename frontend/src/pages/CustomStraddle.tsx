@@ -56,7 +56,6 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
-import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
@@ -71,6 +70,7 @@ import { buildChartTheme, resolveCssColor } from '@/lib/trading/chartTheme'
 import { type AppMode, type ThemeMode, useThemeStore } from '@/stores/themeStore'
 import { CHART_BRANDING } from '@/sudarshan/brand'
 import { noExpiry, ToolNotRead, toolNotRead } from '@/sudarshan/options/ToolNotRead'
+import { atLeastOne, TypedNumberInput } from '@/sudarshan/ticket/typedNumber' // SUDARSHAN E35
 import { showToast } from '@/utils/toast'
 
 // FNO_EXCHANGES and DEFAULT_UNDERLYINGS are now provided by useSupportedExchanges() hook
@@ -764,11 +764,10 @@ export default function CustomStraddle() {
           <label htmlFor="straddlepnl-lot-size" className="text-xs whitespace-nowrap text-text-2">
             Lot Size
           </label>
-          <Input
+          <TypedNumberInput
             id="straddlepnl-lot-size"
-            type="number"
             value={lotSize}
-            onChange={(e) => setLotSize(Math.max(1, parseInt(e.target.value, 10) || 1))}
+            take={atLeastOne(setLotSize)}
             className={`text-right font-mono md:w-[72px] ${CONTROL}`}
             min={1}
           />
@@ -777,11 +776,10 @@ export default function CustomStraddle() {
           <label htmlFor="straddlepnl-lots" className="text-xs whitespace-nowrap text-text-2">
             Lots
           </label>
-          <Input
+          <TypedNumberInput
             id="straddlepnl-lots"
-            type="number"
             value={numLots}
-            onChange={(e) => setNumLots(Math.max(1, parseInt(e.target.value, 10) || 1))}
+            take={atLeastOne(setNumLots)}
             className={`text-right font-mono md:w-16 ${CONTROL}`}
             min={1}
           />
@@ -790,11 +788,10 @@ export default function CustomStraddle() {
           <label htmlFor="straddlepnl-adj-points" className="text-xs whitespace-nowrap text-text-2">
             Adj Points
           </label>
-          <Input
+          <TypedNumberInput
             id="straddlepnl-adj-points"
-            type="number"
             value={adjustmentPoints}
-            onChange={(e) => setAdjustmentPoints(Math.max(1, parseInt(e.target.value, 10) || 1))}
+            take={atLeastOne(setAdjustmentPoints)}
             className={`text-right font-mono md:w-[72px] ${CONTROL}`}
             min={1}
           />

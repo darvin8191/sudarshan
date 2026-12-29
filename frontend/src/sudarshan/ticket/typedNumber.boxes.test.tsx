@@ -1,7 +1,7 @@
 /**
- * M5.11 E35 (v0.29.2): every box that sets an order's size can be emptied. Each put its 1 back as
- * the last digit was erased, so 25 typed after it became 125. One look at each of them, key by
- * key; the ticket's own boxes are in `typedNumber.test.tsx`.
+ * M5.11 E35 (v0.29.2): every box that sets an order's size can be emptied, and is no size then. Each
+ * put its 1 back as the last digit was erased, so 25 typed after it became 125. One look at each of
+ * them, key by key; the ticket's own boxes are in `typedNumber.test.tsx`.
  */
 import { type ReactElement, useState } from 'react'
 import { beforeAll, expect, it, vi } from 'vitest'
@@ -143,7 +143,9 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn()
 })
 
-it.each(BOXES)('%s: 1 erased and 25 typed is 25', async (_where, shown, name) => {
+it.each(
+  BOXES
+)('%s: 1 erased and 25 typed is 25, and an empty box stays empty', async (_where, shown, name) => {
   render(shown)
   const sizes = name
     ? [screen.getByLabelText<HTMLInputElement>(name)]
@@ -154,8 +156,40 @@ it.each(BOXES)('%s: 1 erased and 25 typed is 25', async (_where, shown, name) =>
   await userEvent.click(size)
   await userEvent.keyboard('{Backspace}')
   expect(size.value).toBe('')
+  await userEvent.tab()
+  expect(size.value).toBe('')
+  await userEvent.click(size)
   await userEvent.keyboard('25')
   expect(size.value).toBe('25')
   await userEvent.tab()
   expect(size).toHaveValue(25)
+})
+
+it('a basket with an empty size is not sent, and the leg says so', async () => {
+  render(BOXES[0][1])
+  const lots = screen.getByLabelText<HTMLInputElement>(`Lots for ${LEG.symbol}`)
+  const send = screen.getByRole('button', { name: /^Execute/ })
+  expect(send).toBeEnabled()
+  await userEvent.click(lots)
+  await userEvent.keyboard('{Backspace}')
+  expect(send).toBeDisabled()
+  expect(screen.getByRole('alert')).toHaveTextContent('This leg has no size.')
+  expect(lots).toBeInvalid()
+  // A leg that is left out needs none.
+  await userEvent.click(screen.getByRole('checkbox', { name: `Include ${LEG.symbol}` }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  await userEvent.click(screen.getByRole('checkbox', { name: `Include ${LEG.symbol}` }))
+  await userEvent.click(lots)
+  await userEvent.keyboard('2')
+  expect(screen.getByText('Qty: 50')).toBeInTheDocument()
+  expect(send).toBeEnabled()
+})
+
+it('a template is not added with an empty size', async () => {
+  render(BOXES[3][1])
+  const add = screen.getByRole('button', { name: 'Add Strategy' })
+  expect(add).toBeEnabled()
+  await userEvent.click(screen.getByLabelText('Strategy lot quantity'))
+  await userEvent.keyboard('{Backspace}')
+  expect(add).toBeDisabled()
 })

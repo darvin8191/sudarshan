@@ -54,7 +54,7 @@ import { useSpacedRead } from '@/sudarshan/books/useSpacedRead'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { anyOpen, feedLine, isStale, latest } from '@/sudarshan/dashboard/live'
-import { atLeastOne, useTypedNumber } from '@/sudarshan/ticket/typedNumber' // SUDARSHAN E35
+import { useTypedNumber, wholeSize } from '@/sudarshan/ticket/typedNumber' // SUDARSHAN E35
 import type {
   OptionChainRow,
   OptionType,
@@ -240,9 +240,9 @@ export default function Scalping() {
   const [searchQuery, setSearchQuery] = useState('')
   const [instrument, setInstrument] = useState<SearchInstrument | null>(null)
   const [equityShares, setEquityShares] = useState(1)
-  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125.
+  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125; empty it sends nothing.
   const sharesBox = useTypedNumber(equityShares, (text) => {
-    const next = atLeastOne(text)
+    const next = wholeSize(text)
     setEquityShares(next)
     return next
   })
@@ -909,7 +909,7 @@ export default function Scalping() {
       const quantity = isEquity ? s.equityShares : s.lots * leg.lotsize
       const sentLots = isEquity ? undefined : s.lots
       if (quantity <= 0) {
-        showToast.error('Quantity must be positive', 'orders')
+        showToast.error('Nothing was sent: the quantity box is empty. Type a quantity.', 'orders')
         return
       }
       const t0 = performance.now()

@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 // SUDARSHAN (E35, v0.29.2): a leg's size can be emptied, so 1 becomes 25 and not 125.
-import { atLeastOne, TypedNumberInput } from '@/sudarshan/ticket/typedNumber'
+import { TypedNumberInput, wholeSize } from '@/sudarshan/ticket/typedNumber'
 import {
   ATM_OFFSETS,
   batchQuantityLabelFor,
@@ -276,7 +276,7 @@ export function LegCard({
             max={maxBatchQuantityFor(leg.segment)}
             value={leg.lots ?? 1}
             take={(text) => {
-              const lots = Math.min(maxBatchQuantityFor(leg.segment), atLeastOne(text))
+              const lots = Math.min(maxBatchQuantityFor(leg.segment), wholeSize(text))
               update('lots', lots)
               return lots
             }}
@@ -628,7 +628,7 @@ export function SignalLegCard({
             step={qtyStep}
             value={qty}
             take={(text) => {
-              const size = Math.min(maxQtyFor(qtyMode), atLeastOne(text))
+              const size = Math.min(maxQtyFor(qtyMode), wholeSize(text))
               update('qty', size)
               return size
             }}

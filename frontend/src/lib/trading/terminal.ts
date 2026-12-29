@@ -2455,8 +2455,7 @@ export class TradingTerminal {
   /** Quantity chip text for the inline panel (lots for FnO, else qty). */
   private qtyChip(): string {
     if (!this.sym) return ''
-    const n = Math.max(1, Math.floor(this.qty || 1))
-    return this.sym.lots ? `${n}L` : String(n)
+    return this.sym.lots ? `${this.qty}L` : String(this.qty)
   }
 
   private marketPrice(): number | null {
@@ -2482,6 +2481,11 @@ export class TradingTerminal {
     }
     if (this.sym.quoteOnly) {
       this.toast(`${this.sym.exchange} is quote-only — trading is not supported`, 'err')
+      return
+    }
+    // SUDARSHAN E35 (v0.29.2): an emptied quantity box stood for one, and the click sent it.
+    if (this.qty < 1) {
+      this.toast('Nothing was sent: the quantity box is empty. Type a quantity.', 'err')
       return
     }
     const qty = this.orderQty()
@@ -7833,8 +7837,9 @@ export class TradingTerminal {
   productPicked(): boolean {
     return !!this.sym && this.sym.productOptions.includes(this.lsGet('product') ?? '')
   }
+  /** The toolbar's quantity; 0 while its box is empty (SUDARSHAN E35), which places nothing. */
   setQty(n: number) {
-    this.qty = Math.max(1, Math.floor(n || 1))
+    this.qty = Math.max(0, Math.floor(n || 0))
     if (this.tradeBtns) this.tradeBtns.setQty(this.qtyChip())
   }
   /**
@@ -8317,7 +8322,7 @@ export class TradingTerminal {
     if (p == null) return null
     this.ctxPrice = this.snap(p)
     const m = this.marketPrice()
-    const lotTxt = this.sym.lots ? `${Math.max(1, Math.floor(this.qty || 1))}L` : this.orderQty()
+    const lotTxt = this.qtyChip()
     const defs: [OrderSide, OrderType][] = [
       ['BUY', 'MARKET'],
       ['BUY', 'LIMIT'],

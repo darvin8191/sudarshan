@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFlowWorkflowStore } from '@/stores/flowWorkflowStore'
@@ -65,6 +66,74 @@ describe('SmartOrder quantity contract', () => {
     fireEvent.change(quantity, { target: { value: '0' } })
 
     expect(useFlowWorkflowStore.getState().nodes[0].data.quantity).toBe(0)
+  })
+})
+
+// SUDARSHAN E35 (v0.29.2): typed key by key, as in a browser: a box that drew its number back at
+// each key lost the minus of a position to hold, and put its old number before the next digits.
+describe('Flow keeps what is typed into its number boxes', () => {
+  beforeEach(() => useFlowWorkflowStore.getState().resetWorkflow())
+  const data = () => useFlowWorkflowStore.getState().nodes[0].data
+  const boxOf = (label: string) => {
+    const box = screen.getByText(label).parentElement?.querySelector('input')
+    if (!box) throw new Error(`no box under ${label}`)
+    return box
+  }
+  async function retype(box: HTMLInputElement, text: string) {
+    await userEvent.tripleClick(box)
+    await userEvent.keyboard(text === '' ? '{Backspace}' : text)
+  }
+  function panelOf(type: string, more: Record<string, unknown> = {}) {
+    useFlowWorkflowStore.setState({
+      nodes: [{ id: 'one', type, position: { x: 0, y: 0 }, data: { exchange: 'NFO', ...more } }],
+      selectedNodeId: 'one',
+    })
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <ConfigPanel />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+  }
+
+  it('a position to hold of -65 is short, not 65 long', async () => {
+    renderSmartOrder(1)
+    const position = boxOf('Position Size')
+    await retype(position, '-65')
+    expect(data().positionSize).toBe(-65)
+    expect(position).toHaveValue(-65)
+    await retype(position, '')
+    expect(position.value).toBe('')
+    await userEvent.tab()
+    expect(position).toHaveValue(0) // 0 is a position too: none
+    expect(data().positionSize).toBe(0)
+  })
+
+  it('an emptied quantity or split size is no size, never 100 or 50', async () => {
+    panelOf('splitOrder', { quantity: 130, splitSize: 65 })
+    for (const [label, name] of [
+      ['Total Quantity', 'quantity'],
+      ['Split Size', 'splitSize'],
+    ]) {
+      await retype(boxOf(label), '')
+      await userEvent.tab()
+      expect(data()[name], name).toBe(0)
+      expect(boxOf(label).value, label).toBe('')
+      await retype(boxOf(label), '195')
+      expect(data()[name], name).toBe(195)
+    }
+  })
+
+  it('a wait of 5 is 5 after 1 was erased, not 15', async () => {
+    panelOf('delay', { delayValue: 1, delayUnit: 'minutes' })
+    const wait = boxOf('Wait Duration')
+    await userEvent.click(wait)
+    await userEvent.keyboard('{Backspace}5')
+    expect(data().delayValue).toBe(5)
+    await retype(wait, '')
+    await userEvent.tab()
+    expect(wait).toHaveValue(1)
   })
 })
 

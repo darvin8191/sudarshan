@@ -42,8 +42,8 @@ import {
 } from '@/lib/flow/constants'
 import { cn } from '@/lib/utils'
 import { useFlowWorkflowStore } from '@/stores/flowWorkflowStore'
-// SUDARSHAN (E35, v0.29.2): an order's size can be emptied, so 1 becomes 25 and not 125.
-import { TypedNumberInput } from '@/sudarshan/ticket/typedNumber'
+// SUDARSHAN (E35, v0.29.2): a number can be emptied, so 1 becomes 25 and not 125, and -65 stays so.
+import { atLeastOne, TypedNumberInput, wholeSize } from '@/sudarshan/ticket/typedNumber'
 import type { BasketOrderItem } from '@/types/flow'
 import { showToast } from '@/utils/toast'
 
@@ -427,14 +427,11 @@ export function ConfigPanel() {
                   <div className="space-y-2">
                     <Label className={FIELD_LABEL}>Repeat Every</Label>
                     <div className="flex gap-2">
-                      <Input
-                        type="number"
+                      <TypedNumberInput
                         min="1"
                         className={cn(FIELD_INPUT, 'w-20')}
                         value={(nodeData.intervalValue as number) || 1}
-                        onChange={(e) =>
-                          handleDataChange('intervalValue', parseInt(e.target.value, 10) || 1)
-                        }
+                        take={atLeastOne((each) => handleDataChange('intervalValue', each))}
                       />
                       <Select
                         value={(nodeData.intervalUnit as string) || 'minutes'}
@@ -938,13 +935,14 @@ export function ConfigPanel() {
                 />
                 <div className="space-y-2">
                   <Label className={FIELD_LABEL}>Position Size</Label>
-                  <Input
-                    type="number"
+                  <TypedNumberInput
+                    zero
                     className={FIELD_INPUT}
                     value={(nodeData.positionSize as number) ?? 0}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value, 10)
-                      handleDataChange('positionSize', Number.isNaN(val) ? 0 : val)
+                    take={(text) => {
+                      const size = parseInt(text, 10) || 0
+                      handleDataChange('positionSize', size)
+                      return size
                     }}
                   />
                   {/* SUDARSHAN M6.9: a position size of 0 is an exit, not "use quantity". */}
@@ -1459,9 +1457,9 @@ export function ConfigPanel() {
                   <TypedNumberInput
                     min={1}
                     className={FIELD_INPUT}
-                    value={(nodeData.quantity as number) || 100}
+                    value={(nodeData.quantity as number) ?? 100}
                     take={(text) => {
-                      const quantity = parseInt(text, 10) || 100
+                      const quantity = wholeSize(text)
                       handleDataChange('quantity', quantity)
                       return quantity
                     }}
@@ -1472,9 +1470,9 @@ export function ConfigPanel() {
                   <TypedNumberInput
                     min={1}
                     className={FIELD_INPUT}
-                    value={(nodeData.splitSize as number) || 50}
+                    value={(nodeData.splitSize as number) ?? 50}
                     take={(text) => {
-                      const splitSize = parseInt(text, 10) || 50
+                      const splitSize = wholeSize(text)
                       handleDataChange('splitSize', splitSize)
                       return splitSize
                     }}
@@ -1764,13 +1762,12 @@ export function ConfigPanel() {
                 </div>
                 <div className="space-y-2">
                   <Label className={FIELD_LABEL}>Days</Label>
-                  <Input
-                    type="number"
+                  <TypedNumberInput
                     min={1}
                     max={365}
                     className={FIELD_INPUT}
                     value={(nodeData.days as number) || 30}
-                    onChange={(e) => handleDataChange('days', parseInt(e.target.value, 10) || 30)}
+                    take={atLeastOne((days) => handleDataChange('days', days), 30)}
                   />
                 </div>
                 <div className="space-y-2">
@@ -1891,14 +1888,11 @@ export function ConfigPanel() {
                     </div>
                     <div className="space-y-2">
                       <Label className={FIELD_LABEL}>Lookback Bars</Label>
-                      <Input
-                        type="number"
+                      <TypedNumberInput
                         min={5}
                         className={FIELD_INPUT}
                         value={(nodeData.lookbackBars as number) || 100}
-                        onChange={(e) =>
-                          handleDataChange('lookbackBars', parseInt(e.target.value, 10) || 100)
-                        }
+                        take={atLeastOne((bars) => handleDataChange('lookbackBars', bars), 100)}
                       />
                     </div>
                   </>
@@ -1931,15 +1925,12 @@ export function ConfigPanel() {
                 </div>
                 <div className="space-y-2">
                   <Label className={FIELD_LABEL}>Tail Bars</Label>
-                  <Input
-                    type="number"
+                  <TypedNumberInput
                     min={1}
                     max={200}
                     className={FIELD_INPUT}
                     value={(nodeData.tailBars as number) || 5}
-                    onChange={(e) =>
-                      handleDataChange('tailBars', parseInt(e.target.value, 10) || 5)
-                    }
+                    take={atLeastOne((bars) => handleDataChange('tailBars', bars), 5)}
                   />
                   <p className="text-xs text-text-2">
                     Length of {'{{ind.series}}'} - a fixed-length recent-history array so{' '}
@@ -2698,14 +2689,11 @@ export function ConfigPanel() {
               <div className="space-y-2">
                 <Label className={FIELD_LABEL}>Wait Duration</Label>
                 <div className="flex gap-2">
-                  <Input
-                    type="number"
+                  <TypedNumberInput
                     min={1}
                     className={cn(FIELD_INPUT, 'flex-1')}
                     value={(nodeData.delayValue as number) || 1}
-                    onChange={(e) =>
-                      handleDataChange('delayValue', parseInt(e.target.value, 10) || 1)
-                    }
+                    take={atLeastOne((wait) => handleDataChange('delayValue', wait))}
                   />
                   <Select
                     value={(nodeData.delayUnit as string) || 'seconds'}
@@ -3013,15 +3001,12 @@ export function ConfigPanel() {
                 )}
                 <div className="space-y-2">
                   <Label className={FIELD_LABEL}>Timeout (ms)</Label>
-                  <Input
-                    type="number"
+                  <TypedNumberInput
                     min={1000}
                     max={60000}
                     className={FIELD_INPUT}
                     value={(nodeData.timeout as number) || 30000}
-                    onChange={(e) =>
-                      handleDataChange('timeout', parseInt(e.target.value, 10) || 30000)
-                    }
+                    take={atLeastOne((timeout) => handleDataChange('timeout', timeout), 30000)}
                   />
                 </div>
                 <div className="space-y-2">

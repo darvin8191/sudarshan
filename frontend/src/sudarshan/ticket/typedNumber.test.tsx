@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PlaceOrderDialog } from '@/components/trading/PlaceOrderDialog'
 import { render, screen, userEvent, waitFor } from '@/test/test-utils'
-import { atLeastOne, TypedNumberInput, useTypedNumber } from './typedNumber'
+import { atLeastOne, TypedNumberInput, useTypedNumber, wholeSize } from './typedNumber'
 
 const quote = { ltp: 189.05 }
 vi.mock('@/stores/authStore', () => ({ useAuthStore: () => ({ apiKey: 'test-api-key' }) }))
@@ -93,16 +93,24 @@ describe('the ticket’s price box', () => {
     expect(line()).toHaveTextContent('LIMIT 189.10')
   })
 
-  it('is not filled again by a step or a tick that brings it to nothing', async () => {
-    render(<PlaceOrderDialog {...call} price={0.05} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Lower the price by one tick' }))
-    expect(line()).toHaveTextContent('LIMIT 0.00')
-    expect(placeButton()).toBeDisabled()
+  it('goes no lower than one tick by its minus, and never from there to the last price', async () => {
+    render(<PlaceOrderDialog {...call} price={0.1} />)
+    const minus = screen.getByRole('button', { name: 'Lower the price by one tick' })
+    for (const _tap of [1, 2, 3]) await userEvent.click(minus)
+    expect(box('Price')).toHaveValue(0.05)
+    expect(line()).toHaveTextContent('LIMIT 0.05')
+  })
+
+  it('says 0 for a price under half a tick, and a step goes on from there', async () => {
+    render(<PlaceOrderDialog {...call} />)
     await erase(box('Price'))
     await userEvent.keyboard('0.02')
     await userEvent.tab()
+    expect(box('Price')).toHaveValue(0)
     expect(line()).toHaveTextContent('LIMIT 0.00')
     expect(placeButton()).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Raise the price by one tick' }))
+    expect(box('Price')).toHaveValue(0.05)
   })
 
   it('takes the last price again for another price type, and when the ticket opens anew', async () => {
@@ -180,6 +188,20 @@ describe('the ticket’s quantity and trigger boxes', () => {
     expect(box('Quantity')).toHaveValue(13)
   })
 
+  it('shows no text of the ticket before it, which stood for another number', async () => {
+    const view = render(<PlaceOrderDialog {...call} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Shares' }))
+    await erase(box('Quantity'))
+    await userEvent.keyboard('10')
+    expect(line()).toHaveTextContent('BUY 65 (1 lot)')
+    // Closed with the box still in use (Esc, or the phone's back key), then opened for another one.
+    view.rerender(<PlaceOrderDialog {...call} open={false} />)
+    view.rerender(<PlaceOrderDialog {...call} symbol="NIFTY05JAN2725400CE" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Shares' }))
+    expect(box('Quantity')).toHaveValue(65)
+    expect(line()).toHaveTextContent('BUY 65 (1 lot)')
+  })
+
   it('can empty the trigger and type another', async () => {
     render(<PlaceOrderDialog {...call} priceType="SL" price={12} triggerPrice={9} />)
     await erase(box('Trigger Price'))
@@ -191,33 +213,57 @@ describe('the ticket’s quantity and trigger boxes', () => {
 })
 
 describe('useTypedNumber', () => {
-  it('holds a size of one while a list’s box is empty, and shows it once the box is left', async () => {
-    const held: number[] = []
-    function Row() {
-      const [lots, setLots] = useState(1)
-      return (
-        <TypedNumberInput
-          aria-label="Lots"
-          value={lots}
-          take={(text) => {
-            const next = atLeastOne(text)
-            held.push(next)
-            setLots(next)
-            return next
-          }}
-        />
-      )
-    }
-    render(<Row />)
-    await erase(box('Lots'))
-    expect(box('Lots').value).toBe('')
-    expect(held).toEqual([1])
+  function Count({
+    take,
+    zero,
+  }: {
+    take: (put: (n: number) => void) => (text: string) => number
+    zero?: boolean
+  }) {
+    const [count, setCount] = useState(5)
+    return (
+      <>
+        <TypedNumberInput aria-label="Count" value={count} zero={zero} take={take(setCount)} />
+        <output>{count}</output>
+      </>
+    )
+  }
+  const size = (put: (n: number) => void) => (text: string) => {
+    const next = wholeSize(text)
+    put(next)
+    return next
+  }
+
+  it('an emptied size box is no size, and stays empty once it is left', async () => {
+    render(<Count take={size} />)
+    await erase(box('Count'))
     await userEvent.tab()
-    expect(box('Lots')).toHaveValue(1)
-    await erase(box('Lots'))
-    await userEvent.keyboard('25')
-    expect(held.at(-1)).toBe(25)
-    expect(box('Lots').value).toBe('25')
+    expect(box('Count').value).toBe('')
+    expect(screen.getByRole('status')).toHaveTextContent('0')
+    await userEvent.click(box('Count'))
+    await userEvent.keyboard('0')
+    await userEvent.tab()
+    expect(box('Count')).toHaveValue(0)
+  })
+
+  it('shows the 0 it holds where 0 is a size too', async () => {
+    render(<Count take={size} zero />)
+    await erase(box('Count'))
+    expect(box('Count').value).toBe('')
+    await userEvent.tab()
+    expect(box('Count')).toHaveValue(0)
+  })
+
+  it('a count that is never 0 holds its own number while its box is empty, and shows it then', async () => {
+    render(<Count take={(put) => atLeastOne(put, 30)} />)
+    await erase(box('Count'))
+    expect(box('Count').value).toBe('')
+    expect(screen.getByRole('status')).toHaveTextContent('30')
+    await userEvent.tab()
+    expect(box('Count')).toHaveValue(30)
+    await erase(box('Count'))
+    await userEvent.keyboard('5')
+    expect(screen.getByRole('status')).toHaveTextContent('5')
   })
 
   it('shows a number changed by anything else, whatever was typed', async () => {
@@ -243,7 +289,7 @@ describe('useTypedNumber', () => {
     expect(box('Size')).toHaveValue(40)
   })
 
-  it('reads a size as a whole number, never below one', () => {
-    expect(['', '0', '-3', '1.9', '25', 'x'].map(atLeastOne)).toEqual([1, 1, 1, 1, 25, 1])
+  it('reads a size as a whole number, never below nothing', () => {
+    expect(['', '0', '-3', '1.9', '25', 'x'].map(wholeSize)).toEqual([0, 0, 0, 1, 25, 0])
   })
 })
