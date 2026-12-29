@@ -32,7 +32,8 @@ POSITION = ("NFO", X, "MIS")
 PIPES = ["live", "analyze"]
 END = {"live": "upstox", "analyze": "sandbox"}
 OTHER = {"live": "analyze", "analyze": "live"}
-REAL_BOOK = surface_exits.upstox_book  # `route_world` puts a stand-in there for each test
+#: `route_world` puts stand-ins there for each test; the one reads through the other.
+REAL = {name: getattr(surface_exits, name) for name in ("upstox_book", "upstox_books")}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -287,7 +288,8 @@ def test_a_contract_upstox_s_positions_do_not_list_is_looked_at_in_the_upstox_ap
     from broker.upstox.api import order_api as upstox
 
     number = _close(world, "live")
-    monkeypatch.setattr(surface_exits, "upstox_book", REAL_BOOK)
+    for name, real in REAL.items():
+        monkeypatch.setattr(surface_exits, name, real)
     monkeypatch.setattr(upstox, "_position_rows", lambda *_: [])
     order = {"order_id": "1", "instrument_token": "NSE_FO|1001", "exchange": "NFO", "product": "I",
              "transaction_type": "SELL", "status": "complete", "filled_quantity": LOT,
