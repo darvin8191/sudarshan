@@ -76,6 +76,24 @@ describe('FII in futures and options in the evening', () => {
       'Wed 23 Dec is not out yet. These usually come an hour or two after the cash figures.'
     )
   })
+
+  // The owner's page, 28 Dec 2026: "23.7% long" over "+0.2 from 23.4%" (E32).
+  it.each([
+    [23.66, 23.44, '23.7% long', /\+0\.3\s?from 23\.4% on Tue 22 Dec/],
+    [23.44, 23.66, '23.4% long', /−0\.3\s?from 23\.7% on Tue 22 Dec/],
+    [23.44, 23.36, '23.4% long', /The same as on Tue 22 Dec/],
+    [23.46, 23.44, '23.5% long', /\+0\.1\s?from 23\.4% on Tue 22 Dec/],
+  ])('moves by what its two figures say: %d after %d', (now, before, long, moved) => {
+    const side = (share: number) => ({ name: 'all', long: share, short: 100 - share, share })
+    const figures = {
+      ...of('index_futures', TODAY),
+      now: [side(now)],
+      before: { day: BEFORE, sides: [side(before)] },
+    } as FoFigures
+    const card = drawFo([figures])
+    expect(card).toHaveTextContent(long)
+    expect(card).toHaveTextContent(moved)
+  })
 })
 
 describe('FII and DII, cash, in the evening', () => {

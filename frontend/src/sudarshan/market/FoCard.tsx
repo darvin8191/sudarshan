@@ -9,12 +9,12 @@ import { dayWords } from '@/sudarshan/dashboard/marketPhase'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import type { FlowAnswer, FoFigures, Sides } from './api'
 import { CARD, META, NOTE, StateNote, TITLE } from './parts'
-import { awaitedWords, contracts, KIND_WORDS, lacking, share } from './words'
+import { awaitedWords, contracts, KIND_WORDS, lacking, share, shareMoved } from './words'
 
 /** How the long share moved from the session before: "up 1.1 points from 13.1% on Wed 23 Dec". */
 function Moved({ now, before }: { now: Sides; before: { day: string; side: Sides } | null }) {
   if (now.share === null || before === null || before.side.share === null) return null
-  const moved = now.share - before.side.share
+  const moved = shareMoved(now.share, before.side.share)
   const direction = directionOf(moved, 1)
   return (
     <p className="flex flex-wrap items-center gap-x-1 text-[0.8125rem] font-medium text-[color:var(--text-secondary)]">
