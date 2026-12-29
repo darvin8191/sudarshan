@@ -182,9 +182,9 @@ def test_without_a_close_approve_all_keeps_its_order_newest_first():
         '{"symbol": "A"}', "not an order", '{"sudarshan": {"closes": true}}', "[]", None,
         '{"sudarshan": {"decided_in": "live", "opens": true}}', '{"sudarshan": {"closes": true}}',
     ))]  # fmt: skip
-    assert [row.id for row in kept.closes_first(rows)] == [2, 6, 0, 1, 3, 4, 5]
+    assert [row.id for row in kept.Press(rows).orders] == [2, 6, 0, 1, 3, 4, 5]
     del rows[6], rows[2]
-    assert kept.closes_first(rows) == rows
+    assert kept.Press(rows).orders == rows
 
 
 @pytest.mark.parametrize("pipe", PIPES)

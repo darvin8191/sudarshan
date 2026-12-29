@@ -18,7 +18,15 @@ import pytest
 from approvals_world import CONTRACT, LOT, NAME, PRICES, SHARE, WORLDS, Reply, refusal
 
 import broker.upstox.api.order_api as order_api
-from sudarshan.books import compared, exit_guard, expected_mode, kept, surface_exits
+from sudarshan.books import (
+    approved,
+    approved_basket,
+    compared,
+    exit_guard,
+    expected_mode,
+    kept,
+    surface_exits,
+)
 from sudarshan.guard import readers
 from utils import httpx_client
 
@@ -440,6 +448,39 @@ def test_in_one_approve_all_a_close_goes_before_the_basket_that_closes_the_same(
     assert f"{NAME} is no longer held as NRML" in answer["message"]
 
 
+@pytest.mark.parametrize(
+    ("happens", "closed_nothing"),
+    [
+        (lambda live: live.closed_by_hand("SELL", LOT), True),
+        (lambda live: live.closed_by_hand("SELL", LOT // 5), True),
+        (lambda live: live.closed_by_hand("SELL", 2 * LOT), True),
+        (lambda live: live.upstox.down.add("orders"), False),
+        (_being_placed, False),
+        (_being_converted, False),
+        (_not_seen_ended, False),
+        (_of_another_app, False),
+        (lambda live: live.upstox.says.append(refusal()), False),
+    ],
+    ids=["gone", "less", "the other way", "not read", "an exit is being placed", "converted",
+         "an exit is not seen ended", "an exit works", "refused by Upstox"],
+)  # fmt: skip
+def test_whether_it_is_known_to_have_closed_nothing(live, monkeypatch, happens, closed_nothing):
+    """By its answer. Approve all asks it for the orders after it (`kept.Press`)."""
+    live.hold(LOT)
+    number, answers = leave(live, order("SELL", LOT)), []
+    send = approved_basket.send
+    monkeypatch.setattr(
+        approved_basket, "send", lambda *args: answers.append(send(*args)) or answers[-1]
+    )
+    live.sent_now()
+    with happens(live) or nullcontext():
+        live.approve(number)
+    live.upstox.down.clear()
+    [answer] = answers
+    assert approved.closed_nothing(answer) is closed_nothing, answer
+    live.upstox.orders[1:] = []
+
+
 def _older(number: int, minutes: int) -> None:
     """Give a waiting row an age: two of one test are of the same second."""
     from database.action_center_db import PendingOrder, db_session
@@ -483,6 +524,41 @@ def test_an_alert_s_order_beside_the_basket_s_close(world):
     world.sent_now()
     world.approve_all()
     assert (world.net(), world.resting(), world.state(alert)[0]) == (0, [], "pending")
+
+
+@pytest.mark.parametrize("who", ["app", "alert"])
+def test_a_basket_that_found_its_position_gone_holds_back_nothing_of_a_new_one(world, who):
+    """He buys the contract again with a stop for it. The stop was held back for a close that sent nothing,
+    and the new position stood without one."""
+    world.hold(LOT)
+    old = leave(world, order("SELL", LOT))
+    world.closed_by_hand("SELL", LOT)
+    entry, stop = world.leave(who, "BUY"), world.leave(who, kind="SL")
+    _older(old, 5)
+    world.approve_all()
+    assert (world.net(), world.resting()) == (LOT, [("SELL", LOT, "SL")])
+    assert [world.state(each)[0] for each in (old, entry, stop)] == [
+        "pending",
+        "approved",
+        "approved",
+    ]
+
+
+def test_nor_when_another_of_its_positions_is_the_one_that_is_gone(live):
+    """Both of an old spread are closed by hand. The words name one of them."""
+    live.hold(LOT)
+    live.hold(5, symbol=SHARE, product="CNC")
+    old = leave(live, order("SELL", 5, SHARES), order("SELL", LOT))
+    live.closed_by_hand("SELL", LOT)
+    live.closed_by_hand("SELL", 5, symbol=SHARE, product="CNC")
+    stop, _entry = live.leave("app", kind="SL"), live.leave("app", "BUY")
+    _older(old, 5)
+    live.approve_all()
+    assert (live.net(), live.resting(), live.state(stop)[0]) == (
+        LOT,
+        [("SELL", LOT, "SL")],
+        "approved",
+    )
 
 
 def test_an_alert_s_market_order_goes_before_the_basket_that_closes_the_same(world):

@@ -207,10 +207,13 @@ byte for byte as before.
   `scalp_stops.held_now`), because an approved limit order that fills as it is placed leaves no hold.
   The app's own Exit does not ask this yet (as in v0.28.0).
 - **Approve all** sends the orders on one contract and side in the order in which each could fill
-  (`kept._turns`; `approve_all_pairs.json`): an alert's market order before the close, closes at market,
+  (`kept.Press`; `approve_all_pairs.json`): an alert's market order before the close, closes at market,
   limit orders nearest the price first, stops, a Protect. An alert's resting order that comes after one
   which may have closed the position goes only if it still closes something. Then the baskets that close
   something (below), the oldest first. Everything else goes last, newest first as before.
+  From v0.30.0 a close or a basket that found its position gone holds back no stop of a new one: an order
+  after it that opened something as it was kept, or that comes with an entry of the same contract, goes as
+  it was placed. An alert's order alone there may be as old as that close, and is still held to what is left.
 - **A close larger than one order may be** goes as several. Every part refused is a refusal, with
   Upstox's reason and no hold (`split_close.py`); one part placed, or one whose answer is not known,
   is held as any close that may have gone. While a part's answer is not known the hold does not end with
@@ -315,11 +318,14 @@ and sends its close.
   `test_books_stop_done.py`). The stop is let go of with the order's number, so one set for his next position
   acts at once. The worker that sent the close then looks in the order book, after 1, 2, 5 and 10 seconds and
   every ten after that. Rejected, or never listed, with the position still held: the stop is set again as it
-  was, unless he has set another there, he is told at once and why, and the next price past it tries again.
-  Cancelled, by him or by the exchange: it is not set again, because he may be getting out another way and
-  two orders would turn the position, and he is told that nothing looks after it. Still working after about
-  ten seconds: he is told, and nothing goes beside it. Not looked after: the sandbox, whose orders end as they
-  are placed, another broker's orders, and a close that was out when the app stopped.
+  was, with its trail where it stood last, he is told at once and why, and the next price past it tries
+  again. Not when he has gone on himself since it was hit: he has set or removed a stop there
+  (`scalp_stops.ACTS`), or the order book shows more filled on the side that opens the position, so that
+  what is held may be his next one. Cancelled, by him or by the exchange: it is not set again, because he may
+  be getting out another way and two orders would turn the position. Whenever it is not set again he is told
+  that nothing looks after what he holds, or that the stop he has set there since does. Still working after
+  about ten seconds: he is told, and nothing goes beside it. Not looked after: the sandbox, whose orders end
+  as they are placed, another broker's orders, and a close that was out when the app stopped.
 - **Not covered:** a try, or a word about one, comes with a price: for a contract that does not trade there is
   neither.
   Only what the feed's answer names as taken counts as watched: OpenAlgo's client never raises, and "not

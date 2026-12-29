@@ -26,8 +26,8 @@ a strategy got a moment ago is not its answer (``fresh``).
 - **A basket of which some orders closed** as it was kept (``LEGS``) goes whole while each of them still
   does, and else not at all (``approved_basket``).
 - **An alert's resting order beside a close of its contract** in one Approve all (``BESIDE``,
-  ``kept.beside_a_close``) is held to the same: sent as it is, it would rest on for a position the same
-  press closed.
+  ``kept.Press``) is held to the same: sent as it is, it would rest on for a position the same press
+  closed.
 
 **What Upstox does not list yet is not known** (``compared.SENT``). An order approved a moment ago can be
 missing from Upstox's order book for a moment. A close sized without it would count the position twice, so it
@@ -120,8 +120,8 @@ _LESS_THAN_A_LOT, _UNSEEN, _NOT_ONE_ORDER = "less_than_a_lot", "unseen", "not_on
 
 _WAITS_ON = "Nothing was sent, and this order still waits here."
 _LEFT_BESIDE = (
-    "Nothing was sent, and this order still waits here, because a close of the same contract went "
-    "with it."
+    "Nothing was sent, and this order still waits here, because a close of the same contract was "
+    "approved with it."
 )
 #: What it would do instead of closing: ``{0}`` the contract, ``{1}`` its product, ``{2}`` long or
 #: short, ``{3}`` how much, ``{4}`` what the order is for, ``{5}`` its side in words.
@@ -173,7 +173,7 @@ NAMED_AT_MOST = 3
 
 def terms(kind: str, order: dict[str, Any], note: kept.Note, beside: bool = False) -> str | None:
     """How an approved order is held to what is held now, or None when it goes as it was placed.
-    ``beside``: it is one of ``kept.beside_a_close``."""
+    ``beside``: it is one that ``kept.Press.beside_a_close`` names."""
     if beside:
         return BESIDE
     if kind in kept.SINGLE:
@@ -198,6 +198,22 @@ def shown(order_data: dict[str, Any], kind: str) -> dict[str, Any]:
         return {**said, kept.CLOSING_LEGS: len(note.closing_legs)}
     found = {CLOSE: kept.CLOSES, NOT_COMPARED: kept.UNREAD}.get(held_to or "")
     return {**said, found: True} if found else said
+
+
+#: Why an approval sent nothing when the books were read for it, and no exit of the position is in the way:
+#: by what is held it would not have closed.
+_CLOSES_NOTHING = frozenset(
+    {NO_POSITION, OTHER_WAY, ELSEWHERE, _LESS_THAN_A_LOT}
+    | {compared.OPENS, compared.ADDS, compared.TURNS}
+)
+
+
+def closed_nothing(answer: Answer) -> bool:
+    """Whether an approval is known to have closed nothing, and nothing else to be closing the position:
+    it sent nothing because of what is held (``kept.Press``). False for any other answer."""
+    _ok, response, _status = answer
+    body = response if isinstance(response, dict) else {}
+    return body.get("nothing_sent") is True and body.get("why") in _CLOSES_NOTHING
 
 
 def went(order: dict[str, Any], answer: Answer) -> None:

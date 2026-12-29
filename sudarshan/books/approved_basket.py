@@ -47,6 +47,7 @@ _THEN = "Reject it, or place a new one for what you hold."
 _GONE = "{0} is no longer held as {1}, so {2} would open a {4} position. " + _THEN
 _LESS = "You hold only {3} of {0} as {1} now, and this basket would {2}. " + _THEN
 _OTHER_WAY = "{0} is held the other way as {1} now, so {2} would add to it. " + _THEN
+_WOULD = {compared.OPENS: _GONE, compared.TURNS: _LESS, compared.ADDS: _OTHER_WAY}
 _NOT_KNOWN = "How much you hold in {0} could not be read just now. Approve it again in a moment."
 
 
@@ -163,7 +164,7 @@ def send(
             claim = exit_guard.EXITS.one(book, leg.position, order=True, rests=leg.rests)
             busy = claims.enter_context(claim)
             if busy:
-                return _waits(busy)
+                return _waits(surface_exits.BUSY, busy)
         try:
             books = _reader(sandbox, api_key, auth_token, broker)(legs)
         except Exception:
@@ -172,26 +173,26 @@ def send(
         for leg, found in zip(legs, books, strict=True):
             in_the_way = _in_the_way(leg, found, book)
             if in_the_way:
-                return _waits(in_the_way)
+                return _waits(*in_the_way)
         return _placed(basket, legs, book, api_key, auth_token, broker)
 
 
-def _in_the_way(leg: Leg, found: Book, book: str) -> str | None:
-    """Why ``leg`` may not go now, from the books read under its claim; None when it still closes."""
+def _in_the_way(leg: Leg, found: Book, book: str) -> tuple[str, str] | None:
+    """Why ``leg`` may not go now, from the books read under its claim, as one word and as he reads it;
+    None when it still closes."""
     said = exit_guard.EXITS.hold_verdict(book, leg.position, found.statuses, order=True)
     if said:
-        return said
+        return surface_exits.EARLIER, said
     held = _held(leg, found, book == "sandbox")
     if held is None:
-        return _said(_NOT_KNOWN, leg)
+        return surface_exits.UNCONFIRMED, _said(_NOT_KNOWN, leg)
     if found.working:
-        return exit_guard.market_exit_working(leg.position, list(found.working), order=True)
-    covered = surface_exits.closable(leg.side, held)
-    if covered >= leg.quantity:
-        return None
-    if covered:
-        return _said(_LESS, leg, held)
-    return _said(_OTHER_WAY if held else _GONE, leg, held)
+        working = list(found.working)
+        return surface_exits.WORKING, exit_guard.market_exit_working(
+            leg.position, working, order=True
+        )
+    does = compared.effect(leg.side, leg.quantity, held)
+    return None if does == compared.CLOSES else (does, _said(_WOULD[does], leg, held))
 
 
 def _said(why: str, leg: Leg, held: int = 0) -> str:
@@ -200,11 +201,11 @@ def _said(why: str, leg: Leg, held: int = 0) -> str:
     return why.format(name, leg.position[2], leg.words, abs(held), opens)
 
 
-def _waits(why: str) -> Answer:
-    logger.warning("Approved basket not sent: %s", why)
-    body = {"status": "error", "message": why, "nothing_sent": True, surface_exits.HELD: True}
+def _waits(why: str, said: str) -> Answer:
+    logger.warning("Approved basket not sent: %s", said)
     # Not 409: the approve routes read that as "another request is sending this very order".
-    return False, {**body, kept.STILL_WAITS: f"{_WAITS_ON} {why}"}, 424
+    _ok, body, status = surface_exits.held_answer(said, 424, why)
+    return False, {**body, kept.STILL_WAITS: f"{_WAITS_ON} {said}"}, status
 
 
 def _placed(

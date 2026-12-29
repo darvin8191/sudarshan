@@ -1329,8 +1329,8 @@ def approve_all_pending_orders():
     # Get all pending orders for this user
     pending_orders = get_pending_orders(login_username, status="pending")
     # SUDARSHAN M6.9: the closes before a newer entry, and one held to what they leave
-    pending_orders = kept.closes_first(pending_orders)
-    beside_a_close = kept.beside_a_close(pending_orders)
+    press = kept.Press(pending_orders)
+    pending_orders = press.orders
 
     if not pending_orders:
         return jsonify({"status": "info", "message": "No pending orders to approve"}), 200
@@ -1359,8 +1359,9 @@ def approve_all_pending_orders():
         # Execute the order
         order_kept = order.order_data  # SUDARSHAN D22: read before the send ends the session
         exec_success, response_data, status_code = execute_approved_order(
-            order.id, beside_a_close=order.id in beside_a_close  # SUDARSHAN M6.9
+            order.id, beside_a_close=press.beside_a_close(order.id)  # SUDARSHAN M6.9
         )
+        press.answered(order.id, (exec_success, response_data, status_code))  # SUDARSHAN M6.9 E24
         if status_code != ALREADY_SUBMITTING_STATUS:  # SUDARSHAN D22: else another request's
             answers.append((order_kept, (exec_success, response_data, status_code)))
 
