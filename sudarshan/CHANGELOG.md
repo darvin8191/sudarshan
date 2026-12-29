@@ -16,11 +16,17 @@ say one thing in one way.
 ### What changes for you from the day you install it
 - **The order ticket's price can be erased.** In v0.29.1 and before, the last price came back as its
   last digit went, and what you typed stood behind it: 5 read 189.055, an order at 189.05. An erased
-  box stays empty now, Place is off until you type, and the plus and minus start from the last price.
+  box stays empty now, and Place is off until you type. From an empty box the plus and minus start at
+  the last price; the minus stops at one tick.
 - **So can its quantity.** A 1 came back there: 25 shares became 125. In Shares on an option 130
   became 6,500, one hundred lots of NIFTY.
-- **The same in every other box that sets the size of an order:** the chart's quantity, the scalping
-  page's shares, a basket's lots, the strategy builder, the strategy wizard's legs and Flow.
+- **The same in the other boxes that give an order its size:** the chart's quantity, the scalping
+  page's shares, a basket's lots, the strategy builder, the strategy wizard's legs and Flow. **An
+  empty size sends nothing there either:** its button is off, or a message says why. It stood for 1,
+  and in Flow's split order for 100 and 50.
+- **Flow, Smart Order: a Position Size of -65 stays -65.** Typed over another number it lost its minus
+  and stood for 65 long. If one of your workflows holds a short position, look at that box once.
+- **Orders, on a wide screen:** Modify Order is off while the quantity or the price is empty.
 - **Profile, TOTP: "Check an entry".** More than one SUDARSHAN entry in your authenticator app? Type
   the code one of them shows, and the page says whether it is from the key in use. It changes nothing.
 - **INDIA VIX before 09:15** shows the change of the last session, and the line under the tiles names
