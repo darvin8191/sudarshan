@@ -142,8 +142,9 @@ class Watch:
         from sudarshan.books import scalp_stops
 
         other = {**self.stop, "initial_sl": 97.0, "current_sl": 97.0, "target": 0.0, **more}
-        with scalp_stops.ACTS.acting(other):
-            assert upsert_sl_state(other)
+        with scalp_stops.ACTS.writing(other):
+            saved = upsert_sl_state(other)
+            scalp_stops.ACTS.note(saved)
         self.monitor.request_sync()
         return other
 
@@ -152,8 +153,9 @@ class Watch:
         from database.scalping_db import delete_sl_state
         from sudarshan.books import scalp_stops
 
-        with scalp_stops.ACTS.acting(self.stop, removed=True):
+        with scalp_stops.ACTS.writing(self.stop):
             assert delete_sl_state(CONTRACT, "NFO", "NRML", mode=self.world.pipe)
+            scalp_stops.ACTS.note(self.stop, removed=True)
 
 
 def together(*calls) -> list[BaseException]:

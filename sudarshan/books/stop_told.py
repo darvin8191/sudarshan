@@ -125,6 +125,13 @@ class Hits:
             hit.owed = cause not in _ENDS
             return hit
 
+    def may_say_again(self, stop: tuple, cause: str) -> None:
+        """``cause`` is news once more, though he was told of it in this hit."""
+        with self._lock:
+            hit = self._kept.get(stop)
+            if hit is not None:
+                hit.told.discard(cause)
+
     def ended(self, stop: tuple) -> bool:
         """The stop is done, or not set any more: whether he was told that its close did not go."""
         with self._lock:
@@ -216,9 +223,11 @@ class Hit:
 
     def taken(self) -> None:
         """Upstox has taken its close, all of it, and the stop is let go of. What he is told from here on
-        is what became of that close, whatever he has set there since."""
+        is what became of that close, whatever he has set there since. Told once that nothing looks after
+        the position he may have set the same stop again: when this close leaves it so too, he hears it."""
         self._over = self._taken = True
         self._still_set = lambda: True
+        HITS.may_say_again(self._stop, LEFT)
 
     @_quietly
     def done(self, asked: str) -> None:

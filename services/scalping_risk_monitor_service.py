@@ -880,24 +880,20 @@ class ScalpingRiskMonitor:
 
     def _set_again(self, key: str, state: dict, began: float, last_act, why: str) -> bool:
         """SUDARSHAN M6.9 E23: set a stop again whose close was rejected after it had gone out, unless he
-        has set or removed one there since it was hit (``last_act``). A sync takes it up, as it does one
-        that he saves."""
-        from database.scalping_db import delete_sl_state, set_sl_state_again
+        has removed it or set another there since it was hit (``last_act``: his last one then). A sync
+        takes it up, as it does one that he saves."""
+        from database.scalping_db import set_sl_state_again
         from sudarshan.books import scalp_stops
 
-        if scalp_stops.ACTS.last(state) != last_act:
-            return False
-        # Before it can be hit again: the pace of its tries, and when the last of them began.
-        self._tried(state, why)
-        with self._lock:
-            ours = self._last_exit_attempt.setdefault(key, began) == began
-        again = set_sl_state_again(state)
-        now = scalp_stops.ACTS.last(state)
-        if again and now != last_act:  # he did, this very moment: what he did stands
-            if now.removed:
-                where = state["symbol"], state["exchange"], state["product"]
-                delete_sl_state(*where, mode=state.get("mode"), only=state)
-            again = False
+        with scalp_stops.ACTS.writing(state):
+            act = scalp_stops.ACTS.last(state)
+            if act != last_act and act.stop != scalp_stops.identity(state):
+                return False
+            # Before it can be hit again: the pace of its tries, and when the last of them began.
+            self._tried(state, why)
+            with self._lock:
+                ours = self._last_exit_attempt.setdefault(key, began) == began
+            again = set_sl_state_again(state)
         if again:
             self.request_sync()
             self._emit_update(key, state)  # the terminal reads its stops again
@@ -963,9 +959,12 @@ class ScalpingRiskMonitor:
         stays, saved and watched. When the table cannot be written it raises, and the stop stays:
         its next hit finds what is held and lets go then."""
         from database.scalping_db import delete_sl_state, same_stop
+        from sudarshan.books import scalp_stops
 
+        leg = {"symbol": symbol, "exchange": exchange, "product": product, "mode": mode}
         try:
-            delete_sl_state(symbol, exchange, product, mode=mode, only=only)
+            with scalp_stops.ACTS.writing(leg):  # SUDARSHAN M6.9 E23: not amid a save of his
+                delete_sl_state(symbol, exchange, product, mode=mode, only=only)
         finally:
             self._remove_session("database.scalping_db")
         symkey = _symkey(symbol, exchange)

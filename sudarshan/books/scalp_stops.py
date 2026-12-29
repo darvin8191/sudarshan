@@ -31,8 +31,8 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
@@ -40,6 +40,7 @@ from typing import Any
 from sudarshan.books import approval, exit_guard, expected_mode, order_flags, surface_exits
 from sudarshan.books.surface_exits import Answer, Book
 from utils import real_threading
+from utils.keyed_locks import KeyedLocks
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -224,47 +225,51 @@ def lets_go(answer: Answer) -> bool:
 
 @dataclass(frozen=True)
 class Act:
-    """His last act on the stop of a position: ``number`` is another one for each act."""
+    """What he last did himself with the stop of a position. ``number`` is another one for each act;
+    ``stop`` is what he saved (``identity``), None when he removed it."""
 
     number: int = 0
-    removed: bool = False
+    stop: tuple | None = None
 
 
 class Acts:
-    """When he last set or removed a stop himself, by position and mode (E23): one whose close was rejected
-    is set again only when he has done neither since it was hit. A stop he removed while Upstox was slow to
-    answer stays removed, and of two stops whose closes were both rejected the later one is set again.
+    """His own saves and removals, by position and mode (E23). A stop whose close was rejected is set again
+    only when he has done neither since it was hit: one he removed while Upstox was slow to answer stays
+    removed, and of two stops whose closes were both rejected the later one is set again. Saved again as
+    it was, it is the one he wants.
 
-    The page's routes note each act before and after they write it, so whatever reads the table between
-    the two sees one of them. In memory only, under one real lock held for dict work."""
+    ``writing`` holds the position's stop for one of them: his save, his removal, and what the watch
+    writes once a stop was hit. So each act is either seen by the watch or comes after it. In memory only."""
 
     def __init__(self, kept_at_most: int = 512) -> None:
-        self._lock = real_threading.Lock()
+        self._writes = KeyedLocks(name="scalping stops")
+        self._lock = real_threading.Lock()  # for dict work alone
         self._last: dict[tuple, Act] = {}
         self._number, self._kept_at_most = 0, kept_at_most
 
+    def writing(self, state: dict[str, Any]) -> AbstractContextManager[None]:
+        """Held while the stop of the position that ``state`` names is written, in its mode."""
+        return self._writes.hold(self._key(state))
+
     def last(self, state: dict[str, Any]) -> Act:
-        """His last act on the position a stop is set on, in its mode."""
+        """His last act on the position ``state`` names, in its mode."""
         with self._lock:
-            return self._last.get((mode_of(state), *position_of(state)), Act())
+            return self._last.get(self._key(state), Act())
 
-    @contextmanager
-    def acting(self, state: dict[str, Any], removed: bool = False) -> Iterator[None]:
-        """He sets, changes or removes the stop that ``state`` names, inside."""
-        self._note(state, removed)
-        try:
-            yield
-        finally:
-            self._note(state, removed)
-
-    def _note(self, state: dict[str, Any], removed: bool) -> None:
-        key = (mode_of(state), *position_of(state))
+    def note(self, state: dict[str, Any], removed: bool = False) -> None:
+        """He has just saved ``state``, or removed the stop there; asked inside ``writing``."""
+        gone = removed or not state.get("is_active", True)
+        key, stop = self._key(state), None if gone else identity(state)
         with self._lock:
             self._number += 1
             self._last.pop(key, None)  # the newest stands last
-            self._last[key] = Act(self._number, removed)
+            self._last[key] = Act(self._number, stop)
             while len(self._last) > self._kept_at_most:
                 del self._last[next(iter(self._last))]
+
+    @staticmethod
+    def _key(state: dict[str, Any]) -> tuple:
+        return (mode_of(state), *position_of(state))
 
 
 ACTS = Acts()

@@ -1159,8 +1159,10 @@ def upsert_sl():
     if "is_active" in data:
         cleaned["is_active"] = bool(data["is_active"])
 
-    with scalp_stops.ACTS.acting(cleaned):  # SUDARSHAN M6.9 E23
+    with scalp_stops.ACTS.writing(cleaned):  # SUDARSHAN M6.9 E23
         result = upsert_sl_state(cleaned)
+        if result is not None:
+            scalp_stops.ACTS.note(result)
     if result is None:
         return jsonify({"status": "error", "message": "Failed to save SL state"}), 500
     _notify_risk_monitor()
@@ -1187,8 +1189,9 @@ def delete_sl():
 
     leg = {"symbol": symbol, "exchange": exchange, "product": product, "mode": _current_mode()}
     try:
-        with scalp_stops.ACTS.acting(leg, removed=True):  # SUDARSHAN M6.9 E23
+        with scalp_stops.ACTS.writing(leg):  # SUDARSHAN M6.9 E23
             deleted = delete_sl_state(**leg, only={})
+            scalp_stops.ACTS.note(leg, removed=True)
     except Exception:  # SUDARSHAN M6.9: it is still set and still closes the position when it is hit
         return jsonify({"status": "error", "message": scalp_stops.NOT_REMOVED}), 500
     _notify_risk_monitor()

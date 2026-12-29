@@ -272,7 +272,8 @@ def upsert_sl_state(data: dict) -> dict | None:
         if trailed and (row is None or not same_stop(_to_dict(row), trailed)):
             return None
         if row is None:
-            row = _new_or_there(ScalpingSLState(symbol=symbol, exchange=exchange, product=product, mode=mode))
+            row = ScalpingSLState(symbol=symbol, exchange=exchange, product=product, mode=mode)
+            db_session.add(row)
 
         for field in (
             "mode",
@@ -299,22 +300,9 @@ def upsert_sl_state(data: dict) -> dict | None:
         return None
 
 
-def _new_or_there(row: "ScalpingSLState") -> "ScalpingSLState":
-    """SUDARSHAN M6.9 E23: ``row``, written as a new one; or the one there for its leg and mode, when the
-    watch has set a stop again since it was looked for. What he saves then stands, not a failed save."""
-    leg = {name: getattr(row, name) for name in ("symbol", "exchange", "product", "mode")}
-    try:
-        db_session.add(row)
-        db_session.flush()
-        return row
-    except IntegrityError:
-        db_session.rollback()
-        return db_session.query(ScalpingSLState).filter_by(**leg).one()
-
-
 def set_sl_state_again(state: dict) -> bool | None:
     """SUDARSHAN M6.9 E23: set a stop again as it was when it was let go of, unless another is set for
-    its leg and mode by now. In one write: of two at the same moment, the one he saves stands.
+    its leg and mode by now. In one write; the caller holds the leg (``scalp_stops.ACTS.writing``).
 
     Returns:
         True when this very stop is set; False when another is; None when it could not be written.

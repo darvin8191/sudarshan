@@ -13,8 +13,8 @@ orders it went out as (``became``):
   held now is read, as at any hit. Still held: the stop is **set again** as it was, its trail where it stood
   last, and he is told at once and why. The next price past it tries again, for what is held then, at the
   pace of any stop whose close does not go (``scalp_stops.Pace``). Not when he has gone on himself since it
-  was hit: he has set or removed a stop there (``scalp_stops.ACTS``), or has opened the contract further or
-  anew, so that what is held may be another position than the one the stop was for.
+  was hit: he has removed it or set another there (``scalp_stops.ACTS``), or has opened the contract further
+  or anew, so that what is held may be another position than the one the stop was for.
 - **cancelled**, all of it or what was left of it: by him, or by his broker or the exchange. The stop is not
   set again. He may be getting out another way, and a second order beside his would turn the position.
 - **ended without the stop set again**: he is told at once that nothing looks after what is still held, or
@@ -127,7 +127,7 @@ def look_after(
         state: The stop it was for, as it was when it was hit.
         wait: Waits that many seconds; True when the app stops meanwhile.
         set_again: Sets this very stop again, given why its close did not go in words that stay the same
-            from try to try; False when he has set or removed one there since, or it cannot be written.
+            from try to try; False when he has removed it or set another since, or it cannot be written.
 
     Returns:
         Whether this very stop is set again.
@@ -146,7 +146,9 @@ def look_after(
             hit.done(close.words)
             return False
         if found in (REJECTED, CANCELLED, NEVER_CAME):
-            return _ended(state, close, api_key, hit, found, book or {}, set_again)
+            return _ended(
+                state, close, api_key, hit, found, book if book is not None else {}, set_again
+            )
         if lasted > exit_guard.EXIT_HOLD_KEPT_AT_MOST_S:
             return False  # its day is over, and no order outlives it
         no_login = found == NOT_READ and surface_exits._session(api_key, None, None) == (None, None)
@@ -174,7 +176,7 @@ def _ended(
     words = statuses.said_of if isinstance(statuses, exit_guard.OrderBook) else lambda _order: ""
     refused = [each for each, status in seen.items() if status == REJECTED]
     said = next(filter(None, map(words, refused)), "")
-    opened = _opened(state, left.statuses or statuses)
+    opened = _opened(state, statuses if left.statuses is None else left.statuses)
     its_own = opened is not None and opened == close.opened  # he has opened nothing there since
     why = f"{found} after it was taken: {scalp_stops.without_figures(said)}"
     if found != CANCELLED and its_own and set_again(why):
