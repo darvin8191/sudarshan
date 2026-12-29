@@ -26,6 +26,7 @@ import {
   validateTemplateStrikeTopology,
 } from '@/lib/templateResolution'
 import { cn } from '@/lib/utils'
+import { atLeastOne, useTypedNumber } from '@/sudarshan/ticket/typedNumber'
 import type { OptionStrike } from '@/types/option-chain'
 import {
   CODE_TAG,
@@ -72,6 +73,12 @@ export function TemplateDialog({
   onConfirm,
 }: TemplateDialogProps) {
   const [lots, setLots] = useState(1)
+  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125.
+  const lotsBox = useTypedNumber(lots, (text) => {
+    const next = atLeastOne(text)
+    setLots(next)
+    return next
+  })
   const [strikeOverrides, setStrikeOverrides] = useState<Record<number, number>>({})
   const [isConfirming, setIsConfirming] = useState(false)
 
@@ -311,8 +318,7 @@ export function TemplateDialog({
                   type="number"
                   aria-label="Strategy lot quantity"
                   min={1}
-                  value={lots}
-                  onChange={(e) => setLots(Math.max(1, Number(e.target.value) || 1))}
+                  {...lotsBox}
                   className="h-full w-full min-w-0 border-x border-line bg-transparent text-center font-mono text-sm outline-none"
                 />
                 <button

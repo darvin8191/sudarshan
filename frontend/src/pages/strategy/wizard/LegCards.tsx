@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
+// SUDARSHAN (E35, v0.29.2): a leg's size can be emptied, so 1 becomes 25 and not 125.
+import { atLeastOne, TypedNumberInput } from '@/sudarshan/ticket/typedNumber'
 import {
   ATM_OFFSETS,
   batchQuantityLabelFor,
@@ -269,20 +271,15 @@ export function LegCard({
         )}
 
         <Field label={batchQuantityLabelFor(leg.segment)}>
-          <Input
-            type="number"
+          <TypedNumberInput
             min={1}
             max={maxBatchQuantityFor(leg.segment)}
             value={leg.lots ?? 1}
-            onChange={(event) =>
-              update(
-                'lots',
-                Math.min(
-                  maxBatchQuantityFor(leg.segment),
-                  Math.max(1, Number.parseInt(event.target.value || '1', 10))
-                )
-              )
-            }
+            take={(text) => {
+              const lots = Math.min(maxBatchQuantityFor(leg.segment), atLeastOne(text))
+              update('lots', lots)
+              return lots
+            }}
             className={cn('font-mono', FIELD_TOUCH)}
           />
           {leg.segment === 'cash' && <p className={HINT}>Shares, sent as-is.</p>}
@@ -625,21 +622,16 @@ export function SignalLegCard({
               ))}
             </div>
           </div>
-          <Input
-            type="number"
+          <TypedNumberInput
             min={qtyStep}
             max={qtyMode === 'lots' ? MAX_SIGNAL_LOTS : MAX_SIGNAL_QTY}
             step={qtyStep}
             value={qty}
-            onChange={(event) =>
-              update(
-                'qty',
-                Math.min(
-                  maxQtyFor(qtyMode),
-                  Math.max(1, Number.parseInt(event.target.value || '1', 10) || 1)
-                )
-              )
-            }
+            take={(text) => {
+              const size = Math.min(maxQtyFor(qtyMode), atLeastOne(text))
+              update('qty', size)
+              return size
+            }}
             className={cn('font-mono', FIELD_TOUCH, partLot && 'border-warning')}
           />
           {qtyMode === 'lots' ? (

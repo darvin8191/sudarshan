@@ -16,6 +16,7 @@ import {
 } from '@/lib/strategyContracts'
 import { strikeMoneyness } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
+import { atLeastOne, useTypedNumber } from '@/sudarshan/ticket/typedNumber'
 import type { OptionStrike } from '@/types/option-chain'
 import { MICRO_LABEL, moneynessTagClass, RULE, SEGMENT_TRACK, segmentClass } from './tags'
 
@@ -131,6 +132,12 @@ export function ManualLegBuilder({
   const [optionType, setOptionType] = useState<LegDraftType>('CE')
   const [strike, setStrike] = useState<number | undefined>(undefined)
   const [lots, setLots] = useState(1)
+  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125.
+  const lotsBox = useTypedNumber(lots, (text) => {
+    const next = atLeastOne(text)
+    setLots(next)
+    return next
+  })
   const [resolvedContract, setResolvedContract] = useState<ResolvedLegMarket | null>(null)
   const [contractError, setContractError] = useState<string | null>(null)
   const [isResolving, setIsResolving] = useState(false)
@@ -488,8 +495,7 @@ export function ManualLegBuilder({
               type="number"
               aria-label="Position lot quantity"
               min={1}
-              value={lots}
-              onChange={(e) => setLots(Math.max(1, Number(e.target.value) || 1))}
+              {...lotsBox}
               className="h-full w-full min-w-0 bg-transparent text-center font-mono text-base text-foreground tabular-nums outline-none [appearance:textfield] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
             <button

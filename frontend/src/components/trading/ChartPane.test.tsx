@@ -694,6 +694,22 @@ describe('typing on the chart', () => {
     expect(view.queryByLabelText('Interval')).toBeNull()
   })
 
+  it('lets its quantity be emptied, so 1 becomes 25 and not 125 (SUDARSHAN E35)', async () => {
+    const view = render(<ChartPane {...props} />)
+    const setQty = vi.fn()
+    Object.assign(fake.owners[0], { setQty })
+    await act(async () => fake.owners[0].resolve())
+    const qty = view.getByLabelText('Qty') as HTMLInputElement
+    expect(qty.value).toBe('1')
+    for (const text of ['', '2', '25']) {
+      fireEvent.change(qty, { target: { value: text } })
+      expect(qty.value).toBe(text)
+    }
+    fireEvent.blur(qty)
+    expect(qty.value).toBe('25')
+    expect(setQty.mock.calls.flat()).toEqual([1, 2, 25])
+  })
+
   it('leaves keys typed into a field, and a chart that is not selected, alone', async () => {
     const view = render(<ChartPane {...props} />)
     await act(async () => fake.owners[0].resolve())

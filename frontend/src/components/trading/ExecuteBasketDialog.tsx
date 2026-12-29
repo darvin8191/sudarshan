@@ -35,6 +35,8 @@ import {
   thrownOutcome,
   waitsForApproval,
 } from '@/sudarshan/books/sendOutcome'
+// SUDARSHAN (E35, v0.29.2): a leg's Lots can be emptied, so 1 becomes 25 and not 125.
+import { atLeastOne, TypedNumberInput } from '@/sudarshan/ticket/typedNumber'
 import { showToast } from '@/utils/toast'
 
 /** SUDARSHAN: a basket refused with no sentence of the server's own. */
@@ -476,17 +478,16 @@ export function ExecuteBasketDialog({
 
                     {/* Lots — user edits lots; contract qty = lots × lotSize
                         is computed at payload build time. */}
-                    <Input
-                      type="number"
+                    <TypedNumberInput
                       aria-label={`Lots for ${r.symbol}`}
                       min={1}
                       step={1}
                       value={r.lots}
-                      onChange={(e) =>
-                        updateRow(r.legId, {
-                          lots: Math.max(1, Math.floor(Number(e.target.value) || 1)),
-                        })
-                      }
+                      take={(text) => {
+                        const lots = atLeastOne(text)
+                        updateRow(r.legId, { lots })
+                        return lots
+                      }}
                       disabled={submitting || !!results || !r.include}
                       className="h-11 text-right font-mono text-sm max-sm:col-start-3 max-sm:row-start-2 md:h-8"
                     />

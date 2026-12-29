@@ -42,6 +42,8 @@ import {
 } from '@/lib/flow/constants'
 import { cn } from '@/lib/utils'
 import { useFlowWorkflowStore } from '@/stores/flowWorkflowStore'
+// SUDARSHAN (E35, v0.29.2): an order's size can be emptied, so 1 becomes 25 and not 125.
+import { TypedNumberInput } from '@/sudarshan/ticket/typedNumber'
 import type { BasketOrderItem } from '@/types/flow'
 import { showToast } from '@/utils/toast'
 
@@ -1454,26 +1456,28 @@ export function ConfigPanel() {
                 />
                 <div className="space-y-2">
                   <Label className={FIELD_LABEL}>Total Quantity</Label>
-                  <Input
-                    type="number"
+                  <TypedNumberInput
                     min={1}
                     className={FIELD_INPUT}
                     value={(nodeData.quantity as number) || 100}
-                    onChange={(e) =>
-                      handleDataChange('quantity', parseInt(e.target.value, 10) || 100)
-                    }
+                    take={(text) => {
+                      const quantity = parseInt(text, 10) || 100
+                      handleDataChange('quantity', quantity)
+                      return quantity
+                    }}
                   />
                 </div>
                 <div className="space-y-2">
                   <Label className={FIELD_LABEL}>Split Size</Label>
-                  <Input
-                    type="number"
+                  <TypedNumberInput
                     min={1}
                     className={FIELD_INPUT}
                     value={(nodeData.splitSize as number) || 50}
-                    onChange={(e) =>
-                      handleDataChange('splitSize', parseInt(e.target.value, 10) || 50)
-                    }
+                    take={(text) => {
+                      const splitSize = parseInt(text, 10) || 50
+                      handleDataChange('splitSize', splitSize)
+                      return splitSize
+                    }}
                   />
                 </div>
                 <ProductField

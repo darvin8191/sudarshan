@@ -13,7 +13,6 @@
  * form.
  */
 
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -23,6 +22,8 @@ import {
 } from '@/components/ui/select'
 import { EXCHANGES, ORDER_ACTIONS, PRICE_TYPES, PRODUCT_TYPES } from '@/lib/flow/constants'
 import { cn } from '@/lib/utils'
+// SUDARSHAN (E35, v0.29.2): an order's size can be emptied, so 1 becomes 25 and not 125.
+import { TypedNumberInput } from '@/sudarshan/ticket/typedNumber'
 import {
   CHOICE_BUY,
   CHOICE_OFF,
@@ -130,16 +131,16 @@ export function QuantityField({
       placeholder="{{webhook.quantity}}"
       hint="A field holding one whole token keeps its type, so this arrives as a number."
     >
-      <Input
-        type="number"
+      <TypedNumberInput
         min={min}
         className={FIELD_INPUT}
         value={value as number}
-        onChange={(e) => {
-          const parsed = parseInt(e.target.value, 10)
+        take={(text) => {
+          const parsed = parseInt(text, 10)
           // An emptied box is not a zero unless zero is a legal size here.
-          if (Number.isNaN(parsed)) return onChange(min)
-          onChange(parsed === 0 && min > 0 ? min : parsed)
+          const size = Number.isNaN(parsed) || (parsed === 0 && min > 0) ? min : parsed
+          onChange(size)
+          return size
         }}
       />
     </TemplatableField>

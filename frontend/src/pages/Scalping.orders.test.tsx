@@ -378,3 +378,20 @@ describe('a book the terminal could not read (M1.11)', () => {
     expect(screen.getAllByText(CALL).length).toBeGreaterThan(0)
   })
 })
+
+it('its share quantity can be emptied, so 1 becomes 25 and not 125 (E35)', async () => {
+  await terminal()
+  fireEvent.keyDown(screen.getAllByRole('combobox')[0], { key: 'ArrowDown' })
+  fireEvent.click(screen.getByRole('option', { name: 'NSE' }))
+  await pass()
+  const shares = screen
+    .getAllByRole<HTMLInputElement>('spinbutton')
+    .filter((each) => each.value === '1')
+  expect(shares).toHaveLength(1)
+  for (const text of ['', '2', '25']) {
+    fireEvent.change(shares[0], { target: { value: text } })
+    expect(shares[0].value).toBe(text)
+  }
+  fireEvent.blur(shares[0])
+  expect(shares[0]).toHaveValue(25)
+})

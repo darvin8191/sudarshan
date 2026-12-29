@@ -54,6 +54,7 @@ import { useSpacedRead } from '@/sudarshan/books/useSpacedRead'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { anyOpen, feedLine, isStale, latest } from '@/sudarshan/dashboard/live'
+import { atLeastOne, useTypedNumber } from '@/sudarshan/ticket/typedNumber' // SUDARSHAN E35
 import type {
   OptionChainRow,
   OptionType,
@@ -239,6 +240,12 @@ export default function Scalping() {
   const [searchQuery, setSearchQuery] = useState('')
   const [instrument, setInstrument] = useState<SearchInstrument | null>(null)
   const [equityShares, setEquityShares] = useState(1)
+  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125.
+  const sharesBox = useTypedNumber(equityShares, (text) => {
+    const next = atLeastOne(text)
+    setEquityShares(next)
+    return next
+  })
 
   // Order-entry controls. The One-Click arm state is captured/persisted across reloads.
   const [armed, setArmed] = useState<boolean>(loadArmed)
@@ -1509,8 +1516,7 @@ export default function Scalping() {
             type="number"
             inputMode="numeric"
             min={1}
-            value={equityShares}
-            onChange={(e) => setEquityShares(Math.max(1, Number(e.target.value) || 1))}
+            {...sharesBox}
             className={cn(
               CONTROL_H,
               'min-w-0 text-right font-mono max-md:flex-1 md:w-20 xl:text-xs'

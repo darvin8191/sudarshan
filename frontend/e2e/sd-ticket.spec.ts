@@ -12,7 +12,9 @@
  * Each screen asserts: a contract is named in words ("NIFTY 25,900 CE · 24 Nov") with its code
  * whole on a line of its own under them, a share keeps its symbol alone; minus and plus are 48 dp
  * either side of the box, step one lot on the contract (in Lots and in Shares) and one share in
- * cash, never below one; the line beside Place follows them; nothing of the ticket is cut.
+ * cash, never below one; the line beside Place follows them; nothing of the ticket is cut. And
+ * (E35, v0.29.2) a price or a quantity erased with the keyboard stays empty, with Place off, until
+ * the next digit, and that digit stands alone.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { notHere, watchUnrouted } from './sd-routes'
@@ -275,6 +277,47 @@ for (const screen of [
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+      await closeTicket(page, ticket)
+      expect(orders, 'no order was sent').toEqual([])
+    })
+
+    test('its price and quantity are erased with the keyboard and hold what is typed next (E35)', async ({
+      page,
+    }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { orders } = await serve(page)
+      const ticket = await openTicket(page, /^NIFTY 25900 CE/)
+      const line = ticket.getByTestId('ticket-summary')
+      const place = ticket.getByRole('button', { name: /^Place / })
+      const erase = async (box: Locator) => {
+        await box.click()
+        await page.keyboard.press('End')
+        for (let left = (await box.inputValue()).length; left > 0; left--)
+          await page.keyboard.press('Backspace')
+        await expect(box, 'an erased box stays empty').toHaveValue('')
+        await expect(place, 'no order without it').toBeDisabled()
+      }
+      await ticket.getByRole('combobox', { name: 'Price Type' }).click()
+      await page.getByRole('option', { name: 'Limit', exact: true }).click()
+      const price = ticket.getByRole('spinbutton', { name: 'Price', exact: true })
+      await expect(price).toHaveValue('133.5')
+      await erase(price)
+      await info.attach(`ticket-erased-${screen.width}`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+      await page.keyboard.type('5')
+      await expect(price).toHaveValue('5')
+      await expect(line).toHaveText(/ · LIMIT 5\.00 · /)
+
+      await ticket.getByRole('button', { name: 'Shares', exact: true }).click()
+      const size = ticket.getByRole('spinbutton', { name: 'Quantity' })
+      await erase(size)
+      await page.keyboard.type('130')
+      await expect(size).toHaveValue('130')
+      await expect(line).toHaveText(/^BUY 130 \(2 lots\) NIFTY 25,900 CE · 24 Nov · LIMIT 5\.00 · /)
+      await expect(place).toBeEnabled()
+      expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
       await closeTicket(page, ticket)
       expect(orders, 'no order was sent').toEqual([])
     })

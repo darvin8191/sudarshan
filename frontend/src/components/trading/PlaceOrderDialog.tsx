@@ -63,6 +63,8 @@ import {
   ticketFailure,
   ticketRefusalReason,
 } from '@/sudarshan/ticket/ticketFailure'
+// SUDARSHAN (E35, v0.29.2): the number boxes can be emptied, and keep what is typed.
+import { useTypedNumber } from '@/sudarshan/ticket/typedNumber'
 // SUDARSHAN M6.9: a ticket that has just opened takes no tap for half a second.
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import { showToast } from '@/utils/toast'
@@ -316,6 +318,8 @@ export function PlaceOrderDialog({
   const [formTriggerPrice, setFormTriggerPrice] = useState(0)
   // SUDARSHAN M5.20 (N9): once the price box is touched, the limit is the trader's own.
   const [priceTouched, setPriceTouched] = useState(false)
+  // SUDARSHAN (E35, v0.29.2): the trader brought the price to nothing; the last price stays out.
+  const [priceEmptied, setPriceEmptied] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   // SUDARSHAN D22: the mode it was filled in for. The app looks at the server's mode when the phone
   // wakes, so the screen can turn under an open ticket: that order is refused, never sent (stillIn).
@@ -400,6 +404,7 @@ export function PlaceOrderDialog({
       setFormPrice(initialPrice ?? 0)
       setFormTriggerPrice(initialTriggerPrice ?? 0)
       setPriceTouched(false)
+      setPriceEmptied(false)
       setIsDepthExpanded(false)
       // Cash equity has no lots, so the quantity box must show the real share
       // count. Defaulting to 'lots' here displayed lotMultiplier (1) while
@@ -438,7 +443,9 @@ export function PlaceOrderDialog({
   // as this render saw it. A ticket that opens with a price ("Buy at 803.00") while the last
   // price is already known runs both in one pass, and the last price replaced the one asked for.
   const ltpPrice = mergedData.ltp ? roundToTick(mergedData.ltp, tickSize) : 0
-  if (formPriceType !== 'MARKET' && formPrice === 0 && ltpPrice !== 0) {
+  // SUDARSHAN (E35, v0.29.2): never into a box the trader emptied. It came back as the last digit
+  // went, and the next digits typed stood behind it: 5 made an order at 189.05.
+  if (formPriceType !== 'MARKET' && formPrice === 0 && ltpPrice !== 0 && !priceEmptied) {
     setFormPrice((current) => (current === 0 ? ltpPrice : current))
   }
 
@@ -564,27 +571,33 @@ export function PlaceOrderDialog({
   // position's stop-limit's limit with it until then. Neither sends anything.
   const changePrice = (next: number) => {
     setPriceTouched(true)
+    setPriceEmptied(next === 0)
     setFormPrice(next)
+    return next
   }
   const changeTrigger = (next: number) => {
     setFormTriggerPrice(next)
     if (fromPosition?.limitFollowsTrigger && formPriceType === 'SL' && !priceTouched && next > 0) {
       setFormPrice(stopLimitFor(next, formAction, tickSize))
     }
+    return next
   }
 
-  // Quantity change handler
+  // Quantity change handler. SUDARSHAN (E35, v0.29.2): it answers with what the box stands for,
+  // and an emptied box is no quantity in Shares either (it was one lot, or one share).
   const handleQuantityChange = (value: string) => {
     const num = parseInt(value, 10) || 0
     if (quantityMode === 'lots') {
       // In lots mode, multiply by lot size
       setFormQuantity(num * lotSize)
       setLotMultiplier(num)
+      return num
     } else {
       // In shares mode, ensure it's a multiple of lot size
-      const roundedQty = Math.max(lotSize, Math.round(num / lotSize) * lotSize)
+      const roundedQty = num > 0 ? Math.max(lotSize, Math.round(num / lotSize) * lotSize) : 0
       setFormQuantity(roundedQty)
       setLotMultiplier(roundedQty / lotSize)
+      return roundedQty
     }
   }
 
@@ -597,6 +610,25 @@ export function PlaceOrderDialog({
 
   // Get display quantity based on mode
   const displayQuantity = quantityMode === 'lots' ? lotMultiplier : formQuantity
+
+  // SUDARSHAN (E35, v0.29.2): each box keeps the text typed into it, an empty one too.
+  const quantityBox = useTypedNumber(displayQuantity, handleQuantityChange)
+  const priceBox = useTypedNumber(
+    formPrice,
+    (text) => changePrice(parseFloat(text) || 0),
+    () => {
+      const onTick = roundToTick(formPrice, tickSize)
+      if (onTick !== formPrice) changePrice(onTick)
+    }
+  )
+  const triggerBox = useTypedNumber(
+    formTriggerPrice,
+    (text) => changeTrigger(parseFloat(text) || 0),
+    () => changeTrigger(roundToTick(formTriggerPrice, tickSize))
+  )
+  // A step from an emptied price starts at the last price, as it did when that filled the box.
+  const stepPrice = (direction: 'up' | 'down') =>
+    changePrice(adjustPrice(formPrice || ltpPrice, tickSize, direction))
 
   // SUDARSHAN B4: the size the risk allows, in units, into the quantity box.
   const fillQuantity = (units: number) => {
@@ -776,8 +808,7 @@ export function PlaceOrderDialog({
                   id={`${fieldId}-quantity`}
                   type="number"
                   inputMode="numeric"
-                  value={displayQuantity}
-                  onChange={(e) => handleQuantityChange(e.target.value)}
+                  {...quantityBox}
                   min={1}
                   className="h-12 min-w-0 flex-1"
                 />
@@ -818,7 +849,10 @@ export function PlaceOrderDialog({
               </Label>
               <Select
                 value={formPriceType}
-                onValueChange={(v) => setFormPriceType(v as typeof formPriceType)}
+                onValueChange={(v) => {
+                  setFormPriceType(v as typeof formPriceType)
+                  setPriceEmptied(false) // SUDARSHAN (E35): a type picked is filled anew
+                }}
               >
                 <SelectTrigger
                   aria-labelledby={`${fieldId}-pricetype`}
@@ -877,7 +911,7 @@ export function PlaceOrderDialog({
                   variant="outline"
                   className={STEP}
                   aria-label="Lower the price by one tick"
-                  onClick={() => changePrice(adjustPrice(formPrice, tickSize, 'down'))}
+                  onClick={() => stepPrice('down')}
                 >
                   -
                 </Button>
@@ -885,9 +919,7 @@ export function PlaceOrderDialog({
                   id={`${fieldId}-price`}
                   type="number"
                   inputMode="decimal"
-                  value={formPrice}
-                  onChange={(e) => changePrice(parseFloat(e.target.value) || 0)}
-                  onBlur={() => setFormPrice(roundToTick(formPrice, tickSize))}
+                  {...priceBox}
                   className="h-12 flex-1 text-center"
                   step={tickSize}
                   min={0}
@@ -897,7 +929,7 @@ export function PlaceOrderDialog({
                   variant="outline"
                   className={STEP}
                   aria-label="Raise the price by one tick"
-                  onClick={() => changePrice(adjustPrice(formPrice, tickSize, 'up'))}
+                  onClick={() => stepPrice('up')}
                 >
                   +
                 </Button>
@@ -925,9 +957,7 @@ export function PlaceOrderDialog({
                   id={`${fieldId}-trigger`}
                   type="number"
                   inputMode="decimal"
-                  value={formTriggerPrice}
-                  onChange={(e) => changeTrigger(parseFloat(e.target.value) || 0)}
-                  onBlur={() => changeTrigger(roundToTick(formTriggerPrice, tickSize))}
+                  {...triggerBox}
                   className="h-12 flex-1 text-center"
                   step={tickSize}
                   min={0}

@@ -22,6 +22,7 @@ import { parseFinitePrice, type ResolvedLegMarket } from '@/lib/strategyContract
 import type { StrategyLeg } from '@/lib/strategyMath'
 import { strikeMoneyness } from '@/lib/strategyMath'
 import { cn } from '@/lib/utils'
+import { atLeastOne, useTypedNumber } from '@/sudarshan/ticket/typedNumber'
 import type { OptionStrike } from '@/types/option-chain'
 import { MICRO_LABEL, moneynessTagClass, PHONE_SHEET, SHEET_BUTTON } from './tags'
 
@@ -59,6 +60,12 @@ export function EditLegDialog({
   const [strike, setStrike] = useState<number | undefined>(undefined)
   const [optionType, setOptionType] = useState<'CE' | 'PE'>('CE')
   const [lots, setLots] = useState(1)
+  // SUDARSHAN (E35, v0.29.2): it can be emptied, so 1 becomes 25 and not 125.
+  const lotsBox = useTypedNumber(lots, (text) => {
+    const next = atLeastOne(text)
+    setLots(next)
+    return next
+  })
   const [entryPrice, setEntryPrice] = useState('')
   const [exitPrice, setExitPrice] = useState('')
   const [entryPriceError, setEntryPriceError] = useState<string | null>(null)
@@ -371,8 +378,7 @@ export function EditLegDialog({
               <input
                 type="number"
                 min={1}
-                value={lots}
-                onChange={(e) => setLots(Math.max(1, Number(e.target.value) || 1))}
+                {...lotsBox}
                 className="h-full w-full min-w-0 border-x border-line bg-transparent text-center font-mono text-sm tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               />
               <button
