@@ -20,8 +20,11 @@ goes only while what it closes is still held.**
   - **Filled:** nothing more.
   - **Rejected:** the stop is set again as it was. Telegram and the screen say so at once, with Upstox's
     reason, and the next price past it tries again for what is still open.
+  - **Rejected, and you have gone on yourself meanwhile:** you removed the stop or set another, or bought
+    the contract again. The old stop is then not set again, so it never closes your next position.
   - **Cancelled,** by you or by the exchange: it is not sent again, so nothing goes beside the way out you
-    chose. Telegram says that no stop is set on what you still hold.
+    chose.
+  - Whenever the stop is not set again, Telegram says that nothing looks after what you still hold.
   - **Still working after ten seconds:** Telegram says so, and nothing more is sent.
 - **A basket in Semi-Auto,** from the Strategy Builder or the Arbitrage page. As it starts to wait, the app
   notes which of its orders close something you hold, and the Action Center says how many. As you approve
@@ -31,7 +34,8 @@ goes only while what it closes is still held.**
 - **When what you hold cannot be read as you place such a basket,** nothing waits, and the app asks you to
   place it again in a moment.
 - **Approve all:** baskets that close something go before new entries, the oldest first. An old basket sold
-  a new entry of the same contract there.
+  a new entry of the same contract there. And a close whose position is gone no longer holds back the stop
+  of a new entry: since v0.29.0 the entry went and its stop stayed waiting.
 
 ### What the install does this time
 - **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
