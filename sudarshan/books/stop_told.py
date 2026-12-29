@@ -13,15 +13,18 @@ the event the terminal's stops have):
 - **after about ten seconds** (``WAIT_S``) when it could not be sent: what is held could not be read,
   another exit is on its way or not seen ended, the app is not logged in, something went wrong; when
   Upstox has not answered it for that long, which can take two minutes with no other try made meanwhile;
-  and when Upstox has it and it has not filled. A moment that passes by itself is no news;
+  and when Upstox took it and it has not filled, or cannot be seen. A moment that passes by itself is no
+  news;
 - **once for each of these causes while one hit lasts**, never once a try. A hit is over when no try has
   failed for ``OVER_S``: the price went back;
-- **once more** when the close has gone out after all (in Live: is done), or the book says that nothing is
-  held any more: his last message said that the position is open.
+- **once more** when the close has gone out after all (in Live: has filled), or the book says that nothing
+  is held any more: his last message said that the position is open.
 
 Each names the contract, what was hit, at which price and when, and the way to be out: Exit in Positions,
-or the Upstox app where the app cannot read or send. Nothing is told of a stop he has removed or changed
-meanwhile, nor of one that was not acted on because the app was switched to the other mode.
+or the Upstox app where the app cannot read or send, and for a Live position while the app is in Analyze
+mode. Nothing is told of a stop he has removed or changed meanwhile, nor of one that was not acted on
+because the app was switched to the other mode. What became of a close that Upstox has taken is told
+whatever he has set since.
 
 ``HITS`` remembers what was told, for one stop as it is set (another price is another stop), in memory
 only: after a restart he may be told once more. It is asked by the watch's workers, which can be two
@@ -39,7 +42,17 @@ from dataclasses import dataclass, field
 from functools import wraps
 from typing import Any
 
-from sudarshan.books import approval, exit_guard, expected_mode, kept, scalp_stops, surface_exits
+from sqlalchemy.exc import SQLAlchemyError
+
+from sudarshan.books import (
+    approval,
+    exit_guard,
+    expected_mode,
+    kept,
+    scalp_stops,
+    stop_done,
+    surface_exits,
+)
 from sudarshan.books.exit_guard import _BY_MARKET_ORDER
 from sudarshan.books.surface_exits import Answer, Book
 from utils import real_threading
@@ -50,15 +63,16 @@ logger = get_logger(__name__)
 #: The event the terminal's stops have already: ``says`` is the sentence for the screen, ``tone`` its kind.
 STOP_EVENT = "scalping_sl_update"
 
-#: Why a close did not go, did not go whole, or was not done after it had gone. The first five are told
-#: at once.
+#: Why a close did not go, did not go whole, or did not fill once it had gone: the stop is set again
+#: (``UNDONE``), or nothing of it looks after the position any more (``LEFT``). These are told at once.
 REFUSED, PART, MOVED, TURNED = "refused", "part", "moved", "turned"
-UNDONE = "undone"
+UNDONE, LEFT = "undone", "left"
+_AT_ONCE = frozenset({REFUSED, PART, MOVED, TURNED, UNDONE, LEFT})
+#: These are told when they last: the last two of a close that Upstox has taken.
 NOT_KNOWN, HELD, NOT_SENT, BROKE = "not_known", "held", "not_sent", "broke"
 NO_ANSWER, WORKS, NOT_SEEN = "no_answer", "works", "not_seen"
-_AT_ONCE = frozenset({REFUSED, PART, MOVED, TURNED, UNDONE})
-#: The ones that end the stop with nothing sent: nothing is owed to him after them.
-_ENDS = frozenset({MOVED, TURNED})
+#: The ones that end the stop: nothing is owed to him after them.
+_ENDS = frozenset({MOVED, TURNED, LEFT})
 
 #: The others are told when the close is not done after this long: the fourth try, three seconds apart.
 WAIT_S = 9.0
@@ -68,6 +82,8 @@ OWED_FOR_S = 16 * 3600.0
 KEPT_AT_MOST = 64
 
 EXIT_IN_POSITIONS = "To be out now, use Exit in Positions."
+_IN_THE_UPSTOX_APP = "Close it in the Upstox app if you want out."
+_POSITION_MAY_BE_OPEN = "The position may still be open."
 _NOT_LOGGED_IN = "the app is not logged in to Upstox. Log in again"
 
 
@@ -158,7 +174,7 @@ class Hit:
         self.state, self.reason, self._still_set = state, reason, still_set
         now = time.monotonic()
         self._first = _Kept(now, time.time(), price, now)
-        self._over = False
+        self._over = self._taken = False
 
     # -- what became of it ----------------------------------------------------------------------------
     @_quietly
@@ -198,56 +214,117 @@ class Hit:
         self._over = True
         self._failed(TURNED, lambda hit: self._turned_words(hit, held), cleared=True)
 
+    def taken(self) -> None:
+        """Upstox has taken its close, all of it, and the stop is let go of. What he is told from here on
+        is what became of that close, whatever he has set there since."""
+        self._over = self._taken = True
+        self._still_set = lambda: True
+
     @_quietly
     def done(self, asked: str) -> None:
         """The close that went out has filled, all of it, by Upstox's order book (``stop_done``)."""
-        self._over = True
         if HITS.ended(self._stop):
-            self._tell(self._after_all_words(asked), "success", cleared=True)
+            self._tell(self._after_all_words(asked, "has filled"), "success", cleared=True)
 
     @_quietly
-    def not_done_yet(self, asked: str, works: bool) -> None:
-        """The close that went out has not filled, or it cannot be read what became of it."""
-        if works:
-            said = (
-                f": Upstox has it, {asked}, and it is still working. The position may still be open. "
-                "Nothing more is sent while it works. To be out another way, cancel it in Orders first."
+    def not_done_yet(self, asked: str, found: str, no_login: bool) -> None:
+        """The close that went out has not filled, or what became of it cannot be seen.
+
+        Args:
+            found: What the order book says of it (``stop_done.became``).
+            no_login: The app has no Upstox login to read the order book with.
+        """
+        has_it = f": Upstox has it, {asked}"
+        if found in (stop_done.WORKS, stop_done.WORKS_IN_PART):
+            parted = found == stop_done.WORKS_IN_PART
+            works = (
+                ": a part of it was rejected, and the rest is still working."
+                if parted
+                else ", and it is still working."
             )
+            way = (
+                "cancel that order and close the position in the Upstox app"
+                if self._elsewhere
+                else "cancel that order in Orders, then use Exit in Positions"
+            )
+            said = (
+                f"{has_it}{works} {_POSITION_MAY_BE_OPEN} Nothing more is sent. To be out another way, "
+                f"{way}. The app does not send it again after that."
+            )
+            self._not_done(WORKS, said)
+            return
+        if no_login:
+            why = ", but the app is not logged in to Upstox, so it cannot see what became of it."
+            then = "Log in again, or look in the Upstox app."
+        elif found == stop_done.NOT_READ:
+            why = ", but Upstox's orders could not be read, so what became of it is not known."
+            then = "Look in the Upstox app."
         else:
-            said = (
-                f": Upstox has it, {asked}, and its order list does not say yet what became of it. The "
-                f"position may still be open. The {self._what} stays set until that is known. Look at "
-                "Orders."
-            )
-        self._not_done(WORKS if works else NOT_SEEN, said)
+            why, then = ", but its order list does not show it yet.", "Look in the Upstox app."
+        self._not_done(NOT_SEEN, f"{has_it}{why} {_POSITION_MAY_BE_OPEN} {then}")
 
     @_quietly
-    def undone(self, asked: str, quantity: int, ended: str, why: str, held: int | None) -> None:
+    def undone(
+        self, asked: str, quantity: int, found: str, why: str, held: int | None, now: str
+    ) -> None:
         """Upstox took its close, and it ended with less than all of it filled.
 
         Args:
             asked, quantity: What the close was, in words, and how much it was for.
-            ended: "rejected" or "cancelled"; empty when Upstox's order list never showed it.
+            found: How it ended (``stop_done.REJECTED``, ``CANCELLED``, ``NEVER_CAME``).
             why: Upstox's words for a rejection.
             held: What is still held on the stop's side (signed); None when that is not known.
+            now: What looks after it now (``stop_done.AGAIN``, ``ANOTHER``, ``NOTHING``).
         """
         part = held is not None and abs(held) < quantity
-        if ended:
-            then = f"{'part of it' if part else 'it'} was then {ended}"
-            then += _because(why) if ended == "rejected" else "."
-        else:
-            then = "its order list does not show it."
+        which = "part of it" if part else "it"
+        ended = {
+            stop_done.REJECTED: f"{which} was then rejected{_because(why)}",
+            stop_done.CANCELLED: f"{which} was then cancelled.",
+        }.get(found, "its order list does not show it.")
         if held is None:
-            left = "How much you still hold is not known, and the position may still be open."
+            left = f"How much you still hold is not known. {_POSITION_MAY_BE_OPEN}"
         else:
             left = f"{abs(held)} are still open." if part else "The position is still open."
-        keep = f" To keep the position, remove the {self._what}." if ended == "cancelled" else ""
-        said = f". Upstox took its close, {asked}, but {then} {left} {self._stays} {EXIT_IN_POSITIONS}{keep}"
-        self._failed(UNDONE, lambda hit: self._lead(hit) + said)
+        said = f". Upstox took its close, {asked}, but {ended} {left} {self._now_words(found, held, now)}"
+        again = now == stop_done.AGAIN
+        self._failed(
+            UNDONE if again else LEFT, lambda hit: self._lead(hit) + said, cleared=not again
+        )
+
+    def _now_words(self, found: str, held: int | None, now: str) -> str:
+        """What looks after a position whose close ended undone, and how to be out of it."""
+        if now == stop_done.NOTHING:
+            ended = ": this one ended with that order" if found == stop_done.CANCELLED else ""
+            unset = f"No stop or target is set on it now{ended}."
+            if self._elsewhere or held is None:
+                return f"{unset} {_IN_THE_UPSTOX_APP}"
+            return f"{unset} Set one in the scalping terminal, or use Exit in Positions to be out."
+        looks = (
+            f"The {self._what} is set again"
+            if now == stop_done.AGAIN
+            else "What you have set there since then looks after it"
+        )
+        if self._elsewhere:
+            return (
+                f"{looks}, but the app is in Analyze mode now, and acts on it only in Live. "
+                f"{self._by_hand}"
+            )
+        tries = f"{looks} and tries again." if now == stop_done.AGAIN else f"{looks}."
+        return f"{tries} {EXIT_IN_POSITIONS if held is not None else self._by_hand}"
+
+    @_quietly
+    def not_looked_after(self, asked: str) -> None:
+        """Something went wrong in the app before it was known what became of a close Upstox has."""
+        said = (
+            f". Upstox took its close, {asked}, but something went wrong in the app, so what became of it "
+            f"is not known. {_POSITION_MAY_BE_OPEN} Look in the Upstox app."
+        )
+        self._failed(LEFT, lambda hit: self._lead(hit) + said, cleared=True)
 
     @_quietly
     def answered(self, answer: Answer, action: str, quantity: int) -> None:
-        """Its close was answered (``scalp_stops.close``), and what became of it is said by the answer."""
+        """Its close was answered (``scalp_stops.close``), and the answer says what became of it."""
         _ok, response, _status = answer
         body = response if isinstance(response, dict) else {}
         asked = f"{action.lower()} {body.get('sent_quantity') or quantity}"
@@ -411,6 +488,19 @@ class Hit:
         return (self._mode, *where, *(self.state.get(name) for name in SL_SET_FIELDS))
 
     @property
+    def _elsewhere(self) -> bool:
+        """Whether the app is in the other mode than the stop now: its Orders and Positions show that
+        mode's, and the watch acts on that mode's stops."""
+        from database.settings_db import get_analyze_mode
+
+        try:
+            now = expected_mode.ANALYZE if get_analyze_mode() else expected_mode.LIVE
+        except SQLAlchemyError:  # he is told all the same, as for the mode the stop was set in
+            logger.exception("The mode could not be read for what is told of a scalping stop")
+            return False
+        return now != self._mode
+
+    @property
     def _name(self) -> str:
         return exit_guard.trader_name(scalp_stops.position_of(self.state))
 
@@ -448,12 +538,17 @@ class Hit:
             "this position. Approve it there, or use Exit in Positions to be out now."
         )
 
-    def _after_all_words(self, asked: str) -> str:
+    def _after_all_words(self, asked: str, has: str = "has gone out") -> str:
         now = exit_guard.clock(time.time())
         return (
-            f"The close of your {self._what} on {self._name} as {self.state['product']} has gone out "
-            f"after all: {asked} ({now})."
+            f"The close of your {self._what} on {self._name} as {self.state['product']} {has} after all: "
+            f"{asked} ({now})."
         )
+
+    @property
+    def _nothing_went(self) -> str:
+        """What there is to say of the close of a stop that ends because of what is held now."""
+        return "Its close was not filled" if self._taken else "Nothing was sent"
 
     def _gone_words(self) -> str:
         now, product = exit_guard.clock(time.time()), self.state["product"]
@@ -466,18 +561,18 @@ class Hit:
         was, now = ("short", "long") if held > 0 else ("long", "short")
         return (
             f"{self._lead(hit)}, but it was set for a {was} position and you are {now} {abs(held)} "
-            f"as {self.state['product']} now. Nothing was sent, and this {self._what} is done: it does "
-            "not look after the position you hold now. Set one for it if it has none, or use Exit in "
-            "Positions to be out."
+            f"as {self.state['product']} now. {self._nothing_went}, and this {self._what} is done: it "
+            "does not look after the position you hold now. Set one for it if it has none, or use Exit "
+            "in Positions to be out."
         )
 
     def _moved_words(self, hit: _Kept, moved: dict[str, int]) -> str:
         there = " and ".join(f"{abs(quantity)} as {product}" for product, quantity in moved.items())
         return (
             f"{self._lead(hit)}, but nothing is held as {self.state['product']} any more: you hold "
-            f"{there}. Nothing was sent, and this {self._what} is done: it does not look after what you "
-            f"hold as {' or '.join(moved)}. Set one there if it has none, or use Exit in Positions to be "
-            "out."
+            f"{there}. {self._nothing_went}, and this {self._what} is done: it does not look after what "
+            f"you hold as {' or '.join(moved)}. Set one there if it has none, or use Exit in Positions to "
+            "be out."
         )
 
 

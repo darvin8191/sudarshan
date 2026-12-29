@@ -113,11 +113,12 @@ for _each in range(5):
     eventlet.sleep(0.01)
 said["out"] = [len(watch.told), "has not answered its close" in watch.told[0]]
 answer.send()
-while monitor._exit_inflight:
+until = time.monotonic() + 60
+while len(watch.told) < 2 and time.monotonic() < until:
     eventlet.sleep(0.01)
 said["after"] = [watch.set(), world.net(), len(watch.told)]
 
-# 3. taken by Upstox and not filled: looked at again and again, the hub runs, and then it is done
+# 3. taken by Upstox and not filled: looked at again and again, the hub runs, and rejected it is set again
 watch = hold_and_watch(world, "auto")
 monitor._dispatch_exit = types.MethodType(service.ScalpingRiskMonitor._dispatch_exit, monitor)
 upstox.fills = [0]
@@ -125,9 +126,9 @@ world.sent_now()
 watch.tick()
 said["looked"] = [others_ran(lambda: eventlet.sleep(1.0)) >= 10, watch.set(), world.net()]
 watch.tick()  # a price meanwhile sends nothing beside it
-upstox.orders[-1].update(status="complete", filled_quantity=LOT, pending_quantity=0)
+upstox.orders[-1].update(status="rejected", pending_quantity=0)
 until = time.monotonic() + 60
-while monitor._exit_inflight and time.monotonic() < until:
+while watch.key not in monitor._states and time.monotonic() < until:
     eventlet.sleep(0.01)
 said["looked"] += [world.sent_now(), watch.set(), world.net()]
 
@@ -201,7 +202,7 @@ def test_a_close_that_is_not_answered_is_told_once_while_it_is_out(said):
 
 
 def test_a_close_that_is_looked_after_leaves_the_hub_running(said):
-    assert said["looked"] == [True, True, 65, [["SELL", 65, "MARKET"]], False, 0]
+    assert said["looked"] == [True, False, 65, [["SELL", 65, "MARKET"]], True, 65]
 
 
 def test_the_wait_for_a_feed_leaves_the_hub_running_and_hears_a_stop_that_is_saved(said):

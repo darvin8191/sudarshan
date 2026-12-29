@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
+from sqlalchemy.exc import IntegrityError  # SUDARSHAN M6.9 E23
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import scoped_session, sessionmaker
 from sqlalchemy.sql import func
@@ -295,6 +296,36 @@ def upsert_sl_state(data: dict) -> dict | None:
         return _to_dict(row)
     except Exception as e:
         logger.exception(f"Error upserting scalping SL state: {e}")
+        db_session.rollback()
+        return None
+
+
+def set_sl_state_again(state: dict) -> bool | None:
+    """SUDARSHAN M6.9 E23: set a stop again as it was when it was let go of, unless another is set for
+    its leg and mode by now. In one write: of two at the same moment, the one he saves stands.
+
+    Returns:
+        True when this very stop is set; False when another is; None when it could not be written.
+    """
+    leg = {name: state[name] for name in ("symbol", "exchange", "product")}
+    leg["mode"] = state.get("mode") or "analyze"
+    try:
+        row = db_session.query(ScalpingSLState).filter_by(**leg).first()
+        if row is not None and row.is_active:
+            return same_stop(_to_dict(row), state)
+        if row is None:
+            row = ScalpingSLState(**leg)
+            db_session.add(row)
+        for name in (*SL_SET_FIELDS, "highest_price", "lowest_price", "current_sl"):
+            setattr(row, name, state.get(name))
+        row.is_active = True
+        db_session.commit()
+        return True
+    except IntegrityError:
+        db_session.rollback()
+        return False
+    except Exception as e:
+        logger.exception(f"Error setting a scalping stop again: {e}")
         db_session.rollback()
         return None
 

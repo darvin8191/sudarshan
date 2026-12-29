@@ -16,10 +16,10 @@ owner approves, the position is open and the terminal no longer looks after it.
 held, or the reverse, and it sends nothing, is done, and the owner is told.
 
 **In every order mode, a stop is let go only when the book says that nothing is held, or its close went
-out or waits.** In Live, one that went out has to be seen done in Upstox's order book first
-(``stop_done``). What is held is read from the book of the mode the stop was set in, as the close itself is
-sized (``held_now``). A book that could not be read is not a flat position: the stop stays set and is tried
-again with the next price, three seconds on at first and then less often (``Pace``).
+out or waits.** In Live one that went out is then looked after, and rejected by Upstox after all it sets the
+stop again (``stop_done``). What is held is read from the book of the mode the stop was set in, as the close
+itself is sized (``held_now``). A book that could not be read is not a flat position: the stop stays set and
+is tried again with the next price, three seconds on at first and then less often (``Pace``).
 
 A close goes in the mode its stop was set in, or not at all (``close``). The app can be switched between
 the tick that hit the stop and the order, and what the watch read of the position is one book's. Nor does
@@ -202,12 +202,11 @@ def not_set_any_more(answer: Answer) -> bool:
 
 
 def lets_go(answer: Answer) -> bool:
-    """Whether the stop is done with this answer of its close: all of it went out (in Live it is then
-    looked after until it is done, ``stop_done``), it waits for approval, or the books read as it was
-    sized say that nothing is held any more. A close above the freeze quantity goes as several orders:
-    with one refused, or not answered, the stop stays, and what is left goes with the next try, for what
-    the book says is held then. So does what was filled between the watch's look and the book its close
-    was sized by."""
+    """Whether the stop is done with this answer of its close: all of it went out (what becomes of it in
+    Live is for ``stop_done``), it waits for approval, or the books read as it was sized say that nothing
+    is held any more. A close above the freeze quantity goes as several orders: with one refused, or not
+    answered, the stop stays, and what is left goes with the next try, for what the book says is held
+    then. So does what was filled between the watch's look and the book its close was sized by."""
     _ok, response, status = answer
     if approval.waits(answer):
         return True

@@ -1,30 +1,29 @@
-"""Whether the close of a scalping stop was done, once Upstox has taken it (M6.9, E23, v0.30.0).
+"""What becomes of the close of a scalping stop once Upstox has taken it (M6.9, E23, v0.30.0).
 
-Upstox answers an order with its number before the exchange has it, and can refuse it a moment later. A
-market order can also end with a part of it filled, or rest at its protected price. The watch let go of the
-stop with that answer, so in each of these the position stayed open with nothing looking after it: only the
-order's own message said so.
+Upstox answers an order with its number before the exchange has it, and can reject it a moment later. The
+stop is let go of with that answer, as before: one set for his next position acts at once, and an order
+that he cancels is not sent again. But a close rejected after that answer left the position open with
+nothing looking after it, and only the order's own message said so.
 
-So in Live a stop stays set after its close has gone out whole, until Upstox's order book says what became
-of the orders it went out as (``became``):
+So in Live the worker that sent the close looks after it, until Upstox's order book says what became of the
+orders it went out as (``became``):
 
-- **every one complete**: the stop is done;
-- **ended, and not all of it filled** (rejected, cancelled, a part filled): what is held now is read, as at
-  any hit. Nothing, or the other side: the stop is done. Still held: it stays set, he is told at once and
-  why, and the next price past it tries again, for what is left then;
-- **still working, or not to be read**: it is looked at again, a second after the answer, then after 2, 5
-  and 10, then every ten. He is told after about ten seconds. The watch makes no other try of that stop
-  meanwhile, and ``surface_exits.exit_once`` would refuse one.
+- **every one complete**: nothing more to do.
+- **rejected**, or not in the book after ``exit_guard.EXIT_HOLD_UNCONFIRMED_S``, so it never arrived: what is
+  held now is read, as at any hit. Still held: the stop is **set again** as it was, unless another is set
+  there by now, and he is told at once and why. The next price past it tries again, for what is held then,
+  at the pace of any stop whose close does not go (``scalp_stops.Pace``).
+- **cancelled**, all of it or what was left of it: by him, or by his broker or the exchange. The stop is not
+  set again. He may be getting out another way, and a second order beside his would turn the position. He is
+  told at once that nothing looks after what is still held.
+- **still working, or not to be read**: he is told after about ten seconds, and it is looked at again.
 
-An order that the book does not list is waited for as long as every hold waits for one
-(``exit_guard.EXIT_HOLD_UNCONFIRMED_S``); after that it never arrived, and what is held decides.
+A look is one read of the order book, cut off after a few seconds: 1, 2, 5 and 10 seconds after the answer,
+then every ten. The sandbox's orders end as they are placed, and the order book of a broker other than
+Upstox is not read here: nothing is looked after there. When the app stops, nothing is either, and the
+order's own message is what he has, as before v0.30.0.
 
-A look is one read of the order book, cut off after a few seconds. The sandbox's orders end as they are
-placed, and the order book of a broker other than Upstox is not read here: there a stop ends with the answer
-of its close, as before. When the app stops while a close is looked after, its stop is still set: the watch
-takes it up at the next start, and its next hit reads both books.
-
-Nothing here places an order, and nothing here is asked on the feed's thread.
+Nothing here places an order or takes a claim, and nothing here is asked on the feed's thread.
 """
 
 from __future__ import annotations
@@ -32,11 +31,14 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sudarshan.books import exit_guard, expected_mode, scalp_stops, stop_told, surface_exits
+from sudarshan.books import exit_guard, expected_mode, scalp_stops, surface_exits
 from sudarshan.books.surface_exits import Answer
 from utils.logging import get_logger
+
+if TYPE_CHECKING:  # it reads this module's words
+    from sudarshan.books.stop_told import Hit
 
 logger = get_logger(__name__)
 
@@ -44,9 +46,17 @@ logger = get_logger(__name__)
 LOOKS_S = (1.0, 2.0, 5.0, 10.0)
 EVERY_S = 10.0
 
-#: What Upstox's order book says of a close: all of it filled; ended with less; an order of it works
-#: still; the book was not read, or does not list each of them.
-DONE, UNDONE, WORKS, NOT_SEEN = "done", "undone", "works", "not_seen"
+#: What Upstox's order book says of a close: all of it filled; an order of it was rejected, or cancelled,
+#: and none works any more; one works still; one works and another was rejected; the book does not list
+#: each of them; the book was not read.
+DONE, REJECTED, CANCELLED = "done", "rejected", "cancelled"
+WORKS, WORKS_IN_PART, NOT_LISTED, NOT_READ = "works", "works_in_part", "not_listed", "not_read"
+#: It never arrived: not listed for longer than any order may be.
+NEVER_CAME = "never_came"
+
+#: What looks after a position whose close ended undone: this very stop, set again; another one that is
+#: set there by now; nothing.
+AGAIN, ANOTHER, NOTHING = "again", "another", "nothing"
 
 
 @dataclass(frozen=True)
@@ -65,8 +75,8 @@ class Close:
 def looked_after(
     state: dict[str, Any], answer: Answer, action: str, quantity: int, api_key: str
 ) -> Close | None:
-    """The close to look after, from the answer to it; None when the answer itself ends the stop, or
-    leaves it set (``scalp_stops.lets_go``)."""
+    """The close to look after, from the answer to it; None when that answer says all there is to know, or
+    leaves the stop set (``scalp_stops.lets_go``)."""
     if scalp_stops.mode_of(state) != expected_mode.LIVE:
         return None
     if not (surface_exits.placed_whole(answer) and scalp_stops.lets_go(answer)):
@@ -79,83 +89,96 @@ def looked_after(
 
 
 def became(orders: Iterable[str], statuses: dict[str, str] | None) -> str:
-    """What the order book says of the orders of one close. No I/O."""
+    """What the order book says of the orders of one close. No I/O. A status nobody knows is no end."""
     if statuses is None:
-        return NOT_SEEN
+        return NOT_READ
     seen = [statuses.get(each) for each in orders]
     if any(each is not None and each not in exit_guard.FINAL_STATUSES for each in seen):
-        return WORKS
+        return WORKS_IN_PART if REJECTED in seen else WORKS
     if None in seen:
-        return NOT_SEEN
-    return DONE if all(each == "complete" for each in seen) else UNDONE
+        return NOT_LISTED
+    return next((each for each in (CANCELLED, REJECTED) if each in seen), DONE)
 
 
-def until_done(
+def look_after(
     state: dict[str, Any],
     close: Close,
     api_key: str,
-    hit: stop_told.Hit,
-    still_set: Callable[[], bool],
-    stops: Callable[[float], bool],
-) -> str | None:
+    hit: Hit,
+    wait: Callable[[float], bool],
+    set_again: Callable[[str], str],
+) -> bool:
     """Look after a close that went out until it is known what became of it.
 
     Args:
-        still_set: Whether this very stop is still the one set.
-        stops: Waits that many seconds; True when the app stops meanwhile.
+        state: The stop it was for, as it was when it was hit.
+        wait: Waits that many seconds; True when the app stops meanwhile.
+        set_again: Sets this very stop again, given why its close did not go in words that stay the same
+            from try to try, and answers what looks after the position now.
 
     Returns:
-        None when the stop is done, or not set any more; else, in one word or sentence that stays the
-        same from try to try, why it stays set (``scalp_stops.why_not``).
+        Whether this very stop is set again.
     """
     read = surface_exits.statuses_reader(api_key)
     began, looks, at = time.monotonic(), iter(LOOKS_S), 0.0
     while True:
         at = next(looks, at + EVERY_S)
-        if stops(max(0.0, began + at - time.monotonic())):
-            return "the app stopped"
-        if not still_set():
-            return None
+        if wait(max(0.0, began + at - time.monotonic())):
+            return False
         book = read()
-        found = became(close.orders, book)
-        lasted = time.monotonic() - began
-        if found == NOT_SEEN and book is not None and lasted > exit_guard.EXIT_HOLD_UNCONFIRMED_S:
-            found = UNDONE
+        found, lasted = became(close.orders, book), time.monotonic() - began
+        if found == NOT_LISTED and lasted > exit_guard.EXIT_HOLD_UNCONFIRMED_S:
+            found = NEVER_CAME
         if found == DONE:
             hit.done(close.words)
-            return None
-        if found == UNDONE:
-            return _ended(state, close, api_key, hit, book)
+            return False
+        if found in (REJECTED, CANCELLED, NEVER_CAME):
+            return _ended(state, close, api_key, hit, found, book or {}, set_again)
         if lasted > exit_guard.EXIT_HOLD_KEPT_AT_MOST_S:
-            return found  # its day is over, and no order outlives it
-        hit.not_done_yet(close.words, found == WORKS)
+            return False  # its day is over, and no order outlives it
+        no_login = found == NOT_READ and surface_exits._session(api_key, None, None) == (None, None)
+        hit.not_done_yet(close.words, found, no_login)
 
 
 def _ended(
     state: dict[str, Any],
     close: Close,
     api_key: str,
-    hit: stop_told.Hit,
-    statuses: dict[str, str] | None,
-) -> str | None:
+    hit: Hit,
+    found: str,
+    statuses: dict[str, str],
+    set_again: Callable[[str], str],
+) -> bool:
     """Its orders ended with less than all of it filled: what is held now decides, as at any hit."""
-    book = scalp_stops.held_now(state, api_key, lambda: None)
-    if book.held == 0:
-        hit.nothing_held(book)
-        return None
-    if book.held is not None and scalp_stops.other_side(state, book.held):
-        hit.other_side(book.held)
-        return None
-    seen = {each: (statuses or {}).get(each) for each in close.orders}
-    ended = next((each for each in ("rejected", "cancelled") if each in seen.values()), "")
+    left = scalp_stops.held_now(state, api_key, lambda: None)
+    if left.held == 0:
+        hit.nothing_held(left)
+        return False
+    if left.held is not None and scalp_stops.other_side(state, left.held):
+        hit.other_side(left.held)
+        return False
+    seen = {each: statuses.get(each) for each in close.orders}
     words = statuses.said_of if isinstance(statuses, exit_guard.OrderBook) else lambda _order: ""
-    refused = [each for each, status in seen.items() if status == "rejected"]
+    refused = [each for each, status in seen.items() if status == REJECTED]
     said = next(filter(None, map(words, refused)), "")
+    if found == CANCELLED:
+        now = ANOTHER if _one_is_set(state) else NOTHING
+    else:
+        now = set_again(f"{found} after it was taken: {scalp_stops.without_figures(said)}")
     logger.warning(
-        "Scalping close of %s ended undone (%s): %s held",
+        "Scalping close of %s ended undone (%s): %s held, looked after by: %s",
         state["symbol"],
         ", ".join(f"{each} {status}" for each, status in seen.items()),
-        "it is not known what is" if book.held is None else book.held,
+        "it is not known what is" if left.held is None else left.held,
+        now,
     )
-    hit.undone(close.words, close.quantity, ended, said, book.held)
-    return f"{ended or 'not listed'} after it was taken: {scalp_stops.without_figures(said)}"
+    hit.undone(close.words, close.quantity, found, said, left.held, now)
+    return now == AGAIN
+
+
+def _one_is_set(state: dict[str, Any]) -> bool:
+    """Whether a stop is set by now on the position ``state`` was set on, in its mode."""
+    from database.scalping_db import get_active_sl_states
+
+    rows = get_active_sl_states(mode=scalp_stops.mode_of(state)) or []
+    return scalp_stops.position_of(state) in map(scalp_stops.position_of, rows)

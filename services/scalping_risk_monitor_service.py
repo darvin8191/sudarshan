@@ -18,9 +18,10 @@ On breach the monitor fires a freeze-safe, whole-lot risk-reducing exit
 clears the SL only on a confirmed exit.
 
 SUDARSHAN M6.9: that is one that went out whole or waits for approval, or a book that
-says that nothing is held (sudarshan/books/scalp_stops.py, ``lets_go``); in Live one that
-went out also has to be seen done (stop_done.py beside it). Anything else leaves the stop
-set and is tried again, and the owner is told (stop_told.py).
+says that nothing is held (sudarshan/books/scalp_stops.py, ``lets_go``). Anything else
+leaves the stop set and is tried again, and the owner is told (stop_told.py beside it).
+In Live a close that went out is then looked after: rejected by Upstox after all, it sets
+the stop again (stop_done.py beside it).
 The watch also takes its stops up again after a switch of the mode, and asks for the
 feed until it is there.
 
@@ -198,9 +199,7 @@ class ScalpingRiskMonitor:
         self._ws = None
         self._callbacks_registered = False
         self._exit_inflight: set[str] = set()
-        # SUDARSHAN M6.9 E23: of those, the ones Upstox has answered and that are looked after until
-        # they are done; and what ends that when the app stops.
-        self._looked_after: set[str] = set()
+        # SUDARSHAN M6.9 E23: the app stops, so nothing looks after a close any more.
         self._stopping = _real_threading.Event()
         self._last_exit_attempt: dict[str, float] = {}
         self._last_persist: dict[str, float] = {}
@@ -346,7 +345,7 @@ class ScalpingRiskMonitor:
         """Tear down the feed subscription/connection (FD hygiene)."""
         self._sync_again = False  # SUDARSHAN M6.9: the sync worker waits for nothing more
         self._sync_asked.set()
-        self._stopping.set()  # SUDARSHAN M6.9 E23: nor does the look after a close
+        self._stopping.set()  # SUDARSHAN M6.9 E23
         ws = self._ws
         if ws is not None:
             try:
@@ -680,9 +679,7 @@ class ScalpingRiskMonitor:
         the feed's thread, from memory; told on a thread of its own, as an exit is made."""
         try:
             with self._lock:
-                # SUDARSHAN M6.9 E23: not of one that is answered and is looked after
-                out = key in self._exit_inflight and key not in self._looked_after
-                began = self._last_exit_attempt.get(key) if out else None
+                began = self._last_exit_attempt.get(key) if key in self._exit_inflight else None
                 snapshot = dict(state)
             if began is None:
                 return
@@ -709,6 +706,7 @@ class ScalpingRiskMonitor:
         product = state["product"]
         hit = None  # SUDARSHAN M6.9
         why = None  # SUDARSHAN M6.9: why this try left the stop set, for the pace of the next
+        out, began = None, time.monotonic()  # SUDARSHAN M6.9 E23: a close to look after
         try:
             from sudarshan.books import scalp_stops, stop_done, stop_told
 
@@ -789,21 +787,17 @@ class ScalpingRiskMonitor:
             answer = scalp_stops.close(
                 state, action, qty, exit_api_key, lambda: self._still_set(key, state)
             )
-            # SUDARSHAN M6.9 E23: in Live a close that went out can still be refused or cancelled, or
-            # rest: the stop is let go of when it is seen done.
+            # SUDARSHAN M6.9 E23: in Live one that went out can still be rejected. What he is told of
+            # it waits for what becomes of it.
             out = stop_done.looked_after(state, answer, action, qty, exit_api_key)
             if out is None:
                 hit.answered(answer, action, qty)
             else:
-                why = self._until_done(key, state, out, exit_api_key, hit)
+                hit.taken()
             _ok, resp, _code = answer
             if scalp_stops.not_set_any_more(answer):
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s was removed or changed — nothing sent", symbol)
-            elif why is not None:  # SUDARSHAN M6.9 E23
-                logger.error(
-                    "Scalping auto-exit for %s went out and is not done — still set: %s", symbol, why
-                )
             elif scalp_stops.lets_go(answer):  # SUDARSHAN M6.9: not with a part refused or lost
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info(
@@ -829,29 +823,55 @@ class ScalpingRiskMonitor:
         finally:
             # SUDARSHAN M6.9: before the next try may begin, which would take this one's own claim
             # for an exit that he asked for, and be quick again
-            self._tried(state, why)
+            if out is None or why is not None:  # E23: else what becomes of it says
+                self._tried(state, why)
             with self._lock:
                 self._exit_inflight.discard(key)
-                self._looked_after.discard(key)  # SUDARSHAN M6.9 E23
             self._remove_sessions()
+        if out is not None:  # SUDARSHAN M6.9 E23
+            self._look_after(key, state, out, exit_api_key, hit, began)
 
-    def _until_done(self, key: str, state: dict, out, api_key: str, hit) -> str | None:
-        """SUDARSHAN M6.9 E23: look after a close that went out, on this worker, until it is known what
-        became of it (sudarshan/books/stop_done.py): None when the stop is done, else why it stays set.
-        The stop stays in flight meanwhile, so no other try of it is made."""
+    def _look_after(self, key: str, state: dict, close, api_key: str, hit, began: float) -> None:
+        """SUDARSHAN M6.9 E23: look after a close that went out, on the worker that sent it, until it is
+        known what became of it (sudarshan/books/stop_done.py). The stop is let go of by then: one set
+        for the same position meanwhile, or in the other mode, is hit and closed as any other."""
         from sudarshan.books import stop_done
 
-        with self._lock:
-            self._looked_after.add(key)
-        self._remove_sessions()  # none is held while it waits
-
-        def still_set() -> bool:
-            return self._still_set(key, state)
-
-        def stops(seconds: float) -> bool:
+        def wait(seconds: float) -> bool:
+            self._remove_sessions()  # none is held while it waits
             return _real_threading.wait_for(self._stopping, seconds, poll=0.1)
 
-        return stop_done.until_done(state, out, api_key, hit, still_set, stops)
+        def set_again(why: str) -> str:
+            return self._set_again(key, state, began, why)
+
+        try:
+            if not stop_done.look_after(state, close, api_key, hit, wait, set_again):
+                self._tried(state, None)
+        except Exception:
+            logger.exception("What became of the close of a scalping stop could not be looked after")
+            hit.not_looked_after(close.words)
+        finally:
+            self._remove_sessions()
+
+    def _set_again(self, key: str, state: dict, began: float, why: str) -> str:
+        """SUDARSHAN M6.9 E23: set a stop again whose close was rejected after it had gone out, unless
+        another is set there by now. A sync takes it up, as it does one that he saves."""
+        from database.scalping_db import set_sl_state_again
+        from sudarshan.books import stop_done
+
+        # Before it can be hit again: the pace of its tries, and when the last of them began.
+        self._tried(state, why)
+        with self._lock:
+            ours = self._last_exit_attempt.setdefault(key, began) == began
+        again = set_sl_state_again(state)
+        if again:
+            self.request_sync()
+            self._emit_update(key, state)  # the terminal reads its stops again
+            return stop_done.AGAIN
+        with self._lock:
+            if ours and self._last_exit_attempt.get(key) == began:
+                del self._last_exit_attempt[key]
+        return stop_done.NOTHING if again is None else stop_done.ANOTHER
 
     def _pause(self, state: dict, now: float) -> float:
         """SUDARSHAN M6.9: how long after its last try this stop is tried again: 3 seconds at first,

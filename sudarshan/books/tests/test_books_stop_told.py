@@ -28,6 +28,7 @@ LEAD = rf"Your stop on {NAME} as NRML was hit at 100\.00 {NOW}"
 STAYS = r"The stop stays set and tries again\."
 EXIT = r"To be out now, use Exit in Positions\."
 BY_HAND = re.escape(exit_guard.CLOSE_BY_HAND)
+#: The sandbox's. In Live he hears of it once it has filled (`stop_done.py`): `_says`.
 AFTER_ALL = rf"The close of your stop on {NAME} as NRML has gone out after all: sell {{}} {NOW}\."
 GONE = rf"{NAME} is not held as NRML any more {NOW}, so your stop on it is done\. Nothing more is sent\."
 
@@ -94,7 +95,9 @@ def _tries(watch, clock, times: int = 5) -> list[int]:
 
 def _says(world, pattern: str) -> re.Pattern:
     """A sentence as he reads it of a stop in this world's mode."""
-    if world.pipe != "live":
+    if world.pipe == "live":
+        pattern = pattern.replace("has gone out after all", "has filled after all")
+    else:
         pattern = "Sandbox: " + re.sub(r"^(Your|The) ", lambda word: word[0].lower(), pattern)
     return re.compile(pattern)
 
@@ -153,7 +156,8 @@ def test_a_target_and_a_trail_are_named_as_that(world, clock, kind):
     refused, after_all = watch.told
     assert f"our {what} on {NAME} as NRML {happened} at 100.00" in refused
     assert f"The {what} stays set and tries again." in refused
-    assert f"close of your {what} on {NAME} as NRML has gone out after all" in after_all
+    has = "has filled" if world.pipe == "live" else "has gone out"
+    assert f"close of your {what} on {NAME} as NRML {has} after all" in after_all
 
 
 def test_a_refusal_without_a_word_is_said_as_that(live, clock):
@@ -509,7 +513,7 @@ def test_with_more_filled_meanwhile_he_reads_that_it_has_gone_when_all_of_it_has
     assert (live.net(), len(watch.told)) == (LOT, 1)
     watch.tick()
     assert (live.net(), len(watch.told)) == (0, 2)
-    assert re.fullmatch(AFTER_ALL.format(LOT), watch.told[1])
+    assert _says(live, AFTER_ALL.format(LOT)).fullmatch(watch.told[1])
 
 
 def test_a_close_whose_answer_was_lost_and_that_went(live, clock):
@@ -647,7 +651,7 @@ def test_after_a_restart_he_is_told_once_more_at_most(live, clock, monkeypatch):
     _tries(watch, clock, 2)
     monkeypatch.setattr(stop_told, "HITS", stop_told.Hits())
     assert _tries(watch, clock, 3) == [2, 2, 3]
-    assert re.fullmatch(AFTER_ALL.format(LOT), watch.told[2])
+    assert _says(live, AFTER_ALL.format(LOT)).fullmatch(watch.told[2])
 
 
 # -- the record ---------------------------------------------------------------------------------------------------------
