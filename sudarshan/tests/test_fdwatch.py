@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import threading
 
 import pytest
 
-from sudarshan.tests.fdwatch import FdWatch
+from sudarshan.tests.fdwatch import FdWatch, falls_to
 
 
 def old_count() -> int:
@@ -66,3 +67,21 @@ def test_a_descriptor_that_closes_inside_the_window_is_not_a_leak(tmp_path):
     watch = FdWatch()
     old.close()
     watch.assert_clean()
+
+
+def test_a_count_waits_for_what_is_closing_and_still_tells_what_stays(tmp_path):
+    """Date sentinel 52484707059: one look a fifth of a second after the last push met the last
+    connections still closing, 35 open files for 32."""
+
+    async def go(close_after: float | None) -> bool:
+        before = old_count()
+        last = open(tmp_path / "last.db", "wb")
+        if close_after is not None:
+            asyncio.get_running_loop().call_later(close_after, last.close)
+        try:
+            return await falls_to(old_count, before, within_s=1.0) <= before
+        finally:
+            last.close()
+
+    assert asyncio.run(go(0.4)) is True
+    assert asyncio.run(go(None)) is False

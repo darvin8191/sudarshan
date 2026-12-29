@@ -35,6 +35,7 @@ from owner_push_kit import (
 from sudarshan.push.owner import contract as c
 from sudarshan.push.owner import service as module
 from sudarshan.push.owner.store import PushStore, mark_of
+from sudarshan.tests.fdwatch import falls_to
 
 SETTLE = 0.15  # long enough for a push that should not happen to have happened
 
@@ -619,8 +620,7 @@ def test_starts_stops_and_sends_leave_no_descriptor_or_task_behind(tmp_path):
         before, tasks = len(os.listdir("/proc/self/fd")), len(asyncio.all_tasks())
         for n in range(1, 9):
             await life(n)
-        await asyncio.sleep(0.05)
-        assert len(os.listdir("/proc/self/fd")) <= before
+        assert await falls_to(lambda: len(os.listdir("/proc/self/fd")), before) <= before
         assert len(asyncio.all_tasks()) == tasks
 
     run(go())

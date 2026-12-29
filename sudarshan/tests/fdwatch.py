@@ -30,6 +30,17 @@ def snapshot() -> dict[str, str]:
     return out
 
 
+async def falls_to(count, limit: int, within_s: float = 6.0) -> int:
+    """``count()`` once it is at most ``limit``, or as it stands when the time is over. A connection
+    closes on both its sides a moment after its last word, on a loaded machine later than any fixed
+    wait (date sentinel 52484707059: 35 for 32, a fifth of a second after the last push was seen).
+    What has leaked never closes, so it is still told."""
+    deadline = time.monotonic() + within_s
+    while (now := count()) > limit and time.monotonic() < deadline:
+        await asyncio.sleep(0.02)
+    return now
+
+
 class FdWatch:
     """Take the snapshot on creation; ``assert_clean`` (or ``aassert_clean``) judges the window."""
 

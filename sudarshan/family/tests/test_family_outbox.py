@@ -708,7 +708,7 @@ def test_pushes_over_real_sockets_leave_no_descriptor_and_a_stop_leaves_nothing(
     """fd-audit for F10: a hundred pushes through the outbox to a local push service (a real
     connection each) keep the descriptor count flat; after the stop, nothing opened since the
     start is open and no task is left."""
-    from sudarshan.tests.fdwatch import FdWatch
+    from sudarshan.tests.fdwatch import FdWatch, falls_to
 
     def count() -> int:
         return len(os.listdir("/proc/self/fd"))
@@ -740,8 +740,8 @@ def test_pushes_over_real_sockets_leave_no_descriptor_and_a_stop_leaves_nothing(
                 await asyncio.sleep(0.2)
                 before = count()
                 await batch(100)
-                await asyncio.sleep(0.2)
-                assert count() <= before, (before, count())
+                left = await falls_to(count, before)
+                assert left <= before, (before, left)
             await watch.aassert_clean()
             assert [t for t in asyncio.all_tasks() if t is not asyncio.current_task()] == []
         finally:

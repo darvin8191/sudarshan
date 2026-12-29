@@ -705,7 +705,7 @@ def test_the_bot_leaves_no_descriptor_or_task_behind(tmp_path, monkeypatch):
     own and the local Telegram's), and after the stop nothing opened since the start is open."""
     import os
 
-    from sudarshan.tests.fdwatch import FdWatch
+    from sudarshan.tests.fdwatch import FdWatch, falls_to
 
     def count() -> int:
         return len(os.listdir("/proc/self/fd"))
@@ -735,8 +735,8 @@ def test_the_bot_leaves_no_descriptor_or_task_behind(tmp_path, monkeypatch):
                 for _ in range(50):
                     fake.push("/help", chat=CHAT_A, date=clock() // 1000)
                 await _wait(lambda: len(fake.texts(CHAT_A)) >= 56, rounds=3000)
-                await asyncio.sleep(0.2)
-                assert count() <= before + 2, (before, count())
+                left = await falls_to(count, before + 2)
+                assert left <= before + 2, (before, left)
             await watch.aassert_clean()
             # The local Telegram's own handler of the long poll the bot dropped when it stopped
             # may still be closing its side (see TelegramServer.settled): it is the test's task,
