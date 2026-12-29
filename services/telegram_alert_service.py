@@ -41,6 +41,7 @@ from sudarshan.books.telegram_words import (
     markdown_safe,
     not_sent_lines,
     placed_symbol_line,
+    said_symbol,  # SUDARSHAN E31
     smart_order_action_lines,
 )
 from utils.logging import get_logger
@@ -176,7 +177,8 @@ class TelegramAlertService:
                     for result in results[:3]:  # Show first 3 orders
                         status_emoji = "[OK]" if result.get("status") == "success" else "[FAILED]"
                         details.append(
-                            f"{status_emoji} {result.get('symbol', 'N/A')}: {result.get('orderid', result.get('message', 'N/A'))}"
+                            # SUDARSHAN E31: a contract in words, here and in the lines below.
+                            f"{status_emoji} {said_symbol(result.get('symbol', 'N/A'), mark='')}: {result.get('orderid', result.get('message', 'N/A'))}"
                         )
                     if len(results) > 3:
                         details.append(f"... and {len(results) - 3} more")
@@ -294,13 +296,13 @@ class TelegramAlertService:
                         for result in results[:5]:
                             status_emoji = "[OK]" if result.get("status") == "success" else "[FAILED]"
                             details.append(
-                                f"{status_emoji} `{result.get('symbol', 'N/A')}` {result.get('action', '')} → {result.get('orderid', result.get('message', 'N/A'))}"
+                                f"{status_emoji} {said_symbol(result.get('symbol', 'N/A'))} {result.get('action', '')} → {result.get('orderid', result.get('message', 'N/A'))}"
                             )
                     else:
                         # Single order (non-split)
                         details.extend(
                             [
-                                f"Symbol: `{response.get('symbol', order_data.get('symbol', 'N/A'))}`",
+                                f"Symbol: {said_symbol(response.get('symbol', order_data.get('symbol', 'N/A')))}",
                                 f"Action: {order_data.get('action', 'N/A')}",
                                 f"Quantity: {order_data.get('quantity', 'N/A')}",
                                 f"Order ID: `{response.get('orderid', 'N/A')}`",
@@ -324,10 +326,10 @@ class TelegramAlertService:
                     )
                     for result in results:
                         status_emoji = "[OK]" if result.get("status") == "success" else "[FAILED]"
-                        symbol = result.get("symbol", "N/A")
+                        symbol = said_symbol(result.get("symbol", "N/A"))
                         action = result.get("action", "")
                         oid = result.get("orderid", result.get("message", "N/A"))
-                        details.append(f"{status_emoji} `{symbol}` {action} → {oid}")
+                        details.append(f"{status_emoji} {symbol} {action} → {oid}")
                     if response.get("underlying_ltp"):
                         details.append(f"Underlying LTP: {response.get('underlying_ltp')}")
                 else:

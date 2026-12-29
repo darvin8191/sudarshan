@@ -1002,6 +1002,24 @@ def test_every_alert_that_names_one_instrument_says_a_contract_in_words(
     assert "Symbol: `M_M`\n" in alert(order_type, {**share, "symbol": "M`_M"}, success)
 
 
+@pytest.mark.parametrize(
+    ("order_type", "listed", "contract", "share"),
+    [
+        ("basketorder", True, "[OK] NIFTY 27 OCT 25900 CE: 1\n", "[OK] M_M: 1\n"),
+        ("optionsmultiorder", True, "[OK] NIFTY 27 OCT 25900 CE BUY → 1\n", "[OK] `M_M` BUY → 1\n"),
+        ("optionsorder", True, "[OK] NIFTY 27 OCT 25900 CE BUY → 1\n", "[OK] `M_M` BUY → 1\n"),
+        ("optionsorder", False, "Symbol: NIFTY 27 OCT 25900 CE\n", "Symbol: `M_M`\n"),
+    ],
+)
+def test_and_so_does_every_alert_that_lists_its_orders(alert, order_type, listed, contract, share):
+    """E31: a basket, an option by its strike, and legs placed together."""
+    for symbol, line in ((PLACED["symbol"], contract), ("M_M", share)):
+        order = {"symbol": symbol, "action": "BUY", "status": "success", "orderid": "1"}
+        answer = {"status": "success", **({"results": [order]} if listed else order)}
+        asked = {"strategy": "Nifty breakout", "underlying": "NIFTY", "action": "BUY"}
+        assert line in alert(order_type, asked, answer), symbol
+
+
 def test_a_share_keeps_its_symbol_as_it_was(alert):
     share = {**PLACED, "symbol": "RELIANCE", "exchange": "NSE"}
     message = alert("placeorder", share, {"status": "success", "orderid": "251027000000458"})

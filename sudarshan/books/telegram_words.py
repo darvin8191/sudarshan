@@ -139,16 +139,21 @@ def _today() -> date:
     return datetime.now(IST).date()
 
 
-def placed_symbol_line(order_data: dict[str, Any]) -> str:
-    """An order alert's symbol line. A future or an option is said in words, as the fill line that
-    follows it on Telegram says it ("Symbol: NIFTY 27 OCT 25900 CE", the year when it is not this
-    year's), never as its code (NIFTY27OCT2625900CE: v0.24.0 left open); a share keeps its symbol,
-    as before. "Order Placed" first; every alert that names one instrument since v0.29.2 (E31).
-    Only this line changes: what the order sent is the request's, untouched."""
-    symbol = order_data.get("symbol", "N/A")
-    words = contract_words(str(symbol or ""), _today())
+def said_symbol(symbol: Any, mark: str = "`") -> str:
+    """An instrument as an order alert names it. A future or an option is said in words, as the
+    fill line that follows on Telegram says it ("NIFTY 27 OCT 25900 CE", the year when it is not
+    this year's), never as its code (NIFTY27OCT2625900CE: v0.24.0 left open); a share keeps its
+    symbol, set apart as before (``mark``). "Order Placed" first; every order alert since v0.29.2
+    (E31). Only the message changes: what the order sent is the request's, untouched."""
     # A symbol an order was refused for was checked by nobody: a backtick in it would end the code.
-    return f"Symbol: {words}" if words else f"Symbol: `{str(symbol).replace('`', '')}`"
+    return contract_words(str(symbol or ""), _today()) or (
+        f"{mark}{str(symbol).replace('`', '')}{mark}"
+    )
+
+
+def placed_symbol_line(order_data: dict[str, Any]) -> str:
+    """The symbol line of an alert that names one instrument (``said_symbol``)."""
+    return f"Symbol: {said_symbol(order_data.get('symbol', 'N/A'))}"
 
 
 def _count(value: Any) -> int:
