@@ -249,6 +249,10 @@ export const EXPIRY_NOTE = 'Check positions that expire today'
 /** The exchanges market alerts cover (contract 1.2). */
 export const COVERED = new Set<string>(['NSE', 'BSE', 'NFO', 'BFO', 'NSE_INDEX', 'BSE_INDEX'])
 
+/** The line under the form's instrument search. */
+export const ALERT_VENUES =
+  'NSE and BSE shares, indices, futures and options. No alert is set on a commodity or a currency yet.'
+
 export function isCovered(exchange: string): exchange is AlertExchange {
   return COVERED.has(exchange.toUpperCase())
 }

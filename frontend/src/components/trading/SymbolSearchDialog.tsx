@@ -258,6 +258,12 @@ interface Props {
    */
   selectInitial?: boolean
   mode?: 'symbol' | 'comparison'
+  /**
+   * SUDARSHAN: one instrument of these exchanges and no expression, with this line under the
+   * list, for a form that can take nothing else (a market alert). Give a constant: it is a
+   * dependency of the list.
+   */
+  only?: { offers: (exchange: string) => boolean; words: string }
   title?: string
   container?: HTMLElement | null
 }
@@ -270,10 +276,12 @@ export function SymbolSearchDialog({
   initialQuery,
   selectInitial = true,
   mode = 'symbol',
+  only,
   title = 'Symbol Search',
   container,
 }: Props) {
   const { allExchanges } = useSupportedExchanges()
+  const single = mode === 'comparison' || only !== undefined
   const [query, setQuery] = useState('')
   const [rows, setRows] = useState<SearchRow[]>([])
   const [chip, setChip] = useState<Chip>('ALL')
@@ -297,9 +305,10 @@ export function SymbolSearchDialog({
   // Chips = ALL + only the segments the broker actually supports.
   const chips = useMemo<Chip[]>(() => {
     const present = new Set<Category>()
-    for (const e of allExchanges) present.add(categoryOf(e.value))
+    for (const e of allExchanges)
+      if (!only || only.offers(e.value)) present.add(categoryOf(e.value))
     return ['ALL', ...CHIP_ORDER.filter((c) => present.has(c))]
-  }, [allExchanges])
+  }, [allExchanges, only])
 
   /**
    * Whether the box is arithmetic or an instrument whose name contains a `-`.
@@ -317,13 +326,12 @@ export function SymbolSearchDialog({
    * the state this was reported in.
    */
   const expression = useMemo(
-    () =>
-      mode === 'symbol' && isExpression(query) && !rows.some((row) => namesWholeBox(query, row)),
-    [query, mode, rows]
+    () => !single && isExpression(query) && !rows.some((row) => namesWholeBox(query, row)),
+    [query, single, rows]
   )
   const { prefix, leg } = useMemo(
-    () => (mode === 'comparison' ? { prefix: '', leg: query } : splitLeg(query)),
-    [query, mode]
+    () => (single ? { prefix: '', leg: query } : splitLeg(query)),
+    [query, single]
   )
 
   const filtered = useMemo(() => {
@@ -334,9 +342,11 @@ export function SymbolSearchDialog({
     const whole = query.trim().toUpperCase()
     const named = whole !== '' && rows.some((r) => String(r.symbol).toUpperCase().startsWith(whole))
     const q = named ? whole : leg.trim().toUpperCase()
-    const base = chip === 'ALL' ? rows : rows.filter((r) => categoryOf(String(r.exchange)) === chip)
+    const offered = only ? rows.filter((r) => only.offers(String(r.exchange))) : rows
+    const base =
+      chip === 'ALL' ? offered : offered.filter((r) => categoryOf(String(r.exchange)) === chip)
     return [...base].sort((a, b) => compareRows(a, b, q)).slice(0, MAX_ROWS)
-  }, [rows, chip, leg, query])
+  }, [rows, chip, leg, query, only])
 
   // On open: seed query with the current symbol, select it, focus, reset chip.
   useEffect(() => {
@@ -425,7 +435,7 @@ export function SymbolSearchDialog({
 
   /** Load this and close. The only path that leaves the dialog. */
   const pick = (row: SearchRow) => {
-    if (mode === 'comparison' && row.expression) return
+    if (single && row.expression) return
     onPick(row)
     onOpenChange(false)
   }
@@ -508,14 +518,16 @@ export function SymbolSearchDialog({
             placeholder={
               mode === 'comparison'
                 ? 'Search comparison symbol'
-                : 'Search symbol, or build an expression…'
+                : single
+                  ? 'Search symbol'
+                  : 'Search symbol, or build an expression…'
             }
             className="w-full min-w-0 bg-transparent font-mono text-base text-foreground outline-none placeholder:font-sans placeholder:text-text-3"
             aria-label={mode === 'comparison' ? 'Search comparison symbol' : 'Search symbol'}
           />
           {/* Each key carries its own label, so the row needs no group role of its
               own: a wrapper role here would only add a landmark with nothing to say. */}
-          {mode === 'symbol' && (
+          {!single && (
             <div className="flex shrink-0 items-center gap-0.5">
               {OPERATORS.map((op) => (
                 <button
@@ -641,6 +653,8 @@ export function SymbolSearchDialog({
               <span className="font-mono font-medium text-foreground">{query.trim()}</span>. A
               computed chart cannot be traded.
             </>
+          ) : only ? (
+            only.words
           ) : mode === 'comparison' ? (
             'Search and select a symbol to compare with the current chart.'
           ) : (

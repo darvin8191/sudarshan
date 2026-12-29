@@ -46,6 +46,48 @@ describe('SymbolSearchDialog', () => {
     expect(screen.queryByText('Operators build an expression.', { exact: false })).toBeNull()
   })
 
+  // SUDARSHAN (v0.29.3): a market alert's form showed ÷ − + × and the Currency and Commodity
+  // chips, and none of them could be used there.
+  it('offers one instrument of the exchanges it is limited to, and no expression', async () => {
+    useBrokerStore.setState({
+      capabilities: {
+        broker_name: 'test',
+        broker_type: 'IN_stock',
+        supported_exchanges: ['NSE', 'NFO', 'CDS', 'MCX', 'NSE_INDEX'],
+        leverage_config: false,
+      },
+      isLoaded: true,
+    })
+    const only = { offers: (exchange: string) => /^(NSE|NFO)/.test(exchange), words: 'NSE only.' }
+    const picked: SearchRow[] = []
+    render(
+      <SymbolSearchDialog
+        open
+        only={only}
+        onOpenChange={() => {}}
+        search={async () => [
+          ...ROWS,
+          { symbol: 'GOLDM05FEB27FUT', exchange: 'MCX', name: 'GOLDM' },
+          { symbol: 'BAJAJ-AUTO', exchange: 'NSE', name: 'BAJAJ AUTO' },
+        ]}
+        onPick={(row) => picked.push(row)}
+      />
+    )
+    for (const name of ['Divide', 'Subtract', 'Add', 'Multiply', 'Reciprocal', 'Currency'])
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Commodity' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'F&O' })).toBeInTheDocument()
+    expect(screen.getByText('NSE only.')).toBeInTheDocument()
+    const box = await focusedBox()
+    expect(box).toHaveAttribute('placeholder', 'Search symbol')
+    await userEvent.type(box, 'NIFTY100EW/NIFTY')
+    await waitFor(() => expect(screen.getByText('BAJAJ-AUTO')).toBeInTheDocument())
+    expect(screen.queryByText('GOLDM05FEB27FUT')).toBeNull()
+    expect(screen.queryByText(/Press Enter to chart/)).toBeNull()
+    await userEvent.click(screen.getByText('BAJAJ-AUTO'))
+    expect(picked.map((row) => row.symbol)).toEqual(['BAJAJ-AUTO'])
+  })
+
   beforeEach(() => {
     useBrokerStore.setState({
       capabilities: {

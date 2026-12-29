@@ -57,6 +57,7 @@ import { needsQuote, segmentOpen } from './measure'
 import { dropRow, PREFS_KEY, putRow, STATE_KEY } from './stateCache'
 import { NO_VOLUME, WAY_DEFAULTS } from './volume'
 import {
+  ALERT_VENUES,
   aheadToday,
   checksAtWords,
   EXPIRY_NOTE,
@@ -76,6 +77,8 @@ import {
 export type { AlertPrefill } from './form'
 
 const OPS = Object.entries(OP_WORDS).map(([value, label]) => ({ value: value as PriceOp, label }))
+/** What the instrument search offers: what an alert can be set on, and no expression (v0.29.3). */
+const OFFERED = { offers: isCovered, words: ALERT_VENUES }
 
 /** N16.3: the choices folded under "More choices", which a refusal of one opens. */
 const MORE_FIELDS: ReadonlySet<string> = new Set([
@@ -773,6 +776,7 @@ export function AlertFormSheet({
         search={search}
         initialQuery={instrument?.symbol ?? ''}
         onPick={pick}
+        only={OFFERED}
         title="Instrument"
       />
     </BottomSheet>
