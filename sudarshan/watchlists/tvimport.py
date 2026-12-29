@@ -1,16 +1,16 @@
 """Reading a TradingView watchlist file (M8.12, W18): sections, symbols, mapping and the split.
 
-Pure: the text and a ``known(exchange, symbol)`` lookup of the master come in as arguments; no
-I/O, no clock, no logging. The file is exchange-prefixed symbols separated by commas or line
-ends; ``###Name`` opens a section. A symbol is matched against the master as written, then with
-each ``_`` as ``-``, then as ``&`` (``BAJAJ_AUTO``, ``M_M``). ``NAME1!`` and ``NAME2!`` become
-current-month and next-month future rows, up to the follow rows a list may hold.
+Pure: the text and what the master is asked (``known(exchange, symbol)`` and the two lookups of
+futures) come in as arguments; no I/O, no clock, no logging. The file is exchange-prefixed symbols
+separated by commas or line ends; ``###Name`` opens a section. A symbol is matched against the
+master as written, then with each ``_`` as ``-``, then as ``&`` (``BAJAJ_AUTO``, ``M_M``).
+``NAME1!`` and ``NAME2!`` become current-month and next-month future rows, up to the follow rows a
+list may hold.
 
-Until one real TradingView file confirms how TradingView names them (design fact W-5), the futures
-of an index other than NIFTY and BANKNIFTY (whose chart name and derivative root are one word),
-every BSE future and every BSE option are left out with their own reason, as the export leaves
-them out (v0.9.0 review M3): ``unchecked_future`` and ``unchecked_option``. An index with no futures
-at all is a follow row here, which the op leaves out as having no futures.
+A contract's name (``tvnames.py`` has the forms, ``automation/chart.py`` reads them) becomes the
+contract the master lists: an option, or the future that expires in the month its letter names. One
+past its expiry says so, and one the list does not have says that; BSE names its shares' contracts
+by codes of its own, which are not read.
 """
 
 from __future__ import annotations
@@ -20,34 +20,32 @@ import re
 from collections.abc import Callable
 from typing import NamedTuple
 
+from sudarshan.automation import chart
+from sudarshan.watchlists.tvnames import BSE_CODES, INDEX_ALIASES, listed_option
+
 MAX_BYTES = 64 * 1024
 SECTION_NAME = 40
 LIST_ITEMS = 250
 FOLLOW_ROWS = 20
-INDEX_ALIASES = {
-    "NIFTY": "NIFTY", "BANKNIFTY": "BANKNIFTY", "INDIAVIX": "INDIAVIX",
-    "CNXFINANCE": "FINNIFTY", "NIFTY_MID_SELECT": "MIDCPNIFTY", "CNXIT": "NIFTYIT",
-    "CNXAUTO": "NIFTYAUTO", "CNXPHARMA": "NIFTYPHARMA", "CNXFMCG": "NIFTYFMCG",
-    "CNXMETAL": "NIFTYMETAL", "CNXREALTY": "NIFTYREALTY", "CNXPSUBANK": "NIFTYPSUBANK",
-    "CNXMEDIA": "NIFTYMEDIA", "CNXENERGY": "NIFTYENERGY", "SENSEX": "SENSEX", "BANKEX": "BANKEX",
-    "CNX500": "NIFTY500", "CNX100": "NIFTY100", "CNX200": "NIFTY200", "NIFTYJR": "NIFTYNXT50",
-    "CNXSMALLCAP": "NIFTYSMLCAP100", "CNXMIDCAP": "NIFTYMIDCAP100",
-}  # fmt: skip
-_BSE_INDICES = ("SENSEX", "BANKEX")
+_BSE_INDICES = ("SENSEX", "BANKEX", "SENSEX50")
 _FOLLOW = re.compile(r"^(.+?)([12])!$")
 _RULES = {"1": "month", "2": "next_month"}
-#: The index futures whose TradingView name is the index's own word, so the form is not in doubt.
-CHECKED_INDEX_FUTURES = frozenset({"NIFTY", "BANKNIFTY"})
-#: Left out until a real TradingView file confirms the form (W-5): a future, or a BSE option.
-UNCHECKED_FUTURE, UNCHECKED_OPTION = "unchecked_future", "unchecked_option"
-#: An option as the export writes one: root, YYMMDD, C or P, strike (``SENSEX261126C80000``).
-_OPTION = re.compile(r"^[A-Z0-9&_-]+?\d{6}[CP]\d+(?:\.\d+)?$")
+#: Why a contract is left out: past its expiry, not in the master today, an underlying with no
+#: futures, or a share's contract on BSE.
+EXPIRED, NOT_LISTED = "expired", "not_listed"
+NO_FUTURES, BSE_SHARE = "no_futures", "bse_share"
 
 Known = Callable[[str, str], bool]
+#: ``(NFO or BFO, underlying, "2027-01")`` to the symbol of the future that expires in that month.
+Dated = Callable[[str, str, str], str | None]
 
 
 def _any_futures(exchange: str, symbol: str) -> bool:
     return True
+
+
+def _none_dated(fo: str, underlying: str, month: str) -> str | None:
+    return None
 
 
 class Item(NamedTuple):
@@ -61,8 +59,8 @@ class Item(NamedTuple):
 
 
 class Cut(NamedTuple):
-    """A token left out, and why: not_indian, no_exchange, not_recognised, mcx_follow, empty,
-    unchecked_future, unchecked_option."""
+    """A token left out, and why: not_indian, no_exchange, not_recognised, mcx_follow, expired,
+    not_listed, no_futures, bse_share."""
 
     token: str
     reason: str
@@ -117,47 +115,81 @@ def section_names(raw: list[str]) -> list[str]:
     return out
 
 
-def _symbol(exchange: str, name: str, known: Known) -> Item | Cut | None:
+class _Master(NamedTuple):
+    """What the master is asked, and today's date (``2026-12-29``) for a contract it lacks."""
+
+    known: Known
+    futures: Known
+    dated: Dated
+    today: str
+
+
+def _symbol(exchange: str, name: str, m: _Master) -> Item | Cut | None:
     if name in INDEX_ALIASES:
         target = INDEX_ALIASES[name]
         ex = "BSE_INDEX" if target in _BSE_INDICES else "NSE_INDEX"
-        return Item("fixed", ex, target) if known(ex, target) else None
-    tries = [name]
-    if "_" in name:
-        tries += [name.replace("_", "-"), name.replace("_", "&")]
-    for cand in tries:
-        if known(exchange, cand):
+        return Item("fixed", ex, target) if m.known(ex, target) else None
+    for cand in dict.fromkeys((name, name.replace("_", "-"), name.replace("_", "&"))):
+        if m.known(exchange, cand):
             return Item("fixed", exchange, cand)
-    if exchange == "BSE" and _OPTION.match(name):
-        return Cut("", UNCHECKED_OPTION)
-    return None
+    return _contract(exchange, name, m)
 
 
-def _follow(exchange: str, name: str, rule: str, known: Known, futures: Known) -> Item | Cut | None:
+def _contract(exchange: str, name: str, m: _Master) -> Item | Cut | None:
+    """The option or the dated future a name says, or why there is none; None when it is no
+    contract's name."""
+    read = chart.read(f"{exchange}:{name}")
+    if read is None or read.form not in (chart.DATED, chart.OPTION):
+        return None
+    names = read.names or ((BSE_CODES[read.root],) if read.root in BSE_CODES else ())
+    if not names:
+        return Cut("", BSE_SHARE)
+    if read.form == chart.DATED:
+        found = (m.dated(read.fo, under, read.month) for under in names)
+        over = read.month < m.today[:7]
+    elif read.expiry is None:
+        return None
+    else:
+        listed = (listed_option(under, read.expiry, read.side, read.strike) for under in names)
+        found = (symbol if m.known(read.fo, symbol) else None for symbol in listed)
+        over = read.expiry < m.today
+    symbol = next(filter(None, found), None)
+    return Item("fixed", read.fo, symbol) if symbol else Cut("", EXPIRED if over else NOT_LISTED)
+
+
+def _follow(exchange: str, name: str, rule: str, m: _Master) -> Item | Cut | None:
     if exchange == "MCX":
         return Cut("", "mcx_follow")
-    if exchange == "BSE":  # no BSE future's TradingView form is checked yet (W-5)
-        return Cut("", UNCHECKED_FUTURE)
-    target = INDEX_ALIASES.get(name, name)
-    ex = "BSE_INDEX" if target in _BSE_INDICES else "NSE_INDEX"
-    if name in INDEX_ALIASES or known(ex, target):  # an index's future
-        if not known(ex, target):
+    codes = BSE_CODES if exchange == "BSE" else INDEX_ALIASES
+    target = codes.get(name, name)
+    ex = "BSE_INDEX" if exchange == "BSE" or target in _BSE_INDICES else "NSE_INDEX"
+    if m.known(ex, target):
+        found = Item("follow", ex, target, rule)
+    elif name in codes:
+        return None
+    elif exchange == "BSE":
+        return Cut("", BSE_SHARE)
+    else:
+        tries = (name, name.replace("_", "-"), name.replace("_", "&"))
+        cand = next((c for c in tries if m.known(exchange, c)), None)
+        if cand is None:
             return None
-        if target in CHECKED_INDEX_FUTURES or not futures(ex, target):
-            return Item("follow", ex, target, rule)  # checked, or no futures to name (said later)
-        return Cut("", UNCHECKED_FUTURE)
-    for cand in (name, name.replace("_", "-"), name.replace("_", "&")):
-        if known(exchange, cand):
-            return Item("follow", exchange, cand, rule)
-    return None
+        found = Item("follow", exchange, cand, rule)
+    return found if m.futures(found.exchange, found.symbol) else Cut("", NO_FUTURES)
 
 
 def parse(
-    text: str, known: Known, follow_room: int = FOLLOW_ROWS, futures: Known = _any_futures
+    text: str,
+    known: Known,
+    follow_room: int = FOLLOW_ROWS,
+    futures: Known = _any_futures,
+    dated: Dated = _none_dated,
+    today: str = "",
 ) -> Plan:
-    """The file as sections of mapped items, with what was left out and why. ``futures(exchange,
-    symbol)`` says whether an index has futures at all (the op asks the master); one with none is
-    not said to wait for a checked form."""
+    """The file as sections of mapped items, with what was left out and why. The op asks the
+    master: ``futures(exchange, symbol)`` says whether an underlying has futures at all, and
+    ``dated`` which one expires in a month."""
+    m = _Master(known, futures, dated, today)
     raw_sections: list[list] = [[None, []]]
     headers: list[str] = []
     for tok in tokens(text):
@@ -182,11 +214,11 @@ def parse(
             if ex not in ("NSE", "BSE", "MCX"):
                 cuts.append(Cut(tok, "not_indian"))
                 continue
-            m = _FOLLOW.match(rest)
+            roll = _FOLLOW.match(rest)
             got = (
-                _follow(ex, m.group(1), _RULES[m.group(2)], known, futures)
-                if m
-                else _symbol(ex, rest, known)
+                _follow(ex, roll.group(1), _RULES[roll.group(2)], m)
+                if roll
+                else _symbol(ex, rest, m)
             )
             if isinstance(got, Cut):
                 cuts.append(Cut(tok, got.reason))

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from sudarshan.watchlists.tvimport import INDEX_ALIASES
+from sudarshan.watchlists.tvnames import INDEX_ALIASES
 
 from . import chart as charts
 from . import model as m

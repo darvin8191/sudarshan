@@ -149,8 +149,16 @@ BSE symbols become cash rows or, through an alias table (CNXIT, CNXFINANCE, CNX5
 next-month follow rows up to the 20 a list holds (the rest become today's contract, said not to
 roll); other exchanges and unknown names are left out with their reason. Section names are cut to 40
 letters, a repeat gets a number, an empty section is kept, duplicates are dropped. `split` cuts more
-than 250 symbols into lists at section boundaries. The alias table is completed against one real
-export (design fact W-5). Vectors: `tests/vectors/tvimport.json`.
+than 250 symbols into lists at section boundaries. Vectors: `tests/vectors/tvimport.json`.
+
+From v0.29.3 (D18) contracts are read too. `tvnames.py` has the forms, read on TradingView's own
+symbol pages on 29 Dec 2026: an index's future and options by the index's name, never its chart's
+(`NSE:FINNIFTY1!`, `NSE:FINNIFTY270125C24000`), a BSE index's by BSE's product code
+(`BSE:BSX261231C82000` is SENSEX's; BKX is BANKEX, SX50 SENSEX50), one month's future by the month's
+letter and the year (`NSE:NIFTYF2027`). `automation/chart.py` reads the name, so an alert's chart and
+a list's symbol cannot be read in two ways. The contract is then looked up in the master: one past
+its expiry is left out as `expired`, one the list lacks as `not_listed`, and a BSE share's future or
+option, which carries BSE's own code (`BSE:RELI1!`), as `bse_share`.
 
 ## W19 - TradingView import (`ops/tvimport.py`, `words/tvimport.py`)
 
@@ -163,8 +171,8 @@ answers W18's counts, left-out lines and conversions, then: for the open list "S
 50 lists, the most there can be. Delete one to import."), a name already taken and a list with more
 than 20 sections. `hash` is `tvimport.text_hash(text)`; `lists` is the lists the import would make
 or write into, each with `count` (its symbols plus its follow rows; the sum is `matched`). A follow
-row, or a future past the 20 rows a list holds, for an underlying with no futures on its derivatives
-exchange is left out with reason `no_futures`. Nothing is written and nothing is bumped.
+row for an underlying with no futures on its derivatives exchange is left out with reason
+`no_futures`. Nothing is written and nothing is bumped.
 
 `tv_import` (class `write`) takes the same `text` and the preview's `hash` (a mismatch is `invalid`,
 field `hash`: "The file changed since its preview. Preview it again."), then parses again, so what is
@@ -196,24 +204,23 @@ was invented) takes `ref`, where the contract used to say `list`: `list:7`, `lis
 section), `preset:<id>`, `flag:<n>` or `ranked:<source>:<asset>:<category>`, read as `view` reads them
 (a ranked list asks Upstox as `view` does). The answer is `TvExport`: `text`, `filename` (the list's
 name, or `List - Section`, without what a file name cannot hold, ending `.txt`), `symbols` and
-`sections` written, `left_out` (`token`, `reason`: `no_tv_name`, `no_form`, `dated_future`, `expired`,
-`waiting`, `no_contract`) and `words`. Nothing is written, bumped or pushed; no thread is started.
+`sections` written, `left_out` (`token`, `reason`: `no_tv_name`, `no_form`, `expired`, `waiting`,
+`no_contract`, `bse_share`) and `words`. Nothing is written, bumped or pushed; no thread is started.
 
 The mapping is W18's in reverse and pure (`tvexport.build`, with the rows read as `Block` and `Entry`
 records): the text is one line of exchange-prefixed symbols separated by commas, `###Name` opening a
 section, rows in no section first, a follow row before the rows of its section; the same symbol
 twice is written once. A cash symbol is `NSE:INFY`, `-` and `&` written `_`; an index is its
 TradingView name through the import's alias table in reverse (an index with none is left out); a
-row that follows a future is `NSE:NIFTY1!` or `NSE:NIFTY2!`, and so is a dated future that is
-today's current-month or next-month contract (found through the follow rows' own resolver); any
-other dated future, and anything on another exchange, is left out with its reason. An at-the-money
-or strike row (or an option contract in a list) is written as the contract it shows today,
-`NSE:NIFTY261124C25800` (underlying, expiry YYMMDD, C or P, strike), found through `resolve`'s
+row that follows a future is `NSE:NIFTY1!` or `NSE:NIFTY2!`, and one month's future is itself
+(`NSE:NIFTYF2027`; until v0.29.3 it was written as the rolling one, which then moved on). An
+at-the-money or strike row (or an option contract in a list) is written as the contract it shows
+today, `NSE:NIFTY261124C25800` (underlying, expiry YYMMDD, C or P, strike), found through `resolve`'s
 resolver from the feed's last price; the answer says in words that it will not follow on
-TradingView, and a row with no price is left out in words. The import does not read that form, so
-those rows do not come back; every other row does (`tests/vectors/tvexport.json`, through
-`tvimport.parse`, and each of W18's vectors in reverse). The option form is written from the
-shape TradingView shows and is still to be checked against a real export (design fact W-5).
+TradingView, and a row with no price is left out in words. Every form is `tvnames.py`'s, and every
+one comes back through the import (`tests/vectors/tvexport.json` through `tvimport.parse`, and each
+of W18's vectors in reverse). Left out with its reason: another exchange, an index TradingView has no
+name for here, and a BSE share's future or option.
 
 A comma inside a section name would split it in TradingView's import, so it is dropped from the
 name, and the answer says "2 section names had a comma, which TradingView cannot read; it was left

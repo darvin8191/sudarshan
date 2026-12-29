@@ -1214,9 +1214,9 @@ log shows whether the name was read; until then, send one from each new chart in
   nothing and the sentence names the `1!` chart to use. A carry strategy opens nothing in a dated
   contract on its last day (a stock's future still held at its end is settled in shares).
 - **Not read, and refused when you save the strategy, with what to choose instead:** a BSE stock's
-  future (BSE's charts name the share by a code, `BSE:RELI1!`), and a BSE option (no page found says
-  how TradingView names one). Choose "A future" or "An option", name the underlying and BFO; the
-  alert may still come from any chart.
+  future (BSE's charts name the share by a code, `BSE:RELI1!`), and a BSE option
+  (`BSE:BSX261231C82000`; a list's import reads it, a strategy does not trade it yet). Choose "A
+  future" or "An option", name the underlying and BFO; the alert may still come from any chart.
 - A stock has futures and options on NSE and on BSE with different expiry days. Each strategy reads
   the expiry days of its own exchange. (Up to v0.25 the two were read as one list, and a stock's
   future on NSE could be refused as "not in today's contract list".)

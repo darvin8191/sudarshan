@@ -16,8 +16,9 @@ The forms TradingView documents for Indian charts, on its help pages and its sym
 
 Two kinds of name are recognised and not read (``names`` is empty). BSE's stock futures carry BSE's
 own codes too (``BSE:RELI1!``): nothing here turns a code into a share, and a code may be another
-company's name on NSE, so none is guessed. And no page found says how TradingView names a BSE
-option.
+company's name on NSE, so none is guessed. And a BSE option: an index's is named by its code too
+(``BSE:BSX261231C82000``, ``watchlists/tvnames.py``, which a list's import reads), but no strategy
+trades one yet.
 """
 
 from __future__ import annotations
@@ -26,20 +27,15 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from sudarshan.watchlists.tvimport import INDEX_ALIASES
+from sudarshan.watchlists.tvnames import BSE_CODES, INDEX_ALIASES, MONTH_LETTERS
 
 SHARE, MONTHLY, DATED, OPTION = "share", "monthly", "dated", "option"
 #: The derivatives exchange behind the exchange TradingView names.
 FO = {"NSE": "NFO", "BSE": "BFO"}
-#: January to December, as the exchanges letter a future's month.
-MONTH_LETTERS = "FGHJKMNQUVXZ"
 RULES = {"1": "month", "2": "next_month"}
 #: BSE's product codes, which TradingView uses for the index futures there. The index's own name
 #: is read too: it can mean nothing else, and an owner may well type it.
-BSE_INDEX_FUTURES = {
-    "BSX": "SENSEX", "BKX": "BANKEX", "SX50": "SENSEX50",
-    "SENSEX": "SENSEX", "BANKEX": "BANKEX", "SENSEX50": "SENSEX50",
-}  # fmt: skip
+BSE_INDEX_FUTURES = BSE_CODES | {index: index for index in BSE_CODES.values()}
 
 _NAME = re.compile(r"([A-Z]{2,12}):([A-Z0-9&_!.-]{1,40})")
 _MONTHLY = re.compile(r"(.+?)([12])!")

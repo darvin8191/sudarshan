@@ -7,18 +7,12 @@ import json
 from pathlib import Path
 
 import pytest
+from tv_vectors import IMPORT, read, terms
 
-from sudarshan.watchlists import tvexport, tvimport
+from sudarshan.watchlists import tvexport
 from sudarshan.watchlists.words import tvexport as words
 
-HERE = Path(__file__).parent / "vectors"
-V = json.loads((HERE / "tvexport.json").read_text(encoding="utf-8"))
-IMPORT = json.loads((HERE / "tvimport.json").read_text(encoding="utf-8"))
-KNOWN = {tuple(k.split(":", 1)) for k in IMPORT["known"]}
-
-
-def known(exchange, symbol):
-    return (exchange, symbol) in KNOWN
+V = json.loads((Path(__file__).parent / "vectors" / "tvexport.json").read_text(encoding="utf-8"))
 
 
 def entry(spec: str) -> tvexport.Entry:
@@ -28,16 +22,18 @@ def entry(spec: str) -> tvexport.Entry:
         return tvexport.Entry("follow", ex, sym, p[2])
     if p[0] == "fut":
         ex, _, sym = p[1].partition(":")
-        cont = None if p[3] == "none" else p[3]
-        index = p[4:] == ["index"]  # the master lists its underlying as an index's
-        return tvexport.Entry("row", ex, sym, None, "FUT", None, None, p[2], cont, index=index)
+        return tvexport.Entry("row", ex, sym, None, "FUT", p[3], None, p[2])
     if p[0] == "opt":
         ex, _, sym = p[1].partition(":")
-        return tvexport.Entry(
-            "row", ex, sym, None, p[5], p[3], float(p[4]), p[2], None, p[6] == "today"
-        )
+        return tvexport.Entry("row", ex, sym, None, p[5], p[3], float(p[4]), p[2], p[6] == "today")
     ex, _, sym = p[0].partition(":")
     return tvexport.Entry("row", ex, sym)
+
+
+def contract(exchange: str, symbol: str) -> tvexport.Entry:
+    """The entry of a contract from its own name, as the master's row would give it."""
+    under, expiry, side, strike = terms(symbol)
+    return tvexport.Entry("row", exchange, symbol, None, side, expiry, strike, under)
 
 
 def blocks(case):
@@ -56,13 +52,12 @@ def test_vectors(c):
     assert out.commas == c.get("commas", 0) and out.repeats == c.get("repeats", 0)
     assert len(out.follows) == c.get("follows", 0)
     assert len(out.contracts) == c.get("contracts", 0)
-    assert len(out.rolled) == c.get("rolled", 0)
     assert [list(x) for x in out.cuts] == c.get("cuts", [])
 
 
 @pytest.mark.parametrize("c", [c for c in V["cases"] if "roundtrip" in c], ids=lambda c: c["name"])
 def test_export_then_import_gives_the_same_symbols_and_sections(c):
-    plan = tvimport.parse(tvexport.build(blocks(c)).text, known)
+    plan = read(tvexport.build(blocks(c)).text)
     assert plan.cuts == () and plan.repeats == 0
     assert [[s.name, [flat(i) for i in s.items]] for s in plan.sections] == c["roundtrip"]
 
@@ -72,17 +67,19 @@ def test_every_import_vector_that_matched_exports_back_to_itself():
     for c in IMPORT["cases"]:
         if "follow_room" in c or c["matched"] == 0 or c["name"].startswith("a repeated section"):
             continue
-        plan = tvimport.parse(c["text"], known)
+        plan = read(c["text"])
         bl = []
         for sec in plan.sections:
             ents = []
             for i in sec.items:
                 if i.kind == "follow":
                     ents.append(tvexport.Entry("follow", i.exchange, i.symbol, i.rule))
+                elif i.exchange in ("NFO", "BFO"):
+                    ents.append(contract(i.exchange, i.symbol))
                 else:
                     ents.append(tvexport.Entry("row", i.exchange, i.symbol))
             bl.append(tvexport.Block(sec.name, tuple(ents)))
-        again = tvimport.parse(tvexport.build(bl).text, known)
+        again = read(tvexport.build(bl).text)
         shape = lambda p: [[s.name, [flat(i) for i in s.items]] for s in p.sections]  # noqa: E731
         assert shape(again) == shape(plan), c["name"]
 
@@ -90,7 +87,7 @@ def test_every_import_vector_that_matched_exports_back_to_itself():
 def test_a_section_name_is_never_split_by_the_text():
     out = tvexport.build([tvexport.Block("A,B,C", (tvexport.Entry("row", "NSE", "TCS"),))])
     assert out.text == "###ABC,NSE:TCS" and "," not in out.text.split(",")[0].lstrip("#")
-    assert len(tvimport.parse(out.text, known).sections) == 1
+    assert len(read(out.text).sections) == 1
 
 
 def test_the_words():
@@ -113,13 +110,14 @@ def test_the_words():
     assert (
         said[2] == "NSE:NIFTY2! is the next-month future of NIFTY, and follows it on TradingView."
     )
-    assert said[4] == "Left out until its TradingView form is checked: 1 index future (FINNIFTY)."
+    assert said[6] == (
+        "BSE:BSX1! is the current-month future of SENSEX, and follows it on TradingView."
+    )
     c = next(c for c in V["cases"] if c["name"] == "a contract an ATM or strike row shows today")
     assert words.all_words("Swing", tvexport.build(blocks(c)))[1:] == [
-        "2 at-the-money or strike rows were written as the contract they show today: "
-        "NSE:NIFTY261124C25800, NSE:NIFTY261124P25800. "
+        "3 at-the-money or strike rows were written as the contract they show today: "
+        "NSE:NIFTY261124C25800, NSE:NIFTY261124P25800, BSE:BSX261126C80000. "
         "They will not follow the price on TradingView.",
-        "Left out until its TradingView form is checked: 1 BSE option (BFO:SENSEX26NOV2680000CE).",
     ]
     c = next(c for c in V["cases"] if c["name"].startswith("what has no"))
     said = words.all_words("Swing", tvexport.build(blocks(c)))
@@ -127,45 +125,19 @@ def test_the_words():
         "These indices have no name TradingView reads: NSE_INDEX:NIFTYBANKX.",
         "These are on exchanges TradingView lists cannot take here, so they are left out: "
         "MCX:GOLDM26DEC26FUT, CDS:USDINR26NOV26FUT, GOLD.",
-        "These are futures of one month. TradingView lists take only the rolling contract "
-        "(NAME1! and NAME2!), so they are left out: NFO:NIFTY27JAN27FUT.",
-        "Left out until its TradingView form is checked: 1 index future (NIFTYBANKX).",
+        "BSE names a share's futures and options by a code of its own, which is not known here, "
+        "so they are left out: RELIANCE, BFO:RELIANCE28JAN27FUT, BFO:RELIANCE28JAN271300CE.",
     ]
-    c = next(c for c in V["cases"] if c["name"].startswith("index futures other than"))
-    said = words.all_words("Swing", tvexport.build(blocks(c)))
-    assert said[-1] == (
-        "Left out until their TradingView form is checked: 7 index futures (MIDCPNIFTY, "
-        "NIFTYNXT50, SENSEX, BANKEX, NFO:FINNIFTY26NOV26FUT, NFO:NIFTYFPI26NOV26FUT, "
-        "BFO:SENSEX26NOV26FUT) and 1 BSE option (BFO:BANKEX26NOV2660000PE)."
-    )
 
 
-def test_an_index_future_the_master_names_is_held_back_and_a_stock_future_is_not():
-    """Review M3 with M1's rule: which futures are an index's is the master's answer (``index``),
-    so an index future outside the alias table is held back too, and a stock's is written."""
-
-    def fut(underlying: str, index: bool) -> tvexport.Entry:
-        sym = f"{underlying}26NOV26FUT"
-        return tvexport.Entry("row", "NFO", sym, None, "FUT", None, None, underlying, "month",
-                              index=index)  # fmt: skip
-
-    assert tvexport.tv_symbol(fut("NIFTYFPI", True)) == (None, "unchecked_future")
-    assert tvexport.tv_symbol(fut("NIFTYFPI", False)) == ("NSE:NIFTYFPI1!", None)
-    assert tvexport.tv_symbol(fut("NIFTY", True)) == ("NSE:NIFTY1!", None)
-    assert tvexport.tv_symbol(fut("BANKNIFTY", True)) == ("NSE:BANKNIFTY1!", None)
-    assert tvexport.tv_symbol(fut("BAJAJ-AUTO", False)) == ("NSE:BAJAJ_AUTO1!", None)
+def test_a_contract_whose_details_the_master_does_not_give_is_left_out():
+    row = tvexport.Entry("row", "NFO", "NIFTY25JAN27FUT", None, "FUT", None, None, "NIFTY")
+    assert tvexport.tv_symbol(row) == (None, "no_form")
+    option = tvexport.Entry("row", "NFO", "X", None, "CE", "2027-01-25", None, "NIFTY")
+    assert tvexport.tv_symbol(option) == (None, "no_form")
 
 
-def test_the_import_holds_back_what_the_export_holds_back():
-    """Review M3: the same futures and BSE options are left out on the way in, with the same
-    sentence; an index with no futures at all is a follow row the op says has none."""
-    text = "NSE:CNXFINANCE1!,BSE:SENSEX1!,BSE:SENSEX261126C80000,NSE:NIFTY1!"
-    plan = tvimport.parse(text, known)
-    assert [c.reason for c in plan.cuts] == ["unchecked_future", "unchecked_future",
-                                             "unchecked_option"]  # fmt: skip
-    assert [i.symbol for s in plan.sections for i in s.items] == ["NIFTY"]
-    vix = tvimport.parse("NSE:INDIAVIX1!", known, futures=lambda exchange, symbol: False)
-    assert vix.cuts == () and vix.sections[0].items[0].symbol == "INDIAVIX"
+def test_a_list_of_nothing_tradingview_can_take_says_so():
     nothing = tvexport.build(
         [tvexport.Block(None, (tvexport.Entry("row", "MCX", "GOLD", None, "FUT"),))]
     )

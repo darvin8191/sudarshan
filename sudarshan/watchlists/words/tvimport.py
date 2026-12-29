@@ -31,21 +31,26 @@ def _names(tokens: list[str]) -> str:
     return ", ".join(tokens)
 
 
-def unchecked_line(futures: list[str], options: list[str]) -> str | None:
-    """What waits for a real TradingView file (design fact W-5), counted and named, on the way in
-    and out: ``Left out until their TradingView form is checked: 2 index futures (A, B) and 1 BSE
-    option (C).`` None when nothing does."""
-    parts = []
-    if futures:
-        parts.append(
-            f"{_plural(len(futures), 'index future', 'index futures')} ({_names(futures)})"
-        )
-    if options:
-        parts.append(f"{_plural(len(options), 'BSE option', 'BSE options')} ({_names(options)})")
-    if not parts:
-        return None
-    its = "its" if len(futures) + len(options) == 1 else "their"
-    return f"Left out until {its} TradingView form is checked: {' and '.join(parts)}."
+#: What was left out, by its reason, in the order it is said; ``{it}`` is "it is" or "they are".
+LEFT_OUT = {
+    "not_recognised": "Not recognised and left out: {tokens}. Add them from search.",
+    "no_exchange": "Left out, no exchange in front of the name: {tokens}.",
+    "expired": "Expired, so {it} left out: {tokens}.",
+    "not_listed": "Not in today's contract list, so {it} left out: {tokens}.",
+    "no_futures": "No futures are listed for these, so they are left out: {tokens}.",
+    "bse_share": "BSE names a share's futures and options by a code of its own, which is not read "
+    "here, so {it} left out: {tokens}.",
+    "mcx_follow": "Rows that follow a commodity future are not offered yet: {tokens}.",
+}
+
+
+def left_out(by: dict[str, list[str]]) -> list[str]:
+    """The sentences for the reasons in ``by``."""
+    return [
+        text.format(it="it is" if len(by[r]) == 1 else "they are", tokens=_names(by[r]))
+        for r, text in LEFT_OUT.items()
+        if r in by
+    ]
 
 
 def preview(plan: Plan) -> list[str]:
@@ -66,23 +71,7 @@ def preview(plan: Plan) -> list[str]:
             f"{numfmt.group(n)} {verb} not on Indian exchanges and {verb} left out: "
             f"{_names(by['not_indian'])}."
         )
-    if "not_recognised" in by:
-        out.append(
-            f"Not recognised and left out: {_names(by['not_recognised'])}. Add them from search."
-        )
-    if "no_exchange" in by:
-        out.append(f"Left out, no exchange in front of the name: {_names(by['no_exchange'])}.")
-    if "no_futures" in by:
-        out.append(
-            f"No futures are listed for these, so they are left out: {_names(by['no_futures'])}."
-        )
-    if "mcx_follow" in by:
-        out.append(
-            f"Rows that follow a commodity future are not offered yet: {_names(by['mcx_follow'])}."
-        )
-    held = unchecked_line(by.get("unchecked_future", []), by.get("unchecked_option", []))
-    if held:
-        out.append(held)
+    out += left_out(by)
     for sec in plan.sections:
         for it in sec.items:
             if it.kind == "follow":

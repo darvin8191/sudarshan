@@ -3,11 +3,11 @@ ranked list, from OpenAlgo's lists in their own database and the overlay in a th
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from pathlib import Path
 
 import pytest
+from tv_vectors import IMPORT as V
 from watchlists_bridge_app import OWNER, csrf_headers, login_session, make_app, reset_users
 from watchlists_follow_master import Snap, cash, fo
 
@@ -16,7 +16,6 @@ from sudarshan.watchlists import contract, engine, feedsnap, master, ops, refs, 
 from sudarshan.watchlists.ops import tvexport as op
 
 API = contract.API_PREFIX
-V = json.loads((Path(__file__).parent / "vectors" / "tvimport.json").read_text(encoding="utf-8"))
 START = 1_700_000_000_000
 NOW = int(datetime.fromisoformat("2026-11-13T11:00:00+05:30").timestamp() * 1000)
 
@@ -25,6 +24,8 @@ def make_snap():
     rows = []
     for key in V["known"]:
         exch, sym = key.split(":", 1)
+        if exch in ("NFO", "BFO"):
+            continue  # the vectors' contracts are January's; this file's are its own, below
         rows.append(cash(sym, exch))
         if exch in ("NSE", "NSE_INDEX", "BSE_INDEX", "BSE") and sym != "INDIAVIX":
             fx = "NFO" if exch.startswith("NSE") else "BFO"
@@ -211,9 +212,8 @@ def test_commas_in_section_names_are_dropped_and_said(client):
 
 
 def test_future_rows_atm_rows_and_strike_rows(client, monkeypatch):
-    lid = make_list(
-        [("NFO", "NIFTY26NOV26FUT"), ("NFO", "NIFTY26DEC26FUT"), ("NFO", "NIFTY27JAN27FUT")]
-    )
+    dated = [("NFO", "NIFTY26NOV26FUT"), ("NFO", "NIFTY26DEC26FUT"), ("NFO", "NIFTY27JAN27FUT")]
+    lid = make_list(dated)
     add_row(client, lid, **follow("month"))
     add_row(client, lid, kind="atm_option", underlying="NIFTY", underlying_exchange="NSE_INDEX",
             expiry_rule="nearest", strike_rule="atm", offset=0, opt_right="CE")  # fmt: skip
@@ -224,53 +224,39 @@ def test_future_rows_atm_rows_and_strike_rows(client, monkeypatch):
     d = data(export(client, f"list:{lid}"))
     tokens = d["text"].split(",")
     assert tokens[0] == "NSE:NIFTY1!"  # the follow row first, as a list shows them
-    assert set(tokens) == {"NSE:NIFTY1!", "NSE:NIFTY2!", "NSE:NIFTY261124C25800",
-                           "NSE:NIFTY261124C25900", "NSE:NIFTY261124P25900"}  # fmt: skip
-    assert [x["token"] for x in d["left_out"]] == ["NFO:NIFTY27JAN27FUT"]
-    assert d["left_out"][0]["reason"] == "dated_future"
+    assert set(tokens) == {"NSE:NIFTY1!", "NSE:NIFTYX2026", "NSE:NIFTYZ2026", "NSE:NIFTYF2027",
+                           "NSE:NIFTY261124C25800", "NSE:NIFTY261124C25900",
+                           "NSE:NIFTY261124P25900"}  # fmt: skip
+    assert d["left_out"] == []
     said = " ".join(d["words"])
     assert (
         "NSE:NIFTY1! is the current-month future of NIFTY, and follows it on TradingView." in said
     )
     assert "will not follow the price on TradingView" in said and "NSE:NIFTY261124C25900" in said
-    assert "NSE:NIFTY2!" in said  # written as the rolling future, said so
-    assert any(w.startswith("These are futures of one month") for w in d["words"])
+    assert "NSE:NIFTYX2026" not in said  # one month's future is itself there: nothing to say
 
 
-def test_index_futures_and_bse_contracts_wait_for_a_checked_form(client, monkeypatch):
-    """Review M3: until a real TradingView file confirms how TradingView names them (W-5), the
-    futures of an index other than NIFTY and BANKNIFTY and every BSE contract are left out,
-    counted and named. Which futures are an index's is the master's answer (review M1): NEWINDEX
-    (synthetic) is one only the master names."""
-    from sudarshan import index_contracts
-
-    extra = [cash("NEWINDEX", "NSE_INDEX"),
-             fo("NEWINDEX26NOV26FUT", "NEWINDEX", "NFO", "FUT", "24-NOV-26"),
-             fo("SENSEX26NOV2680000CE", "SENSEX", "BFO", "CE", "26-NOV-26", 80000.0)]  # fmt: skip
+def test_every_index_future_and_bses_contracts_by_tradingviews_names(client, monkeypatch):
+    """D18: an index's future goes by the index's name, never by its chart's (``CNXFINANCE``), and
+    BSE's by BSE's product code. Until v0.29.3 all but NIFTY's and BANKNIFTY's were left out."""
+    extra = [fo("SENSEX26NOV2680000CE", "SENSEX", "BFO", "CE", "26-NOV-26", 80000.0)]
     snap = Snap(list(make_snap().by_exchange["ALL"]) + extra)
     monkeypatch.setattr(master, "openalgo_snapshot", lambda: snap)
     master.shared().drop()
-    known = index_contracts.KNOWN
-    named = known._replace(indices=known.indices | {"NEWINDEX"})
-    monkeypatch.setattr(index_contracts, "underlyings", lambda: named)
-    lid = make_list([("NFO", "NIFTY26NOV26FUT"), ("NFO", "FINNIFTY26NOV26FUT"),
-                     ("BFO", "SENSEX26NOV26FUT"), ("NFO", "NEWINDEX26NOV26FUT"),
-                     ("BFO", "SENSEX26NOV2680000CE"), ("NSE", "RELIANCE")])  # fmt: skip
+    lid = make_list([("NFO", "FINNIFTY26NOV26FUT"), ("BFO", "SENSEX26NOV26FUT"),
+                     ("BFO", "SENSEX26NOV2680000CE"), ("BFO", "RELIANCE26NOV26FUT"),
+                     ("NSE", "RELIANCE")])  # fmt: skip
     add_row(client, lid, **follow("month", underlying="FINNIFTY"))
-    add_row(client, lid, **follow("month", underlying="BANKNIFTY"))
+    add_row(client, lid, **follow("next_month", underlying="SENSEX",
+                                   underlying_exchange="BSE_INDEX"))  # fmt: skip
     d = data(export(client, f"list:{lid}"))
-    assert d["text"] == "NSE:BANKNIFTY1!,NSE:NIFTY1!,NSE:RELIANCE" and d["symbols"] == 3
-    assert [(x["token"], x["reason"]) for x in d["left_out"]] == [
-        ("FINNIFTY", "unchecked_future"), ("NFO:FINNIFTY26NOV26FUT", "unchecked_future"),
-        ("BFO:SENSEX26NOV26FUT", "unchecked_future"), ("NFO:NEWINDEX26NOV26FUT", "unchecked_future"),
-        ("BFO:SENSEX26NOV2680000CE", "unchecked_option"),
-    ]  # fmt: skip
-    assert d["words"][-1] == (
-        "Left out until their TradingView form is checked: 4 index futures (FINNIFTY, "
-        "NFO:FINNIFTY26NOV26FUT, BFO:SENSEX26NOV26FUT, NFO:NEWINDEX26NOV26FUT) and 1 BSE option "
-        "(BFO:SENSEX26NOV2680000CE)."
+    assert d["text"] == (
+        "NSE:FINNIFTY1!,BSE:BSX2!,NSE:FINNIFTYX2026,BSE:BSXX2026,BSE:BSX261126C80000,NSE:RELIANCE"
     )
-    assert not any("CNXFINANCE" in w or "BSE:SENSEX" in w for w in [d["text"], *d["words"]])
+    assert d["left_out"] == [{"token": "BFO:RELIANCE26NOV26FUT", "reason": "bse_share"}]
+    assert (
+        "BSE:BSX2! is the next-month future of SENSEX, and follows it on TradingView." in d["words"]
+    )
 
 
 def test_an_atm_row_with_no_price_is_left_out_in_words(client):
@@ -331,8 +317,8 @@ def test_a_ranked_list_reads_through_its_view(client, monkeypatch):
     monkeypatch.setattr(ranked, "view", fake)
     d = data(export(client, "ranked:futures:INDEX:OI_GAINERS"))
     assert seen == ["futures:INDEX:OI_GAINERS"]
-    assert d["text"] == "NSE:NIFTY1!,NSE:SBIN" and d["filename"] == "Futures OI gainers.txt"
-    assert d["left_out"] == [{"token": "NFO:NIFTY27JAN27FUT", "reason": "dated_future"}]
+    assert d["text"] == "NSE:NIFTYX2026,NSE:NIFTYF2027,NSE:SBIN"
+    assert d["filename"] == "Futures OI gainers.txt" and d["left_out"] == []
 
 
 def _contract(row):
@@ -346,11 +332,13 @@ def test_a_list_with_nothing_exportable_says_so(client):
     d = data(export(client, f"list:{lid}"))
     assert (d["text"], d["symbols"], d["sections"]) == ("", 0, 0)
     assert d["words"] == ["Nothing in Empty can be exported to TradingView."]
-    lid = make_list([("NFO", "NIFTY27JAN27FUT")], name="Old")
+    lid = make_list([("BFO", "RELIANCE26NOV26FUT")], name="Coded")
     d = data(export(client, f"list:{lid}"))
-    assert d["text"] == "" and d["left_out"][0]["reason"] == "dated_future"
-    assert d["words"][0] == "Nothing in Old can be exported to TradingView."
-    assert d["words"][1].startswith("These are futures of one month")
+    assert d["text"] == "" and d["left_out"] == [
+        {"token": "BFO:RELIANCE26NOV26FUT", "reason": "bse_share"}
+    ]
+    assert d["words"][0] == "Nothing in Coded can be exported to TradingView."
+    assert d["words"][1].startswith("BSE names a share's futures and options by a code of its own")
 
 
 def test_a_ref_that_is_not_one_is_invalid(client):

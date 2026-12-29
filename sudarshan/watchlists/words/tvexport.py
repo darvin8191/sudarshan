@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from sudarshan.watchlists import numfmt
-from sudarshan.watchlists.tvexport import UNCHECKED_FUTURE, UNCHECKED_OPTION, Export
-from sudarshan.watchlists.words.tvimport import unchecked_line
+from sudarshan.watchlists.tvexport import Export
+from sudarshan.watchlists.tvnames import BSE_CODES
 
 NOTHING = "Nothing in {name} can be exported to TradingView."
 NO_FILE_NAME = "TradingView"
@@ -13,12 +13,12 @@ REASONS = {
     "no_tv_name": "These indices have no name TradingView reads: {tokens}.",
     "no_form": "These are on exchanges TradingView lists cannot take here, so they are left out: "
     "{tokens}.",
-    "dated_future": "These are futures of one month. TradingView lists take only the rolling "
-    "contract (NAME1! and NAME2!), so they are left out: {tokens}.",
     "expired": "No longer listed by the exchange, so they are left out: {tokens}.",
     "waiting": "These rows had no price to work from, so they are left out: {tokens}.",
     "no_contract": "The exchange lists no contract for these today, so they are left out: "
     "{tokens}.",
+    "bse_share": "BSE names a share's futures and options by a code of its own, which is not known "
+    "here, so they are left out: {tokens}.",
 }
 
 
@@ -43,16 +43,10 @@ def follows(rows: tuple[tuple[str, str], ...]) -> list[str]:
     out = []
     for token, rule in rows:
         what = "current-month" if rule == "month" else "next-month"
-        under = token.partition(":")[2][:-2]
+        root = token.partition(":")[2][:-2]
+        under = BSE_CODES.get(root, root)
         out.append(f"{token} is the {what} future of {under}, and follows it on TradingView.")
     return out
-
-
-def rolled(tokens: tuple[str, ...]) -> str:
-    return (
-        f"{', '.join(tokens)} {'was' if len(tokens) == 1 else 'were'} written as the rolling "
-        "future, since the contract is the one for the current or next month."
-    )
 
 
 def contracts(tokens: tuple[str, ...]) -> str:
@@ -73,9 +67,7 @@ def left_out(out: Export) -> list[str]:
     by: dict[str, list[str]] = {}
     for c in out.cuts:
         by.setdefault(c.reason, []).append(c.token)
-    said = [text.format(tokens=", ".join(by[r])) for r, text in REASONS.items() if r in by]
-    held = unchecked_line(by.get(UNCHECKED_FUTURE, []), by.get(UNCHECKED_OPTION, []))
-    return said + ([held] if held else [])
+    return [text.format(tokens=", ".join(by[r])) for r, text in REASONS.items() if r in by]
 
 
 def all_words(name: str, out: Export) -> list[str]:
@@ -87,8 +79,6 @@ def all_words(name: str, out: Export) -> list[str]:
     if out.commas:
         said.append(commas(out.commas))
     said += follows(out.follows)
-    if out.rolled:
-        said.append(rolled(out.rolled))
     if out.contracts:
         said.append(contracts(out.contracts))
     said += left_out(out)

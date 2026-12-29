@@ -5,10 +5,9 @@ Answers the text TradingView imports for one ref: an own list (``list:7``), one 
 list (``ranked:...``), read as ``view`` reads them. The mapping is ``tvexport.py``'s (W18's in
 reverse). A read: it writes nothing and bumps nothing, and is of the contract's ``read`` class.
 
-The master is asked only when a row needs it: a derivative contract (which of its details the
-export needs), a follow row on an at-the-money or a strike (resolved as ``resolve`` does, from the
-feed's last price, to the contract it shows today), or a dated future (to learn whether it is
-the current-month or next-month contract, through the same resolver as a month-future row).
+The master is asked only when a row needs it: a derivative contract (its expiry and strike), or a
+follow row on an at-the-money, a strike or another expiry (resolved as ``resolve`` does, from the
+feed's last price, to the contract it shows today).
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ import time
 
 from flask import session
 
-from sudarshan.watchlists import refs, sessions
+from sudarshan.watchlists import refs
 from sudarshan.watchlists.ops import OpError
 from sudarshan.watchlists.tvexport import Block, Entry, build
 from sudarshan.watchlists.words import rows as rows_words
@@ -71,8 +70,8 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def _resolve(rules: dict[int, dict], *, price: bool) -> dict[int, dict]:
-    """``{id: Resolved}`` of follow rules, now; the feed's last price is read only when ``price``."""
+def _resolve(rules: dict[int, dict]) -> dict[int, dict]:
+    """``{id: Resolved}`` of follow rules, now, from the feed's last prices."""
     from sudarshan.watchlists import feedsnap, master, resolver, sessions
 
     m = master.shared()
@@ -82,21 +81,19 @@ def _resolve(rules: dict[int, dict], *, price: bool) -> dict[int, dict]:
     got = resolver.resolve_rows(
         rules, {i: {"id": i} for i in rules}, now_ms=_now_ms(), connected=False,
         ix=ix, row_of=m.row, isin=m.isin, closes_of=lambda fo, dates: sessions.closes(dates, fo),
-        is_open=sessions.market_open, feed=feedsnap.read if price else (lambda keys: {}),
+        is_open=sessions.market_open, feed=feedsnap.read,
         indices=sessions.index_underlyings(),
     )  # fmt: skip
     return {r["id"]: r for r in got}
 
 
-def _entry(row, contract: dict, *, today: bool = False, indices=frozenset()) -> Entry:
-    """The entry of a master row (None: only its contract record is known). ``indices`` are the
-    index underlyings the master lists (review M1), which say whether a future is an index's."""
-    under = getattr(row, "underlying", None) or getattr(row, "name", None) or ""
+def _entry(row, contract: dict, *, today: bool = False) -> Entry:
+    """The entry of a master row (None: only its contract record is known)."""
     return Entry(
         "row", contract["exchange"], contract["symbol"], None,
         getattr(row, "instrumenttype", None), contract.get("expiry"),
         getattr(row, "strike", None) or None,
-        getattr(row, "name", None) or None, None, today, under in indices,
+        getattr(row, "name", None) or None, today,
     )  # fmt: skip
 
 
@@ -108,50 +105,17 @@ def _blocks(got: dict, only: int | None) -> list[Block]:
     names = {s["id"]: s["name"] for s in sections}
     follow = [f for f in got.get("follow") or [] if f["section_id"] in order]
     rows = [r for r in got["rows"] if r["section_id"] in order]
-    fixed_rule = all(
-        f["kind"] == "month_future" and f["expiry_rule"] in ("month", "next_month") for f in follow
-    )
+    # the follow rows whose contract of today the file names: every one that is not 1! or 2!
+    need = {
+        f["id"]: f
+        for f in follow
+        if f["kind"] != "month_future" or f["expiry_rule"] not in ("month", "next_month")
+    }
     derivs = any(r["contract"]["exchange"] not in _CASH for r in rows)
-    m = master.shared() if (derivs or not fixed_rule) else None
+    m = master.shared() if (derivs or need) else None
     if m is not None and not m.loaded():
         raise OpError("failed", rows_words.NOT_LOADED)
-    indices = sessions.index_underlyings() if m is not None else frozenset()
-
-    # month futures the file may need today: the follow rows of other rules and every dated future
-    need: dict[int, dict] = {}
-    for f in follow:
-        if f["kind"] == "month_future" and f["expiry_rule"] not in ("month", "next_month"):
-            need[f["id"]] = f
-    atm = {f["id"]: f for f in follow if f["kind"] != "month_future"}
-    fut_rows = {}
-    for n, r in enumerate(rows):
-        c = r["contract"]
-        row = (
-            m.row(c["exchange"], c["symbol"])
-            if m is not None and c["exchange"] not in _CASH
-            else None
-        )
-        if row is not None and row.instrumenttype == "FUT" and c["exchange"] in ("NFO", "BFO"):
-            fut_rows[n] = row
-    today: dict[tuple[str, str, str], str | None] = {}
-    asks = {}
-    for row in fut_rows.values():
-        base = "NSE" if row.exchange == "NFO" else "BSE"
-        for rule in ("month", "next_month"):
-            if (row.exchange, row.name, rule) in asks:
-                continue
-            asks[(row.exchange, row.name, rule)] = {
-                "id": 1_000_000 + len(asks), "kind": "month_future", "underlying": row.name,
-                "underlying_exchange": base, "expiry_rule": rule, "strike_rule": None,
-                "offset": None, "strike": None, "opt_right": None,
-            }  # fmt: skip
-    if asks:
-        got_f = _resolve({a["id"]: a for a in asks.values()}, price=False)
-        for key, a in asks.items():
-            fut = got_f[a["id"]].get("future")
-            today[key] = fut["symbol"] if fut else None
-    resolved = _resolve({**need, **atm}, price=True) if (need or atm) else {}
-    # the follow rows to contracts need the master's row for each contract
+    resolved = _resolve(need) if need else {}
     out = []
     for where in order:
         entries: list[Entry] = []
@@ -159,7 +123,7 @@ def _blocks(got: dict, only: int | None) -> list[Block]:
         for f in sorted(
             (f for f in follow if f["section_id"] == where), key=lambda f: f["position"]
         ):
-            if f["kind"] == "month_future" and f["expiry_rule"] in ("month", "next_month"):
+            if f["id"] not in need:
                 entries.append(
                     Entry("follow", f["underlying_exchange"], f["underlying"], f["expiry_rule"])
                 )
@@ -172,8 +136,7 @@ def _blocks(got: dict, only: int | None) -> list[Block]:
                 )
             for c in made:
                 row = m.row(c["exchange"], c["symbol"])
-                e = _entry(row, c, today=f["kind"] != "month_future", indices=indices)
-                entries.append(_with_cont(e, row, today))
+                entries.append(_entry(row, c, today=f["kind"] != "month_future"))
         for r in rows:
             if r["section_id"] != where:
                 continue
@@ -186,23 +149,13 @@ def _blocks(got: dict, only: int | None) -> list[Block]:
                 if m is not None and c["exchange"] not in _CASH
                 else None
             )
-            entries.append(_with_cont(_entry(row, c, indices=indices), row, today))
+            entries.append(_entry(row, c))
         out.append(
             Block(None if where is None else names.get(where, ""), tuple(entries), tuple(cuts))
         )
     if not out[0].entries and not out[0].cuts and len(out) > 1:
         out = out[1:]  # nothing sits in no section: the file opens with its first section
     return out
-
-
-def _with_cont(e: Entry, row, today: dict) -> Entry:
-    """A dated future that is today's current-month or next-month contract says which."""
-    if row is None or e.instrument != "FUT" or e.exchange not in ("NFO", "BFO"):
-        return e
-    for rule in ("month", "next_month"):
-        if today.get((row.exchange, row.name, rule)) == e.symbol:
-            return e._replace(cont=rule)
-    return e
 
 
 def tv_export(args: dict) -> dict:

@@ -20,9 +20,9 @@ from functools import partial
 
 from flask import session
 
-from sudarshan.watchlists import contract, engine, tvimport
+from sudarshan.watchlists import contract, engine, numfmt, tvimport
 from sudarshan.watchlists.ops import UNCHANGED, OpError, bumps
-from sudarshan.watchlists.tvimport import Cut, Plan, Sec
+from sudarshan.watchlists.tvimport import Plan
 from sudarshan.watchlists.words import arrange as arrange_words
 from sudarshan.watchlists.words import rows as rows_words
 from sudarshan.watchlists.words import tvimport as words
@@ -63,24 +63,10 @@ def _has_futures(ix, exchange: str, symbol: str) -> bool:
     return any(r.exchange == _fo(exchange) for _, r in ix.futures.get(symbol, ()))
 
 
-def _futureless(plan: Plan, ix) -> Plan:
-    """A row that follows a future, or is a future, for an underlying with no futures on its
-    derivatives exchange is left out in words, not stored as a row that can never resolve."""
-    cuts, secs, follow, rolling = list(plan.cuts), [], plan.follow, plan.not_rolling
-    for sec in plan.sections:
-        keep = []
-        for it in sec.items:
-            if it.kind in ("follow", "fixed_future") and not _has_futures(
-                ix, it.exchange, it.symbol
-            ):
-                bang = "1!" if it.rule == "month" else "2!"
-                prefix = "NSE" if it.exchange.startswith("NSE") else "BSE"
-                cuts.append(Cut(f"{prefix}:{it.symbol}{bang}", "no_futures"))
-                follow, rolling = follow - (it.kind == "follow"), rolling - (it.kind != "follow")
-                continue
-            keep.append(it)
-        secs.append(Sec(sec.name, tuple(keep)))
-    return plan._replace(sections=tuple(secs), cuts=tuple(cuts), follow=follow, not_rolling=rolling)
+def _dated(ix, fo: str, underlying: str, month: str) -> str | None:
+    """The future of ``underlying`` that expires in ``month`` (``2027-01``) on ``fo``."""
+    rows = ix.futures.get(underlying, ())
+    return next((r.symbol for iso, r in rows if r.exchange == fo and iso[:7] == month), None)
 
 
 class Read:
@@ -108,8 +94,10 @@ class Read:
                 self.follow_used = rows_store.count(s, list_id)
         room = max(0, contract.LIMITS["rows_per_list"] - self.follow_used)
         self.master, self.ix = m, ix
-        has = partial(_has_futures, ix)
-        self.plan = _futureless(tvimport.parse(text, m.known, room, futures=has), ix)
+        self.plan = tvimport.parse(
+            text, m.known, room, futures=partial(_has_futures, ix), dated=partial(_dated, ix),
+            today=numfmt.ist_date(_now_ms()).isoformat(),
+        )  # fmt: skip
 
 
 def _own_lists(user: str, names: list[str]) -> tuple[int, set[str]]:

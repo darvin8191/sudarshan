@@ -3,20 +3,14 @@
 from __future__ import annotations
 
 import ast
-import json
 from pathlib import Path
 
 import pytest
+from tv_vectors import IMPORT as V
+from tv_vectors import known, read
 
-from sudarshan.watchlists import tvimport
+from sudarshan.watchlists import tvimport, tvnames
 from sudarshan.watchlists.words import tvimport as words
-
-V = json.loads((Path(__file__).parent / "vectors" / "tvimport.json").read_text(encoding="utf-8"))
-KNOWN = {tuple(k.split(":", 1)) for k in V["known"]}
-
-
-def known(exchange, symbol):
-    return (exchange, symbol) in KNOWN
 
 
 def flat(item):
@@ -26,7 +20,7 @@ def flat(item):
 
 @pytest.mark.parametrize("c", V["cases"], ids=lambda c: c["name"])
 def test_vectors(c):
-    plan = tvimport.parse(c["text"], known, c.get("follow_room", tvimport.FOLLOW_ROWS))
+    plan = read(c["text"], c.get("follow_room", tvimport.FOLLOW_ROWS))
     assert [[s.name, [flat(i) for i in s.items]] for s in plan.sections] == c["sections"]
     assert [list(x) for x in plan.cuts] == c["cuts"]
     assert plan.found_sections == c["found_sections"]
@@ -86,7 +80,7 @@ def test_words():
 
 
 def test_the_module_is_pure():
-    for mod in (tvimport, words):
+    for mod in (tvimport, tvnames, words):
         tree = ast.parse(Path(mod.__file__).read_text(encoding="utf-8"))
         names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         names |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
@@ -96,6 +90,8 @@ def test_the_module_is_pure():
             "hashlib",
             "typing",
             "collections.abc",
+            "sudarshan.automation",  # chart.py, as pure: it reads a contract's name
             "sudarshan.watchlists",
             "sudarshan.watchlists.tvimport",
+            "sudarshan.watchlists.tvnames",
         }

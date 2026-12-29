@@ -3,37 +3,26 @@ own database and the overlay in a throw-away file."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
+from tv_vectors import IMPORT as V
+from tv_vectors import NOW, master_rows
 from watchlists_bridge_app import OWNER, csrf_headers, login_session, make_app, reset_users
-from watchlists_follow_master import Snap, cash, fo
+from watchlists_follow_master import Snap, cash
 
 import blueprints.sudarshan_watchlists as bp_module
 from sudarshan.watchlists import contract, engine, master, ops, tvimport, versions
+from sudarshan.watchlists.ops import tvimport as op
 from sudarshan.watchlists.words import tvimport as words
 
 API = contract.API_PREFIX
-V = json.loads((Path(__file__).parent / "vectors" / "tvimport.json").read_text(encoding="utf-8"))
 START = 1_700_000_000_000
 
 
 def make_snap():
-    rows = []
-    for key in V["known"]:
-        exch, sym = key.split(":", 1)
-        rows.append(cash(sym, exch))
-        if exch in ("NSE", "NSE_INDEX", "BSE_INDEX", "BSE") and sym != "INDIAVIX":
-            fx = "NFO" if exch.startswith("NSE") else "BFO"
-            if (sym, fx) not in {(r.symbol, r.exchange) for r in rows}:
-                rows.append(fo(f"{sym}26NOV26FUT", sym, fx, "FUT", "24-NOV-26"))
-                rows.append(fo(f"{sym}26DEC26FUT", sym, fx, "FUT", "29-DEC-26"))
-    for k in (25800.0, 25900.0):
-        rows.append(fo(f"NIFTY26NOV26{int(k)}CE", "NIFTY", "NFO", "CE", "24-NOV-26", k))
-    for i in range(400):  # a long file's worth of symbols
-        rows.append(cash(f"Z{i:03d}", "NSE"))
-    return Snap(rows)
+    # and a long file's worth of symbols
+    return Snap(master_rows() + [cash(f"Z{i:03d}", "NSE") for i in range(400)])
 
 
 @pytest.fixture(autouse=True)
@@ -56,6 +45,7 @@ def store(tmp_path, monkeypatch):
     from sudarshan.watchlists.store import sections as sec_store
 
     monkeypatch.setattr(sec_store, "now_ms", lambda: START)
+    monkeypatch.setattr(op, "_now_ms", lambda: NOW)
     yield
     master._shared.get().drop()
     engine.dispose()
@@ -203,22 +193,21 @@ def test_a_follow_row_for_an_underlying_without_futures_is_left_out(client):
     assert d["left_out"] == [{"token": "NSE:INDIAVIX1!", "reason": "no_futures"}]
 
 
-def test_index_futures_and_bse_contracts_wait_for_a_checked_form_on_the_way_in(client):
-    """Review M3: the import mirrors the export. An index future other than NIFTY's and
-    BANKNIFTY's, in the chart's spelling or the index's own, any BSE future and a BSE option are
-    left out with one sentence, not turned into rows; INDIAVIX, with no futures at all, still
-    says so (above)."""
-    text = "NSE:CNXFINANCE1!,NSE:FINNIFTY1!,BSE:SENSEX1!,BSE:SENSEX261126C80000,NSE:NIFTY1!"
+def test_contracts_are_found_in_the_master_and_what_is_not_there_says_why(client):
+    """D18: options, one month's futures and BSE's index contracts, by the names TradingView's own
+    pages have; the seven expired options of the owner's list say that they expired."""
+    text = (
+        "NSE:NIFTY270105C25250,NSE:NIFTYF2027,BSE:BSX261231C82000,BSE:BSX1!,NSE:NIFTY261103C25600"
+    )
     d = data(preview(client, text))
-    assert d["matched"] == 1 and d["follow"] == 1
-    assert [(x["token"], x["reason"]) for x in d["left_out"]] == [
-        ("NSE:CNXFINANCE1!", "unchecked_future"), ("NSE:FINNIFTY1!", "unchecked_future"),
-        ("BSE:SENSEX1!", "unchecked_future"), ("BSE:SENSEX261126C80000", "unchecked_option"),
-    ]  # fmt: skip
-    assert (
-        "Left out until their TradingView form is checked: 3 index futures (NSE:CNXFINANCE1!, "
-        "NSE:FINNIFTY1!, BSE:SENSEX1!) and 1 BSE option (BSE:SENSEX261126C80000)."
-    ) in d["words"]
+    assert d["matched"] == 4 and d["follow"] == 1
+    assert d["left_out"] == [{"token": "NSE:NIFTY261103C25600", "reason": "expired"}]
+    assert "Expired, so it is left out: NSE:NIFTY261103C25600." in d["words"]
+    lid = data(do_import(client, text, name="Mine"))["lists"][0]
+    assert oa_items(lid) == [("NFO", "NIFTY05JAN2725250CE"), ("NFO", "NIFTY25JAN27FUT"),
+                             ("BFO", "SENSEX31DEC2682000CE")]  # fmt: skip
+    (row,) = view_of(client, lid)["follow"]
+    assert (row["underlying_exchange"], row["underlying"]) == ("BSE_INDEX", "SENSEX")
 
 
 def test_nothing_matched_says_so(client):
@@ -372,18 +361,7 @@ def test_an_open_list_with_too_little_room_or_too_many_sections_is_refused(clien
     refused(do_import(client, text, list=lid, version="0"), 422, "limit")
 
 
-def test_a_future_past_the_follow_rows_a_list_holds_is_imported_as_todays_contract(
-    client, monkeypatch
-):
-    from datetime import datetime
-
-    from sudarshan.watchlists.ops import tvimport as op
-
-    monkeypatch.setattr(
-        op,
-        "_now_ms",
-        lambda: int(datetime.fromisoformat("2026-11-13T11:00:00+05:30").timestamp() * 1000),
-    )
+def test_a_future_past_the_follow_rows_a_list_holds_is_imported_as_todays_contract(client):
     lid = make_list()
     n = 0
     for off in range(-10, 9):  # 19 rows, one short of the 20 a list holds
@@ -393,7 +371,7 @@ def test_a_future_past_the_follow_rows_a_list_holds_is_imported_as_todays_contra
         n += 1
     d = data(do_import(client, "NSE:NIFTY1!,NSE:NIFTY2!", list=lid, version=v(n)))
     assert d["added"] == 2
-    assert oa_items(lid) == [("NFO", "NIFTY26DEC26FUT")]  # next month's contract, today's name
+    assert oa_items(lid) == [("NFO", "NIFTY25JAN27FUT")]  # next month's contract, today's name
 
 
 def test_the_vectors_through_the_import(client):

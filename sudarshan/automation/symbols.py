@@ -23,7 +23,7 @@ from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
 
 from sudarshan.watchlists import dynamic
-from sudarshan.watchlists.tvimport import INDEX_ALIASES
+from sudarshan.watchlists.tvnames import INDEX_ALIASES
 
 from . import chart as charts
 from . import model as m
