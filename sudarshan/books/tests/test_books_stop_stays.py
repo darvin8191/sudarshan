@@ -10,6 +10,7 @@ fake Upstox account and the real sandbox (`approvals_world.py`, `stop_watch.py`)
 from __future__ import annotations
 
 import threading
+import time
 import types
 from datetime import date, datetime, timedelta
 
@@ -400,6 +401,47 @@ def test_a_trail_is_not_written_on_a_stop_he_has_just_set_instead(world):
     watch.tick(110.0)
     assert watch.monitor._states[watch.key]["current_sl"] == 107.0
     assert watch.saved()[0]["current_sl"] == 97.0
+
+
+def test_nor_when_he_sets_it_as_the_trail_is_written(world, monkeypatch):
+    """Between the trail's read and its write his new stop got the level of the old one."""
+    from database import scalping_db
+
+    world.switch(world.pipe)
+    watch, his, same = Watch(world, "a trail"), [], scalping_db.same_stop
+
+    def saves() -> None:
+        try:
+            watch.set_another(trailing_enabled=True)
+        finally:
+            scalping_db.db_session.remove()
+
+    def has_read(one, other):
+        if not his:
+            his.append(threading.Thread(target=saves))
+            his[0].start()
+            his[0].join(0.5)
+        return same(one, other)
+
+    monkeypatch.setattr(scalping_db, "same_stop", has_read)
+    watch.tick(110.0)
+    his[0].join(60)
+    assert not his[0].is_alive()
+    assert [each["current_sl"] for each in watch.saved()] == [97.0]
+
+
+def test_a_price_does_not_wait_for_his_save(world):
+    world.switch(world.pipe)
+    watch = Watch(world, "a trail")
+    [before] = watch.saved()
+    with scalp_stops.ACTS.writing(watch.stop):
+        began = time.monotonic()
+        watch.tick(110.0)
+        assert time.monotonic() - began < 0.9
+    assert (watch.saved(), len(scalp_stops.ACTS._writes)) == ([before], 0)
+    watch.monitor._last_persist.clear()
+    watch.tick(111.0)
+    assert [each["current_sl"] for each in watch.saved()] == [108.0]
 
 
 def test_the_trail_of_a_stop_he_removed_does_not_bring_it_back(world):

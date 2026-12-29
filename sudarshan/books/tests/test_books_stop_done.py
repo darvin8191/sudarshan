@@ -350,7 +350,8 @@ def test_a_stop_he_has_removed_meanwhile_stays_removed(live, when):
 
 @pytest.mark.parametrize("when", ["not answered yet", "taken"])
 def test_the_very_same_stop_saved_again_meanwhile_is_the_one_he_wants(live, when):
-    """He presses Save on it unchanged. The stop that is let go of is this one, and his save went with it."""
+    """He presses Save on it unchanged. Saved before the watch lets go of it, it goes with it and comes back
+    with it; after that it is a stop of its own."""
     watch = hold_and_watch(live, "auto", target=0.0, trailing_step=0.0)
     [before] = watch.saved()
     live.upstox.fills, answers = [0], []
@@ -363,7 +364,11 @@ def test_the_very_same_stop_saved_again_meanwhile_is_the_one_he_wants(live, when
         watch.looks.between = [lambda: (saves(), ends())]
     _hit(watch)
     assert (answers, watch.saved()) == (["success"], [before])
-    assert "The stop is set again and tries again." in watch.told[0]
+    looks_after_it = {
+        "taken": "What you have set there since then looks after it.",
+        "not answered yet": "The stop is set again and tries again.",
+    }
+    assert looks_after_it[when] in watch.told[0]
     _hit(watch)
     assert (live.sent_now(), live.net(), watch.set()) == (2 * SOLD, 0, False)
 
@@ -372,15 +377,27 @@ def test_the_very_same_stop_saved_again_meanwhile_is_the_one_he_wants(live, when
 SAME = {"entry_price": 98.0, "initial_sl": 101.0, "current_sl": 101.0, "trailing_step": 0}
 
 
+def test_the_page_s_routes_note_what_he_did(live):
+    watch = hold_and_watch(live, "auto", target=0.0, trailing_step=0.0)
+    before = scalp_stops.ACTS.last(watch.stop)
+    _saves(live)
+    [saved] = watch.saved()
+    act = scalp_stops.ACTS.last(watch.stop)
+    assert act.stop == scalp_stops.identity(saved) and act != before
+    assert _saves(live, quantity="many")["status"] == "error"
+    assert scalp_stops.ACTS.last(watch.stop) == act  # nothing was saved
+    _removes(live)
+    assert scalp_stops.ACTS.last(watch.stop) == scalp_stops.Act(act.number + 1, None)
+
+
 @pytest.mark.parametrize(
     ("act", "left"),
     [
         (lambda live: _removes(live), []),
         (lambda live: _saves(live), [95.0]),
         (lambda live: _saves(live, **SAME), [101.0]),
-        (lambda live: _saves(live, quantity="many"), [101.0]),  # refused, so nothing was saved
     ],
-    ids=["removes it", "saves another", "saves the very same", "a save that is refused"],
+    ids=["removes it", "saves another", "saves the very same"],
 )
 def test_what_he_does_as_the_old_stop_is_set_again_comes_after_it_and_stands(
     live, monkeypatch, act, left
@@ -389,7 +406,7 @@ def test_what_he_does_as_the_old_stop_is_set_again_comes_after_it_and_stands(
     watch = hold_and_watch(live, "auto", target=0.0, trailing_step=0.0)
     live.upstox.fills = [0]
     watch.looks.between = [lambda: _ends(live, "rejected", OUT_OF_RANGE)]
-    again, his = scalping_db.set_sl_state_again, []
+    again, his, waits_for_the_watch = scalping_db.set_sl_state_again, [], []
 
     def on_a_thread_of_its_own() -> None:
         try:
@@ -401,15 +418,49 @@ def test_what_he_does_as_the_old_stop_is_set_again_comes_after_it_and_stands(
         his.append(threading.Thread(target=on_a_thread_of_its_own))
         his[0].start()
         his[0].join(0.5)
+        waits_for_the_watch.append(his[0].is_alive())
         return again(state)
 
     monkeypatch.setattr(scalping_db, "set_sl_state_again", at_that_moment)
     _hit(watch)
     his[0].join(60)
-    assert not his[0].is_alive()
+    assert (his[0].is_alive(), waits_for_the_watch) == (False, [True])
     assert [each["initial_sl"] for each in watch.saved()] == left
     watch.monitor.sync()  # what the page's route asks for
     assert watch.set() == bool(left)
+
+
+def test_a_stop_saved_as_the_old_one_is_let_go_of_is_saved_and_watched(live, monkeypatch):
+    """The very same one, by the page's route, between the table and what is watched."""
+    watch = hold_and_watch(live, "auto", target=0.0, trailing_step=0.0)
+    monitor, [old], his = watch.monitor, watch.saved(), []
+    remove, session = scalping_db.delete_sl_state, monitor._remove_session
+
+    def saves_and_it_is_taken_up() -> None:
+        try:
+            _saves(live, **SAME)
+            monitor.sync()
+        finally:
+            scalping_db.db_session.remove()
+
+    def removed(*args, **kwargs):
+        his.append(threading.Thread(target=saves_and_it_is_taken_up))
+        return remove(*args, **kwargs)
+
+    def between(name: str) -> None:
+        session(name)
+        if his and his[0].ident is None:
+            his[0].start()
+            his[0].join(0.5)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(scalping_db, "delete_sl_state", removed)
+        patch.setattr(monitor, "_remove_session", between)
+        monitor._clear_state(watch.key, CONTRACT, "NFO", "NRML", "live", only=old)
+        his[0].join(60)
+    assert not his[0].is_alive()
+    assert [each["initial_sl"] for each in watch.saved()] == [101.0] and watch.set()
+    assert watch.key in monitor._states
 
 
 def test_he_is_told_each_time_that_nothing_looks_after_it(live):
@@ -430,6 +481,18 @@ def test_two_closes_rejected_at_once_the_later_stop_is_the_one_set_again(
 ):
     """The order list does not answer. He sets a tighter stop, that is hit too, and both closes were
     rejected."""
+    *workers, goes_on = _two_closes(live, dispatched, ("rejected", "rejected"), 104.0)
+    goes_on[seen_first].set()
+    workers[seen_first].join(60)
+    goes_on[1 - seen_first].set()
+    dispatched.joined()
+    assert (live.sent_now(), live.net()) == (2 * SOLD, LOT)
+    assert [each["initial_sl"] for each in dispatched.watch.saved()] == [104.0]
+
+
+def _two_closes(live, dispatched, ends: tuple[str, str], then: float) -> tuple:
+    """A stop is hit, and the one he sets at ``then`` before the app has looked at the first one's close.
+    The two workers, each before its first look, their closes ended as ``ends``; and what lets each go on."""
     watch = dispatched.watch
     live.upstox.fills = [0, 0]
     reached, goes_on = [threading.Event() for _ in "ab"], [threading.Event() for _ in "ab"]
@@ -439,22 +502,29 @@ def test_two_closes_rejected_at_once_the_later_stop_is_the_one_set_again(
         assert goes_on[at].wait(60)
 
     watch.looks.between, watch.looks.left = [lambda: waits(0), lambda: waits(1)], 8
-    before = set(threading.enumerate())
-    watch.tick(100.0)
-    assert reached[0].wait(60)
-    _ends(live, "rejected", OUT_OF_RANGE)
-    [older] = set(threading.enumerate()) - before
-    watch.set_another(initial_sl=104.0, current_sl=104.0)
-    watch.tick(103.0)
-    assert reached[1].wait(60)
-    _ends(live, "rejected", OUT_OF_RANGE)
-    [later] = set(threading.enumerate()) - before - {older}
-    goes_on[seen_first].set()
-    [older, later][seen_first].join(60)
-    goes_on[1 - seen_first].set()
+    before, workers = set(threading.enumerate()), []
+    for at, price in enumerate((100.0, then - 1.0)):
+        watch.tick(price)
+        assert reached[at].wait(60)
+        _ends(live, ends[at], OUT_OF_RANGE)
+        workers += set(threading.enumerate()) - before - set(workers)
+        if not at:
+            watch.set_another(initial_sl=then, current_sl=then, target=watch.stop.get("target"))
+    return *workers, goes_on
+
+
+def test_of_two_closes_of_the_same_stop_the_later_one_says_what_becomes_of_it(live, dispatched):
+    """The first was rejected. Its order's own message told him, he set the very same stop, and it was hit
+    too. He cancels that order, to be out another way, and nothing goes beside his."""
+    older, later, goes_on = _two_closes(live, dispatched, ("rejected", "cancelled"), 101.0)
+    goes_on[1].set()
+    later.join(60)
+    goes_on[0].set()
     dispatched.joined()
-    assert (live.sent_now(), live.net()) == (2 * SOLD, LOT)
-    assert [each["initial_sl"] for each in watch.saved()] == [104.0]
+    watch = dispatched.watch
+    assert (live.sent_now(), live.net(), watch.saved()) == (2 * SOLD, LOT, [])
+    [told] = watch.told
+    assert re.fullmatch(rf"{TOOK} was then cancelled\. {OPEN} {WITH_IT}", told), told
 
 
 @pytest.mark.parametrize("seen", ["late", "never"])
@@ -515,7 +585,7 @@ def test_rejected_and_he_has_sold_a_part_himself_the_stop_looks_after_the_rest(l
     assert (live.sent_now()[1:], live.net(), watch.set()) == (SOLD, 0, False)
 
 
-@pytest.mark.parametrize("ended", ["rejected", "never listed"])
+@pytest.mark.parametrize("ended", ["rejected", "never listed", "never listed, and not read"])
 def test_a_position_from_yesterday_has_its_stop_set_again(live, monkeypatch, ended):
     """No order of today opened it. Its close is the only one in the book, or there is none."""
     live.hold(LOT)
@@ -531,7 +601,10 @@ def test_a_position_from_yesterday_has_its_stop_set_again(live, monkeypatch, end
     else:
         live.upstox.unlisted_for = 1000
         monkeypatch.setattr(exit_guard, "EXIT_HOLD_UNCONFIRMED_S", -1.0)
+        if ended.endswith("not read"):
+            watch.looks.between = [lambda: (live.fresh(), live.upstox.down.add("positions"))]
     _hit(watch)
+    live.upstox.down.clear()
     assert (live.sent_now(), live.net(), watch.set()) == (SOLD, LOT, True)
 
 

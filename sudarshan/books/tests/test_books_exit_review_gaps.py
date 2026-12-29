@@ -108,6 +108,7 @@ def test_s1b_the_scalping_stop_fires_after_an_earlier_exit_that_completed(scalpi
     """The trailing-stop engine's own exit (services/scalping_risk_monitor_service.py), whose
     _resolve_auth answers (api_key, None, None): the stop must go, not wait out 150 s."""
     from services.scalping_risk_monitor_service import ScalpingRiskMonitor
+    from sudarshan.books.scalp_stops import Act
 
     _book(monkeypatch, "complete", 65, 0)
     monitor = ScalpingRiskMonitor()
@@ -115,7 +116,8 @@ def test_s1b_the_scalping_stop_fires_after_an_earlier_exit_that_completed(scalpi
     monkeypatch.setattr(monitor, "_resolve_auth", lambda: ("key", None, None))  # as it answers
     monkeypatch.setattr(monitor, "_still_set", lambda *a: True)
     cleared = []
-    monkeypatch.setattr(monitor, "_clear_state", lambda key, *a, **k: cleared.append(key))
+    lets_go = lambda key, *_a, **_k: cleared.append(key) or Act()  # noqa: E731
+    monkeypatch.setattr(monitor, "_clear_state", lets_go)
     exit_guard.exit_placed("live", "NFO", X, "MIS", ("261027000001",))
     state = {"symbol": X, "exchange": "NFO", "product": "MIS", "mode": "live"}
     monitor._exit_worker(f"NFO:{X}:MIS", state, "sl", 90.0)

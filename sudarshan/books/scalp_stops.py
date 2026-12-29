@@ -235,11 +235,11 @@ class Act:
 class Acts:
     """His own saves and removals, by position and mode (E23). A stop whose close was rejected is set again
     only when he has done neither since it was hit: one he removed while Upstox was slow to answer stays
-    removed, and of two stops whose closes were both rejected the later one is set again. Saved again as
-    it was, it is the one he wants.
+    removed, and of two stops whose closes were both rejected the later one is set again. The very same
+    stop, saved again before the watch lets go of it, goes with it and is set again with it.
 
-    ``writing`` holds the position's stop for one of them: his save, his removal, and what the watch
-    writes once a stop was hit. So each act is either seen by the watch or comes after it. In memory only."""
+    ``writing`` holds the position's stop for one of them: his save, his removal, and whatever the watch
+    writes there. So each act is either seen by the watch or comes after it. In memory only."""
 
     def __init__(self, kept_at_most: int = 512) -> None:
         self._writes = KeyedLocks(name="scalping stops")
@@ -250,6 +250,10 @@ class Acts:
     def writing(self, state: dict[str, Any]) -> AbstractContextManager[None]:
         """Held while the stop of the position that ``state`` names is written, in its mode."""
         return self._writes.hold(self._key(state))
+
+    def if_free(self, state: dict[str, Any]) -> AbstractContextManager[bool]:
+        """``writing`` for the feed's thread, which waits for nobody: gives whether it holds it."""
+        return self._writes.try_hold(self._key(state), 0)
 
     def last(self, state: dict[str, Any]) -> Act:
         """His last act on the position ``state`` names, in its mode."""

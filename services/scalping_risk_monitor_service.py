@@ -53,9 +53,13 @@ import atexit
 import threading
 import time
 from collections.abc import Callable  # SUDARSHAN M6.9 E23
+from typing import TYPE_CHECKING  # SUDARSHAN M6.9 E23
 
 from utils import real_threading as _real_threading
 from utils.logging import get_logger
+
+if TYPE_CHECKING:
+    from sudarshan.books.scalp_stops import Act
 
 logger = get_logger(__name__)
 
@@ -626,19 +630,23 @@ class ScalpingRiskMonitor:
             self._last_persist[key] = now
         try:
             from database.scalping_db import upsert_sl_state
+            from sudarshan.books import scalp_stops
 
-            upsert_sl_state(
-                {
-                    "symbol": state["symbol"],
-                    "exchange": state["exchange"],
-                    "product": state["product"],
-                    "mode": state.get("mode"),
-                    "current_sl": state["current_sl"],
-                    "highest_price": state.get("highest_price"),
-                    "lowest_price": state.get("lowest_price"),
-                    "only_if": state,  # SUDARSHAN M6.9: this stop, not one he has just set instead
-                }
-            )
+            with scalp_stops.ACTS.if_free(state) as free:  # SUDARSHAN M6.9 E23
+                if not free:  # he writes there just now: the next price writes where the trail stands
+                    return
+                upsert_sl_state(
+                    {
+                        "symbol": state["symbol"],
+                        "exchange": state["exchange"],
+                        "product": state["product"],
+                        "mode": state.get("mode"),
+                        "current_sl": state["current_sl"],
+                        "highest_price": state.get("highest_price"),
+                        "lowest_price": state.get("lowest_price"),
+                        "only_if": state,  # SUDARSHAN M6.9: this stop, not one he has just set instead
+                    }
+                )
         except Exception as e:
             logger.debug("Trailing persist failed for %s: %s", key, e)
         finally:
@@ -811,7 +819,9 @@ class ScalpingRiskMonitor:
                 self._clear_state(key, symbol, exchange, product, mode, only=state)
                 logger.info("Scalping SL for %s was removed or changed — nothing sent", symbol)
             elif scalp_stops.lets_go(answer):  # SUDARSHAN M6.9: not with a part refused or lost
-                self._clear_state(key, symbol, exchange, product, mode, only=state)
+                act = self._clear_state(key, symbol, exchange, product, mode, only=state)
+                if act.stop == scalp_stops.identity(state):
+                    last_act = act  # E23: he had saved this very stop again, and it goes with it
                 logger.info(
                     "Scalping auto-exit (%s) %s %s %d @~%.2f",
                     reason or "sl",
@@ -880,14 +890,13 @@ class ScalpingRiskMonitor:
 
     def _set_again(self, key: str, state: dict, began: float, last_act, why: str) -> bool:
         """SUDARSHAN M6.9 E23: set a stop again whose close was rejected after it had gone out, unless he
-        has removed it or set another there since it was hit (``last_act``: his last one then). A sync
-        takes it up, as it does one that he saves."""
+        has done anything with the stop there since (``last_act``: his last one by then). A sync takes it
+        up, as it does one that he saves."""
         from database.scalping_db import set_sl_state_again
         from sudarshan.books import scalp_stops
 
         with scalp_stops.ACTS.writing(state):
-            act = scalp_stops.ACTS.last(state)
-            if act != last_act and act.stop != scalp_stops.identity(state):
+            if scalp_stops.ACTS.last(state) != last_act:
                 return False
             # Before it can be hit again: the pace of its tries, and when the last of them began.
             self._tried(state, why)
@@ -954,7 +963,7 @@ class ScalpingRiskMonitor:
         product: str,
         mode: str | None = None,
         only: dict | None = None,  # SUDARSHAN M6.9
-    ) -> None:
+    ) -> Act:  # SUDARSHAN M6.9 E23: his last one there as it is let go of
         """SUDARSHAN M6.9: ``only``: the stop to let go of. One he has set instead of it meanwhile
         stays, saved and watched. When the table cannot be written it raises, and the stop stays:
         its next hit finds what is held and lets go then."""
@@ -962,35 +971,37 @@ class ScalpingRiskMonitor:
         from sudarshan.books import scalp_stops
 
         leg = {"symbol": symbol, "exchange": exchange, "product": product, "mode": mode}
-        try:
-            with scalp_stops.ACTS.writing(leg):  # SUDARSHAN M6.9 E23: not amid a save of his
-                delete_sl_state(symbol, exchange, product, mode=mode, only=only)
-        finally:
-            self._remove_session("database.scalping_db")
         symkey = _symkey(symbol, exchange)
-        with self._lock:
-            # SUDARSHAN M6.9 E23: nor is the same stop of the other mode, watched since a switch
-            now_set = self._states.get(key, only)
-            if only is not None and not (
-                same_stop(now_set, only) and now_set.get("mode") == only.get("mode")
-            ):
-                return
-            self._states.pop(key, None)
-            self._last_persist.pop(key, None)
-            self._last_exit_attempt.pop(key, None)
-            self._last_emit.pop(key, None)
-            # A sync reading the database right now may have read this row
-            # before the delete above; tell it not to bring the stop back.
-            self._clear_gen += 1
-            if self._syncs_in_flight:
-                self._cleared[key] = self._clear_gen
-            read_again = bool(self._syncs_in_flight) and only is not None  # SUDARSHAN M6.9
-            # Drop the feed subscription if no other leg needs this symbol.
-            # Decided here, done after the release: the unsubscribe waits for
-            # the proxy's ack, and ticks for every symbol wait on this lock.
-            need_unsub = not any(
-                _symkey(s["symbol"], s["exchange"]) == symkey for s in self._states.values()
-            )
+        # SUDARSHAN M6.9 E23: not amid a save of his, nor one between the table and what is watched
+        with scalp_stops.ACTS.writing(leg):
+            try:
+                delete_sl_state(symbol, exchange, product, mode=mode, only=only)
+            finally:
+                self._remove_session("database.scalping_db")
+            act = scalp_stops.ACTS.last(leg)
+            with self._lock:
+                # SUDARSHAN M6.9 E23: nor is the same stop of the other mode, watched since a switch
+                now_set = self._states.get(key, only)
+                if only is not None and not (
+                    same_stop(now_set, only) and now_set.get("mode") == only.get("mode")
+                ):
+                    return act
+                self._states.pop(key, None)
+                self._last_persist.pop(key, None)
+                self._last_exit_attempt.pop(key, None)
+                self._last_emit.pop(key, None)
+                # A sync reading the database right now may have read this row
+                # before the delete above; tell it not to bring the stop back.
+                self._clear_gen += 1
+                if self._syncs_in_flight:
+                    self._cleared[key] = self._clear_gen
+                read_again = bool(self._syncs_in_flight) and only is not None  # SUDARSHAN M6.9
+                # Drop the feed subscription if no other leg needs this symbol.
+                # Decided here, done after the release: the unsubscribe waits for
+                # the proxy's ack, and ticks for every symbol wait on this lock.
+                need_unsub = not any(
+                    _symkey(s["symbol"], s["exchange"]) == symkey for s in self._states.values()
+                )
         if read_again:  # SUDARSHAN M6.9: that sync leaves out one he has just set instead, too
             self.request_sync()
         if need_unsub:
@@ -1004,6 +1015,7 @@ class ScalpingRiskMonitor:
             if wanted_again:
                 self._subscribe_or_ask_again({symkey})  # SUDARSHAN M6.9
         self._emit_update(key, None, cleared=True, symbol=symbol, exchange=exchange, product=product)
+        return act
 
     # ------------------------------------------------------------------ emit
     def _emit_update(
