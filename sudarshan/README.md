@@ -935,7 +935,9 @@ cd /opt/sudarshan/apps/openalgo && sudo -u sudarshan .venv/bin/python -m sudarsh
 ```
 
 One line per check: `fine`, `warning`, `failing`, `unread` (could not be read just now) or `off`
-(not expected now: the market is closed, or the service is not set up). The last look is also in
+(not expected now: the market is closed, or the service is not set up). It judges by the watch's own
+settings in `/etc/sudarshan/watch.env`, as the timer's runs do, so run it as the `sudarshan` user:
+another account may not read them, and the heartbeat's line then says so. The last look is also in
 `/var/lib/sudarshan-watch/report.json` (`sudo cat` it), and on the System page.
 
 **The System page (M20.8).** Menu, System (`/system`, the owner's account only) shows the last

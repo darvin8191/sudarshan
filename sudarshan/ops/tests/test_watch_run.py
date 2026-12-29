@@ -14,9 +14,11 @@ import threading
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
+import sudarshan.ops.watch.__main__ as watch_main
 from sudarshan.ops import events
 from sudarshan.ops.watch import checks, readers, run
 from sudarshan.ops.watch.__main__ import main
@@ -510,6 +512,48 @@ def test_the_check_option_prints_and_writes_nothing(tmp_path, monkeypatch, capsy
     last = capsys.readouterr().out.splitlines()[-1]
     assert last.split()[:2] == ["heartbeat", "set"] and "abc123" not in last
     assert not (tmp_path / "state").exists()
+
+
+def test_the_check_by_hand_judges_by_the_units_own_settings(
+    tmp_path, monkeypatch, capsys, no_site_env
+):
+    """On 29 Dec a run by hand said "nobody is told if the whole server stops" beside a heartbeat
+    that was sent every two minutes: only systemd gave the link to the watch. It also said the
+    instrument list could not be read, after hours, when the last run's date answers for it."""
+    asked = []
+
+    def gather(*args):
+        asked.append(args)
+        return dict(FINE)
+
+    state = tmp_path / "state"
+    state.mkdir()
+    kept = {"v": run.FORMAT, "told": {}, "memory": {}, "since": {}, "master_date": "2026-12-29"}
+    (state / "state.json").write_text(json.dumps(kept))
+    unit = tmp_path / "watch.env"
+    unit.write_text(
+        "SUDARSHAN_WATCH_PING_URL='https://beat.example.invalid/ping/abc123'\n"
+        f"{readers.CERT_HOST_ENV}={OWN}\n"
+    )
+    monkeypatch.setattr(readers, "gather", gather)
+    monkeypatch.setattr(watch_main, "SETTINGS", unit)
+    with patch.dict(os.environ, {"SUDARSHAN_WATCH_STATE_DIR": str(state)}):
+        assert main(["--check"]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[-1].split()[:2] == ["heartbeat", "set"] and "abc123" not in "".join(printed)
+    assert printed[-2].endswith(OWN)
+    assert asked[0][3] == "2026-12-29"
+    # a setting given on the command line wins, as it would over the unit's file
+    with patch.dict(os.environ, {"SUDARSHAN_WATCH_STATE_DIR": str(state),
+                                 "SUDARSHAN_WATCH_PING_URL": "http://beat"}):  # fmt: skip
+        assert main(["--check"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1].split()[:2] == ["heartbeat", "bad_link"]
+    # an account that may not read the file is told that, never that nothing is set up
+    monkeypatch.setattr(watch_main, "SETTINGS", tmp_path)  # a folder: the open is refused
+    with patch.dict(os.environ, {"SUDARSHAN_WATCH_STATE_DIR": str(state)}):
+        assert main(["--check"]) == 0
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.split()[:2] == ["heartbeat", "unknown"] and "Run the check as the" in last
 
 
 def test_settings_come_from_the_units_environment():
