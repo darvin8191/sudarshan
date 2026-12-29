@@ -3,13 +3,14 @@
 Pure: an answer and a ``by_key(instrument_key)`` lookup of the master come in as arguments; no I/O,
 no clock, no logging. Smartlist ranks futures, options and MTF only (there is no cash-stock
 movers list) and MTF is not offered. A ranking has no stream: it is read when the owner opens it,
-returns to it or pulls to refresh, and always carries the time Upstox made it. The answer's exact
-envelope is checked on a real read (design fact W-1), so ``extract`` accepts the rows where the
-docs put them and says whether it found a list of rows at all; ``unusable`` names an answer whose
-rows cannot be read (no list of rows, or no row carrying an ``instrument_key``), which the op
-treats as no answer rather than as an empty or a fully left-out ranking (v0.9.0 review M2). A
-figure that is not a finite number (text that is not a number, a NaN) is left out of its row; a
-number sent as text is read.
+returns to it or pulls to refresh, and always carries the time Upstox made it. Upstox's documents
+put the rows under ``data.smartlist``, with ``time_stamp`` and ``metric_key`` beside them;
+``extract`` reads them there, or under a few other plain names, and says whether it found a list
+of rows at all; ``unusable`` names an answer whose rows cannot be read (no list of rows, or no row
+carrying an ``instrument_key``), which the op treats as no answer rather than as an empty or a
+fully left-out ranking (v0.9.0 review M2). A figure that is not a finite number (text that is not a
+number, a NaN) is left out of its row; a number sent as text is read. The documents do not say
+whether an IV is a percentage or a fraction, so ``_percent_iv`` tells from the whole answer.
 """
 
 from __future__ import annotations
@@ -32,7 +33,11 @@ CATEGORIES = {
 }
 DEFAULT_SIZE = 20
 MAX_SIZE = 50
-_ROW_KEYS = ("data", "rows", "items", "list", "results")
+_ROW_KEYS = ("smartlist", "data", "rows", "items", "list", "results")
+_IV = ("IV_GAINERS", "IV_LOSERS")
+#: Between an IV written as a fraction and one written as a percentage: half the options of a list
+#: are never over 300 %, and never under 3 %.
+_IV_FRACTION = 3.0
 #: How many key names ``shape_of`` keeps of each level, and how much of each name.
 _SHAPE_KEYS, _SHAPE_NAME = 20, 40
 NO_ROWS_LIST, NO_KEYS = "no list of rows", "no row names an instrument_key"
@@ -198,9 +203,21 @@ def _block(raw: Any, names: tuple[str, ...]) -> dict:
     return {n: number(raw.get(n)) for n in names}
 
 
+_METRIC = ("current", "previous", "change_abs", "change_pct")
+
+
+def _percent_iv(rows: list[dict]) -> float:
+    """What an IV ranking's figures are multiplied by to be percentages: 100 where the answer
+    writes fractions (0.142), 1 where it writes percentages (14.2)."""
+    found = [_block(r.get("metric"), ("current",))["current"] for r in rows]
+    known = sorted(iv for iv in found if iv is not None and iv > 0)
+    return 100.0 if known and known[len(known) // 2] < _IV_FRACTION else 1.0
+
+
 def map_rows(answer: Any, category: str, by_key: Callable[[str], Any]) -> Ranking:
     """Upstox rows to symbols through the master, in Upstox's order; unknown keys are counted."""
     rows, stamp, metric_key, _ = extract(answer)
+    times = _percent_iv(rows) if category in _IV else 1.0
     out: list[RankRow] = []
     gone = 0
     for i, r in enumerate(rows, 1):
@@ -210,7 +227,9 @@ def map_rows(answer: Any, category: str, by_key: Callable[[str], Any]) -> Rankin
             gone += 1
             continue
         price = _block(r.get("price"), ("current", "close_price", "change_abs", "change_pct"))
-        metric = _block(r.get("metric"), ("current", "previous", "change_abs", "change_pct"))
+        metric = _block(r.get("metric"), _METRIC)
+        if times != 1.0:  # the change in percent stays: it has no unit
+            metric.update({n: metric[n] * times for n in _METRIC[:3] if metric[n] is not None})
         out.append(RankRow(i, key, row.symbol, row.exchange, row.name, getattr(row, "underlying", None),
                            getattr(row, "lotsize", None), price, metric,
                            words.figure(category, metric, price)))  # fmt: skip

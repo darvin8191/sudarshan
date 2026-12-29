@@ -98,8 +98,8 @@ def smart_row(n, key=None):
 
 
 def answer(n=30, stamp="2026-11-09T10:42:05+05:30", extra=()):
-    return {"status": "success", "data": {"time_stamp": stamp, "metric_key": "oi_change_pct",
-                                          "data": [smart_row(i) for i in range(n)] + list(extra)}}  # fmt: skip
+    return {"status": "success", "data": {"time_stamp": stamp, "metric_key": "open_interest",
+                                          "smartlist": [smart_row(i) for i in range(n)] + list(extra)}}  # fmt: skip
 
 
 def ok(n=30, **kw):
@@ -580,7 +580,7 @@ def test_rows_under_another_name_keep_the_last_ranking_and_are_said_unreadable(
 
 def test_rows_whose_key_has_another_name_are_unreadable_not_missing_from_the_master(client, upstox):
     body = answer(3)
-    for row in body["data"]["data"]:
+    for row in body["data"]["smartlist"]:
         row["instrumentKey"] = row.pop("instrument_key")
     upstox.fake.allow(Reply(200, body))
     d = data(get(client))
@@ -593,7 +593,7 @@ def test_figures_sent_as_text_are_read_and_one_that_is_not_a_number_is_left_out(
     """Review M2: a metric as text raised TypeError in the figure and the whole ranking answered
     the general failure."""
     body = answer(3)
-    rows = body["data"]["data"]
+    rows = body["data"]["smartlist"]
     rows[0]["metric"] = {k: str(v) for k, v in rows[0]["metric"].items()}
     rows[1]["metric"]["change_pct"] = "n/a"
     upstox.fake.allow(Reply(200, body))
@@ -604,14 +604,17 @@ def test_figures_sent_as_text_are_read_and_one_that_is_not_a_number_is_left_out(
     upstox.clock.advance(61)
     top = data(get(client, cat="TOP_TRADED"))
     assert top["state"] == "ok"
-    upstox.fake.allow(Reply(200, {"status": "success", "data": {"data": [
+    upstox.fake.allow(Reply(200, {"status": "success", "data": {"smartlist": [
         {"instrument_key": "NSE_FO|35000", "metric": {"current": "13209000000"}}]}}))  # fmt: skip
     upstox.clock.advance(61)
     assert data(get(client, cat="MOST_ACTIVE"))["rows"][0]["metric"] == "Volume 13,20,90,00,000"
 
 
 def test_an_empty_ranking_is_shown_but_never_replaces_the_last_one_with_rows(client, upstox):
-    empty = {"status": "success", "data": {"time_stamp": "2026-11-09T10:43:50+05:30", "data": []}}
+    empty = {
+        "status": "success",
+        "data": {"time_stamp": "2026-11-09T10:43:50+05:30", "smartlist": []},
+    }
     upstox.fake.allow(ok(), Reply(200, empty), Reply(503))
     good = data(get(client))
     upstox.clock.advance(61)

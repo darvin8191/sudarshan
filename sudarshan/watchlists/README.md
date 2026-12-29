@@ -231,9 +231,12 @@ contracts the master does not have. Smartlist ranks futures, options and MTF onl
 offers futures and options for Index, Stock and Commodity (commodities with the first four
 categories), 44 rankings, never MTF. Words say "Ranked by Upstox" and the age (stale after ten
 minutes), never "Live"; the sign-in, closed, unavailable and wait lines are here too. No read is
-made here: the Smartlist client is W22's. The answer's exact envelope, the unit of traded
-value and of premium, and the base of `previous` are checked on a real read (design facts W-1 and
-W-10). Vectors: `tests/vectors/ranked.json`.
+made here: the Smartlist client is W22's. Upstox's documents put the rows under `data.smartlist`
+with `time_stamp` (milliseconds) and `metric_key` beside them; until v0.29.3 the reader looked under
+`data.data` and every list said it could not be read. The documents do not say whether an IV is a
+percentage or a fraction: half of a list under 3 means fractions, and its figures are multiplied by
+100. The unit of traded value and of premium, and the base of `previous`, are checked on a real read
+(design facts W-1 and W-10). Vectors: `tests/vectors/ranked.json`.
 
 ## W22 - ranked lists from Upstox (`smartlist.py`, `ops/ranked.py`, `refs/ranked.py`)
 
@@ -297,7 +300,7 @@ To check on a live session (design section 8, reads only): W-1, that Smartlist a
 and options with OpenAlgo's daily session (INDEX), with the parameter spellings and the bearer
 header used here; how often `time_stamp` moves; which indices INDEX options covers; COMMODITY; the
 unit of PREMIUM and DISCOUNT and of traded value; that `metric.previous` is the base of each
-category's change; the answer's envelope (rows under `data.data`, `time_stamp` beside them); and
+category's change; that an IV read here equals the option chain's; and
 what Upstox answers once the day's token has lapsed (here 401 or 403 is read as a refusal of the
 token). W-2, that every Smartlist `instrument_key` is in OpenAlgo's master (`left_out` should be
 0 or small).
