@@ -28,6 +28,11 @@ from utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+#: The name Quick order gives its orders (``STRATEGY`` in ``frontend/src/sudarshan/scalp/orders.ts``).
+#: Its Exit half goes through the terminal's route and is named after its own screen there too
+#: (E31, v0.29.2): Telegram and the journal called it the scalping terminal's.
+QUICK_ORDER = "Quick order"
+
 #: Why nothing may be sent at once.
 SEMI_AUTO, UNREAD = "semi_auto", "mode_unread"
 

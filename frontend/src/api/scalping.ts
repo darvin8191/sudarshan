@@ -119,7 +119,7 @@ export const scalpingApi = {
   // SUDARSHAN D22: refused in words where it would only wait for approval (Live and Semi-Auto),
   // unless it says that it may: the terminal's own Close does, and is sized when it is approved.
   closeLeg: async (
-    req: ScalpingOrderRequest & { expected_mode?: ModeWord; may_wait?: true }
+    req: ScalpingOrderRequest & { expected_mode?: ModeWord; may_wait?: true; strategy?: string }
   ): Promise<ScalpingOrderResponse> => {
     const response = await inThisMode(() =>
       webClient.post<ScalpingOrderResponse>(

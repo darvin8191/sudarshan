@@ -71,7 +71,7 @@ import {
   wentElsewhere,
 } from './words'
 
-/** The strategy this screen's buys carry, as the ticket's carry the page they came from. */
+/** The strategy this screen's orders carry, as the ticket's carry the page they came from. */
 export const STRATEGY = 'Quick order'
 /** How long the server has to say its mode before an order is given up. */
 export const MODE_MS = 3_000
@@ -390,7 +390,8 @@ async function closeHalf(
   const { symbol, exchange } = position
   const product = position.product as 'MIS' | 'NRML'
   const order = { symbol, exchange, action, quantity, product }
-  const asked = { ...order, expected_mode: expected(sandbox) }
+  // E31: named after this screen, as its buys are; the route is the scalping terminal's.
+  const asked = { ...order, strategy: STRATEGY, expected_mode: expected(sandbox) }
   const refuse = (reason: unknown): SendOutcome => {
     sayTicketFailure({ ...order, pricetype: 'MARKET' }, 'refused', reason, sandbox)
     return 'refused'

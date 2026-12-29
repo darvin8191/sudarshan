@@ -5,6 +5,7 @@ refusal that left an exit unsent says which."""
 
 from __future__ import annotations
 
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -109,13 +110,14 @@ def test_a_basket_refused_whole_is_told_and_names_the_exit_it_did_not_send(
     assert events[0].response_data["message"] == body["message"]
 
 
-def test_the_alert_says_what_was_asked_and_why_it_was_not_sent():
+def test_the_alert_says_what_was_asked_and_why_it_was_not_sent(monkeypatch):
+    monkeypatch.setattr(telegram_words, "_today", lambda: date(2026, 10, 27))
     response = {"status": "error", "message": "This order is 3 lots. Nothing was sent.",
                 "nothing_sent": True}  # fmt: skip
     asked = {"symbol": PE, "exchange": "NFO", "action": "BUY", "quantity": "195"}
     lines = telegram_words.not_sent_lines("placeorder", asked, response)
     assert lines[-1] == "This order is 3 lots. Nothing was sent."
-    assert f"Symbol: `{PE}`" in lines and "Asked: BUY 195" in lines
+    assert "Symbol: NIFTY 27 OCT 25900 PE" in lines and "Asked: BUY 195" in lines
     template = telegram_words.alert_template("placeorder", asked, response, "Placed\n{details}")
     assert template.startswith("*Order not sent*")
     assert telegram_words.not_sent_lines("placeorder", asked, {"status": "error"}) is None

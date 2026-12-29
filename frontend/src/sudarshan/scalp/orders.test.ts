@@ -471,6 +471,7 @@ describe('an exit of half', () => {
       action: 'SELL',
       quantity: 65,
       product: 'MIS',
+      strategy: 'Quick order', // named after this screen, as its buys are (E31)
       expected_mode: 'live',
     })
     expect(close).not.toHaveBeenCalled()

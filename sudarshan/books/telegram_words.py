@@ -140,14 +140,15 @@ def _today() -> date:
 
 
 def placed_symbol_line(order_data: dict[str, Any]) -> str:
-    """The "Order Placed" alert's symbol line. A future or an option is said in words, as the fill
-    line that follows it on Telegram says it ("Symbol: NIFTY 27 OCT 25900 CE", the year when it is
-    not this year's), never as its code (NIFTY27OCT2625900CE: v0.24.0 left open); a share keeps
-    its symbol, as before. Only this line of this alert changes: what the order sent is the
-    request's, untouched."""
+    """An order alert's symbol line. A future or an option is said in words, as the fill line that
+    follows it on Telegram says it ("Symbol: NIFTY 27 OCT 25900 CE", the year when it is not this
+    year's), never as its code (NIFTY27OCT2625900CE: v0.24.0 left open); a share keeps its symbol,
+    as before. "Order Placed" first; every alert that names one instrument since v0.29.2 (E31).
+    Only this line changes: what the order sent is the request's, untouched."""
     symbol = order_data.get("symbol", "N/A")
     words = contract_words(str(symbol or ""), _today())
-    return f"Symbol: {words}" if words else f"Symbol: `{symbol}`"
+    # A symbol an order was refused for was checked by nobody: a backtick in it would end the code.
+    return f"Symbol: {words}" if words else f"Symbol: `{str(symbol).replace('`', '')}`"
 
 
 def _count(value: Any) -> int:
@@ -210,7 +211,7 @@ def not_sent_lines(
         return None  # its own lines (smart_order_action_lines)
     lines = []
     if order_data.get("symbol"):
-        lines.append(f"Symbol: `{markdown_safe(str(order_data['symbol']))}`")
+        lines.append(placed_symbol_line(order_data))
     if order_data.get("action") and order_data.get("quantity"):
         lines.append(f"Asked: {order_data['action']} {order_data['quantity']}")
     if order_data.get("exchange"):
@@ -321,7 +322,9 @@ def app_exit_title(response: dict[str, Any]) -> str:
 def app_exit_lines(order_data: dict[str, Any], response: dict[str, Any]) -> list[str]:
     """The alert's lines for the app's own Exit: the position, what was sent, and its order or
     the app's own reason (the words the phone showed)."""
-    symbol = markdown_safe(str(order_data.get("symbol") or "").strip())
+    symbol = str(order_data.get("symbol") or "").strip()
+    # E31 (v0.29.2): a contract in words, as the fill line after it says it.
+    symbol = contract_words(symbol, _today()) or markdown_safe(symbol)
     # Live it is "product"; the sandbox's smart order calls it "product_type".
     product = order_data.get("product") or order_data.get("product_type")
     where = [str(part or "").strip() for part in (order_data.get("exchange"), product)]

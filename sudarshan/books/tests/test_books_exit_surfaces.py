@@ -211,19 +211,20 @@ def scalping(monkeypatch):
 
     import blueprints.scalping as scalping
 
-    sent = []
+    sent, names = [], []
 
     def place_order(order_data, api_key, auth_token, broker):
         sent.append((order_data["symbol"], order_data["action"], int(order_data["quantity"])))
+        names.append(order_data["strategy"])
         return True, {"status": "success", "orderid": f"2610270000{len(sent):02d}"}, 200
 
     monkeypatch.setattr("services.place_order_service.place_order", place_order)
     monkeypatch.setattr(scalping, "_is_derivative", lambda exchange: False)  # no symbol master
     monkeypatch.setattr(scalping, "_current_mode", lambda: "live")
     monkeypatch.setattr(surface_exits, "upstox_statuses", lambda auth, broker: {})
-    scalping.sent = sent
+    scalping.sent, scalping.names = sent, names
     yield scalping
-    del scalping.sent
+    del scalping.sent, scalping.names
 
 
 def _close(scalping, quantity=65):
@@ -517,6 +518,23 @@ def test_the_apps_exit_half_in_auto_goes_as_before(scalping, half):
     half.mode["now"] = half.modes.AUTO
     status, body = half(expected_mode="live")
     assert status == 200 and body["orderid"] and scalping.sent == [(X, "SELL", 65)]
+
+
+@pytest.mark.parametrize(
+    ("said", "name"),
+    [
+        ({"strategy": "Quick order"}, "Quick order"),
+        ({}, "Scalping"),  # the terminal's own Close
+        ({"strategy": "Nifty breakout"}, "Scalping"),  # no other name is taken from a page
+        ({"strategy": ["Quick order"]}, "Scalping"),
+    ],
+)
+def test_quick_orders_exit_half_is_named_after_its_own_screen(scalping, half, said, name):
+    """E31 (v0.29.2): it goes through the terminal's route, and Telegram said "Strategy: Scalping"
+    of a position that Quick order had bought."""
+    half.mode["now"] = half.modes.AUTO
+    status, _body = half(expected_mode="live", **said)
+    assert status == 200 and scalping.names == [name]
 
 
 @pytest.mark.parametrize("asked", [{}, {"expected_mode": "live", "may_wait": True}])

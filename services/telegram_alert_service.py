@@ -150,7 +150,7 @@ class TelegramAlertService:
             elif order_type == "placesmartorder":
                 details.extend(
                     [
-                        f"Symbol: `{order_data.get('symbol', 'N/A')}`",
+                        placed_symbol_line(order_data),  # SUDARSHAN E31: a contract in words
                         # SUDARSHAN M6.9: a position size of 0 says what it sent, not the
                         # request's placeholder side and quantity.
                         *smart_order_action_lines(order_data, response),
@@ -182,7 +182,7 @@ class TelegramAlertService:
                         details.append(f"... and {len(results) - 3} more")
 
             elif order_type == "splitorder":
-                details.append(f"Symbol: `{order_data.get('symbol', 'N/A')}`")
+                details.append(placed_symbol_line(order_data))  # SUDARSHAN E31
                 results = response.get("results", [])
                 success_count = len([r for r in results if r.get("status") == "success"])
                 failed_count = len([r for r in results if r.get("status") != "success"])
@@ -208,7 +208,7 @@ class TelegramAlertService:
                 details.extend(
                     [
                         f"Order ID: `{order_data.get('orderid', 'N/A')}`",
-                        f"Symbol: `{order_data.get('symbol', 'N/A')}`",
+                        placed_symbol_line(order_data),  # SUDARSHAN E31
                         f"New Quantity: {order_data.get('quantity', 'N/A')}",
                         f"New Price: {order_data.get('price', 'N/A')}",
                     ]
@@ -252,7 +252,7 @@ class TelegramAlertService:
                     if order_data.get("symbol"):
                         details.extend(
                             [
-                                f"Symbol: `{order_data.get('symbol', 'N/A')}`",
+                                placed_symbol_line(order_data),  # SUDARSHAN E31
                                 f"Exchange: {order_data.get('exchange', 'N/A')}",
                                 f"Product: {order_data.get('product', 'N/A')}",
                                 f"Order ID: `{response.get('orderid', 'N/A')}`",

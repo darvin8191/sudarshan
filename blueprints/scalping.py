@@ -755,6 +755,7 @@ def _stop_watches(symbol, exchange, product) -> bool:
 def _reducing_exit(
     symbol, exchange, product, action, quantity, auth_token, broker, api_key,
     not_now=None,  # SUDARSHAN M6.9
+    strategy=SCALPING_STRATEGY,  # SUDARSHAN E31
 ):  # fmt: skip
     """Freeze-safe, whole-lot risk-reducing exit. Returns (success, response, code).
 
@@ -805,7 +806,7 @@ def _reducing_exit(
         from services.split_order_service import split_order
 
         split_data = {
-            "strategy": SCALPING_STRATEGY,
+            "strategy": strategy,
             "symbol": symbol,
             "exchange": exchange,
             "action": action,
@@ -825,7 +826,7 @@ def _reducing_exit(
         from services.place_order_service import place_order
 
         order_data = {
-            "strategy": SCALPING_STRATEGY,
+            "strategy": strategy,
             "symbol": symbol,
             "exchange": exchange,
             "action": action,
@@ -935,8 +936,10 @@ def close_leg():
         if waits is not None:
             return jsonify(waits[1]), waits[2]
 
+    # SUDARSHAN E31 (v0.29.2): Quick order's Exit half is named after its screen, as its buys are.
+    named = {"strategy": approval.QUICK_ORDER} if data.get("strategy") == approval.QUICK_ORDER else {}
     success, response, status_code = _reducing_exit(
-        symbol, exchange, product, action, quantity, auth_token, broker, api_key
+        symbol, exchange, product, action, quantity, auth_token, broker, api_key, **named
     )
     return jsonify(response), status_code
 

@@ -62,6 +62,8 @@ def alert(monkeypatch):
 
     service = alert_module.TelegramAlertService()
     monkeypatch.setattr(alert_module, "datetime", Clock)
+    # The words leave the year out when the expiry is this year's: 2026 here, whatever the clock.
+    monkeypatch.setattr("sudarshan.books.telegram_words._today", AT.date)
     monkeypatch.setattr(service, "is_bot_active", lambda: True)
     monkeypatch.setattr(alert_module, "get_username_by_apikey", lambda key: "owner")
     monkeypatch.setattr(
@@ -120,7 +122,7 @@ def alert(monkeypatch):
                 "orderid": "251027000000124",
                 "sent": {"action": "BUY", "quantity": 30, "closes": True},
             },
-            "*Exit sent*\n" + LIVE + "BANKNIFTY27OCT2657500PE (NFO, NRML), buy 30 to close\n"
+            "*Exit sent*\n" + LIVE + "BANKNIFTY 27 OCT 57500 PE (NFO, NRML), buy 30 to close\n"
             "Order ID: `251027000000124`\nTime: 10:52:13",
         ),
         (
@@ -233,7 +235,7 @@ def _smart(
     return (
         f"*{title}*\nStrategy: *Nifty breakout*\n"
         + mode
-        + "Symbol: `NIFTY27OCT2625900CE`\n"
+        + "Symbol: NIFTY 27 OCT 25900 CE\n"
         + lines
         + "\nExchange: NFO"
         + tail
@@ -589,7 +591,7 @@ def test_every_other_smart_order_keeps_its_layout(alert):
     assert message == (
         "*Smart Order Placed*\nStrategy: *Nifty breakout*\n"
         + LIVE
-        + "Symbol: `NIFTY27OCT2625900CE`\nAction: BUY\nQuantity: 65\nPosition Size: 65\n"
+        + "Symbol: NIFTY 27 OCT 25900 CE\nAction: BUY\nQuantity: 65\nPosition Size: 65\n"
         "Exchange: NFO\nOrder ID: `251027000000457`\nTime: 10:52:13"
     )
 
@@ -964,17 +966,7 @@ def _placed(symbol_line: str, exchange: str = "NFO", order_id: str = "2510270000
     )
 
 
-@pytest.fixture
-def this_year(monkeypatch):
-    """The words leave the year out when the expiry is this year's: 2026 here, whatever the clock."""
-    from datetime import date
-
-    from sudarshan.books import telegram_words
-
-    monkeypatch.setattr(telegram_words, "_today", lambda: date(2026, 10, 27), raising=False)
-
-
-def test_an_order_placed_says_its_contract_in_words(alert, this_year):
+def test_an_order_placed_says_its_contract_in_words(alert):
     """The line read "Symbol: `NIFTY27OCT2625900CE`" (fails on the old code), where the fill line
     that follows it on Telegram says "NIFTY 27 OCT 25900 CE". Only that line changes."""
     message = alert("placeorder", PLACED, {"status": "success", "orderid": "251027000000458"})
@@ -987,16 +979,30 @@ def test_an_order_placed_says_its_contract_in_words(alert, this_year):
     assert message == _placed("Symbol: NIFTY 28 JAN 2027 25900 CE")
 
 
-def test_a_share_and_every_other_alert_keep_their_symbol_as_it_was(alert, this_year):
+@pytest.mark.parametrize(
+    ("order_type", "more", "answer"),
+    [
+        ("placeorder", {}, {"orderid": "1"}),
+        ("placesmartorder", {"position_size": "65"}, {"orderid": "1"}),
+        ("splitorder", {}, {"results": [{"status": "success", "orderid": "1"}]}),
+        ("modifyorder", {"orderid": "1", "price": "90"}, {}),
+        ("closeposition", {}, {"orderid": "1"}),  # Flow's node, or a strategy's own close
+    ],
+)
+def test_every_alert_that_names_one_instrument_says_a_contract_in_words(
+    alert, order_type, more, answer
+):
+    """E31 (v0.29.2): one evening's messages read "NIFTY 29 DEC 25300 CE" and "NIFTY29DEC2625300CE"
+    of the same option. A share keeps its symbol, set apart as before."""
+    success = {"status": "success", **answer}
+    assert "Symbol: NIFTY 27 OCT 25900 CE\n" in alert(order_type, {**PLACED, **more}, success)
+    share = {**PLACED, **more, "symbol": "M_M", "exchange": "NSE"}
+    assert "Symbol: `M_M`\n" in alert(order_type, share, success)
+    # An outside program's typing slip never ends the code early: Telegram would refuse the message.
+    assert "Symbol: `M_M`\n" in alert(order_type, {**share, "symbol": "M`_M"}, success)
+
+
+def test_a_share_keeps_its_symbol_as_it_was(alert):
     share = {**PLACED, "symbol": "RELIANCE", "exchange": "NSE"}
     message = alert("placeorder", share, {"status": "success", "orderid": "251027000000458"})
     assert message == _placed("Symbol: `RELIANCE`", exchange="NSE")
-    smart = alert(
-        "placesmartorder",
-        {**TV_EXIT, "quantity": "65", "position_size": "65"},
-        {"status": "success", "orderid": "251027000000457",
-         "sent": {"action": "BUY", "quantity": 65, "closes": False}},
-    )  # fmt: skip
-    assert "Symbol: `NIFTY27OCT2625900CE`" in smart  # the golden above, unchanged
-    modified = alert("modifyorder", {**PLACED, "orderid": "1", "price": "90"}, {"status": "success"})
-    assert "Symbol: `NIFTY27OCT2625900CE`" in modified
