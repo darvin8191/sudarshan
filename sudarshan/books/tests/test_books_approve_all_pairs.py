@@ -281,22 +281,24 @@ def _said(why: str | None, status: int = 424) -> tuple:
     ],
 )
 @pytest.mark.parametrize("note", [OPENS, None], ids=["the ticket's", "an alert's"])
+@pytest.mark.parametrize("closing", ["SELL", "BUY"], ids=["a long", "a short"])
 def test_a_close_that_found_its_position_gone_holds_back_nothing_of_a_new_one(
-    answer, held_back, note
+    answer, held_back, note, closing
 ):
     """An entry of the same contract, and its stop: held back, the new position stood without it."""
     rows = [
-        _row(1, note=CLOSES),
-        _row(2, action="BUY", note=note),
-        _row(3, pricetype="SL", trigger_price=80, note=note),
+        _row(1, action=closing, note=CLOSES),
+        _row(2, action=FLIP[closing], note=note),
+        _row(3, action=closing, pricetype="SL", trigger_price=80, note=note),
     ]
     assert _beside(rows, {1: answer}) == ({3} if held_back else set())
 
 
 def test_what_goes_as_placed_after_a_close_that_found_its_position_gone():
     gone = {1: _said("no_position")}
-    alone = _row(3, pricetype="SL", trigger_price=80)
-    assert _beside([_row(1, note=CLOSES), alone], gone) == {3}  # as old as that close, perhaps
+    for side in ("BUY", "SELL"):
+        alone = _row(3, action=side, pricetype="SL", trigger_price=80)
+        assert _beside([_row(1, action=side, note=CLOSES), alone], gone) == {3}  # as old, perhaps
     hedge = _row(3, pricetype="LIMIT", price=95, note=OPENS)
     assert _beside([_row(1, note=CLOSES), hedge], gone) == set()
     others = {"symbol": "Y"}, {"product": "NRML"}, {"exchange": "BFO"}
