@@ -19,7 +19,6 @@ from approvals_world import CONTRACT, LOT, NAME, PRICES, SHARE, WORLDS, Reply, r
 
 import broker.upstox.api.order_api as order_api
 from sudarshan.books import (
-    approved,
     approved_basket,
     compared,
     exit_guard,
@@ -453,7 +452,7 @@ def test_in_one_approve_all_a_close_goes_before_the_basket_that_closes_the_same(
     [
         (lambda live: live.closed_by_hand("SELL", LOT), True),
         (lambda live: live.closed_by_hand("SELL", LOT // 5), True),
-        (lambda live: live.closed_by_hand("SELL", 2 * LOT), True),
+        (lambda live: live.closed_by_hand("SELL", 2 * LOT), False),
         (lambda live: live.upstox.down.add("orders"), False),
         (_being_placed, False),
         (_being_converted, False),
@@ -477,7 +476,7 @@ def test_whether_it_is_known_to_have_closed_nothing(live, monkeypatch, happens, 
         live.approve(number)
     live.upstox.down.clear()
     [answer] = answers
-    assert approved.closed_nothing(answer) is closed_nothing, answer
+    assert approved_basket.closed_nothing(answer) is closed_nothing, answer
     live.upstox.orders[1:] = []
 
 
@@ -528,20 +527,18 @@ def test_an_alert_s_order_beside_the_basket_s_close(world):
 
 @pytest.mark.parametrize("who", ["app", "alert"])
 def test_a_basket_that_found_its_position_gone_holds_back_nothing_of_a_new_one(world, who):
-    """He buys the contract again with a stop for it. The stop was held back for a close that sent nothing,
-    and the new position stood without one."""
+    """He buys the contract again with a target and a stop. They were held back for a close that sent
+    nothing, and the new position stood without them."""
     world.hold(LOT)
     old = leave(world, order("SELL", LOT))
     world.closed_by_hand("SELL", LOT)
-    entry, stop = world.leave(who, "BUY"), world.leave(who, kind="SL")
+    new = [world.leave(who, "BUY"), world.leave(who, kind="LIMIT"), world.leave(who, kind="SL")]
     _older(old, 5)
     world.approve_all()
-    assert (world.net(), world.resting()) == (LOT, [("SELL", LOT, "SL")])
-    assert [world.state(each)[0] for each in (old, entry, stop)] == [
-        "pending",
-        "approved",
-        "approved",
-    ]
+    assert (world.net(), sorted(world.resting())) == (
+        LOT, [("SELL", LOT, "LIMIT"), ("SELL", LOT, "SL")],
+    )  # fmt: skip
+    assert [world.state(each)[0] for each in (old, *new)] == ["pending", *3 * ["approved"]]
 
 
 def test_nor_when_another_of_its_positions_is_the_one_that_is_gone(live):

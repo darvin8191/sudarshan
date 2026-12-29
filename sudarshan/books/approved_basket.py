@@ -177,6 +177,13 @@ def send(
         return _placed(basket, legs, book, api_key, auth_token, broker)
 
 
+def closed_nothing(answer: Answer) -> bool:
+    """Whether an approved basket is known to have closed nothing, and nothing else to be closing what it is
+    for: it sent nothing because less is held, or none (``kept.Press``). False for any other answer."""
+    body = answer[1] if isinstance(answer[1], dict) else {}
+    return body.get("nothing_sent") is True and body.get("why") in (compared.OPENS, compared.TURNS)
+
+
 def _in_the_way(leg: Leg, found: Book, book: str) -> tuple[str, str] | None:
     """Why ``leg`` may not go now, from the books read under its claim, as one word and as he reads it;
     None when it still closes."""

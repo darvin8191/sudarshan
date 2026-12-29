@@ -203,13 +203,10 @@ class _Row:
     what: tuple[str, ...] = ()  # its contract, product and side; empty when it cannot be read
     ours: bool = False  # a close of the app's own, sized when its turn comes
     sure: bool = True  # False: not compared, so it may be an entry
-    opens: bool = False  # the app compared it as it was kept, and it did more than close
     kind: str = MARKET  # MARKET, LIMIT, SL, SL-M, or a GTT
     price: float = 0.0
     #: Of a basket: the contract, product and side of its orders that close.
     closes: frozenset[tuple[str, ...]] = frozenset()
-    #: The same of each order in it that is held to nothing.
-    enters: frozenset[tuple[str, ...]] = frozenset()
     number: int = 0  # its id: of two, the older has the lower
 
 
@@ -233,15 +230,12 @@ def _read(row: Any) -> _Row:
             legs = [order["orders"][each] for each in note.closing_legs]
             return _Row(closes=frozenset(map(_what, legs)), number=int(row.id))
         what = _what(order)
-        orders = order["orders"] if kind == BASKET else [order]
         return _Row(
             what if all(what) else (),
             ours=held_to is not None,
             sure=held_to != approved.NOT_COMPARED,
-            opens=note.opens,
             kind=GTT if kind == GTT else _kind(order),
             price=float(order.get("price") or 0),
-            enters=frozenset(() if held_to else map(_what, orders)),
         )
     except (TypeError, ValueError, AttributeError, LookupError):  # its own approval says why
         return _Row()
@@ -266,7 +260,7 @@ class Press:
     Then the baskets that close something, the oldest first: one that closes what a single close did
     finds it gone and waits on, and an old one is asked before a newer one that opens its contract again.
     An alert's order on what such a basket closes goes as above: at market before it, a resting one after
-    it and held to what is left.
+    it and held to what is left, unless that basket is known to have closed nothing (``answered``).
 
     Everything else goes last, in the order it came: an entry sent before an old close of its contract
     would be what that close sells.
@@ -278,43 +272,36 @@ class Press:
         in_baskets = {what for _row, each in read for what in each.closes}
         read.sort(key=lambda one: _turn(one[1], closed, in_baskets))
         self.orders = [row for row, _each in read]
-        self._turns = [(row.id, each, _may_close(each, closed | in_baskets)) for row, each in read]
-        self._enters = {what for _row, each in read for what in each.enters}
+        self._turns = [(row.id, each, _may_close(each, closed)) for row, each in read]
+        #: What an alert's market order in this press may have closed before its basket's turn came.
+        self._by_alerts = {
+            each.what for _row, each in read if each.kind == MARKET and each.what in in_baskets
+        }
+        self._baskets = {row.id: each.closes for row, each in read if each.closes}
         self._closed_nothing: set[Any] = set()
 
     def answered(self, number: Any, answer: tuple[bool, Any, int]) -> None:
-        """The order ``number`` was approved: what became of it."""
-        from sudarshan.books import approved  # it reads this module
+        """The order ``number`` was approved, and what came of it. A basket that sent nothing because its
+        position is gone holds back nothing after it: the stop of a new entry stayed waiting, and the
+        entry stood without one."""
+        from sudarshan.books import approved_basket  # it reads this module
 
-        if approved.closed_nothing(answer):
+        closes = self._baskets.get(number)
+        if closes and not closes & self._by_alerts and approved_basket.closed_nothing(answer):
             self._closed_nothing.add(number)
 
     def beside_a_close(self, number: Any) -> bool:
         """Whether the order ``number``, whose turn it is, may only close what is still held: an alert's
         limit or stop order for a contract that a close waits for too, after another order in this press
         that may have closed it. Sent as it is, it would rest on for a position that is gone, and open one
-        the other way later.
-
-        A close that is known to have closed nothing holds back nothing of a new position. After it goes
-        as it was placed what the app compared as it was kept and found to open something, and what
-        stands beside an entry of its contract: the stop of that entry. An alert's order alone there may
-        be as old as that close, so it is held to what is left all the same."""
-        closed: set[tuple[str, ...]] = set()
-        gone: set[tuple[str, ...]] = set()
+        the other way later."""
+        may_have_closed: set[tuple[str, ...]] = set()
         for one, each, may_close in self._turns:
-            if one != number:
-                (gone if one in self._closed_nothing else closed).update(may_close)
-                continue
-            if each.ours or each.what not in closed | gone:
-                return False
-            of_a_new_one = each.opens or _turned(each.what) in self._enters
-            return each.what in closed or not of_a_new_one
+            if one == number:
+                return not each.ours and each.what in may_have_closed
+            if one not in self._closed_nothing:
+                may_have_closed |= may_close
         return False
-
-
-def _turned(what: tuple[str, ...]) -> tuple[str, ...]:
-    """The same contract and product on the other side."""
-    return (*what[:-1], "BUY" if what[-1] == "SELL" else "SELL")
 
 
 def _may_close(each: _Row, closed: set[tuple[str, ...]]) -> frozenset[tuple[str, ...]]:

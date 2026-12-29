@@ -259,62 +259,6 @@ def _said(why: str | None, status: int = 424) -> tuple:
     return False, body, status
 
 
-@pytest.mark.parametrize(
-    ("answer", "held_back"),
-    [
-        (SENT, True),
-        (_said("no_position"), False),
-        (_said("other_way"), False),
-        (_said("elsewhere"), False),
-        (_said("opens"), False),
-        (_said("busy"), True),
-        (_said("earlier"), True),
-        (_said("working"), True),
-        (_said("unconfirmed"), True),
-        (_said("unseen"), True),
-        (
-            _said(None, 400),
-            True,
-        ),  # refused by Upstox: it is held as it was, and what is left says so
-        (_said(None, 409), True),  # another request sends this very order
-        (_said(None, 500), True),
-    ],
-)
-@pytest.mark.parametrize("note", [OPENS, None], ids=["the ticket's", "an alert's"])
-@pytest.mark.parametrize("closing", ["SELL", "BUY"], ids=["a long", "a short"])
-def test_a_close_that_found_its_position_gone_holds_back_nothing_of_a_new_one(
-    answer, held_back, note, closing
-):
-    """An entry of the same contract, and its stop: held back, the new position stood without it."""
-    rows = [
-        _row(1, action=closing, note=CLOSES),
-        _row(2, action=FLIP[closing], note=note),
-        _row(3, action=closing, pricetype="SL", trigger_price=80, note=note),
-    ]
-    assert _beside(rows, {1: answer}) == ({3} if held_back else set())
-
-
-def test_what_goes_as_placed_after_a_close_that_found_its_position_gone():
-    gone = {1: _said("no_position")}
-    for side in ("BUY", "SELL"):
-        alone = _row(3, action=side, pricetype="SL", trigger_price=80)
-        assert _beside([_row(1, action=side, note=CLOSES), alone], gone) == {3}  # as old, perhaps
-    hedge = _row(3, pricetype="LIMIT", price=95, note=OPENS)
-    assert _beside([_row(1, note=CLOSES), hedge], gone) == set()
-    others = {"symbol": "Y"}, {"product": "NRML"}, {"exchange": "BFO"}
-    for other in others:  # an entry elsewhere has nothing to do with it
-        assert _beside([_row(1, note=CLOSES), _row(2, action="BUY", **other), alone], gone) == {3}
-    closing_a_short = _row(2, action="BUY", note=CLOSES)
-    assert _beside([_row(1, note=CLOSES), closing_a_short, alone], gone) == {3}
-
-
-def test_two_closes_and_only_one_of_them_found_its_position_gone():
-    stop = _row(3, pricetype="SL", trigger_price=80, note=OPENS)
-    rows = [_row(1, note=CLOSES), _row(2, note=CLOSES), stop]
-    assert _beside(rows, {1: _said("no_position")}) == {3}
-    assert _beside(rows, {1: _said("no_position"), 2: _said("no_position")}) == set()
-
-
 def _basket(number: int, *orders: dict, legs: list[int] | None = None) -> SimpleNamespace:
     note = {"decided_in": "live", **({"closing_legs": legs} if legs else {})}
     where = {"symbol": "X", "exchange": "NFO", "product": "MIS", "pricetype": "MARKET"}
@@ -322,47 +266,61 @@ def _basket(number: int, *orders: dict, legs: list[int] | None = None) -> Simple
     return SimpleNamespace(id=number, api_type="basketorder", order_data=json.dumps(body))
 
 
-def test_the_same_beside_a_basket_that_closes():
-    old = _basket(1, {"action": "SELL"}, {"symbol": "Y", "action": "BUY"}, legs=[0])
-    stop = _row(3, pricetype="SL", trigger_price=80)
-    new = _basket(2, {"symbol": "Z", "action": "SELL"}, {"action": "BUY"})  # its other half buys X
-    assert _turns([new, stop, old]) == [1, 3, 2]
-    assert _beside([new, stop, old]) == {3}
-    assert _beside([new, stop, old], {1: _said("opens")}) == set()
-    assert _beside([stop, old], {1: _said("opens")}) == {3}
+SPREAD = _basket(1, {"action": "SELL"}, {"symbol": "Y", "action": "BUY"}, legs=[0, 1])
 
 
-def test_an_alert_s_market_order_may_have_closed_what_a_basket_was_for():
+@pytest.mark.parametrize(
+    ("answer", "held_back"),
+    [
+        (SENT, True),
+        (_said("opens"), False),
+        (_said("turns"), False),
+        (_said("adds"), True),  # he is on the other side: one that sells more is told of
+        (_said("busy"), True),
+        (_said("earlier"), True),
+        (_said("working"), True),
+        (_said("unconfirmed"), True),
+        (_said(None, 400), True),
+        (_said(None, 409), True),  # another request sends this very basket
+        (_said(None, 500), True),
+    ],
+)
+@pytest.mark.parametrize("note", [OPENS, None], ids=["the ticket's", "an alert's"])
+def test_after_a_basket_that_closed_nothing_an_order_goes_as_placed(answer, held_back, note):
+    """Held back, the stop of a new entry stayed waiting and the entry stood without one."""
+    stop = _row(2, pricetype="SL", trigger_price=80, note=note)
+    hedge = _row(3, symbol="Y", action="BUY", pricetype="LIMIT", price=95, note=note)
+    rows = [stop, hedge, SPREAD]
+    assert _turns(rows) == [1, 2, 3]
+    assert _beside(rows, {1: answer}) == ({2, 3} if held_back else set())
+
+
+def test_an_alert_s_market_order_may_have_closed_what_the_basket_was_for():
     """The basket then finds it gone, but it is this press that closed it."""
-    rows = [
-        _basket(1, {"action": "SELL"}, legs=[0]),
-        _row(2),
-        _row(3, pricetype="SL", trigger_price=80, note=OPENS),
-    ]
+    rows = [SPREAD, _row(2), _row(3, pricetype="SL", trigger_price=80)]
     assert _turns(rows) == [2, 1, 3]
     assert _beside(rows, {1: _said("opens")}) == {3}
-    assert _beside(rows, {1: _said("opens"), 2: _said("no_position")}) == set()
+    of_another = [SPREAD, _row(2, product="NRML"), _row(3, pricetype="SL", trigger_price=80)]
+    assert _beside(of_another, {1: _said("opens")}) == set()
 
 
-@pytest.mark.parametrize("who", ["app", "alert"])
-def test_an_entry_and_its_stop_go_beside_an_old_close(world, who):
-    """The close's position was closed by hand, and he is in again."""
-    world.hold(LOT)
-    old = world.leave("app")
-    world.closed_by_hand("SELL", LOT)
-    entry, stop = world.leave(who, "BUY"), world.leave(who, kind="SL")
-    said = world.approve_all()
-    assert (world.net(), world.resting()) == (LOT, [("SELL", LOT, "SL")]), said
-    assert [world.state(each)[0] for each in (old, entry, stop)] == 3 * ["approved"]
+def test_beside_a_single_close_it_is_as_it_was_whatever_the_basket_found():
+    rows = [SPREAD, _row(2, note=CLOSES), _row(3, pricetype="SL", trigger_price=80)]
+    assert _turns(rows) == [2, 3, 1]
+    assert _beside(rows, {1: _said("opens"), 2: _said("no_position")}) == {3}
 
 
-def test_an_alert_s_stop_alone_waits_beside_a_close_that_found_nothing(world):
+@pytest.mark.parametrize("who", ["alert", "smart"])
+def test_an_old_stop_does_not_go_because_something_buys_the_contract(world, who):
+    """His long was closed by hand and he is short. An alert covers that, or sends him to size 0."""
     world.hold(LOT)
     stop, _close = world.leave("alert", kind="SL"), world.leave("app")
-    world.closed_by_hand("SELL", LOT)
-    said = world.approve_all()["message"]
-    assert (world.net(), world.resting(), world.state(stop)) == (0, [], ("pending", None))
-    assert "because a close of the same contract was approved with it." in said
+    world.closed_by_hand("SELL", 2 * LOT)
+    world.leave(who, "BUY")
+    said = world.approve_all()
+    assert (world.net(), world.resting()) == (0, []), said
+    assert world.state(stop) == ("pending", None)
+    assert "because a close of the same contract was approved with it." in said["message"]
 
 
 def test_with_no_close_of_the_app_s_own_everything_goes_newest_first_as_it_always_did():

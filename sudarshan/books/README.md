@@ -211,9 +211,9 @@ byte for byte as before.
   limit orders nearest the price first, stops, a Protect. An alert's resting order that comes after one
   which may have closed the position goes only if it still closes something. Then the baskets that close
   something (below), the oldest first. Everything else goes last, newest first as before.
-  From v0.30.0 a close or a basket that found its position gone holds back no stop of a new one: an order
-  after it that opened something as it was kept, or that comes with an entry of the same contract, goes as
-  it was placed. An alert's order alone there may be as old as that close, and is still held to what is left.
+  A basket that is known to have closed nothing, because its position is gone or smaller, holds back nothing
+  after it (`Press.answered`). A single close that found its position gone still does, as since v0.29.0: the
+  stop of a new entry of the same contract waits on and says so, though the entry goes.
 - **A close larger than one order may be** goes as several. Every part refused is a refusal, with
   Upstox's reason and no hold (`split_close.py`); one part placed, or one whose answer is not known,
   is held as any close that may have gone. While a part's answer is not known the hold does not end with
@@ -319,7 +319,7 @@ and sends its close.
   acts at once. The worker that sent the close then looks in the order book, after 1, 2, 5 and 10 seconds and
   every ten after that. Rejected, or never listed, with the position still held: the stop is set again as it
   was, with its trail where it stood last, he is told at once and why, and the next price past it tries
-  again. Not when he has gone on himself since it was hit: he has set or removed a stop there
+  again. Not when he has gone on himself since it was hit: he has removed it or set another there
   (`scalp_stops.ACTS`), or the order book shows more filled on the side that opens the position, so that
   what is held may be his next one. Cancelled, by him or by the exchange: it is not set again, because he may
   be getting out another way and two orders would turn the position. Whenever it is not set again he is told

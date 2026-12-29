@@ -200,22 +200,6 @@ def shown(order_data: dict[str, Any], kind: str) -> dict[str, Any]:
     return {**said, found: True} if found else said
 
 
-#: Why an approval sent nothing when the books were read for it, and no exit of the position is in the way:
-#: by what is held it would not have closed.
-_CLOSES_NOTHING = frozenset(
-    {NO_POSITION, OTHER_WAY, ELSEWHERE, _LESS_THAN_A_LOT}
-    | {compared.OPENS, compared.ADDS, compared.TURNS}
-)
-
-
-def closed_nothing(answer: Answer) -> bool:
-    """Whether an approval is known to have closed nothing, and nothing else to be closing the position:
-    it sent nothing because of what is held (``kept.Press``). False for any other answer."""
-    _ok, response, _status = answer
-    body = response if isinstance(response, dict) else {}
-    return body.get("nothing_sent") is True and body.get("why") in _CLOSES_NOTHING
-
-
 def went(order: dict[str, Any], answer: Answer) -> None:
     """Note the orders an approval sent to Upstox, or may have sent (``compared.SENT``). The sandbox
     shows its own at once."""
