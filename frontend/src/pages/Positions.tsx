@@ -131,17 +131,19 @@ function positionKeys(positions: Position[]): string[] {
   })
 }
 
-function calculatePnlPercent(position: Position): number {
+/** A row's return in percent; null where it cannot be known. */
+function calculatePnlPercent(position: Position): number | null {
   const avgPrice = Number(position.average_price) || 0
   const qty = Number(position.quantity) || 0
   const pnl = Number(position.pnl) || 0
 
-  // Use API-provided pnlpercent if available
+  // Use API-provided pnlpercent if available. SUDARSHAN: a closed row's zero is not a return.
   if (position.pnlpercent !== undefined && position.pnlpercent !== null) {
-    return Number(position.pnlpercent) || 0
+    const sent = Number(position.pnlpercent) || 0
+    return qty === 0 && sent === 0 ? null : sent
   }
 
-  if (avgPrice === 0) return 0
+  if (avgPrice === 0) return qty === 0 ? null : 0
 
   // For open positions with quantity, calculate based on investment
   if (qty !== 0) {
@@ -149,10 +151,10 @@ function calculatePnlPercent(position: Position): number {
     return investment > 0 ? (pnl / investment) * 100 : 0
   }
 
-  // For closed positions (qty=0), return 0% like Zerodha
-  // We cannot reliably calculate P&L% without knowing the original quantity
+  // SUDARSHAN: a closed position's (qty=0) return needs the quantity it was, which no book keeps.
+  // Upstream wrote 0% as a broker does, so a row that lost money read +0.00%.
   // The P&L amount is still shown correctly from the API
-  return 0
+  return null
 }
 
 // Refresh and Export on a phone show only their glyph and keep their names for screen readers.
@@ -367,8 +369,8 @@ export default function Positions() {
           bVal = b.pnl || 0
           break
         case 7:
-          aVal = calculatePnlPercent(a)
-          bVal = calculatePnlPercent(b)
+          aVal = calculatePnlPercent(a) ?? 0
+          bVal = calculatePnlPercent(b) ?? 0
           break
         default:
           return 0
@@ -581,7 +583,7 @@ export default function Positions() {
       totalInvestment += avgPrice * qty
     })
 
-    const pnlPercent = totalInvestment > 0 ? (totalPnl / totalInvestment) * 100 : 0
+    const pnlPercent = totalInvestment > 0 ? (totalPnl / totalInvestment) * 100 : null
     return { totalPnl, pnlPercent, count: positions.length }
   }
 
@@ -620,10 +622,11 @@ export default function Positions() {
   // The cells before P&L, so group and footer totals sit under P&L and P&L %.
   const leadSpan = isCrypto ? 5 : 6
   // SUDARSHAN: a figure whose ticks are stale is greyed; its sign and arrow stay (B8, M6.6).
-  const tone = (value: number, stale = false) =>
-    stale ? 'text-muted-foreground' : TREND_TEXT[directionOf(value)]
+  const tone = (value: number | null, stale = false) =>
+    stale || value === null ? 'text-muted-foreground' : TREND_TEXT[directionOf(value)]
   const totalPnl = <PnlFigure value={stats.totalPnl} format={formatCurrency} stale={tableStale} />
-  const percent = (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`
+  const percent = (value: number | null) =>
+    value === null ? MISSING : `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`
 
   const emptyState =
     positions.length === 0 ? (

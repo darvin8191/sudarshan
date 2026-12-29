@@ -423,7 +423,12 @@ def get_watchlist() -> list[dict[str, Any]]:
         if result.empty:
             return []
 
-        return result.to_dict("records")
+        rows = result.to_dict("records")
+        for row in rows:
+            # Sent as it is, a timestamp leaves the API as an HTTP date that says GMT, though it
+            # is the server's own clock: in the evening the page then showed the next day.
+            row["added_at"] = _safe_timestamp(row["added_at"])
+        return rows
 
 
 @_serialized_write

@@ -88,6 +88,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useProfileMenuItems } from '@/hooks/useProfileMenuItems'
 import { PHONE_QUERY } from '@/lib/breakpoints'
 import { RULE } from '@/lib/classes'
+import { serverDay, serverMoment } from '@/lib/historify/serverTime'
 import { readJsonReply } from '@/lib/jsonReply'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
@@ -1914,7 +1915,7 @@ export default function Historify() {
                   </Badge>
                 </TableCell>
                 <TableCell className="hidden font-mono text-text-2 md:table-cell">
-                  {new Date(item.added_at).toLocaleDateString()}
+                  {serverDay(item.added_at)}
                 </TableCell>
                 <TableCell className="max-md:py-1">
                   <div className="flex items-center justify-end gap-1">
@@ -2762,10 +2763,10 @@ export default function Historify() {
                           </p>
                           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-text-3">
                             {schedule.next_run_at && (
-                              <span>Next: {new Date(schedule.next_run_at).toLocaleString()}</span>
+                              <span>Next: {serverMoment(schedule.next_run_at)}</span>
                             )}
                             {schedule.last_run_at && (
-                              <span>Last: {new Date(schedule.last_run_at).toLocaleString()}</span>
+                              <span>Last: {serverMoment(schedule.last_run_at)}</span>
                             )}
                             <span>
                               Runs: {schedule.total_runs} ({schedule.successful_runs} ok,{' '}
@@ -2878,7 +2879,7 @@ export default function Historify() {
                                   <li key={exec.id} className="space-y-0.5 px-3 py-2">
                                     <div className="flex items-center justify-between gap-3">
                                       <span className="font-mono text-sm">
-                                        {new Date(exec.started_at).toLocaleString()}
+                                        {serverMoment(exec.started_at)}
                                       </span>
                                       <Badge
                                         variant={jobStatusPill(exec.status)}
@@ -2934,7 +2935,7 @@ export default function Historify() {
                                     {scheduleExecutions[schedule.id].map((exec) => (
                                       <TableRow key={exec.id}>
                                         <TableCell className="font-mono">
-                                          {new Date(exec.started_at).toLocaleString()}
+                                          {serverMoment(exec.started_at)}
                                         </TableCell>
                                         <TableCell>
                                           <Badge

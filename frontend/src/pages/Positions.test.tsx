@@ -17,8 +17,9 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/app/providers'
+import { MISSING } from '@/lib/classes'
 import { fakeScreen } from '@/test/screenWidth'
-import { act, render, screen, within } from '@/test/test-utils'
+import { act, fireEvent, render, screen, within } from '@/test/test-utils'
 import type { Position } from '@/types/trading'
 
 const mocks = vi.hoisted(() => ({
@@ -152,6 +153,39 @@ describe('Positions close button', () => {
     // Hiding the row would lose the realised figure, which is the reason the
     // broker still reports it. Only the action goes.
     expect(screen.getByText(CLOSED_POSITION.symbol)).toBeInTheDocument()
+  })
+
+  // SUDARSHAN: on 29 Dec a position closed at a loss read "+0.00%", in the colour of a gain.
+  it('gives a closed row no percentage, in its cell, its group and the CSV, and an open row its own', async () => {
+    let csv = ''
+    vi.stubGlobal(
+      'Blob',
+      class {
+        constructor(parts: string[]) {
+          csv = parts.join('')
+        }
+      }
+    )
+    URL.createObjectURL = vi.fn(() => 'blob:csv')
+    URL.revokeObjectURL = vi.fn()
+    const sent = { ...CLOSED_POSITION, symbol: 'SBIN', pnlpercent: 0 } as Position
+    await renderPositions([OPEN_POSITION, CLOSED_POSITION, sent])
+    const percentOf = (symbol: string) => {
+      const row = screen.getByText(symbol).closest('tr') as HTMLElement
+      return within(row).getAllByRole('cell')[7]
+    }
+    expect(percentOf(OPEN_POSITION.symbol)).toHaveTextContent('+18.46%')
+    for (const { symbol } of [CLOSED_POSITION, sent]) {
+      expect(percentOf(symbol)).toHaveTextContent(MISSING)
+      expect(percentOf(symbol)).not.toHaveTextContent('%')
+      expect(percentOf(symbol).className).toContain('text-muted-foreground')
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Export/ }))
+    vi.unstubAllGlobals()
+    const lines = csv.split('\n').map((line) => line.split(','))
+    expect(lines[0].at(-1)).toBe('P&L %')
+    const closed = lines.find((line) => line[0] === CLOSED_POSITION.symbol)
+    expect(closed?.slice(-2)).toEqual(['-740', ''])
   })
 
   it('does not colour a zero quantity as a short', async () => {
