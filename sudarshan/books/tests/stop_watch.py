@@ -139,17 +139,21 @@ class Watch:
     def set_another(self, **more) -> dict:
         """He sets another stop on the same position, as the page's route saves it."""
         from database.scalping_db import upsert_sl_state
+        from sudarshan.books import scalp_stops
 
         other = {**self.stop, "initial_sl": 97.0, "current_sl": 97.0, "target": 0.0, **more}
-        assert upsert_sl_state(other)
+        with scalp_stops.ACTS.acting(other):
+            assert upsert_sl_state(other)
         self.monitor.request_sync()
         return other
 
     def remove(self) -> None:
         """He removes the stop, as the page's route does: saved at once, watched until a sync."""
         from database.scalping_db import delete_sl_state
+        from sudarshan.books import scalp_stops
 
-        assert delete_sl_state(CONTRACT, "NFO", "NRML", mode=self.world.pipe)
+        with scalp_stops.ACTS.acting(self.stop, removed=True):
+            assert delete_sl_state(CONTRACT, "NFO", "NRML", mode=self.world.pipe)
 
 
 def together(*calls) -> list[BaseException]:

@@ -188,6 +188,30 @@ def test_orders_with_no_id_are_each_their_own():
     ]  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    ("orders", "bought", "sold"),
+    [
+        ([], 0, 0),
+        ([_order(filled_quantity=65)], 0, 65),
+        ([_order(transaction_type="BUY", filled_quantity=65, product="D"),
+          _order(transaction_type="buy", filled_quantity="130"), _order(filled_quantity=65)], 195, 65),
+        ([_order(transaction_type="BUY", filled_quantity=65, order_id="7"),
+          _order(transaction_type="BUY", filled_quantity=65, order_id="7")], 65, 0),
+        ([_order(instrument_token="OTHER", transaction_type="BUY", filled_quantity=65)], 0, 0),
+        ([_order(instrument_token="OTHER", filled_quantity=None, status="open"), None], 0, 0),
+        ([_order(filled_quantity=None, status="rejected")], 0, 0),
+        ([_order(filled_quantity=None, status="open")], None, None),
+        ([_order(transaction_type="", filled_quantity=65)], None, None),
+    ],
+    ids=["none", "one", "in two products", "one listed twice", "another contract's",
+         "another's that says nothing", "rejected", "it does not say how much", "nor on which side"],
+)  # fmt: skip
+def test_what_has_filled_today_on_one_side(orders, bought, sold):
+    """v0.30.0: more on the side that opened a position is a new trade (`stop_done._opened`)."""
+    assert fills.filled_today(orders, "T", "BUY") == bought
+    assert fills.filled_today(orders, "T", "SELL") == sold
+
+
 # -- v0.27.0: a row that is missing, not late (the vectors the phone's rule reads too) ------------
 
 OVERDUE = json.loads((Path(__file__).parent / "vectors" / "row_overdue.json").read_text())

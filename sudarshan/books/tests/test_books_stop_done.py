@@ -40,8 +40,8 @@ OPEN = r"The position is still open\."
 AGAIN = r"The stop is set again and tries again\."
 EXIT = r"To be out now, use Exit in Positions\."
 UNSET = (
-    r"No stop or target is set on it now{}\. Set one in the scalping terminal, or use Exit in Positions "
-    r"to be out\."
+    r"No stop or target looks after it now{}\. Set one in the scalping terminal, or use Exit in "
+    r"Positions to be out\."
 )
 WITH_IT = UNSET.format(": this one ended with that order")
 FILLED = rf"The close of your stop on {NAME} as NRML has filled after all: sell {LOT} {NOW}\."
@@ -310,6 +310,259 @@ def test_rejected_and_it_cannot_be_saved_he_is_told_that_nothing_is_set(live, mo
     assert re.search(f"{OPEN} {UNSET.format('')}$", told), told
 
 
+# -- rejected, and he has gone on himself meanwhile -----------------------------------------------------------------
+
+
+def _removes(live) -> dict:
+    """The terminal's Clear, by its own route."""
+    leg = {"symbol": CONTRACT, "exchange": "NFO", "product": "NRML"}
+    answer = live.client.delete("/scalping/api/sl", json=leg).get_json()
+    assert answer["status"] == "success"
+    return answer
+
+
+def _saves(live, **more) -> dict:
+    """The terminal's Save, by its own route."""
+    leg = {"symbol": CONTRACT, "exchange": "NFO", "product": "NRML", "side": "BUY", "quantity": LOT,
+           "entry_price": 99.0, "initial_sl": 95.0, "current_sl": 95.0, "target": 0, **more}  # fmt: skip
+    return live.client.post("/scalping/api/sl", json=leg).get_json()
+
+
+@pytest.mark.parametrize("when", ["not answered yet", "taken", "as it is set again"])
+def test_a_stop_he_has_removed_meanwhile_stays_removed(live, monkeypatch, when):
+    """Told that Upstox does not answer he removes it; or his page still shows it when it has gone."""
+    watch = hold_and_watch(live, "auto")
+    live.upstox.fills, answers = [0], []
+    ends = lambda: _ends(live, "rejected", OUT_OF_RANGE)  # noqa: E731
+    watch.looks.between = [ends]
+    if when == "not answered yet":
+        live.upstox.on = {"place": [lambda: answers.append(_removes(live)["deleted"])]}
+    elif when == "taken":
+        watch.looks.between = [lambda: (answers.append(_removes(live)["deleted"]), ends())]
+    else:
+        again = scalping_db.set_sl_state_again
+        monkeypatch.setattr(
+            scalping_db,
+            "set_sl_state_again",
+            lambda state: (
+                _acting(live, lambda: answers.append(again(state))),
+                True,
+            )[1],
+        )
+    _hit(watch)
+    assert answers == [when != "taken"]
+    [told] = watch.told
+    assert re.search(f"{OPEN} {UNSET.format('')}$", told), told
+    assert watch.key not in watch.monitor._last_exit_attempt
+    _hit(watch)
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, LOT, False)
+
+
+def _acting(live, inside) -> None:
+    """His removal, and what the watch does at the very moment before the route writes it."""
+    leg = {"symbol": CONTRACT, "exchange": "NFO", "product": "NRML", "mode": "live"}
+    with scalp_stops.ACTS.acting(leg, removed=True):
+        inside()
+
+
+@pytest.mark.parametrize("price", [95.0, 101.0], ids=["another", "the very same"])
+def test_one_he_saves_as_the_old_one_is_set_again_stands(live, monkeypatch, price):
+    watch = _taken_then(live, lambda: _ends(live, "rejected", OUT_OF_RANGE))
+    again = scalping_db.set_sl_state_again
+    his = {"entry_price": 98.0, "initial_sl": price, "current_sl": price, "target": None}
+    monkeypatch.setattr(
+        scalping_db, "set_sl_state_again", lambda state: (again(state), _saves(live, **his))[0]
+    )
+    _hit(watch)
+    assert [each["initial_sl"] for each in watch.saved()] == [price]
+    assert "What you have set there since then looks after it." in watch.told[0]
+
+
+@pytest.mark.parametrize("seen_first", [0, 1], ids=["the older one", "the later one"])
+def test_two_closes_rejected_at_once_the_later_stop_is_the_one_set_again(
+    live, dispatched, seen_first
+):
+    """The order list does not answer. He sets a tighter stop, that is hit too, and both closes were
+    rejected."""
+    watch = dispatched.watch
+    live.upstox.fills = [0, 0]
+    reached, goes_on = [threading.Event() for _ in "ab"], [threading.Event() for _ in "ab"]
+
+    def waits(at: int) -> None:
+        reached[at].set()
+        assert goes_on[at].wait(60)
+
+    watch.looks.between, watch.looks.left = [lambda: waits(0), lambda: waits(1)], 8
+    before = set(threading.enumerate())
+    watch.tick(100.0)
+    assert reached[0].wait(60)
+    _ends(live, "rejected", OUT_OF_RANGE)
+    [older] = set(threading.enumerate()) - before
+    watch.set_another(initial_sl=104.0, current_sl=104.0)
+    watch.tick(103.0)
+    assert reached[1].wait(60)
+    _ends(live, "rejected", OUT_OF_RANGE)
+    [later] = set(threading.enumerate()) - before - {older}
+    goes_on[seen_first].set()
+    [older, later][seen_first].join(60)
+    goes_on[1 - seen_first].set()
+    dispatched.joined()
+    assert (live.sent_now(), live.net()) == (2 * SOLD, LOT)
+    assert [each["initial_sl"] for each in watch.saved()] == [104.0]
+
+
+@pytest.mark.parametrize("seen", ["late", "never"])
+def test_a_rejection_seen_late_leaves_his_next_position_alone(live, monkeypatch, seen):
+    """The order's own message has said that it was rejected. Before the app sees it he is out in the
+    Upstox app and in again, with no stop."""
+    watch = hold_and_watch(live, "auto")
+    live.upstox.fills = [0]
+
+    def rejected() -> None:
+        _ends(live, "rejected", OUT_OF_RANGE)
+        live.upstox.down = {"orders"}
+
+    def out_and_in_again() -> None:
+        live.upstox.fill("SELL", LOT)
+        live.upstox.fill("BUY", LOT)
+        live.fresh()
+        live.upstox.down = set()
+        if seen == "never":
+            live.upstox.orders = [row for row in live.upstox.orders if row["status"] != "rejected"]
+            monkeypatch.setattr(exit_guard, "EXIT_HOLD_UNCONFIRMED_S", -1.0)
+
+    watch.looks.between, watch.looks.left = [rejected, _nothing, out_and_in_again], 4
+    watch.tick()
+    assert re.search(f"{OPEN} {UNSET.format('')}$", watch.told[0]), watch.told
+    _hit(watch)
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, LOT, False)
+
+
+def test_in_again_as_it_is_looked_at_his_new_position_is_left_alone(live):
+    """Between the look that sees it rejected and the read of what is held."""
+    watch = hold_and_watch(live, "auto")
+    live.upstox.fills = [0]
+
+    def out_and_in_again() -> None:
+        live.upstox.fill("SELL", LOT)
+        live.upstox.fill("BUY", LOT)
+
+    watch.looks.between = [
+        lambda: (_ends(live, "rejected", OUT_OF_RANGE), live.fresh()),
+    ]
+    # the watch's own look, the close's, the one that sees it rejected
+    live.upstox.on = {"orders": [None, None, None, out_and_in_again]}
+    _hit(watch)
+    _hit(watch)
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, LOT, False)
+
+
+def test_rejected_and_he_has_sold_a_part_himself_the_stop_looks_after_the_rest(live):
+    watch = hold_and_watch(live, "auto", held=2 * LOT)
+    live.upstox.fills = [0]
+    watch.looks.between = [
+        lambda: (_ends(live, "rejected", OUT_OF_RANGE), live.upstox.fill("SELL", LOT))
+    ]
+    _hit(watch)
+    assert f"{LOT} are still open. The stop is set again" in watch.told[0]
+    _hit(watch)
+    assert (live.sent_now()[1:], live.net(), watch.set()) == (SOLD, 0, False)
+
+
+def test_an_order_list_that_does_not_say_what_has_filled_sets_nothing_again(live, monkeypatch):
+    watch = _taken_then(live, lambda: _ends(live, "rejected", OUT_OF_RANGE))
+    monkeypatch.setattr(exit_guard.OrderBook, "filled", lambda *_args: None)
+    _hit(watch)
+    assert (live.sent_now(), live.net(), watch.set()) == (SOLD, LOT, False)
+    assert re.search(f"{OPEN} {UNSET.format('')}$", watch.told[0]), watch.told
+
+
+@pytest.mark.parametrize("ended", ["rejected", "cancelled"])
+def test_a_stop_for_the_other_side_is_not_said_to_look_after_what_is_left(live, ended):
+    """Two lots. He turns while the stop's close is with Upstox: sells one, and the terminal sets the stop
+    of a short. The close ends undone, and one lot long is left."""
+    watch = hold_and_watch(live, "auto", held=2 * LOT)
+    live.upstox.fills = [0]
+
+    def turns() -> None:
+        _ends(live, ended, OUT_OF_RANGE)
+        live.upstox.fill("SELL", LOT)
+        live.fresh()
+        watch.set_another(side="SELL", initial_sl=103.0, current_sl=103.0, entry_price=100.0)
+
+    watch.looks.between = [turns]
+    _hit(watch)
+    assert (live.net(), [each["side"] for each in watch.saved()]) == (LOT, ["SELL"])
+    assert f"{LOT} are still open. No stop or target looks after it now" in watch.told[0]
+
+
+def test_nor_is_one_on_another_product_of_the_same_contract(live):
+    watch = _taken_then(live, lambda: _ends(live, "cancelled"))
+    assert scalping_db.upsert_sl_state({**watch.stop, "product": "MIS"})
+    try:
+        _hit(watch)
+        assert "No stop or target looks after it now" in watch.told[0]
+    finally:
+        assert scalping_db.delete_sl_state(CONTRACT, "NFO", "MIS", mode="live")
+
+
+def test_a_trail_is_set_again_where_it_stood_as_upstox_answered(live, dispatched):
+    """Upstox is slow. The price is back up meanwhile, and the trail has gone up with it."""
+    watch = dispatched.watch
+    watch.set_another(**KINDS["a trail"][0])  # set at 90, stands at 102, three behind the highest
+    live.upstox.fills = [0]
+    reached, answers = threading.Event(), threading.Event()
+    live.upstox.on = {"place": [lambda: (reached.set(), answers.wait(60))]}
+    watch.looks.between = [lambda: _ends(live, "rejected", OUT_OF_RANGE)]
+    watch.looks.left = 3
+    watch.tick(100.0)
+    assert reached.wait(60)
+    watch.tick(120.0)
+    answers.set()
+    dispatched.joined()
+    [saved] = watch.saved()
+    assert (saved["current_sl"], saved["highest_price"]) == (117.0, 120.0)
+
+
+def test_after_a_switch_the_trail_of_the_sandbox_s_stop_is_not_its_own(live, monkeypatch):
+    """The same trail is set in both modes and stands elsewhere there. He switches while the live one's
+    close is with Upstox."""
+    watch = _taken_then(live, lambda: _ends(live, "rejected", OUT_OF_RANGE), kind="a trail")
+    close = scalp_stops.close
+
+    def switches(*args):
+        answer = close(*args)
+        [stop] = watch.monitor._states.values()
+        watch.monitor._states = {watch.key: {**stop, "mode": "analyze", "current_sl": 110.0}}
+        return answer
+
+    monkeypatch.setattr(scalp_stops, "close", switches)
+    _hit(watch)
+    assert [each["current_sl"] for each in watch.saved()] == [102.0]
+
+
+def test_his_last_act_is_another_one_each_time():
+    acts, here = scalp_stops.Acts(kept_at_most=2), {**STOP, "symbol": "A", "exchange": "NFO"}
+    here.update(product="NRML", mode="live")
+    seen = [acts.last(here)]
+    for removed in (False, True):
+        with acts.acting(here, removed):
+            seen.append(acts.last(here))
+        seen.append(acts.last(here))
+    assert len(set(seen)) == 5 and [each.removed for each in seen] == [
+        False,
+        False,
+        False,
+        True,
+        True,
+    ]
+    for other in ({"mode": "analyze"}, {"product": "MIS"}):
+        assert acts.last({**here, **other}) == scalp_stops.Act()
+        with acts.acting({**here, **other}):
+            pass
+    assert acts.last(here) == scalp_stops.Act()  # forgotten, and so another than it was
+
+
 # -- taken, and cancelled after that -----------------------------------------------------------------------------
 
 
@@ -398,8 +651,8 @@ def test_cancelled_and_what_is_held_cannot_be_read(live):
     live.upstox.down = set()
     assert (live.sent_now(), watch.set()) == (SOLD, False)
     assert watch.told[0].endswith(
-        "How much you still hold is not known. The position may still be open. No stop or target is set "
-        "on it now: this one ended with that order. Close it in the Upstox app if you want out."
+        "How much you still hold is not known. The position may still be open. No stop or target looks "
+        "after it now: this one ended with that order. Close it in the Upstox app if you want out."
     )
 
 
@@ -537,8 +790,8 @@ def test_when_it_is_looked_at(monkeypatch):
 
     monkeypatch.setattr(surface_exits, "statuses_reader", lambda _key: read)
     hit = SimpleNamespace(not_done_yet=lambda *_args: None)
-    close = stop_done.Close(("1",), "SELL", LOT)
-    assert stop_done.look_after({}, close, "k", hit, wait, lambda _why: "") is False
+    close = stop_done.Close(("1",), "SELL", LOT, 0)
+    assert stop_done.look_after({}, close, "k", hit, wait, lambda _why: False) is False
     assert looked == [1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 40.0]
 
 
@@ -591,12 +844,12 @@ def test_the_wait_ends_when_the_app_stops_and_a_start_begins_anew(live, monkeypa
     monitor = watch.monitor
     monkeypatch.setattr(monitor, "_stopping", service._real_threading.Event())
     monkeypatch.setattr(monitor, "request_sync", _nothing)
-    close = stop_done.Close(("1",), "SELL", LOT)
+    close = stop_done.Close(("1",), "SELL", LOT, 0)
     ended = []
     monkeypatch.setattr(stop_done, "look_after", lambda *args: ended.append(args[4](60.0)) or False)
     began = time.monotonic()
     threading.Timer(0.2, monitor.stop).start()
-    monitor._look_after(watch.key, watch.stop, close, "k", SimpleNamespace(), 0.0)
+    monitor._look_after(watch.stop, close, "k", SimpleNamespace(), lambda _why: False)
     assert ended == [True] and time.monotonic() - began < 30
     monitor.start()
     assert not monitor._stopping.is_set()
@@ -665,13 +918,14 @@ def test_at_once_in_semi_auto_it_is_looked_after_too(live):
 def test_another_broker_s_order_list_is_not_read_here(live, monkeypatch):
     answer = (True, {"status": "success", "orderid": "1"}, 200)
     state = {"mode": "live", "symbol": CONTRACT, "exchange": "NFO", "product": "NRML"}
+    book = surface_exits.Book(held=LOT)
     monkeypatch.setattr(surface_exits, "_session", lambda *_args: ("token", "zerodha"))
-    assert stop_done.looked_after(state, answer, "SELL", LOT, "k") is None
+    assert stop_done.looked_after(state, book, answer, "SELL", LOT, "k") is None
     monkeypatch.setattr(
         surface_exits, "_session", lambda *_args: (None, None)
     )  # it cannot tell now
-    assert stop_done.looked_after(state, answer, "SELL", LOT, "k") == stop_done.Close(
-        ("1",), "SELL", LOT
+    assert stop_done.looked_after(state, book, answer, "SELL", LOT, "k") == stop_done.Close(
+        ("1",), "SELL", LOT, None
     )
 
 
@@ -888,3 +1142,23 @@ def test_of_two_at_the_same_moment_the_one_he_saves_stands(table, monkeypatch):
     monkeypatch.setattr(scalping_db.db_session, "add", he_is_first)
     assert scalping_db.set_sl_state_again({**table, **STOP}) is False
     assert scalping_db.get_active_sl_states(mode="live")[0]["initial_sl"] == 95.0
+
+
+def test_and_so_it_does_when_the_watch_is_first(table, monkeypatch):
+    """The old one is set again between his save's look at the table and its write: his save failed."""
+    add = scalping_db.db_session.add
+
+    def the_watch_is_first(row) -> None:
+        with scalping_db.engine.begin() as connection:
+            connection.execute(insert(scalping_db.ScalpingSLState).values(**table, **STOP))
+        add(row)
+
+    monkeypatch.setattr(scalping_db.db_session, "add", the_watch_is_first)
+    his = {**table, **STOP, "initial_sl": 95.0, "current_sl": 95.0, "trailing_enabled": False}
+    assert scalping_db.upsert_sl_state(his)["initial_sl"] == 95.0
+    [saved] = scalping_db.get_active_sl_states(mode="live")
+    assert (saved["initial_sl"], saved["current_sl"], saved["trailing_enabled"]) == (
+        95.0,
+        95.0,
+        False,
+    )

@@ -447,9 +447,13 @@ def _order_statuses(rows):
         working = _working_exits(rows)[0].get(closing, [])
         return [order for order in working if order.kind == "MARKET"]
 
+    def filled(position, side):
+        token = get_token(position[1], position[0])
+        return fills.filled_today(rows, str(token).strip(), side) if token else None
+
     said = {str(row["order_id"]): str(row["status_message"]).strip() for row in rows
             if row.get("order_id") and row.get("status_message")}  # fmt: skip
-    return exit_guard.OrderBook(statuses, market_working, said)
+    return exit_guard.OrderBook(statuses, market_working, said, filled)
 
 
 def _reduces_or_crosses(current, target):

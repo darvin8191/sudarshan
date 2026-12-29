@@ -205,6 +205,21 @@ def closed_out_today(positions: Iterable[dict], orders: Iterable[dict] | None, t
     return traded and not any(net.values())
 
 
+def filled_today(orders: Iterable[Any], token: str, side: str) -> int | None:
+    """How much of an instrument has filled today on ``side`` (BUY or SELL), in all its products, by the
+    order book's rows; None when an order of it does not say its side or what it filled."""
+    total = 0
+    for order in each_once(orders):
+        if not isinstance(order, dict) or str(order.get("instrument_token") or "").strip() != token:
+            continue
+        filled = _filled(order)
+        way = str(order.get("transaction_type") or "").strip().upper()
+        if filled is None or way not in ("BUY", "SELL"):
+            return None
+        total += filled if way == side else 0
+    return total
+
+
 def each_once(orders: Iterable[Any]) -> list[Any]:
     """SUDARSHAN M5.13 (v0.26.0): each order once, by its id, as the row that shows the larger
     fill. Upstox documents one row an order; one listed twice would count its fill twice, and an

@@ -296,7 +296,7 @@ class Hit:
         """What looks after a position whose close ended undone, and how to be out of it."""
         if now == stop_done.NOTHING:
             ended = ": this one ended with that order" if found == stop_done.CANCELLED else ""
-            unset = f"No stop or target is set on it now{ended}."
+            unset = f"No stop or target looks after it now{ended}."
             if self._elsewhere or held is None:
                 return f"{unset} {_IN_THE_UPSTOX_APP}"
             return f"{unset} Set one in the scalping terminal, or use Exit in Positions to be out."

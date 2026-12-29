@@ -10,12 +10,15 @@ orders it went out as (``became``):
 
 - **every one complete**: nothing more to do.
 - **rejected**, or not in the book after ``exit_guard.EXIT_HOLD_UNCONFIRMED_S``, so it never arrived: what is
-  held now is read, as at any hit. Still held: the stop is **set again** as it was, unless another is set
-  there by now, and he is told at once and why. The next price past it tries again, for what is held then,
-  at the pace of any stop whose close does not go (``scalp_stops.Pace``).
+  held now is read, as at any hit. Still held: the stop is **set again** as it was, its trail where it stood
+  last, and he is told at once and why. The next price past it tries again, for what is held then, at the
+  pace of any stop whose close does not go (``scalp_stops.Pace``). Not when he has gone on himself since it
+  was hit: he has set or removed a stop there (``scalp_stops.ACTS``), or has opened the contract further or
+  anew, so that what is held may be another position than the one the stop was for.
 - **cancelled**, all of it or what was left of it: by him, or by his broker or the exchange. The stop is not
-  set again. He may be getting out another way, and a second order beside his would turn the position. He is
-  told at once that nothing looks after what is still held.
+  set again. He may be getting out another way, and a second order beside his would turn the position.
+- **ended without the stop set again**: he is told at once that nothing looks after what is still held, or
+  that the stop he has set there since does. One for the other side does not (``scalp_stops.other_side``).
 - **still working, or not to be read**: he is told after about ten seconds, and it is looked at again.
 
 A look is one read of the order book, cut off after a few seconds: 1, 2, 5 and 10 seconds after the answer,
@@ -34,7 +37,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sudarshan.books import exit_guard, expected_mode, scalp_stops, surface_exits
-from sudarshan.books.surface_exits import Answer
+from sudarshan.books.surface_exits import Answer, Book
 from utils.logging import get_logger
 
 if TYPE_CHECKING:  # it reads this module's words
@@ -55,7 +58,7 @@ WORKS, WORKS_IN_PART, NOT_LISTED, NOT_READ = "works", "works_in_part", "not_list
 NEVER_CAME = "never_came"
 
 #: What looks after a position whose close ended undone: this very stop, set again; another one that is
-#: set there by now; nothing.
+#: set there by now, for the side that is held; nothing.
 AGAIN, ANOTHER, NOTHING = "again", "another", "nothing"
 
 
@@ -66,6 +69,7 @@ class Close:
     orders: tuple[str, ...]
     action: str
     quantity: int
+    opened: int | None  # what had filled on the other side as the stop was hit (``_opened``)
 
     @property
     def words(self) -> str:
@@ -73,10 +77,10 @@ class Close:
 
 
 def looked_after(
-    state: dict[str, Any], answer: Answer, action: str, quantity: int, api_key: str
+    state: dict[str, Any], book: Book, answer: Answer, action: str, quantity: int, api_key: str
 ) -> Close | None:
     """The close to look after, from the answer to it; None when that answer says all there is to know, or
-    leaves the stop set (``scalp_stops.lets_go``)."""
+    leaves the stop set (``scalp_stops.lets_go``). ``book``: what the watch read as the stop was hit."""
     if scalp_stops.mode_of(state) != expected_mode.LIVE:
         return None
     if not (surface_exits.placed_whole(answer) and scalp_stops.lets_go(answer)):
@@ -85,7 +89,16 @@ def looked_after(
     if broker and broker.lower() != "upstox":
         return None
     sent = answer[1].get("sent_quantity") or quantity
-    return Close(surface_exits.order_ids(answer), action, int(sent))
+    return Close(surface_exits.order_ids(answer), action, int(sent), _opened(state, book.statuses))
+
+
+def _opened(state: dict[str, Any], statuses: dict[str, str] | None) -> int | None:
+    """How much of the contract a stop is set on has filled today on the side that opened its position, in
+    any product; None when the order book does not say. More of it later is a new trade of his."""
+    if not isinstance(statuses, exit_guard.OrderBook):
+        return None
+    side = "SELL" if scalp_stops.of_a_short(state) else "BUY"
+    return statuses.filled(scalp_stops.position_of(state), side)
 
 
 def became(orders: Iterable[str], statuses: dict[str, str] | None) -> str:
@@ -106,7 +119,7 @@ def look_after(
     api_key: str,
     hit: Hit,
     wait: Callable[[float], bool],
-    set_again: Callable[[str], str],
+    set_again: Callable[[str], bool],
 ) -> bool:
     """Look after a close that went out until it is known what became of it.
 
@@ -114,7 +127,7 @@ def look_after(
         state: The stop it was for, as it was when it was hit.
         wait: Waits that many seconds; True when the app stops meanwhile.
         set_again: Sets this very stop again, given why its close did not go in words that stay the same
-            from try to try, and answers what looks after the position now.
+            from try to try; False when he has set or removed one there since, or it cannot be written.
 
     Returns:
         Whether this very stop is set again.
@@ -147,7 +160,7 @@ def _ended(
     hit: Hit,
     found: str,
     statuses: dict[str, str],
-    set_again: Callable[[str], str],
+    set_again: Callable[[str], bool],
 ) -> bool:
     """Its orders ended with less than all of it filled: what is held now decides, as at any hit."""
     left = scalp_stops.held_now(state, api_key, lambda: None)
@@ -161,10 +174,13 @@ def _ended(
     words = statuses.said_of if isinstance(statuses, exit_guard.OrderBook) else lambda _order: ""
     refused = [each for each, status in seen.items() if status == REJECTED]
     said = next(filter(None, map(words, refused)), "")
-    if found == CANCELLED:
-        now = ANOTHER if _one_is_set(state) else NOTHING
+    opened = _opened(state, left.statuses or statuses)
+    its_own = opened is not None and opened == close.opened  # he has opened nothing there since
+    why = f"{found} after it was taken: {scalp_stops.without_figures(said)}"
+    if found != CANCELLED and its_own and set_again(why):
+        now = AGAIN
     else:
-        now = set_again(f"{found} after it was taken: {scalp_stops.without_figures(said)}")
+        now = ANOTHER if _another_is_set(state) else NOTHING
     logger.warning(
         "Scalping close of %s ended undone (%s): %s held, looked after by: %s",
         state["symbol"],
@@ -176,9 +192,11 @@ def _ended(
     return now == AGAIN
 
 
-def _one_is_set(state: dict[str, Any]) -> bool:
-    """Whether a stop is set by now on the position ``state`` was set on, in its mode."""
+def _another_is_set(state: dict[str, Any]) -> bool:
+    """Whether a stop is set by now that looks after what is held where ``state`` was set, in its mode. One
+    for the other side sends nothing for it, and is done when it is hit."""
     from database.scalping_db import get_active_sl_states
 
     rows = get_active_sl_states(mode=scalp_stops.mode_of(state)) or []
-    return scalp_stops.position_of(state) in map(scalp_stops.position_of, rows)
+    there = [row for row in rows if scalp_stops.position_of(row) == scalp_stops.position_of(state)]
+    return any(scalp_stops.of_a_short(row) == scalp_stops.of_a_short(state) for row in there)

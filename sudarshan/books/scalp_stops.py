@@ -17,7 +17,7 @@ held, or the reverse, and it sends nothing, is done, and the owner is told.
 
 **In every order mode, a stop is let go only when the book says that nothing is held, or its close went
 out or waits.** In Live one that went out is then looked after, and rejected by Upstox after all it sets the
-stop again (``stop_done``). What is held is read from the book of the mode the stop was set in, as the close
+stop again (``stop_done``), unless he has set or removed one there meanwhile (``ACTS``). What is held is read from the book of the mode the stop was set in, as the close
 itself is sized (``held_now``). A book that could not be read is not a flat position: the stop stays set and
 is tried again with the next price, three seconds on at first and then less often (``Pace``).
 
@@ -31,8 +31,8 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
@@ -77,6 +77,11 @@ def position_of(state: dict[str, Any]) -> exit_guard.Position:
     return exit_guard.position_of(state["exchange"], state["symbol"], state["product"])
 
 
+def of_a_short(state: dict[str, Any]) -> bool:
+    """Whether a stop was set for a short position; one that does not say its side is a long's."""
+    return str(state.get("side") or "").upper() == "SELL"
+
+
 #: When an OpenAlgo symbol of a future or an option expires.
 _EXPIRES = re.compile(r"(\d{2})([A-Z]{3})(\d{2})(?:FUT|\d+(?:\.\d+)?(?:CE|PE))$")
 
@@ -104,8 +109,7 @@ def other_side(state: dict[str, Any], held: int) -> bool:
     for one contract, not for one position: without this a long's stop bought back a short he
     opened later. Such a stop sends nothing and is done, unless it was just set (``just_set``); a stop
     that does not say its side is a long's, as the watch reads it."""
-    short = str(state.get("side") or "").upper() == "SELL"
-    return held != 0 and (held < 0) != short
+    return held != 0 and (held < 0) != of_a_short(state)
 
 
 #: A stop the watch has seen for less than this is not let go of because nothing is held, or the other
@@ -138,7 +142,7 @@ def held_now(state: dict[str, Any], api_key: str, positions: Callable[[], int | 
     from sudarshan.guard import readers
 
     position = position_of(state)
-    side = "BUY" if str(state.get("side") or "").upper() == "SELL" else "SELL"
+    side = "BUY" if of_a_short(state) else "SELL"
     if mode_of(state) != expected_mode.LIVE:
         return compared.sandbox_book(api_key, position, side)
     with readers.limited():
@@ -213,6 +217,57 @@ def lets_go(answer: Answer) -> bool:
     if surface_exits.placed_whole(answer):
         return not response.get(surface_exits.MORE_HELD)
     return surface_exits.held(response, status) and response.get("why") == surface_exits.NO_POSITION
+
+
+# -- what he does with it himself -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Act:
+    """His last act on the stop of a position: ``number`` is another one for each act."""
+
+    number: int = 0
+    removed: bool = False
+
+
+class Acts:
+    """When he last set or removed a stop himself, by position and mode (E23): one whose close was rejected
+    is set again only when he has done neither since it was hit. A stop he removed while Upstox was slow to
+    answer stays removed, and of two stops whose closes were both rejected the later one is set again.
+
+    The page's routes note each act before and after they write it, so whatever reads the table between
+    the two sees one of them. In memory only, under one real lock held for dict work."""
+
+    def __init__(self, kept_at_most: int = 512) -> None:
+        self._lock = real_threading.Lock()
+        self._last: dict[tuple, Act] = {}
+        self._number, self._kept_at_most = 0, kept_at_most
+
+    def last(self, state: dict[str, Any]) -> Act:
+        """His last act on the position a stop is set on, in its mode."""
+        with self._lock:
+            return self._last.get((mode_of(state), *position_of(state)), Act())
+
+    @contextmanager
+    def acting(self, state: dict[str, Any], removed: bool = False) -> Iterator[None]:
+        """He sets, changes or removes the stop that ``state`` names, inside."""
+        self._note(state, removed)
+        try:
+            yield
+        finally:
+            self._note(state, removed)
+
+    def _note(self, state: dict[str, Any], removed: bool) -> None:
+        key = (mode_of(state), *position_of(state))
+        with self._lock:
+            self._number += 1
+            self._last.pop(key, None)  # the newest stands last
+            self._last[key] = Act(self._number, removed)
+            while len(self._last) > self._kept_at_most:
+                del self._last[next(iter(self._last))]
+
+
+ACTS = Acts()
 
 
 # -- how often a stop that stays set is tried ----------------------------------------------------------

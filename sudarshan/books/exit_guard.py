@@ -548,6 +548,8 @@ class OrderBook(dict):
             were read from, answering None when it cannot say (the broker module builds it).
         said: ``{order id: the broker's words}`` for the orders it says something of: why one was
             rejected.
+        filled: ``(position, side) -> quantity`` of the position's contract that has filled today on
+            ``side`` in any product, None when they cannot say.
     """
 
     def __init__(
@@ -555,14 +557,25 @@ class OrderBook(dict):
         statuses: dict[str, str],
         market_working: Callable[[Position, str], list | None],
         said: dict[str, str] | None = None,
+        filled: Callable[[Position, str], int | None] = lambda _position, _side: None,
     ) -> None:
         super().__init__(statuses)
         self._market_working = market_working
         self._said = said or {}
+        self._filled = filled
 
     def said_of(self, order_id: str) -> str:
         """The broker's own words about one order, empty when it said none."""
         return self._said.get(order_id, "")
+
+    def filled(self, position: Position, side: str) -> int | None:
+        """How much of the contract of ``position`` has filled today on ``side``, in any product, or None
+        when it cannot say."""
+        try:
+            return self._filled(position, side)
+        except Exception:
+            logger.exception("The order book could not say what has filled")
+            return None
 
     def market_working(self, position: Position, side: str) -> list | None:
         """The market orders working on ``side`` of ``position``, or None when it cannot say."""

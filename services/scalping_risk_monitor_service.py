@@ -720,6 +720,7 @@ class ScalpingRiskMonitor:
         try:
             from sudarshan.books import scalp_stops, stop_done, stop_told
 
+            last_act = scalp_stops.ACTS.last(state)  # SUDARSHAN M6.9 E23: his own, as it is hit
             # SUDARSHAN M6.9: this try, and what the owner is told of it: once a hit and cause.
             hit = stop_told.Hit(state, reason, ltp, lambda: self._still_set(key, state))
             # Guard the detection->exit race: only act if the GLOBAL mode still matches
@@ -799,10 +800,11 @@ class ScalpingRiskMonitor:
             )
             # SUDARSHAN M6.9 E23: in Live one that went out can still be rejected. What he is told of
             # it waits for what becomes of it.
-            out = stop_done.looked_after(state, answer, action, qty, exit_api_key)
+            out = stop_done.looked_after(state, book, answer, action, qty, exit_api_key)
             if out is None:
                 hit.answered(answer, action, qty)
             else:
+                self._as_it_stands(key, state)
                 hit.taken()
             _ok, resp, _code = answer
             if scalp_stops.not_set_any_more(answer):
@@ -840,9 +842,24 @@ class ScalpingRiskMonitor:
             self._remove_sessions()
         if out is None:  # SUDARSHAN M6.9 E23
             return None
-        return lambda: self._look_after(key, state, out, exit_api_key, hit, began)
 
-    def _look_after(self, key: str, state: dict, close, api_key: str, hit, began: float) -> None:
+        def set_again(why: str) -> bool:
+            return self._set_again(key, state, began, last_act, why)
+
+        return lambda: self._look_after(state, out, exit_api_key, hit, set_again)
+
+    def _as_it_stands(self, key: str, state: dict) -> None:
+        """SUDARSHAN M6.9 E23: ``state``, a stop as it was when it was hit, with its trail where the watch
+        has it now: the price can go back up while Upstox answers, and set again it goes on from there."""
+        from database.scalping_db import same_stop
+
+        with self._lock:
+            now = self._states.get(key, state)
+            if same_stop(now, state) and now.get("mode") == state.get("mode"):
+                for name in ("highest_price", "lowest_price", "current_sl"):
+                    state[name] = now.get(name)
+
+    def _look_after(self, state: dict, close, api_key: str, hit, set_again) -> None:
         """SUDARSHAN M6.9 E23: look after a close that went out, on the worker that sent it, until it is
         known what became of it (sudarshan/books/stop_done.py). The stop is let go of by then: one set
         for the same position meanwhile, or in the other mode, is hit and closed as any other."""
@@ -851,9 +868,6 @@ class ScalpingRiskMonitor:
         def wait(seconds: float) -> bool:
             self._remove_sessions()  # none is held while it waits
             return _real_threading.wait_for(self._stopping, seconds, poll=0.1)
-
-        def set_again(why: str) -> str:
-            return self._set_again(key, state, began, why)
 
         try:
             if not stop_done.look_after(state, close, api_key, hit, wait, set_again):
@@ -864,25 +878,34 @@ class ScalpingRiskMonitor:
         finally:
             self._remove_sessions()
 
-    def _set_again(self, key: str, state: dict, began: float, why: str) -> str:
-        """SUDARSHAN M6.9 E23: set a stop again whose close was rejected after it had gone out, unless
-        another is set there by now. A sync takes it up, as it does one that he saves."""
-        from database.scalping_db import set_sl_state_again
-        from sudarshan.books import stop_done
+    def _set_again(self, key: str, state: dict, began: float, last_act, why: str) -> bool:
+        """SUDARSHAN M6.9 E23: set a stop again whose close was rejected after it had gone out, unless he
+        has set or removed one there since it was hit (``last_act``). A sync takes it up, as it does one
+        that he saves."""
+        from database.scalping_db import delete_sl_state, set_sl_state_again
+        from sudarshan.books import scalp_stops
 
+        if scalp_stops.ACTS.last(state) != last_act:
+            return False
         # Before it can be hit again: the pace of its tries, and when the last of them began.
         self._tried(state, why)
         with self._lock:
             ours = self._last_exit_attempt.setdefault(key, began) == began
         again = set_sl_state_again(state)
+        now = scalp_stops.ACTS.last(state)
+        if again and now != last_act:  # he did, this very moment: what he did stands
+            if now.removed:
+                where = state["symbol"], state["exchange"], state["product"]
+                delete_sl_state(*where, mode=state.get("mode"), only=state)
+            again = False
         if again:
             self.request_sync()
             self._emit_update(key, state)  # the terminal reads its stops again
-            return stop_done.AGAIN
+            return True
         with self._lock:
             if ours and self._last_exit_attempt.get(key) == began:
                 del self._last_exit_attempt[key]
-        return stop_done.NOTHING if again is None else stop_done.ANOTHER
+        return False
 
     def _pause(self, state: dict, now: float) -> float:
         """SUDARSHAN M6.9: how long after its last try this stop is tried again: 3 seconds at first,
