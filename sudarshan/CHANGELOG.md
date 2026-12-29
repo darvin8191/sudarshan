@@ -5,6 +5,66 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.29.2 (29 Dec 2026)
+
+Five mends on top of v0.29.1, all found on your phone on 28 and 29 December. **The price in the order
+ticket can be erased, and what you type next is the price.** INDIA VIX no longer reads 0.00% before
+09:15. A code tells you which entry of your authenticator app to keep. And Telegram and Market today
+say one thing in one way.
+**No new switch and no new way to place an order.**
+
+### What changes for you from the day you install it
+- **The order ticket's price can be erased.** In v0.29.1 and before, the last price came back as its
+  last digit went, and what you typed stood behind it: 5 read 189.055, an order at 189.05. An erased
+  box stays empty now, Place is off until you type, and the plus and minus start from the last price.
+- **So can its quantity.** A 1 came back there: 25 shares became 125. In Shares on an option 130
+  became 6,500, one hundred lots of NIFTY.
+- **The same in every other box that sets the size of an order:** the chart's quantity, the scalping
+  page's shares, a basket's lots, the strategy builder, the strategy wizard's legs and Flow.
+- **Profile, TOTP: "Check an entry".** More than one SUDARSHAN entry in your authenticator app? Type
+  the code one of them shows, and the page says whether it is from the key in use. It changes nothing.
+- **INDIA VIX before 09:15** shows the change of the last session, and the line under the tiles names
+  its day. NSE works it out only from 09:15 on, and until then it read 0.00%. In the first minutes
+  after 09:15 it may show no change at all, until its first own level.
+- **Market today: the points FII moved** are the difference of the two figures you see. The card said
+  "23.7% long" and "+0.2 from 23.4%".
+- **Telegram says an option in words in every order message:** "NIFTY 29 DEC 25300 CE", where some
+  said "NIFTY29DEC2625300CE". Quick order's Exit half is named "Quick order", not "Scalping", there
+  and in the journal.
+
+### What the install does this time
+- **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back
+  to v0.29.1.
+- **Nothing else:** no new setting, service, package or step in OpenAlgo's upgrade list (58).
+
+### What you must do
+- **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a trading
+  day, once its build is done (about an hour). Nothing on the server or the laptop.
+- **Until it is installed,** count in Lots in the order ticket, and read the line above Place before
+  you press it: it says the quantity and the price that go out.
+
+### Checks after the install
+1. **The install:** About shows v0.29.2; Telegram said "v0.29.2 installed at ... A backup was taken."
+2. **The ticket, in Analyze mode:** choose Limit and erase the price with the backspace key until the
+   box is empty: it stays empty and Place is off. Type another price; the line above Place says it.
+   Close the ticket.
+3. **Your authenticator app:** Profile, TOTP, Check an entry, with the code of each SUDARSHAN entry.
+   Keep the one the page says is from the key in use. One named Family view is a family member's.
+4. **On the next trading day between 09:00 and 09:15:** INDIA VIX shows a change, and the line under
+   the tiles says of which day.
+5. **After the next Exit half in Quick order, in Analyze mode:** Telegram names it "Quick order" and
+   says the option in words.
+
+### For your own programs
+- **A program that reads the Telegram messages** finds a future or an option in words in every order
+  message: smart, split, basket, options, modify, close-position and refused ones too. A share keeps
+  its symbol. The API's answers are as they were.
+
+### Still to check, or not covered
+- **INDIA VIX's first minutes** are first seen on the next trading morning. The tests run on frames
+  made after your screenshots of 29 December.
+- **Quick order in Live stays your separate choice.**
+
 ## v0.29.1 (28 Dec 2026)
 
 Five mends on top of v0.29.0, four of them found on your phone on 28 December. **Quick order's limit
