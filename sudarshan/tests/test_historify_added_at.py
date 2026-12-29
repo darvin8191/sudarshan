@@ -8,6 +8,7 @@ own, and a browser in India put five and a half hours on it.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from flask import Flask, jsonify
@@ -16,7 +17,7 @@ from database import historify_db
 
 
 @pytest.fixture
-def listed(monkeypatch, tmp_path):
+def listed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> datetime:
     monkeypatch.setattr(historify_db, "HISTORIFY_DB_PATH", str(tmp_path / "historify.duckdb"))
     historify_db.init_database()
     before = datetime.now()
@@ -24,7 +25,7 @@ def listed(monkeypatch, tmp_path):
     return before
 
 
-def test_the_time_a_symbol_was_added_leaves_as_the_servers_own_clock(listed):
+def test_the_time_a_symbol_was_added_leaves_as_the_servers_own_clock(listed: datetime) -> None:
     app = Flask(__name__)
     with app.test_request_context():
         (row,) = jsonify(historify_db.get_watchlist()).get_json()
@@ -36,7 +37,9 @@ def test_the_time_a_symbol_was_added_leaves_as_the_servers_own_clock(listed):
     assert abs(added - listed) < timedelta(minutes=1)
 
 
-def test_a_list_with_nothing_on_it_is_empty(monkeypatch, tmp_path):
+def test_a_list_with_nothing_on_it_is_empty(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(historify_db, "HISTORIFY_DB_PATH", str(tmp_path / "historify.duckdb"))
     historify_db.init_database()
     assert historify_db.get_watchlist() == []
