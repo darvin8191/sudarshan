@@ -94,6 +94,8 @@ interface State {
   kill?: boolean
   /** The quote read gives no previous close, as Upstox's does in the evening (v0.26.0). */
   noPrevClose?: boolean
+  /** Before 09:15 on 29 Dec: INDIA VIX's last close, dated that morning (E34). */
+  vixWaits?: boolean
 }
 
 /** Display settings kept on the phone before the page loads: Larger text and Compact rows. */
@@ -205,7 +207,7 @@ async function serve(page: Page, state: State) {
     // phone did not see the session: the last of them is the close the day's change is from.
     '/api/v1/history': (body) => {
       const { symbol, interval } = body as { symbol: string; interval: string }
-      const close = INDICES[symbol]?.prev_close
+      const close = state.vixWaits ? INDICES[symbol]?.ltp : INDICES[symbol]?.prev_close
       const rows = weekdaysBefore(day, 2).map((each, index) => {
         const at = index === 0 ? close : close * 0.99
         return { timestamp: ist(each, '00:00') / 1000, open: at, high: at, low: at, close: at, volume: 0, oi: 0 }
@@ -326,6 +328,8 @@ async function serve(page: Page, state: State) {
     for (const [symbol, quote] of Object.entries(INDICES)) {
       // In the evening the feed's one frame: the closing value, its previous close moved on to it.
       if (state.noPrevClose) tick(symbol, 'NSE_INDEX', quote.ltp, quote.ltp, ist(day, '15:44'))
+      else if (state.vixWaits)
+        tick(symbol, 'NSE_INDEX', quote.ltp, symbol === 'INDIAVIX' ? quote.ltp : quote.prev_close, ist(day, '09:09'))
       else tick(symbol, 'NSE_INDEX', quote.ltp, quote.prev_close)
     }
     tick(POSITION, 'NFO', 145)
@@ -698,6 +702,32 @@ test.describe(`the dashboard at ${WIDTH} x 800`, () => {
     await expect(page.locator('[data-feed="pre-open"]')).toHaveCount(1)
     await page.screenshot({ path: info.outputPath('pre-open-pnl.png') })
   })
+
+  // E34, his phone on 29 Dec at 09:08: NIFTY 50 and NIFTY BANK moved with the pre-open, and INDIA
+  // VIX, which NSE works out from 09:15 on, read 0.00%. It keeps the last session's change, named.
+  for (const width of [360, 320])
+    test(`pre-open, ${width} px: INDIA VIX keeps the last session's change, and the line names its day`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 800 })
+      await serve(page, {
+        name: 'pre-open values',
+        clock: '2026-11-17T09:09:30+05:30',
+        feed: 'ticks',
+        next: '2026-11-18',
+        vixWaits: true,
+      })
+      await expect(page.getByTestId('status-row')).toHaveAttribute('data-ready', 'true')
+      const tiles = page.getByTestId('index-strip').getByRole('listitem')
+      await expect(tiles.nth(0)).toContainText('+0.42%')
+      await expect(tiles.nth(1)).toContainText('−0.10%')
+      await expect(tiles.nth(2)).toContainText('+1.01%')
+      const indices = page.getByRole('region', { name: 'Indices' })
+      await expect(indices.locator('[data-feed]')).toHaveText('Pre-open · opens 09:15')
+      await expect(indices.getByTestId('index-change-of')).toHaveText('· INDIA VIX: change on Mon 16 Nov')
+      const checks = await pageChecks(page)
+      expect(checks.sideways, 'no sideways scroll').toBe(false)
+      expect(await axeFindings(page)).toEqual([])
+      await page.screenshot({ path: info.outputPath(`pre-open-vix-${width}.png`) })
+    })
 
   // v0.26.0: opened in the evening, when the feed's previous close has moved on to the index's own
   // last value and the quote carries none: every tile shows the day's change (INDIA VIX had no line

@@ -58,6 +58,9 @@ const quoteOf = (ltp: number, prev_close: number, at: number) => ({
   at,
 })
 
+/** One close, before every session of these tests. */
+const BARS = [{ day: '2026-12-11', close: 100 }]
+
 beforeEach(() => sessionBases.reset())
 afterEach(() => {
   vi.useRealTimers()
@@ -72,6 +75,7 @@ describe('what one previous close names (vectors shared with cp_close)', () => {
       tradedAt: each.traded_at,
       at: each.at,
       open: each.open,
+      index: each.index === true,
     })
     expect(base?.session ?? null).toBe(each.session)
     if (each.session !== null) expect(base?.close).toBe(each.prev_close)
@@ -83,11 +87,8 @@ describe('the change a row shows, step by step (vectors)', () => {
     let last: string | null = null
     for (const step of day.steps as Array<Step | Candles>) {
       if ('candles' in step) {
-        const close = closeBefore(
-          step.candles.map(([each, value]) => ({ day: each, close: value })),
-          last as string
-        )
-        sessionBases.settle(`${day.exchange}:${day.symbol}`, last as string, close as number)
+        const bars = step.candles.map(([each, value]) => ({ day: each, close: value }))
+        sessionBases.settle(`${day.exchange}:${day.symbol}`, last as string, bars)
         continue
       }
       const shown = baseShown({
@@ -239,10 +240,10 @@ describe('the store', () => {
 
   it(`keeps ${MAX_KEPT} instruments and three sessions of each, the oldest going first`, () => {
     const store = new SessionBases()
-    for (let i = 0; i < MAX_KEPT + 5; i += 1) store.settle(`NSE:S${i}`, '2026-12-17', 100)
+    for (let i = 0; i < MAX_KEPT + 5; i += 1) store.settle(`NSE:S${i}`, '2026-12-17', BARS)
     expect(store.of('NSE:S4', '2026-12-17')).toBeNull()
     expect(store.of('NSE:S5', '2026-12-17')).not.toBeNull()
-    for (const day of ['14', '15', '16', '17']) store.settle(key, `2026-12-${day}`, 100)
+    for (const day of ['14', '15', '16', '17']) store.settle(key, `2026-12-${day}`, BARS)
     expect(store.of(key, '2026-12-14')).toBeNull()
     expect(store.of(key, '2026-12-15')).not.toBeNull()
   })

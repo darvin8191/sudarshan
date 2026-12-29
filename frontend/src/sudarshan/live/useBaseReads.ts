@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadDailyBars } from '@/sudarshan/chart/api'
 import { keyOf } from '@/sudarshan/dashboard/live'
 import { shiftDay } from '@/sudarshan/watchlist/dailyFigures'
-import { closeBefore, sessionBases } from './sessionBase'
+import { sessionBases } from './sessionBase'
 
 export const MAX_READS = 60
 export const READS_PER_SECOND = 4
@@ -101,8 +101,8 @@ export function useBaseReads(
       mine.ids.set(id, (mine.ids.get(id) ?? 0) + 1)
       mine.again.delete(id)
       const landed = (bars: Awaited<ReturnType<typeof loadDailyBars>>) => {
-        const close = bars === null ? null : closeBefore(bars, ask.session)
-        if (close !== null) sessionBases.settle(keyOf(ask.symbol, ask.exchange), ask.session, close)
+        const key = keyOf(ask.symbol, ask.exchange)
+        const close = bars === null ? null : sessionBases.settle(key, ask.session, bars)
         // No answer (null) is asked for again while tries are left; no candle is an answer.
         if (bars === null && (mine.ids.get(id) ?? 0) < tries) mine.again.add(id)
         else mine.over.add(id)

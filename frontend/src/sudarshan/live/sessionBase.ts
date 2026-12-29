@@ -14,6 +14,8 @@
  *   the instrument did not trade in it. The base kept from that session is used. Where none was
  *   seen, the field counts unless it is the price itself, until the last daily close before that
  *   session settles it (`useBaseReads.ts`).
+ * - An index is worked out, not traded: until NSE does so in the morning Upstox sends its last
+ *   close as this morning's level (E34, v0.29.2). That level is still the last session's.
  * - With no base there is no change, never a zero.
  *
  * `sudarshan/tests/previous_close_vectors.json` pins what a frame's field names, here and in
@@ -33,6 +35,8 @@ export interface Reading {
   at: number
   /** Whether the exchange was trading then; null while its hours are not known. */
   open: boolean | null
+  /** An index's level (`isIndex`). */
+  index?: boolean
 }
 
 /**
@@ -49,25 +53,52 @@ const RANK: Record<Base['from'], number> = { session: 2, candles: 1, shut: 0 }
 const IST_MS = 19_800_000
 /** The cash market's pre-open, 09:00 to 09:15: the field has moved on to yesterday's close. */
 const PRE_OPEN = [9 * 3_600_000, 9.25 * 3_600_000] as const
+/** Until when an index may not have been worked out yet: INDIA VIX was not at 09:17. */
+const WORKED_OUT_BY = (9 * 60 + 20) * 60_000
 /** A frame this old, of an earlier day's trade, is not taken for one the open market sent. */
 const FRESH_MS = 60_000
 
 const positive = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
 
+const clockOf = (at: number) => (at + IST_MS) % 86_400_000
+
 function inPreOpen(at: number): boolean {
-  const clock = (at + IST_MS) % 86_400_000
+  const clock = clockOf(at)
   return clock >= PRE_OPEN[0] && clock < PRE_OPEN[1]
 }
 
+/** `NSE_INDEX:INDIAVIX`. */
+const isIndex = (key: string) => /^(NSE|BSE)_INDEX:/.test(key)
+
+/**
+ * Whether an index shows no level of its own yet this morning (E34): dated today, between 09:00
+ * and 09:20, and exactly on the previous close. NSE works INDIA VIX out from 09:15 on and the
+ * others from about 09:08, and Upstox dates what it sends before then with the morning all the
+ * same. A share at that price has traded there, and its 0.00% is true.
+ */
+export function notWorkedOut({ level, prevClose, tradedAt, at, index }: Reading): boolean {
+  const clock = clockOf(at)
+  return (
+    index === true &&
+    level !== null &&
+    level === positive(prevClose) &&
+    tradedAt !== null &&
+    istDay(tradedAt) === istDay(at) &&
+    clock >= PRE_OPEN[0] &&
+    clock < WORKED_OUT_BY
+  )
+}
+
 /** The session a reading's previous close is the base of, or null when it says nothing. */
-export function readBase({ level, prevClose, tradedAt, at, open }: Reading): Base | null {
+export function readBase(reading: Reading): Base | null {
+  const { level, prevClose, tradedAt, at, open } = reading
   const close = positive(prevClose)
   if (close === null) return null
   const today = istDay(at)
   const traded = tradedAt === null ? null : istDay(tradedAt)
   const preOpen = open !== true && inPreOpen(at)
-  if (open === true || (preOpen && traded === today))
+  if ((open === true || (preOpen && traded === today)) && !notWorkedOut(reading))
     return { session: today, close, from: 'session' }
   // Shut: a quote names no day, the price itself is the session's own close, and in the pre-open
   // the field has moved on while this price has not.
@@ -113,6 +144,13 @@ export function sessionOf({
 /** The day a session is of, or comes before. */
 const dayOf = (session: string) => session.slice(-10)
 
+/** The weekday before a day: no ordinary session lies between the two. */
+function weekdayBefore(day: string): string {
+  const at = Date.parse(`${day}T00:00:00Z`)
+  const back = { 0: 2, 1: 3 }[new Date(at).getUTCDay()] ?? 1
+  return new Date(at - back * 86_400_000).toISOString().slice(0, 10)
+}
+
 /** The last daily close before `session`: what its change is measured from. Null without one. */
 export function closeBefore(
   bars: ReadonlyArray<{ day: string; close: number | null }>,
@@ -123,6 +161,22 @@ export function closeBefore(
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
   // The session before a day is that of the last bar: its base is the close before it.
   return closes.at(session.startsWith('before:') ? -2 : -1)?.close ?? null
+}
+
+/** The session before a day (`before:` and the day), by its own date: the last daily candle's. Null
+ *  for a session that is named already. */
+export function lastSessionIn(
+  bars: ReadonlyArray<{ day: string; close: number | null }>,
+  session: string
+): string | null {
+  if (!session.startsWith('before:')) return null
+  const days = bars.filter((bar) => bar.day < dayOf(session) && positive(bar.close) !== null)
+  return (
+    days
+      .map((bar) => bar.day)
+      .sort()
+      .at(-1) ?? null
+  )
 }
 
 /** When the price in a cache line traded. A quote written into the line keeps the last tick's time. */
@@ -169,6 +223,7 @@ export class SessionBases {
       tradedAt: at,
       at: line.lastUpdate,
       open,
+      index: isIndex(key),
     })
   }
 
@@ -191,9 +246,25 @@ export class SessionBases {
     if (base) this.keep(key, base, reading.level)
   }
 
-  /** The last daily close before a session, read for it. */
-  settle(key: string, session: string, close: number): void {
+  /**
+   * The last daily close before a session, from the candles read for it, or null when they do not
+   * say. Where the session was asked for as the one before a day, they also name it: it has run.
+   */
+  settle(
+    key: string,
+    session: string,
+    bars: ReadonlyArray<{ day: string; close: number | null }>
+  ): number | null {
+    const close = closeBefore(bars, session)
+    if (close === null) return null
     this.keep(key, { session, close, from: 'candles' }, null)
+    const own = lastSessionIn(bars, session)
+    if (own !== null) {
+      const venue = venueOf(key)
+      if (own > (this.ran.get(venue) ?? '')) this.ran.set(venue, own)
+      this.keep(key, { session: own, close, from: 'candles' }, null)
+    }
+    return close
   }
 
   of(key: string, session: string | null): Base | null {
@@ -208,6 +279,15 @@ export class SessionBases {
   /** The newest session known to have run on an instrument's exchange. */
   lastRan(key: string): string | null {
     return this.ran.get(venueOf(key)) ?? null
+  }
+
+  /**
+   * The last session before a day: by its own date where this phone was there, or by the day
+   * (`before:`) where one may have run that it did not see. Only the daily candles know then.
+   */
+  lastBefore(key: string, day: string): string {
+    const ran = this.lastRan(key)
+    return ran !== null && ran < day && ran >= weekdayBefore(day) ? ran : `before:${day}`
   }
 
   /** Forget everything, storage included. For tests. */
@@ -313,13 +393,23 @@ export function baseShown({
   sessionBases.noteLine(key, line, open, now)
   sessionBases.noteQuote(key, snapshot, open, now)
   const traded = tradedAt(line)
-  const session = sessionOf({
-    tradedAt: traded,
-    now,
-    open,
-    ran: sessionBases.lastRan(key),
-    openedToday,
-  })
+  const today = istDay(now)
+  // An index that has had a level of its own this morning may well come back to the close.
+  const idle =
+    sessionBases.of(key, today)?.from !== 'session' &&
+    notWorkedOut({
+      level: positive(line?.data.ltp),
+      prevClose: line?.data.prev_close,
+      tradedAt: traded,
+      at: now,
+      open,
+      index: isIndex(key),
+    })
+  // In the session the change is the day's own, and there is none before its first level.
+  if (idle && open === true) return { close: null, session: today, ask: false }
+  const session = idle
+    ? sessionBases.lastBefore(key, today)
+    : sessionOf({ tradedAt: traded, now, open, ran: sessionBases.lastRan(key), openedToday })
   const base = sessionBases.of(key, session)
   if (base) return { close: base.close, session, ask: base.from === 'shut' && open === false }
   const quote = snapshot?.quote

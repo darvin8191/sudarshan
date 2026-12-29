@@ -123,6 +123,50 @@
       "close_of": null
     },
     {
+      "name": "INDIA VIX in the pre-open, its last value dated that morning: it says nothing",
+      "index": true,
+      "at": 1797564900000,
+      "traded_at": 1797564898000,
+      "level": 13.42,
+      "prev_close": 13.42,
+      "open": false,
+      "session": null,
+      "close_of": "2026-12-17"
+    },
+    {
+      "name": "INDIA VIX in the first minutes of the session, not worked out yet: it says nothing",
+      "index": true,
+      "at": 1797565620000,
+      "traded_at": 1797565618000,
+      "level": 13.42,
+      "prev_close": 13.42,
+      "open": true,
+      "session": null,
+      "close_of": "2026-12-17"
+    },
+    {
+      "name": "an index with a pre-open value: yesterday's close",
+      "index": true,
+      "at": 1797565140000,
+      "traded_at": 1797565138000,
+      "level": 25960.0,
+      "prev_close": 25931.5,
+      "open": false,
+      "session": "2026-12-18",
+      "close_of": "2026-12-17"
+    },
+    {
+      "name": "an index standing on it later in the session: a true 0.00%",
+      "index": true,
+      "at": 1797485400000,
+      "traded_at": 1797485398000,
+      "level": 13.0,
+      "prev_close": 13.0,
+      "open": true,
+      "session": "2026-12-17",
+      "close_of": "2026-12-16"
+    },
+    {
       "name": "a quote read while the exchange trades",
       "at": 1797481800000,
       "traded_at": null,
@@ -464,6 +508,208 @@
           "prev_close": 250.0,
           "change_percent": 2.0,
           "session": "2026-12-17",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "INDIA VIX in the morning keeps yesterday's change until NSE has worked it out, and has none in the first minutes",
+      "symbol": "INDIAVIX",
+      "exchange": "NSE_INDEX",
+      "steps": [
+        {
+          "at": 1797499800000,
+          "open": true,
+          "traded_at": 1797499799000,
+          "level": 13.5,
+          "prev_close": 13.0,
+          "change_percent": 3.8462,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797502560000,
+          "open": false,
+          "traded_at": 1797501598000,
+          "level": 13.42,
+          "prev_close": 13.42,
+          "change_percent": 3.2308,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797564900000,
+          "open": false,
+          "traded_at": 1797564898000,
+          "level": 13.42,
+          "prev_close": 13.42,
+          "change_percent": 3.2308,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797565620000,
+          "open": true,
+          "traded_at": 1797565618000,
+          "level": 13.42,
+          "prev_close": 13.42,
+          "change_percent": null,
+          "session": "2026-12-18",
+          "ask": false
+        },
+        {
+          "at": 1797565680000,
+          "open": true,
+          "traded_at": 1797565679000,
+          "level": 13.8,
+          "prev_close": 13.42,
+          "change_percent": 2.8316,
+          "session": "2026-12-18",
+          "ask": false
+        },
+        {
+          "at": 1797571800000,
+          "open": true,
+          "traded_at": 1797571799000,
+          "level": 13.42,
+          "prev_close": 13.42,
+          "change_percent": 0.0,
+          "session": "2026-12-18",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "INDIA VIX in the pre-open on a phone that did not see the day before: the candles give its change, and the day's name",
+      "symbol": "INDIAVIX",
+      "exchange": "NSE_INDEX",
+      "steps": [
+        {
+          "at": 1797564900000,
+          "open": false,
+          "traded_at": 1797564898000,
+          "level": 13.42,
+          "prev_close": 13.42,
+          "change_percent": null,
+          "session": "before:2026-12-18",
+          "ask": true
+        },
+        {
+          "candles": [
+            [
+              "2026-12-16",
+              13.0
+            ],
+            [
+              "2026-12-17",
+              13.42
+            ]
+          ]
+        },
+        {
+          "at": 1797564960000,
+          "open": false,
+          "traded_at": 1797564958000,
+          "level": 13.42,
+          "prev_close": 13.42,
+          "change_percent": 3.2308,
+          "session": "2026-12-17",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "NIFTY 50 before its first pre-open value, with it, and back on the close: a true 0.00%",
+      "symbol": "NIFTY",
+      "exchange": "NSE_INDEX",
+      "steps": [
+        {
+          "at": 1797499800000,
+          "open": true,
+          "traded_at": 1797499799000,
+          "level": 25900.0,
+          "prev_close": 25840.0,
+          "change_percent": 0.2322,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797564720000,
+          "open": false,
+          "traded_at": 1797564718000,
+          "level": 25931.5,
+          "prev_close": 25931.5,
+          "change_percent": 0.3541,
+          "session": "2026-12-17",
+          "ask": false
+        },
+        {
+          "at": 1797565140000,
+          "open": false,
+          "traded_at": 1797565138000,
+          "level": 25960.0,
+          "prev_close": 25931.5,
+          "change_percent": 0.1099,
+          "session": "2026-12-18",
+          "ask": false
+        },
+        {
+          "at": 1797565560000,
+          "open": true,
+          "traded_at": 1797565558000,
+          "level": 25931.5,
+          "prev_close": 25931.5,
+          "change_percent": 0.0,
+          "session": "2026-12-18",
+          "ask": false
+        }
+      ]
+    },
+    {
+      "name": "INDIA VIX in the pre-open after a session this phone missed: never the change of the one it saw",
+      "symbol": "INDIAVIX",
+      "exchange": "NSE_INDEX",
+      "steps": [
+        {
+          "at": 1797327000000,
+          "open": true,
+          "traded_at": 1797326999000,
+          "level": 12.5,
+          "prev_close": 12.0,
+          "change_percent": 4.1667,
+          "session": "2026-12-15",
+          "ask": false
+        },
+        {
+          "at": 1797478500000,
+          "open": false,
+          "traded_at": 1797478498000,
+          "level": 13.0,
+          "prev_close": 13.0,
+          "change_percent": null,
+          "session": "before:2026-12-17",
+          "ask": true
+        },
+        {
+          "candles": [
+            [
+              "2026-12-15",
+              12.5
+            ],
+            [
+              "2026-12-16",
+              13.0
+            ]
+          ]
+        },
+        {
+          "at": 1797478560000,
+          "open": false,
+          "traded_at": 1797478558000,
+          "level": 13.0,
+          "prev_close": 13.0,
+          "change_percent": 4.0,
+          "session": "2026-12-16",
           "ask": false
         }
       ]
