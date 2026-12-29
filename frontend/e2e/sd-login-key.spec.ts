@@ -57,6 +57,12 @@ async function open(page: Page, waiting = false) {
     '/sudarshan/login-key/api/state': said({ two_factor: true, waiting, made: waiting ? MADE : '' }),
     '/sudarshan/login-key/api/new': said(DATA),
     '/sudarshan/login-key/api/confirm': said({ made: MADE }),
+    '/sudarshan/login-key/api/check': said({
+      words:
+        'That code is from the key in use: keep this entry in your authenticator app. Any other ' +
+        'one for your own sign-in here does not work and can be deleted. One named Family view ' +
+        'belongs to a family member: keep it.',
+    }),
     '/sudarshan/login-key/api/drop': {
       status: 'error',
       kind: 'nothing_waits',
@@ -154,6 +160,17 @@ for (const phone of [
       await check(page, 'waits', '7-waits-no-more')
       await page.getByRole('button', { name: 'Close' }).tap()
       await check(page, 'rest', '8-rest-again')
+    })
+
+    test('any entry of the app is checked by its code, at any time (E33)', async ({ page }) => {
+      const posted = await open(page)
+      await page.getByRole('button', { name: 'Check an entry' }).tap()
+      await page.getByLabel('The code of an entry in your app').fill('123456')
+      await check(page, 'check', '9-check')
+      await page.getByRole('button', { name: 'Check it' }).tap()
+      await expect(page.getByText(/^That code is from the key in use/)).toBeVisible()
+      await check(page, 'done', '10-in-use')
+      expect(posted).toEqual([{ path: '/sudarshan/login-key/api/check', body: { code: '123456' } }])
     })
   })
 }

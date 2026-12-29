@@ -1502,6 +1502,10 @@ Until step 3 the old key works as before, and a new key waits 10 minutes for its
 that time is over, or an answer was lost on the way, the page does not guess which entry is the right
 one: type the code of an entry there, and it says whether to keep it.
 
+More than one SUDARSHAN entry in your authenticator app, now or a year later? Profile, TOTP, **Check
+an entry**: type the code one of them shows, and the page says whether it is from the key in use. It
+changes nothing, whatever you type. Never delete an entry before that answer.
+
 If the app with the old key is gone, there is no code for step 1. While a phone or computer is still
 signed in, **Get the key** there gives you the one in use for your password: put it into the new app,
 then make a new key. If none is, the kit on the laptop has `login_key.bat`, which makes a new key on

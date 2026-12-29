@@ -64,4 +64,6 @@ export const loginKey = {
   make: (password: string, code: string) => post<KeyData>('new', { password, code }),
   confirm: (code: string) => post<{ made: string }>('confirm', { code }),
   drop: () => post<object>('drop', {}),
+  /** Whether a code is from the key in use, in the server's words (E33, v0.29.2). */
+  check: (code: string) => post<{ words: string }>('check', { code }),
 }

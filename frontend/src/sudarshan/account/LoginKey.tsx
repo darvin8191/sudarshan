@@ -10,6 +10,8 @@
  *   whether a new key still waits, and goes on from there.
  * - Which entry to keep and which to delete is the server's to say, once it has checked: whoever
  *   deletes the wrong one can not sign in. The new entry has its day and time in its name.
+ * - "Check an entry" stays on the page (E33, v0.29.2): the answer to a change is gone with it, and
+ *   with two entries in the app the owner could not see which one was right.
  */
 import { CircleCheck, Copy, KeyRound, Loader2, QrCode, Smartphone } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react'
@@ -28,6 +30,8 @@ type Step =
   /** A new key waits for its first code. Its data is gone where the page was closed meanwhile, and
    *  `lapsed` once the server says that none waits any more. */
   | { at: 'waits'; data: KeyData | null; made: string; lapsed?: boolean }
+  /** Asking for the code of an entry, to say whether its key is the one in use. */
+  | { at: 'check' }
   /** Which entry of the app to keep, and which to delete. */
   | { at: 'done'; words: string }
 
@@ -199,6 +203,15 @@ export function LoginKey() {
     )
   }
 
+  const onCheck = (event: FormEvent) => {
+    event.preventDefault()
+    if (code.length !== 6) return
+    void send(
+      () => loginKey.check(code),
+      ({ words }) => go({ at: 'done', words })
+    )
+  }
+
   const codeField = (label: string) => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`${id}-code`} className="text-sm font-semibold">
@@ -263,6 +276,11 @@ export function LoginKey() {
               {leave('Get the key', () => begin('show'))}
               {leave('Make a new key', () => begin('new'))}
             </div>
+            <p className={SMALL}>
+              More than one SUDARSHAN entry in the app? Type a code here to see whether it is from
+              the key in use.
+            </p>
+            <div className="flex">{leave('Check an entry', () => go({ at: 'check' }))}</div>
           </>
         )}
 
@@ -303,8 +321,11 @@ export function LoginKey() {
           </>
         )}
 
-        {step.at === 'waits' && step.lapsed && (
-          <form onSubmit={onFirstCode} className="flex flex-col gap-3">
+        {(step.at === 'check' || (step.at === 'waits' && step.lapsed)) && (
+          <form
+            onSubmit={step.at === 'check' ? onCheck : onFirstCode}
+            className="flex flex-col gap-3"
+          >
             {codeField('The code of an entry in your app')}
             <Problem text={problem} />
             {buttons(

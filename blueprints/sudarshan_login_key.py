@@ -10,6 +10,7 @@ page (TOTP), for the owner's account alone (OpenAlgo session + CSRF):
                                             is on, the code the app shows now
     POST /sudarshan/login-key/api/confirm   a code made from the new key: it takes the old one's place
     POST /sudarshan/login-key/api/drop      keep the old key: the one that waits is forgotten
+    POST /sudarshan/login-key/api/check     whether a code is from the key in use (E33, v0.29.2)
 
 A new key counts only once a code made from it was right, by the same check that signs in: nobody
 is locked out by a key his app does not have, and until then the old one works as it did. It waits
@@ -20,6 +21,9 @@ an entry can be deleted, unless it was checked: a refusal names its ``kind``, an
 a code typed is told whether it is from the key in use. Each new entry has its day and time in its
 name, so two of them are told apart in the app. With the change a password reset that a code of the
 old key had approved ends.
+
+``check`` answers the same at any later time, for a page whose "The new key is in use" is long gone:
+the owner, with two entries in his app, had no way to see which was right (28 Dec 2026).
 
 ``show`` asks for the password alone, also while 2FA is on: it is the way back for an owner who lost
 his authenticator app and is still signed in here. The owner is told on Telegram of a key that was
@@ -120,6 +124,14 @@ THIS_ONE = (
     "That code is from the key in use: keep this entry in your authenticator app. Any other one for "
     "your own sign-in here does not work and can be deleted. One named Family view belongs to a "
     "family member: keep it."
+)
+NOT_IN_USE = (
+    "That code is not from the key in use. Type the code of another SUDARSHAN entry in your app. If "
+    "none of them is right, press Get the key and add it to your app while you are signed in here."
+)
+WAITS_YET = (
+    "That code is from the new key, which is not in use yet. Close this page and open it again to "
+    "finish the change."
 )
 #: ``{made}`` is when the key was made, as its entry's name ends.
 IN_USE = (
@@ -320,3 +332,20 @@ def drop(user: User):
         return _said(409, IN_USE.format(made=held.made), "in_use")
     _waiting.pop(user.id, None)
     return jsonify({"status": "success", "data": {}})
+
+
+@sudarshan_login_key_bp.route("/api/check", methods=["POST"])
+@_owners
+@limiter.limit(TRIES)
+def check(user: User):
+    """Whether a code typed is from the key in use (E33): it changes nothing, whatever the code."""
+    code = _code(_asked())
+    if code and user.verify_totp(code):
+        return jsonify({"status": "success", "data": {"words": THIS_ONE}})
+    _note("wrong code")
+    if _ran_out(user.get_totp_secret(), code):
+        return _said(403, RAN_OUT)
+    held = _held(user)
+    if held is not None and _ran_out(decrypt_token(held.sealed), code):
+        return _said(403, WAITS_YET)
+    return _said(403, NOT_IN_USE)

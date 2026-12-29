@@ -315,6 +315,39 @@ def test_a_change_whose_answer_was_lost_is_never_said_to_have_kept_the_old_key(
     assert world.told == [bridge.TOLD]
 
 
+@pytest.mark.parametrize("two_factor", [False, True])
+def test_a_code_of_any_entry_is_told_whether_its_key_is_in_use_at_any_later_time(
+    world, monkeypatch, two_factor
+):
+    """E33: "The new key is in use" was gone with the page, and nothing said later which entry of
+    the app was right. A check changes nothing."""
+    world.two_factor(two_factor)
+    old = world.account().get_totp_secret()
+    new = world.ask("new", password=PASSWORD, code=code_of(old)).get_json()["data"]["key"]
+    # While the new one waits: the old one is in use, and the new one's code is named for what it is.
+    assert world.ask("check", code=code_of(old)).get_json()["data"] == {"words": bridge.THIS_ONE}
+    assert words(world.ask("check", code=code_of(new))) == (403, bridge.WAITS_YET)
+    assert world.account().get_totp_secret() == old and state_of(world)["waiting"]
+    assert world.ask("confirm", code=code_of(new)).status_code == 200
+    forget_what_waits(monkeypatch)
+    world.noted.clear()
+    world.told.clear()
+    answer = world.ask("check", code=f" {code_of(new)[:3]} {code_of(new)[3:]}")
+    assert answer.status_code == 200 and answer.get_json()["data"] == {"words": bridge.THIS_ONE}
+    assert world.noted == []
+    assert words(world.ask("check", code=code_of(old))) == (403, bridge.NOT_IN_USE)
+    for typed in ("", "12345", "abcdef", None):
+        assert words(world.ask("check", code=typed)) == (403, bridge.NOT_IN_USE)
+    assert world.noted == [(NAME, "login key", "wrong code")] * 5
+    at = Clock.at
+    monkeypatch.setattr(Clock, "at", at + 31)
+    late = pyotp.TOTP(new).at(at)
+    assert words(world.ask("check", code=late)) == (403, bridge.RAN_OUT)
+    assert world.account().get_totp_secret() == new and world.told == []
+    # Nobody is sent to delete an entry by a check that found nothing.
+    assert "delete" not in bridge.NOT_IN_USE and "delete" not in bridge.WAITS_YET
+
+
 def test_a_page_that_was_closed_finds_the_key_still_waiting_and_can_drop_it(world):
     assert state_of(world) == {"two_factor": False, "waiting": False, "made": ""}
     world.two_factor(True)
@@ -402,11 +435,12 @@ def test_a_visitor_who_is_not_signed_in_uses_up_none_of_the_owners_tries(world, 
     monkeypatch.setattr(limiter, "enabled", True)
     limiter.reset()
     stranger = world.app.test_client()
-    for what in ("show", "new", "confirm"):
+    routes = ("show", "new", "confirm", "check")
+    for what in routes:
         for _ in range(8):
             assert stranger.post(f"{API}/{what}", json={"password": "no"}).status_code == 401
-    answers = [world.ask(what, password="no").status_code for what in ("show", "new", "confirm")]
-    assert answers == [403, 403, 409]
+    answers = [world.ask(what, password="no").status_code for what in routes]
+    assert answers == [403, 403, 409, 403]
     limiter.reset()
 
 

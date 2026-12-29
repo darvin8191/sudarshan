@@ -141,6 +141,31 @@ describe('the key of the login codes', () => {
     expect(button('Make a new key')).toBeEnabled()
   })
 
+  it('checks at any time whether an entry is the one in use, and changes nothing (E33)', async () => {
+    await open()
+    press('Check an entry')
+    const label = 'The code of an entry in your app'
+    expect(button('Check it')).toBeDisabled()
+    type(label, '11 11 11')
+    const wrong = 'That code is not from the key in use. Type the code of another SUDARSHAN entry.'
+    post.mockImplementationOnce(() => refused(wrong))
+    press('Check it')
+    await waitFor(() => expect(problem()).toHaveTextContent(wrong))
+    expect(post).toHaveBeenLastCalledWith(`${API}/check`, { code: '111111' })
+    expect(screen.getByLabelText(label)).toHaveValue('')
+    type(label, '222222')
+    const right = 'That code is from the key in use: keep this entry in your authenticator app.'
+    post.mockImplementationOnce(() => ok({ words: right }))
+    press('Check it')
+    expect(await screen.findByRole('status')).toHaveTextContent(right)
+    press('Done')
+    expect(button('Check an entry')).toBeEnabled() // on the page again, for the next time
+    press('Check an entry')
+    press('Close')
+    expect(button('Get the key')).toBeEnabled()
+    expect(post).toHaveBeenCalledTimes(2)
+  })
+
   it('says that the new key is in use when "Keep the old key" comes too late for it', async () => {
     await made()
     type('The code of the new entry', '777888')

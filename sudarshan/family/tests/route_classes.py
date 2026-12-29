@@ -999,6 +999,7 @@ protected     /sudarshan/journal/api/trips                                      
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_get
 protected     /sudarshan/journal/api/trips/<int:id>                                     sudarshan_journal.trip_update
 protected     /sudarshan/journal/api/trips/<int:id>/photos                              sudarshan_journal.photo_add
+protected     /sudarshan/login-key/api/check                                            sudarshan_login_key.check
 protected     /sudarshan/login-key/api/confirm                                          sudarshan_login_key.confirm
 protected     /sudarshan/login-key/api/drop                                             sudarshan_login_key.drop
 protected     /sudarshan/login-key/api/new                                              sudarshan_login_key.new
