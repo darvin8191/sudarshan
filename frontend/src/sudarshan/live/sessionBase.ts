@@ -72,10 +72,10 @@ function inPreOpen(at: number): boolean {
 const isIndex = (key: string) => /^(NSE|BSE)_INDEX:/.test(key)
 
 /**
- * Whether an index shows no level of its own yet this morning (E34): dated today, between 09:00
- * and 09:20, and exactly on the previous close. NSE works INDIA VIX out from 09:15 on and the
- * others from about 09:08, and Upstox dates what it sends before then with the morning all the
- * same. A share at that price has traded there, and its 0.00% is true.
+ * Whether an index shows no level of its own yet this morning (E34): dated today, or a quote, which
+ * has no date, between 09:00 and 09:20, and exactly on the previous close. NSE works INDIA VIX out
+ * from 09:15 on and the others from about 09:08, and Upstox dates what it sends before then with
+ * the morning all the same. A share at that price has traded there, and its 0.00% is true.
  */
 export function notWorkedOut({ level, prevClose, tradedAt, at, index }: Reading): boolean {
   const clock = clockOf(at)
@@ -83,8 +83,7 @@ export function notWorkedOut({ level, prevClose, tradedAt, at, index }: Reading)
     index === true &&
     level !== null &&
     level === positive(prevClose) &&
-    tradedAt !== null &&
-    istDay(tradedAt) === istDay(at) &&
+    (tradedAt === null || istDay(tradedAt) === istDay(at)) &&
     clock >= PRE_OPEN[0] &&
     clock < WORKED_OUT_BY
   )
@@ -144,12 +143,8 @@ export function sessionOf({
 /** The day a session is of, or comes before. */
 const dayOf = (session: string) => session.slice(-10)
 
-/** The weekday before a day: no ordinary session lies between the two. */
-function weekdayBefore(day: string): string {
-  const at = Date.parse(`${day}T00:00:00Z`)
-  const back = { 0: 2, 1: 3 }[new Date(at).getUTCDay()] ?? 1
-  return new Date(at - back * 86_400_000).toISOString().slice(0, 10)
-}
+const dayBefore = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
 
 /** The last daily close before `session`: what its change is measured from. Null without one. */
 export function closeBefore(
@@ -203,6 +198,8 @@ const venueOf = (key: string) => key.split(':')[0].replace(/_INDEX$/, '')
 export class SessionBases {
   private held: Map<string, Base[]> | null = null
   private readonly ran = new Map<string, string>()
+  /** The session before a day, by its own date, as the daily candles named it. */
+  private readonly named = new Map<string, string>()
   private judged = new WeakMap<object, boolean | null>()
   private saving: ReturnType<typeof setTimeout> | null = null
 
@@ -232,7 +229,15 @@ export class SessionBases {
     if (!snapshot || open !== true || !this.fresh(snapshot.quote, open)) return
     if (now - snapshot.at > FRESH_MS || this.of(key, istDay(now)) !== null) return
     const { ltp, prev_close } = snapshot.quote
-    this.note(key, { level: ltp, prevClose: prev_close, tradedAt: null, at: snapshot.at, open })
+    const index = isIndex(key)
+    this.note(key, {
+      level: ltp,
+      prevClose: prev_close,
+      tradedAt: null,
+      at: snapshot.at,
+      open,
+      index,
+    })
   }
 
   note(key: string, reading: Reading): void {
@@ -262,6 +267,7 @@ export class SessionBases {
     if (own !== null) {
       const venue = venueOf(key)
       if (own > (this.ran.get(venue) ?? '')) this.ran.set(venue, own)
+      this.named.set(`${venue}|${session}`, own)
       this.keep(key, { session: own, close, from: 'candles' }, null)
     }
     return close
@@ -282,12 +288,14 @@ export class SessionBases {
   }
 
   /**
-   * The last session before a day: by its own date where this phone was there, or by the day
-   * (`before:`) where one may have run that it did not see. Only the daily candles know then.
+   * The last session before a day: by its own date where it ran the day before and this phone was
+   * there, or where the daily candles have named it; else by the day (`before:`), for one may have
+   * run that it did not see: a session it slept through, a special one on a weekend.
    */
   lastBefore(key: string, day: string): string {
     const ran = this.lastRan(key)
-    return ran !== null && ran < day && ran >= weekdayBefore(day) ? ran : `before:${day}`
+    const before = `before:${day}`
+    return ran === dayBefore(day) ? ran : (this.named.get(`${venueOf(key)}|${before}`) ?? before)
   }
 
   /** Forget everything, storage included. For tests. */
@@ -296,6 +304,7 @@ export class SessionBases {
     this.saving = null
     this.held = null
     this.ran.clear()
+    this.named.clear()
     this.judged = new WeakMap()
     try {
       window.localStorage.removeItem(STORE_KEY)
@@ -394,17 +403,19 @@ export function baseShown({
   sessionBases.noteQuote(key, snapshot, open, now)
   const traded = tradedAt(line)
   const today = istDay(now)
+  const level = positive(line?.data.ltp)
+  const shown =
+    level !== null
+      ? { level, prevClose: line?.data.prev_close, tradedAt: traded }
+      : {
+          level: positive(snapshot?.quote.ltp),
+          prevClose: snapshot?.quote.prev_close,
+          tradedAt: null,
+        }
   // An index that has had a level of its own this morning may well come back to the close.
   const idle =
     sessionBases.of(key, today)?.from !== 'session' &&
-    notWorkedOut({
-      level: positive(line?.data.ltp),
-      prevClose: line?.data.prev_close,
-      tradedAt: traded,
-      at: now,
-      open,
-      index: isIndex(key),
-    })
+    notWorkedOut({ ...shown, at: now, open, index: isIndex(key) })
   // In the session the change is the day's own, and there is none before its first level.
   if (idle && open === true) return { close: null, session: today, ask: false }
   const session = idle
