@@ -549,7 +549,7 @@ describe("the last session's closing value until the next pre-open (v0.26.0)", (
     tracker.destroy()
   })
 
-  it('a page left open from the evening keeps naming it once the date changes, and a quote names none', () => {
+  it('a page left open from the evening keeps naming it once the date changes; a quote names it with no time', () => {
     const { tracker } = open(at(14, 15, 44, 40))
     tracker.setClosing(windowOn(14))
     tracker.noteTick(at(14, 15, 44, 49) / 1000, true, at(14, 15, 44, 49) / 1000)
@@ -560,7 +560,62 @@ describe("the last session's closing value until the next pre-open (v0.26.0)", (
     // Another instrument: a quote alone, which carries no time of its own.
     tracker.reset('NSE_INDEX')
     tracker.setClosing(windowOn(15), monday)
+    expect(tracker.status().line).toEqual({ kind: 'closed' })
     tracker.noteTick(undefined, false)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingOf: at(14, 15, 30) })
+    expect(liveDetail(tracker.status(), Date.now())).toBe(
+      'The market has closed. The price is the closing value of Mon, 14 Dec. Opens at 09:15.'
+    )
+    tracker.destroy()
+  })
+})
+
+/**
+ * SUDARSHAN (v0.29.3): on Tue 29 Dec a chart of NIFTY opened at 20:20 said "Market closed" over
+ * the day's closing value, because NSE's last index frame of a day is stamped 16:00:00, past the
+ * window. Once the window is over any price of the index is that value, whatever its frame says.
+ */
+describe('a chart opened after the closing window is over (v0.29.3)', () => {
+  const at = (h: number, mi: number, s = 0) => ist(2026, 12, 29, h, mi, s)
+  const closing = { from: at(15, 30) / 1000, until: at(15, 45) / 1000 }
+
+  function open(from: number, exchange = 'NSE_INDEX') {
+    vi.useFakeTimers()
+    vi.setSystemTime(from)
+    const seen: LiveStatus[] = []
+    const tracker = new LiveStatusTracker({ exchange, onChange: (s) => seen.push(s) })
+    tracker.reset(exchange)
+    tracker.setCalendar(nse())
+    tracker.setTransport('live')
+    return { tracker, seen }
+  }
+
+  it('names the closing value once a price is there, though its frame is stamped 16:00', () => {
+    const { tracker, seen } = open(at(20, 20))
+    tracker.setClosing(closing)
+    expect(tracker.status().line).toEqual({ kind: 'closed' }) // no price from anywhere yet
+    tracker.noteTick(at(16, 0) / 1000, true, at(16, 0) / 1000)
+    expect(seen.at(-1)?.line).toEqual({ kind: 'closed', closingOf: at(15, 30) })
+    expect(liveDetail(tracker.status(), Date.now())).toBe(
+      'The market has closed. The price is the closing value. Opens Wed 09:15.'
+    )
+    tracker.destroy()
+  })
+
+  it('names none while the window is still open: the value has yet to come', () => {
+    const { tracker, seen } = open(at(15, 38))
+    tracker.setClosing(closing)
+    tracker.noteTick(at(15, 29, 59) / 1000, true, at(15, 29, 59) / 1000)
+    expect(tracker.status().line).toEqual({ kind: 'closed' })
+    // The window ends by itself: the price that stands then is the closing value.
+    vi.advanceTimersByTime(at(15, 45, 2) - Date.now())
+    expect(seen.at(-1)?.line).toEqual({ kind: 'closed', closingOf: at(15, 30) })
+    tracker.destroy()
+  })
+
+  it('a share or a contract has no window, so nothing is named', () => {
+    const { tracker } = open(at(20, 20), 'NFO')
+    tracker.noteTick(at(15, 44, 59) / 1000, true, at(15, 44, 59) / 1000)
     expect(tracker.status().line).toEqual({ kind: 'closed' })
     tracker.destroy()
   })

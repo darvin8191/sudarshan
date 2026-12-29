@@ -537,6 +537,27 @@ describe('the phone chart page at 390 px', () => {
     expect(screen.getByText('Real-time')).toBeVisible()
   })
 
+  // v0.29.3: on 29 Dec the bar cut the contract's code short on the phone ("NIFTY05JAN27252..."),
+  // so neither its strike nor its side could be read.
+  it('names a contract by its words, with its expiry beside the exchange', async () => {
+    fakes.instrument = { name: 'NIFTY 25900 CE', lotSize: 65, tickSize: 0.05 }
+    await opened(`/chart/NFO/${LIVE_CALL}`)
+    const [, day, month, year] = /^NIFTY(\d\d)([A-Z]{3})(\d\d)/.exec(LIVE_CALL) as RegExpExecArray
+    const expiry = `${Number(day)} ${month[0]}${month.slice(1).toLowerCase()} 20${year}`
+    const bar = screen.getByRole('button', {
+      name: `NIFTY 25,900 CE, NFO · ${expiry}. Change instrument`,
+    })
+    expect(within(bar).getByText('NIFTY 25,900 CE')).toBeVisible()
+    expect(within(bar).getByText(`NFO · ${expiry}`)).toBeVisible()
+    expect(bar).not.toHaveTextContent(LIVE_CALL)
+    cleanup()
+    fakes.instrument = { name: 'NIFTY FUT', lotSize: 65, tickSize: 0.1 }
+    await opened(`/chart/NFO/${niftyIn(7, 'FUT')}`)
+    expect(
+      screen.getByRole('button', { name: `NIFTY FUT, NFO · ${expiry}. Change instrument` })
+    ).toBeVisible()
+  })
+
   it("writes an index's change in points, never in rupees; a contract keeps rupees (v0.25.0)", async () => {
     await opened('/chart/NSE_INDEX/NIFTY')
     emit((cb) => {

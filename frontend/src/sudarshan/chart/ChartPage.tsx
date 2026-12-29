@@ -51,6 +51,7 @@ import { AccessNotice } from '@/sudarshan/AccessNotice'
 import { type PriceAccess, usePriceAccess } from '@/sudarshan/access'
 import { AlertFormSheet, toastAlertSet } from '@/sudarshan/alerts/AlertForm' // SUDARSHAN M10.2
 import { isCovered } from '@/sudarshan/alerts/words'
+import { describe } from '@/sudarshan/books/cards/format'
 import { addProduct } from '@/sudarshan/books/cards/PositionCards'
 import { SyncNotice } from '@/sudarshan/charts/SyncNotice' // SUDARSHAN M4.18
 import { formatPercent, formatPrice, groupedNumber } from '@/sudarshan/dashboard/format'
@@ -1708,12 +1709,22 @@ function AppBar({
   /** A market alert on this instrument (M10.2); absent where market alerts do not reach. */
   onAlert?(): void
 }) {
+  // v0.29.3: a contract by its words, as every book names it: its code did not fit the bar.
+  const named = describe(symbol, exchange)
+  const contract = named.title !== symbol
   const title = (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-[1.0625rem] leading-tight font-semibold">{symbol}</span>
+      <span
+        className={cn(
+          'truncate leading-tight font-semibold',
+          contract ? 'text-[0.9375rem]' : 'text-[1.0625rem]'
+        )}
+      >
+        {named.title}
+      </span>
       <span className="truncate text-xs leading-tight font-medium text-muted-foreground">
-        {exchange}
-        {name && name !== symbol ? ` · ${name}` : ''}
+        {named.detail}
+        {!contract && name && name !== symbol ? ` · ${name}` : ''}
       </span>
     </span>
   )
@@ -1732,7 +1743,7 @@ function AppBar({
           <button
             type="button"
             onClick={onSearch}
-            aria-label={`${symbol} on ${exchange}. Change instrument`}
+            aria-label={`${contract ? `${named.title}, ${named.detail}` : `${symbol} on ${exchange}`}. Change instrument`}
             className="flex min-h-12 min-w-0 flex-1 items-center rounded-lg px-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {title}

@@ -267,9 +267,16 @@ describe('the strip under an index chart', () => {
     )
   })
 
-  it('says the market is closed, with the time of the last figures, greyed', async () => {
+  it('says the market is closed, with the time of the last trade once a leg gives it, greyed', async () => {
     await open({ closed: true })
-    expect(screen.getByText('Market closed · last 10:42')).toBeInTheDocument()
+    // When the figures were read is no trade's time: at 20:20 the strip said "last 20:20".
+    expect(document.querySelector('[data-atm-note="closed"]')).toHaveTextContent(/^Market closed$/)
+    const [call, put] = pair(25_900)
+    tick(call, { ltp: 110, prev_close: 100, last_trade_time: NOW - 65 * 60_000 })
+    tick(put, { ltp: 90, prev_close: 100, last_trade_time: NOW - 62 * 60_000 })
+    expect(document.querySelector('[data-atm-note="closed"]')).toHaveTextContent(
+      /^Market closed · last 09:40$/
+    )
     for (const chip of document.querySelectorAll<HTMLElement>('[data-atm-leg]')) {
       expect(chip).toHaveAttribute('data-atm-state', 'closed')
       expect(chip.className).toContain('var(--stale)')

@@ -28,6 +28,7 @@ import type { SessionHours } from '@/lib/trading/liveBars'
 import { cn } from '@/lib/utils'
 import { directionOf, formatPercent, formatPrice } from '@/sudarshan/dashboard/format'
 import { useNow } from '@/sudarshan/dashboard/hooks'
+import { lastWords } from '@/sudarshan/dashboard/LiveLine'
 import { istDay, priceOf } from '@/sudarshan/dashboard/live'
 import { useIstDay } from '@/sudarshan/dashboard/MarketCalendar'
 import { hhmm } from '@/sudarshan/dashboard/marketPhase'
@@ -35,7 +36,6 @@ import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { useFrameLines } from '@/sudarshan/live/useFrameLines'
 import { readChain, readListing } from '@/sudarshan/options/api'
 import type { SnapLeg } from '@/sudarshan/options/model'
-import { clockTime } from '@/sudarshan/options/TimedRefresh'
 import { expiryDay, strikeWords } from '@/sudarshan/options/words'
 import type { OrderRequest } from '@/sudarshan/watchlist/SymbolSheet'
 import { movedWords, stripChain, stripExpiry, stripStrike } from './atmStrip'
@@ -206,7 +206,8 @@ export function AtmStrip({
     )
   }
 
-  let latest = snapshot?.as_of ?? 0
+  /** The newest trade of the two legs, by the exchange's time, epoch ms; 0 while neither says. */
+  let latest = 0
   // v0.25.0: the options' own session, once their hours are known: shut, before today's open
   // (every price is the last session's), or open since `openedAt`.
   const session = hours ? hours.sessionAt(now / 1000) : null
@@ -222,11 +223,12 @@ export function AtmStrip({
       positive(line?.data.prev_close) ?? positive(line?.data.close) ?? positive(leg.close)
     const percent = ltp !== null && close !== null ? ((ltp - close) / close) * 100 : null
     const direction = percent === null ? 'flat' : directionOf(percent, 1)
-    if (line?.lastUpdate !== undefined && line.lastUpdate > latest) latest = line.lastUpdate
+    const tradeTime = positive((line?.data as Record<string, unknown> | undefined)?.last_trade_time)
+    if (tradeTime !== null && tradeTime > latest) latest = tradeTime
     // A price from before this session: the last trade's time where the feed sent one, else when
     // the price came, else the chain read's.
     const tradedAt =
-      positive((line?.data as Record<string, unknown> | undefined)?.last_trade_time) ??
+      tradeTime ??
       (line?.updateSource === 'websocket' ? line.lastUpdate : undefined) ??
       snapshot?.as_of ??
       0
@@ -339,7 +341,7 @@ export function AtmStrip({
         </p>
       ) : shut ? (
         <p data-atm-note="closed" className={META}>
-          Market closed · last {clockTime(latest).slice(0, 5)}
+          Market closed{latest > 0 && ` · last ${lastWords(latest, now)}`}
         </p>
       ) : (
         moved && (

@@ -2295,9 +2295,15 @@ async function serveStrip(page: Page, now: number, chainOk = true, future: strin
     /** One tick of the index, on every socket the page holds. */
     index: (ltp: number, at: number, prevClose = PREV_CLOSE) =>
       send(depthFrame(INDEX.symbol, INDEX.exchange, { ltp, at, tradeAt: at, prevClose })),
-    /** One LTP tick of a leg. */
-    leg: (symbol: string, ltp: number, close: number) =>
-      send({ type: 'market_data', symbol, exchange: 'NFO', mode: 1, data: { ltp, prev_close: close, cp: close } }),
+    /** One LTP tick of a leg, with its last trade's time where it is given. */
+    leg: (symbol: string, ltp: number, close: number, tradedAt?: number) =>
+      send({
+        type: 'market_data',
+        symbol,
+        exchange: 'NFO',
+        mode: 1,
+        data: { ltp, prev_close: close, cp: close, ...(tradedAt ? { last_trade_time: tradedAt } : {}) },
+      }),
   }
 }
 
@@ -2591,12 +2597,16 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
     await checkScreen(page)
   })
 
-  test('market closed: says so with the time of the last figures, greyed, never Real-time', async ({ page }) => {
+  test('market closed: says so with the time of the last trade, greyed, never Real-time', async ({ page }) => {
     const now = ist(16, 30)
     await serve(page, { now })
-    await serveStrip(page, now)
+    const strip = await serveStrip(page, now)
     await open(page, '/chart/NSE_INDEX/NIFTY')
-    await expect(page.locator('[data-atm-note="closed"]')).toHaveText(/^Market closed · last \d\d:\d\d$/)
+    // The figures were read at 16:30: that is no trade's time (v0.29.3).
+    await expect(page.locator('[data-atm-note="closed"]')).toHaveText('Market closed')
+    await expect.poll(() => strip.legs().length).toBe(2)
+    for (const key of strip.legs()) strip.leg(key.split(':')[1], 21, 18, ist(15, 29, 59))
+    await expect(page.locator('[data-atm-note="closed"]')).toHaveText('Market closed · last 15:29')
     await expect(page.locator('[data-atm-leg]').first()).toHaveAttribute('data-atm-state', 'closed')
     await expect(page.getByText('Real-time', { exact: true })).toHaveCount(0)
     await checkScreen(page)

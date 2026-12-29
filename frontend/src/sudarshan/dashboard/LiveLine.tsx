@@ -27,13 +27,24 @@ export function stoppedWords(stoppedAt: number): string {
   return `Stopped trading at ${IST_MINUTE.format(stoppedAt)}`
 }
 
+/** "15:44", or "Mon 15:44" on a later day: when the last figure of a closed market came. */
+export function lastWords(at: number, now: number): string {
+  const time = IST_MINUTE.format(at)
+  return istDay(at) === istDay(now) ? time : `${IST_WEEKDAY.format(at)} ${time}`
+}
+
 /**
  * "Closing value · 15:44": an index's value sent after the cash close, and when (v0.25.0); on a
  * later day, before the next session, with its day: "Closing value · Mon 15:44" (v0.26.0).
  */
 export function closingWords(closingAt: number, now: number): string {
-  const day = istDay(closingAt) === istDay(now) ? '' : `${IST_WEEKDAY.format(closingAt)} `
-  return `Closing value · ${day}${IST_MINUTE.format(closingAt)}`
+  return `Closing value · ${lastWords(closingAt, now)}`
+}
+
+/** "Closing value", or "Closing value · Mon" on a later day: its own time is not known (v0.29.3). */
+export function closingOfWords(closeAt: number, now: number): string {
+  const day = istDay(closeAt) === istDay(now) ? '' : ` · ${IST_WEEKDAY.format(closeAt)}`
+  return `Closing value${day}`
 }
 
 /** "Pre-open · opens 09:15": the cash market's pre-open, as the market chip says it (v0.25.0). */
@@ -54,6 +65,7 @@ export function feedWords(
     case 'closed':
       if (line.stoppedAt !== undefined) return stoppedWords(line.stoppedAt)
       if (line.closingAt !== undefined) return closingWords(line.closingAt, now)
+      if (line.closingOf !== undefined) return closingOfWords(line.closingOf, now)
       return line.preOpenUntil === undefined ? 'Market closed' : preOpenWords(line.preOpenUntil)
     case 'waiting':
       return 'Waiting for prices'
@@ -141,7 +153,7 @@ export function LiveLine({
           ? 'stale'
           : line.kind === 'closed' && line.stoppedAt !== undefined
             ? 'stopped'
-            : line.kind === 'closed' && line.closingAt !== undefined
+            : line.kind === 'closed' && (line.closingAt ?? line.closingOf) !== undefined
               ? 'closing'
               : line.kind === 'closed' && line.preOpenUntil !== undefined
                 ? 'pre-open'

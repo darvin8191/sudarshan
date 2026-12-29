@@ -315,10 +315,18 @@ export type FeedLine =
    * from 7 Dec 2026, review M3), whatever the exchange's hours say.
    * `closingAt` (epoch ms, v0.25.0): the price shown is an index's closing
    * value, which NSE sends after the cash close, and this is when it came.
+   * `closingOf` (epoch ms, v0.29.3): the same where the screen was opened after
+   * it came, so that its time is not known: the cash close it belongs to.
    * `preOpenUntil` (epoch ms, v0.25.0): the cash market's pre-open is under
    * way, and the market opens then.
    */
-  | { kind: 'closed'; stoppedAt?: number; closingAt?: number; preOpenUntil?: number }
+  | {
+      kind: 'closed'
+      stoppedAt?: number
+      closingAt?: number
+      closingOf?: number
+      preOpenUntil?: number
+    }
 
 /**
  * The live line for a set of instruments: "Live" only while WebSocket ticks
@@ -426,7 +434,7 @@ export function sameFeedState(a: FeedLine, b: FeedLine): boolean {
   // A closed line says why, and a closing value says when it came: either changing is news.
   const note = (line: FeedLine) =>
     line.kind === 'closed'
-      ? `${line.stoppedAt ?? ''}:${line.closingAt ?? ''}:${line.preOpenUntil ?? ''}`
+      ? [line.stoppedAt, line.closingAt, line.closingOf, line.preOpenUntil].join(':')
       : ''
   return (
     stale(a) === stale(b) &&

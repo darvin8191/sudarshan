@@ -167,6 +167,12 @@ export function liveDetail(status: LiveStatus, now = Date.now()): string {
         return `The market has closed. The price is the closing value, sent ${sentWords(line.closingAt, now)}.${
           status.opensAt === null ? '' : ` Opens ${opensAtWords(status.opensAt, now)}.`
         }`
+      if (line.closingOf !== undefined)
+        return `The market has closed. The price is the closing value${
+          istDay(line.closingOf) === istDay(now)
+            ? ''
+            : ` of ${weekdayAndDate.format(new Date(line.closingOf))}`
+        }.${status.opensAt === null ? '' : ` Opens ${opensAtWords(status.opensAt, now)}.`}`
       if (line.preOpenUntil !== undefined)
         return `The pre-open is under way. Opens ${opensAtWords(line.preOpenUntil / 1000, now)}.`
       return status.opensAt === null
@@ -233,6 +239,8 @@ export class LiveStatusTracker {
   private closingAt: number | null = null
   /** The exchange's time of the last price the stream sent, UTC seconds. */
   private lastStreamTime: number | null = null
+  /** A price has come since this instrument was loaded, from the stream or a quote. */
+  private priced = false
 
   constructor(options: LiveStatusTrackerOptions) {
     this.opts = options
@@ -251,6 +259,7 @@ export class LiveStatusTracker {
     this.earlier = null
     this.closingAt = null
     this.lastStreamTime = null
+    this.priced = false
     this.lastTickAt = null
     this.lastTickTime = null
     this.lastTradeTime = null
@@ -333,6 +342,7 @@ export class LiveStatusTracker {
   noteTick(time?: number, fromStream = true, tradeTime?: number | null): void {
     const now = this.now()
     this.lastUpdateAt = now
+    this.priced = true
     if (fromStream) this.lastTickAt = now
     if (typeof time === 'number' && Number.isFinite(time)) {
       this.lastTickTime = time
@@ -392,9 +402,14 @@ export class LiveStatusTracker {
         })
     const valueAt = this.closingAt
     const window = closed ? this.closing : stands ? this.earlier : null
-    if (line.kind === 'closed' && !stopped && valueAt !== null && window !== null)
-      if (valueAt >= window.from && valueAt <= window.until)
+    if (line.kind === 'closed' && !stopped && window !== null) {
+      if (valueAt !== null && valueAt >= window.from && valueAt <= window.until)
         line = { kind: 'closed', closingAt: valueAt * 1000 }
+      // SUDARSHAN (v0.29.3): once the window is over, any price is that value. A chart opened then
+      // is sent it in a frame stamped later (NSE's last of a day says 16:00), not by its own time.
+      else if (this.priced && now / 1000 > window.until)
+        line = { kind: 'closed', closingOf: window.from * 1000 }
+    }
     let opensAt: number | null = null
     if (line.kind === 'closed' && !stopped && this.calendar) {
       const next = this.calendar.sessionFrom?.(now / 1000)
@@ -402,7 +417,9 @@ export class LiveStatusTracker {
     }
     // SUDARSHAN (v0.25.0 phone review L2): the 15 minutes before a cash market opens.
     const preOpen =
-      line.kind === 'closed' && line.closingAt === undefined ? this.preOpenFrom(opensAt) : null
+      line.kind === 'closed' && (line.closingAt ?? line.closingOf) === undefined
+        ? this.preOpenFrom(opensAt)
+        : null
     if (preOpen !== null && opensAt !== null && now >= preOpen * 1000)
       line = { kind: 'closed', preOpenUntil: opensAt * 1000 }
     return {
@@ -467,6 +484,7 @@ export class LiveStatusTracker {
     if (this.stopsAt !== null) waits.push(this.stopsAt * 1000 - now + 1)
     // SUDARSHAN (v0.26.0): the last session's closing value stands until the next pre-open.
     if (this.earlier?.holdsUntil) waits.push(this.earlier.holdsUntil * 1000 - now + 1)
+    if (this.closing) waits.push(this.closing.until * 1000 - now + 1000)
     // The pre-open starts on its own clock (phone review L2), not at a calendar edge.
     const preOpen = this.preOpenFrom(status.opensAt)
     if (preOpen !== null) waits.push(preOpen * 1000 - now + 1)
