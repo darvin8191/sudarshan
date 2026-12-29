@@ -29,6 +29,9 @@
 
 import type { Bar, BarsRequest, DataFeed } from 'openalgo-charts'
 import { type ChartDataRequest, type HistorifyCandle, historifyApi } from '@/api/historify'
+// SUDARSHAN (v0.29.3): the stored one-minute candles hold the broker's after the cash close too.
+import { foldAfterClose } from '@/lib/trading/afterClose'
+import { sessionCalendar } from '@/lib/trading/sessionHours'
 
 /** A day of padding, in seconds, against server-local window arithmetic. */
 const WINDOW_PAD_SEC = 86_400
@@ -150,7 +153,7 @@ export function createHistorifyFeed(options: HistorifyFeedOptions = {}): DataFee
       // An empty window is a normal answer here. A symbol is downloaded for a
       // date range, so paging past its start is how the chart discovers where
       // the data begins, not an error to report.
-      return toBars(rows)
+      return foldAfterClose(toBars(rows), req, sessionCalendar(req))
     },
   }
 }

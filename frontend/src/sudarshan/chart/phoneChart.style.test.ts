@@ -12,6 +12,7 @@ import { barsOf, historyOf, host, installHost, mountChart, removeHost } from './
 
 vi.mock('@/lib/trading/sessionHours', () => ({
   applySessionHours: () => {},
+  sessionCalendar: () => null,
   sessionCalendarFor: async () =>
     new SessionCalendar({
       timezone: 'Asia/Kolkata',

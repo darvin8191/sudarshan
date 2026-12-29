@@ -33,6 +33,7 @@ import {
 
 vi.mock('@/lib/trading/sessionHours', () => ({
   applySessionHours: () => {},
+  sessionCalendar: () => null,
   sessionCalendarFor: async () =>
     new SessionCalendar({
       timezone: 'Asia/Kolkata',

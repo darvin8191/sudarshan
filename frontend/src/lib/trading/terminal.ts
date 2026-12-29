@@ -37,6 +37,7 @@ import {
   type ContextMenuEvent,
   compactVolume,
   createChart,
+  type DataFeed,
   DataLoadingController,
   type DataLoadingSnapshot,
   exportChartDataCsv,
@@ -89,6 +90,7 @@ import {
   type WorkspaceComparison,
   type WorkspacePane,
 } from 'openalgo-charts/workspace'
+import { cashHistory } from './afterClose' // SUDARSHAN: nothing drawn after the cash close
 import { deliverAlert, deliveryOf, readySound } from './alertDelivery'
 import { reportFire } from './alertLog'
 import type { AlertFacts } from './alertMessage'
@@ -1283,7 +1285,7 @@ export class TradingTerminal {
   private readonly screenshotExcluded: { primitive: IPrimitive; paneIndex: number }[] = []
 
   private ws: InstanceType<typeof OpenAlgoWsFeed> | null = null
-  private rest: InstanceType<typeof OpenAlgoDataFeed> | null = null
+  private rest: DataFeed | null = null
   /**
    * The REST feed with warm-load caching in front of it. The data controller
    * asks this wrapper for a closed snapshot, then uses `noCache` for every
@@ -8477,16 +8479,20 @@ export class TradingTerminal {
       if (this.initialWorkspacePane) throw new Error('Workspace preparation was cancelled')
       return
     }
-    this.rest = new OpenAlgoDataFeed({
-      baseUrl: '',
-      apiKey: this.apiKey,
-      hasOpenInterest: (request) => {
-        const sym = this.sym
-        return sym?.symbol === request.symbol && sym.exchange === request.exchange
-          ? (sym.hasOpenInterest ?? openInterestCapability(sym.exchange))
-          : openInterestCapability(request.exchange ?? '')
-      },
-    })
+    // SUDARSHAN (v0.29.3): what the history holds after the cash close goes into the day's last
+    // candle, for everything read through this feed (afterClose.ts).
+    this.rest = cashHistory(
+      new OpenAlgoDataFeed({
+        baseUrl: '',
+        apiKey: this.apiKey,
+        hasOpenInterest: (request) => {
+          const sym = this.sym
+          return sym?.symbol === request.symbol && sym.exchange === request.exchange
+            ? (sym.hasOpenInterest ?? openInterestCapability(sym.exchange))
+            : openInterestCapability(request.exchange ?? '')
+        },
+      })
+    )
     this.cachedBars = withBarCache(this.rest, { ttlMs: 10 * 60_000 })
     this.trade = new OpenAlgoTradeFeed({
       baseUrl: '',

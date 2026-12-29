@@ -16,6 +16,7 @@ import { historyOf, host, installHost, mountChart, removeHost, setVisibility } f
 
 vi.mock('@/lib/trading/sessionHours', () => ({
   applySessionHours: () => {},
+  sessionCalendar: () => null,
   sessionCalendarFor: async () =>
     new SessionCalendar({
       timezone: 'Asia/Kolkata',

@@ -38,6 +38,7 @@ import {
   type WsControlMessage,
   withBarCache,
 } from 'openalgo-charts'
+import { cashHistory } from '@/lib/trading/afterClose'
 import { chartMotionOptions } from '@/lib/trading/chartMotion'
 import {
   CHART_READY,
@@ -298,7 +299,8 @@ export class PhoneChart {
     this.style = opts.style ?? DEFAULT_STYLE
     ;({ chart: this.chart, price: this.price, volume: this.volume } = this.buildChart(''))
 
-    const rest = new OpenAlgoDataFeed({ baseUrl: '', apiKey: this.apiKey })
+    // What the history holds after the cash close goes into the day's last candle (afterClose.ts).
+    const rest = cashHistory(new OpenAlgoDataFeed({ baseUrl: '', apiKey: this.apiKey }))
     this.data = new DataLoadingController(withBarCache(rest, { ttlMs: 10 * 60_000 }), {
       // The server's clock, not the phone's: a bar closes when the exchange's minute turns.
       now: () => this.frames.clock.nowSec(),

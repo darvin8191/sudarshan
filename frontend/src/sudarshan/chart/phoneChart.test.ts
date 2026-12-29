@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/trading/sessionHours', () => ({
   applySessionHours: () => {},
+  sessionCalendar: () => null,
   sessionCalendarFor: async (_exchange: string, _key: string, stopsAt?: number | null) =>
     stopsAt ? (mocks.stopped ?? mocks.calendar) : mocks.calendar,
 }))

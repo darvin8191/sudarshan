@@ -28,6 +28,7 @@ import {
   type SeriesDataItem,
   withBarCache,
 } from 'openalgo-charts'
+import { cashHistory } from '@/lib/trading/afterClose'
 import { chartMotionOptions } from '@/lib/trading/chartMotion'
 import {
   CHART_READY,
@@ -184,7 +185,7 @@ export class ComputedChart {
     // The engine makes the container take the finger: it takes its touch moves too, so a pan let
     // go while moving leaves no fling to swallow the next tap (`touchHold.ts`).
     this.offs.push(holdTouchMoves(this.container))
-    const rest = new OpenAlgoDataFeed({ baseUrl: '', apiKey: this.apiKey })
+    const rest = cashHistory(new OpenAlgoDataFeed({ baseUrl: '', apiKey: this.apiKey }))
     this.feed = new ComputedFeed(withBarCache(rest, { ttlMs: 10 * 60_000 }))
     this.data = new DataLoadingController(this.feed, {
       now: () => Math.floor(this.now()),

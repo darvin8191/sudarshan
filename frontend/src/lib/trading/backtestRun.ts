@@ -42,6 +42,7 @@
  */
 
 import { apiClient } from '@/api/client'
+import { foldAfterClose } from './afterClose' // SUDARSHAN: the bars the chart draws
 import { foldBacktest } from './backtestFold'
 import { runOnWorker, workersAvailable } from './backtestWorker'
 import type {
@@ -338,6 +339,15 @@ export function barsFromHistory(rows: readonly HistoryRow[]): EngineBar[] {
   }))
 }
 
+/** SUDARSHAN (v0.29.3): the rows as the chart draws them, with nothing after the cash close. */
+function chartRows(rows: HistoryRow[], exchange: string, interval: string): HistoryRow[] {
+  const bars = rows.map(({ timestamp, ...row }) => ({ ...row, time: timestamp }))
+  return foldAfterClose(bars, { exchange, interval }, null).map(({ time, ...row }) => ({
+    ...row,
+    timestamp: time,
+  }))
+}
+
 /**
  * One backtest, from a saved script and a date range.
  *
@@ -399,7 +409,7 @@ export async function runBacktest(request: BacktestRequest): Promise<BacktestOut
     )
   }
 
-  const bars = barsFromHistory(rows)
+  const bars = barsFromHistory(chartRows(rows, request.exchange, request.interval))
   const facts = await factsPending
   const contract = facts
     ? contractFromFacts(request.symbol, request.exchange, facts)
@@ -600,7 +610,7 @@ async function servedFor(
       instrument: query.instrument,
       exchange: query.exchange,
       interval: query.interval,
-      bars: barsFromHistory(rows),
+      bars: barsFromHistory(chartRows(rows, query.exchange ?? request.exchange, code)),
     })
   }
   return served

@@ -43,7 +43,7 @@ export function isIndexVenue(exchange: string): boolean {
 }
 
 /** The cash markets, whose sessions end with a closing value (instrument_session.py `CASH_DAY`). */
-const CASH_VENUES = new Set(['NSE', 'BSE', 'NSE_INDEX', 'BSE_INDEX'])
+export const CASH_VENUES: ReadonlySet<string> = new Set(['NSE', 'BSE', 'NSE_INDEX', 'BSE_INDEX'])
 
 /**
  * A tick without the counts an index cannot have. The proxy hands an index's LTP subscription the

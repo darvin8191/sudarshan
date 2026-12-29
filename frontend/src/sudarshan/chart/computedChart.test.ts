@@ -19,6 +19,7 @@ vi.mock('@/lib/trading/sessionHours', () => ({
   applySessionHours: () => {
     hours.shaded += 1
   },
+  sessionCalendar: () => null,
   sessionCalendarFor: async () => {
     hours.reads += 1
     return hours.failing
