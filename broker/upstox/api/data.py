@@ -103,6 +103,18 @@ def get_api_response(endpoint, auth, method="GET", payload="", retry_count=0):
     return body
 
 
+def _opens_later_today(exchange: str) -> bool:
+    """SUDARSHAN M4.15 (E63): whether the exchange trades today and has not opened yet. Before the
+    open Upstox's quote still has the last session's price, or the pre-open's: a daily candle made
+    of it was a flat candle of a day nobody has traded. False when the calendar cannot say."""
+    from database.market_calendar_db import get_effective_session_window
+    from sudarshan.instrument_session import CASH_DAY
+
+    now = datetime.now(IST)
+    window = get_effective_session_window(now.date(), CASH_DAY.get(exchange, exchange))
+    return window is not None and now.timestamp() * 1000 < window["start_ms"]
+
+
 class BrokerData:
     def __init__(self, auth_token):
         """Initialize with auth token"""
@@ -804,7 +816,8 @@ class BrokerData:
                                 continue
 
                     # If today's data not found, get it from quotes API
-                    if not today_found:
+                    # SUDARSHAN M4.15 (E63): from its open on; before it nothing has traded today
+                    if not today_found and not _opens_later_today(exchange):
                         logger.info("Today's data not found, fetching from quotes API")
                         try:
                             quotes = self.get_quotes(symbol, exchange)
