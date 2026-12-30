@@ -27,7 +27,7 @@ from typing import Any
 from sudarshan.alerts.messages import contract_words
 from sudarshan.autologin.schedule import IST
 from sudarshan.books.exit_guard import NOTHING_OPEN
-from sudarshan.books.outside_orders import MAY_HAVE_GONE
+from sudarshan.books.outside_orders import MAY_HAVE_GONE, SAY, says_so
 from sudarshan.books.sandbox_words import ORDER_NOT_CONFIRMED
 
 EXIT_ALL_NOT_ALL_CLOSED = "Exit all did not close every position"
@@ -87,6 +87,9 @@ NOT_CONFIRMED_TITLES = {
 }
 #: E59: one the sandbox took and rejected: Orders lists it so, with its number.
 ORDER_REJECTED = "Order rejected"
+#: The order module's sentence for an exit from flat, and what is true of a size already held.
+NOTHING_FOUND_TO_EXIT = "No open position found"
+ALREADY_THAT_SIZE = "The position is already at that size."
 #: Upstox answered an order with success and no number (E59): it may have gone.
 NO_ORDER_NUMBER = "Upstox gave no order number. Check Orders."
 
@@ -333,13 +336,30 @@ def not_sent_lines(
     elif order_data.get("action") and order_data.get("quantity"):
         lines.append(f"Asked: {order_data['action']} {order_data['quantity']}")
     if order_data.get("exchange"):
-        lines.append(f"Exchange: {order_data['exchange']}")
+        lines.append("Exchange: " + markdown_safe(str(order_data["exchange"])))  # NSE_INDEX
     orders = order_data.get("orders") or order_data.get("legs")
     if isinstance(orders, list) and orders:
         lines.append(f"Orders in it: {len(orders)}")
-    message = _ERROR_CODE.sub("", str(response.get("message") or "")).strip()
+    message = _reason(order_data, response)
     lines.append(markdown_safe(NO_ORDER_NUMBER if numberless else message or EXIT_NOT_SENT_REASON))
     return lines
+
+
+def _reason(order_data: dict[str, Any], response: dict[str, Any]) -> str:
+    """Why it did not go, for a trader: what the answer has for the alert (E62), else its message;
+    either without Upstox's error code."""
+    said = _ERROR_CODE.sub("", str(response.get(SAY) or response.get("message") or "")).strip()
+    if _position_size(order_data) and said.startswith(NOTHING_FOUND_TO_EXIT):
+        return ALREADY_THAT_SIZE  # a quantity of 0 toward a size that is held: no exit was asked
+    return said
+
+
+def split_failed_line(results: list[dict[str, Any]]) -> str:
+    """What became of a split none of whose parts was placed (E62): one whose reply was lost may
+    have gone all the same."""
+    if any(says_so(str(each.get("message") or "")) for each in results):
+        return "Not confirmed: some may have gone through. Check Orders before sending it again."
+    return "All orders rejected"
 
 
 def exit_all_done_lines(response: dict[str, Any]) -> list[str]:
@@ -359,7 +379,7 @@ def close_failed_line(order_data: dict[str, Any], response: dict[str, Any]) -> s
 
     One position's exit has its own lines (``app_exit_lines``).
     """
-    message = str(response.get("message") or "").strip()
+    message = str(response.get(SAY) or response.get("message") or "").strip()
     return markdown_safe(without_lead(message, EXIT_ALL_NOT_ALL_CLOSED) or EXIT_ALL_NOT_CONFIRMED)
 
 
@@ -498,7 +518,7 @@ def smart_order_action_lines(order_data: dict[str, Any], response: dict[str, Any
             f"Position Size: {order_data.get('position_size', 'N/A')}",
         ]
     succeeded = response.get("status") == "success"
-    reason = _ERROR_CODE.sub("", str(response.get("message") or "")).strip()
+    reason = _reason(order_data, response)
     because = [markdown_safe(reason)] if reason else []
     if (succeeded and not response.get("orderid")) or (
         not succeeded and not response.get("not_confirmed")

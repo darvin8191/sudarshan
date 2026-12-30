@@ -17,7 +17,6 @@ import services.place_smart_order_service as smart
 from services.alerts import router
 from sudarshan.books import expected_mode, outside_orders
 from sudarshan.books.sandbox_words import ORDER_NOT_CONFIRMED
-from utils.thread_safe_cache import LockedTTLCache
 
 KEY = "k" * 64
 ORDER = {
@@ -38,12 +37,16 @@ def desk(monkeypatch):
     import database.auth_db as auth_db
     import database.settings_db as settings_db
     import services.order_router_service as door
+    import utils.broker_keys as broker_keys
     import utils.event_bus as event_bus
 
     events: list = []
-    state = SimpleNamespace(answer=MARGIN, token="token", analyze=False, known=True, now=0.0)
-    told = LockedTTLCache(500, outside_orders.SAME_AGAIN_S, timer=lambda: state.now)
-    monkeypatch.setattr(outside_orders, "_told", told)
+    state = SimpleNamespace(
+        answer=MARGIN, token="token", analyze=False, known=True, now=0.0, login="upstox"
+    )
+    monkeypatch.setattr(outside_orders, "_tellings", {})
+    monkeypatch.setattr(outside_orders, "_now", lambda: state.now)
+    monkeypatch.setattr(broker_keys, "live_broker", lambda: state.login)
 
     def reply(*_args):
         if isinstance(state.answer, Exception):
@@ -145,6 +148,46 @@ def test_one_that_may_have_gone_is_never_said_to_have_failed(desk, answer):
     order, exit_ = desk.said()
     assert order.startswith("Order not confirmed | ") and order.endswith(ORDER_NOT_CONFIRMED)
     assert exit_.startswith("Smart order not confirmed | ") and exit_.endswith(ORDER_NOT_CONFIRMED)
+    assert (
+        desk.events[0].response_data["message"].startswith("Failed to")
+    )  # the Log: Upstox's words
+
+
+UNREAD = "OpenAlgo could not read your open position from Upstox, so no order was sent."
+
+
+def test_defect_yesterday_s_login_is_said_to_be_missing(desk):
+    """DEFECT (W2): nobody opened the app, so yesterday's token is still stored and Upstox answers a
+    401 to all: "Invalid token used to access API", or "check your positions and try again"."""
+    dead = {"status": "error", "message": "UDAPI100050: Invalid token used to access API"}
+    unread = (None, {"status": "error", "message": UNREAD}, None)
+    for login in (None, "upstox"):
+        desk.login, desk.events[:] = login, []
+        outside_orders._tellings.clear()
+        desk.answer = (SimpleNamespace(status=401), dead, None)
+        _place()
+        desk.answer = unread
+        _smart("0")
+        told = [said.split(" | ")[-1] for said in desk.said()]
+        missing = outside_orders.NOT_LOGGED_IN.format(what="the order")
+        assert told == ([missing] * 2 if login is None else [dead["message"][13:], UNREAD])
+    desk.login, desk.answer = (
+        None,
+        MARGIN,
+    )  # Upstox read it: the login is there, whatever is on record
+    _place()
+    assert "margin" in desk.said()[-1]
+
+
+def test_a_size_that_is_held_already_is_said_as_that(desk):
+    """W5: with a quantity of 0 the order module says "No open position found", as of an exit."""
+    said = {"status": "success", "message": "No open position found. Not placing exit order."}
+    desk.answer = (None, said, None)
+    _smart("25", quantity="0")
+    _smart("0", quantity="0")
+    held, flat = desk.said()
+    assert held.endswith("The position is already at that size.")
+    assert flat.endswith("No open position found. Not placing exit order.")
 
 
 def test_one_that_was_placed_raises_no_alert_of_this_kind(desk):
@@ -212,17 +255,47 @@ def test_a_guard_s_refusal_is_told_once_as_before(desk):
 # ---- a script that sends it again and again --------------------------------------------------------
 
 
-def test_the_same_refusal_is_told_once_in_five_minutes(desk):
+def test_the_same_refusal_is_told_once_a_minute_and_counted(desk):
     """A refused order every second would hold up the fills and the stops on the same way."""
     for margin in ("900", "1,250.50", "901"):
         words = f"UDAPI100500: You need Rs. {margin} more margin."
         desk.answer = (SimpleNamespace(status=400), {"status": "error", "message": words}, None)
         _place()
-    assert len(desk.said()) == 1 and "Rs. 900 more" in desk.said()[0]
+    assert len(desk.said()) == 1 and desk.said()[0].endswith("You need Rs. 900 more margin.")
     assert len(desk.events) == 3  # the Log has each
-    desk.now = outside_orders.SAME_AGAIN_S + 1
+    desk.now = outside_orders.TOLD_EVERY_S
     _place()
-    assert len(desk.said()) == 2
+    assert desk.said()[1].endswith("There were 2 more like this since the last message.")
+    _place()
+    desk.now += outside_orders.TOLD_EVERY_S
+    _place()
+    assert desk.said()[2].endswith("There was 1 more like this since the last message.")
+
+
+def test_defect_the_exit_of_the_next_trade_is_no_repeat(desk):
+    """DEFECT (review of v0.30.2, W1): refused at 10:00, closed by hand, entered again, and refused at
+    10:04 for the same reason: told to nobody, and 10 still held."""
+    busy = (SimpleNamespace(status=429), {"status": "error", "message": "Too Many Requests"}, None)
+    desk.answer = busy
+    _smart("0")
+    desk.now, desk.answer = 120.0, PLACED
+    _smart("10")
+    desk.now, desk.answer = 240.0, busy
+    _smart("0")
+    assert [said.split(" | ")[0] for said in desk.said()] == [
+        "Smart order not sent", "*Placed*".strip("*"), "Smart order not sent"
+    ]  # fmt: skip
+
+
+def test_defect_what_the_risk_guard_only_counts_is_not_told_here(desk):
+    """DEFECT (W3): the guard tells its own refusals, once a minute, and counts the rest."""
+    from sudarshan.guard.gate import RefusedResponse
+
+    said = {"status": "error", "message": "Not sent: the kill switch is on."}
+    for body in ({**said, "nothing_sent": True}, said):
+        desk.answer = (RefusedResponse(), dict(body), None)
+        _place(), _smart("0")
+    assert len(desk.said()) == 2 and len(desk.events) == 4
 
 
 def test_what_is_not_the_same_is_told(desk):
@@ -288,7 +361,7 @@ def no_login(desk, monkeypatch):
         (_split, "Split order not sent | Symbol: `SBIN` | Asked: SELL 100 | Exchange: NSE | "),
         (
             _multi,
-            "Multi-leg order not sent | Option of: NIFTY | Exchange: NSE_INDEX | Orders in it: 1 | ",
+            "Multi-leg order not sent | Option of: NIFTY | Exchange: NSE\\_INDEX | Orders in it: 1 | ",
         ),
         (_close, "Exit all not sent | "),
     ],
@@ -341,7 +414,7 @@ def test_defect_an_option_that_cannot_be_found_is_told(desk, monkeypatch, why, t
     assert options.place_options_order(dict(order), api_key=KEY) == (False, found, 404)
     [said] = desk.said()
     assert said == (
-        "Options order not sent | Option of: NIFTY ATM CE | Asked: BUY 65 | Exchange: NSE_INDEX | "
+        "Options order not sent | Option of: NIFTY ATM CE | Asked: BUY 65 | Exchange: NSE\\_INDEX | "
         f"{told or why}"
     )
     options.place_options_order(dict(order), api_key=KEY, auth_token="t", broker="upstox")
@@ -361,3 +434,57 @@ def test_defect_a_name_that_is_not_in_the_contract_list_is_refused_in_words(desk
     assert answer["message"].startswith("NIFTY 25200 CE is not in today's contract list, so noth")
     [said] = desk.said()
     assert said.startswith("Order not sent | ") and "contract list" in said
+
+
+# ---- a close, with yesterday's login ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("login", [None, "upstox"])
+def test_defect_an_exit_says_that_the_login_is_missing(desk, monkeypatch, login):
+    """DEFECT (W2): "the positions could not be read from Upstox. Check Positions and try again"."""
+    import services.close_position_service as close
+
+    unread = "Nothing was sent: the positions could not be read from Upstox. Check Positions."
+    module = SimpleNamespace(
+        close_all_positions=lambda key, auth: ({"status": "error", "message": unread}, 424),
+        place_smartorder_api=lambda data, auth: (
+            None,
+            {"status": "error", "message": UNREAD},
+            None,
+        ),
+    )
+    monkeypatch.setattr(close, "import_broker_module", lambda name: module)
+    monkeypatch.setattr(close, "get_analyze_mode", lambda: False)
+    monkeypatch.setattr(close, "get_auth_token_broker", lambda key: ("yesterday's", "upstox"))
+    desk.login = login
+    assert _close()[1]["message"] == unread  # to the sender, as it was
+    _close(symbol="SBIN", exchange="NSE", product="MIS")
+    everything, one = desk.said()
+    if login is None:
+        assert everything.endswith("so Exit all was not sent. Log in to Upstox.")
+        assert one.endswith("so the exit of SBIN was not sent. Log in to Upstox.")
+    else:
+        assert everything.endswith(unread) and "could not read your open position" in one
+
+
+# ---- baskets and splits ------------------------------------------------------------------------------
+
+
+def test_defect_a_part_upstox_broke_on_is_not_a_refusal(desk, monkeypatch):
+    """DEFECT (W5): a split whose parts all got a 504 was "All orders rejected"."""
+    import services.basket_order_service as basket
+    import services.split_order_service as split
+    from sudarshan.books.telegram_words import split_failed_line
+
+    for status, words, line in (
+        (504, ORDER_NOT_CONFIRMED, "Not confirmed: some may have gone through."),
+        (400, MARGIN[1]["message"], "All orders rejected"),
+    ):
+        answer = (SimpleNamespace(status=status), dict(MARGIN[1]), None)
+        broker = SimpleNamespace(place_order_api=lambda *_, answer=answer: answer)
+        parts = [
+            split.place_single_order(dict(ORDER), broker, "t", 1, 1),
+            basket.place_single_order(dict(ORDER), broker, "t", 1, 0),
+        ]
+        assert [part["message"] for part in parts] == [words, words]
+        assert split_failed_line(parts).startswith(line)

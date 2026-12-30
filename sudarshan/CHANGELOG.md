@@ -21,9 +21,12 @@ your holdings.**
   cannot be told apart from your sale.
 - **A Live order from TradingView, a Flow or a script that does not go is told on Telegram.** The refusal went
   back to the program that had sent the order, which seldom shows it: only the Log had it. Telegram now says
-  "Order not sent" with what was asked and the reason. When Upstox did not answer it says "Order not confirmed"
-  and "Check Orders". When the order, or an Exit all, came while the app was not logged in to Upstox, it says
-  that. The same refusal again is told once in five minutes.
+  "Order not sent" with what was asked and the reason, and of an order whose answer was lost "Order not
+  confirmed" and "Check Orders". Without today's login to Upstox it says that, of an exit and an Exit all too.
+  The same refusal again is told once a minute, with how many there were. Not told: a message that is no valid
+  order (a field that is missing or wrong); its sender is answered.
+- **A basket or a split that Upstox did not answer** no longer says that its orders failed or were rejected.
+  They may have gone, so it asks you to check Orders before you send them again.
 - **An order for a contract that is not in today's list,** one that has expired or whose name is wrong, is
   refused with those words. It said "An unexpected error occurred".
 

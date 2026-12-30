@@ -43,6 +43,7 @@ from sudarshan.books.telegram_words import (
     placed_symbol_line,
     said_symbol,  # SUDARSHAN E31
     smart_order_action_lines,
+    split_failed_line,  # SUDARSHAN E62
 )
 from utils.logging import get_logger
 
@@ -200,7 +201,7 @@ class TelegramAlertService:
                     ]
                 )
                 if failed_count > 0 and success_count == 0:
-                    details.append("All orders rejected")
+                    details.append(split_failed_line(results))  # SUDARSHAN E62
                 elif failed_count > 0:
                     details.append("Partial fill")
                     # Show first failure reason

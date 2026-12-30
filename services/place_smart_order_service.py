@@ -328,8 +328,7 @@ def place_smart_order_with_auth(
             mode="live", api_type="placesmartorder",
             request_data=order_request_data,
             response_data=outside_orders.marked(
-                error_response, tell, heard=heard,
-                unsure=bool(unanswered or fork_said) or outside_orders.broke(res),
+                error_response, tell, res, unsure=bool(unanswered or fork_said), heard=heard
             ),
             api_key=api_key, error_message=message,
         ))

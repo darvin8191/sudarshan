@@ -97,6 +97,7 @@ class LiveDesk(FakeDesk):
         self.guard = "on"
 
     broker_session = Desk.broker_session  # the real read, of the session the fixture stands in
+    _signed_quantity, _only_sold = Desk._signed_quantity, staticmethod(Desk._only_sold)
 
     def place(self, order, api_key, analyze):
         assert analyze is False

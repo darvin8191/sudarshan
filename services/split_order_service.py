@@ -8,6 +8,7 @@ from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, OrderFailedEvent, SplitCompletedEvent
 from sudarshan.books import expected_mode, outside_orders, split_close  # D22, M6.9, E62
+from sudarshan.books.sandbox_words import ORDER_NOT_CONFIRMED  # SUDARSHAN E62
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: a split held whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
@@ -131,6 +132,8 @@ def place_single_order(
             )
             if unanswered:
                 message = UNANSWERED_ORDER_MESSAGE
+            elif outside_orders.broke(res):  # SUDARSHAN E62: a 5xx is no refusal
+                message = ORDER_NOT_CONFIRMED
             split_close.part_not_placed(res.status, unanswered)  # SUDARSHAN M6.9
             return {
                 "order_num": order_num,

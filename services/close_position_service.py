@@ -260,7 +260,8 @@ def close_position_with_auth(
             symbol=position_data.get("symbol", ""), exchange=position_data.get("exchange", ""),
             product=position_data.get("product_type", "") or position_data.get("product", ""),
             orderid="", message=message,
-            request_data=position_request_data, response_data=error_response,
+            request_data=position_request_data,
+            response_data=outside_orders.exit_unsent(error_response, position_data),  # E62
             api_key=original_data.get("apikey", ""),
         ))
         return False, error_response, status_code
@@ -305,6 +306,9 @@ def _close_one_live(
         except Exception:
             logger.exception(f"Error closing the position {symbol}")
             body, status_code = not_confirmed(EXIT_NOT_CONFIRMED), 500  # it may have gone
+    told = {**body, "sent": sent} if sent else body  # what it sent: the alert only
+    if status_code != 200:  # SUDARSHAN E62: without today's login the alert says that
+        told = outside_orders.exit_unsent(told, position_data)
     bus.publish(
         PositionClosedEvent(
             mode="live",
@@ -315,7 +319,7 @@ def _close_one_live(
             orderid=str(body.get("orderid") or ""),
             message=str(body.get("message") or ""),
             request_data=position_request_data,
-            response_data={**body, "sent": sent} if sent else body,  # what it sent: the alert only
+            response_data=told,
             api_key=original_data.get("apikey", ""),
         )
     )
