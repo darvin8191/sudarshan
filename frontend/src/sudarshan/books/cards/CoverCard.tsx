@@ -15,6 +15,7 @@ import { TriangleAlert } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { coverOfBooks, type InstrumentCover } from '@/sudarshan/books/coverBooks'
 import { type BookOrder, pushedStatuses } from '@/sudarshan/books/orderFold'
 import { cancelOrderSend } from '@/sudarshan/books/orderSends'
@@ -56,6 +57,11 @@ export function rowWords(order: BookOrder): string {
     : `${lead} · limit at ${rupee(order.price, order.exchange)}`
 }
 
+/** Whether an order sells shares for delivery, which opens no short position (E61). */
+function sellsShares({ exchange, product, action }: BookOrder): boolean {
+  return action === 'SELL' && soldFromHoldings({ exchange, product, quantity: -1 })
+}
+
 /** What each named order would do, in a trader's words, for every instrument the rule checked. */
 export function coverRows(byInstrument: Map<string, InstrumentCover>): CoverRow[] {
   const rows: CoverRow[] = []
@@ -86,7 +92,14 @@ export function coverRows(byInstrument: Map<string, InstrumentCover>): CoverRow[
       const covered = kind === 'stop' ? answer.covered_stop : answer.covered_target
       const side = answer.held > 0 ? 'SELL' : 'BUY'
       const way = answer.held > 0 ? 'short' : 'long'
-      const text = `${name}: you hold ${units(Math.abs(answer.held))}, but ${side} ${kind === 'stop' ? 'stops' : 'limit orders'} for ${units(covered)} are working. The extra ${units(excess)} would open a ${way} position.`
+      const shares = ids.every((id) => {
+        const order = entry.working.get(id)
+        return !order || sellsShares(order)
+      })
+      const does = shares
+        ? `The extra ${units(excess)} can only come from your holdings.`
+        : `The extra ${units(excess)} would open a ${way} position.`
+      const text = `${name}: you hold ${units(Math.abs(answer.held))}, but ${side} ${kind === 'stop' ? 'stops' : 'limit orders'} for ${units(covered)} are working. ${does}`
       for (const id of ids) {
         const order = entry.working.get(id)
         if (order) rows.push({ orderid: id, order, kind: 'excess', text })

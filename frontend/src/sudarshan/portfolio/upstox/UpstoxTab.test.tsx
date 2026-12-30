@@ -236,6 +236,7 @@ describe('Positions', () => {
           instrument_key: 'k2',
           symbol: 'SBIN',
           exchange: 'NSE',
+          side: 'short',
           qty_u: -5_000_000,
           pnl_paise: -2500,
           unrealised_paise: -2500,

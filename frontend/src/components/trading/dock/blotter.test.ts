@@ -347,6 +347,13 @@ describe('sums', () => {
     expect(sum).toEqual({ pnl: 69.5, open: 2, closed: 1 })
   })
 
+  it('leaves out delivery shares sold out of the holdings (E61)', () => {
+    const shares = { exchange: 'NSE', product: 'CNC', quantity: -40, pnl: -12 }
+    const sum = sumOpenPnl([position({ pnl: 100 }), position({ symbol: 'GOLDBEES', ...shares })])
+    expect(sum).toEqual({ pnl: 100, open: 1, closed: 1 })
+    expect(sumOpenPnl([position({ ...shares, product: 'MIS' })]).open).toBe(1)
+  })
+
   it('derives realised P&L from matched round trips only', () => {
     const trades = [
       trade({ action: 'BUY', quantity: 10, average_price: 100 }),

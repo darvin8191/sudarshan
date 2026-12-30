@@ -204,11 +204,14 @@ def sign_of(found: Any) -> tuple[str | None, tuple[str, ...]] | None:
 
 def with_side(row: Any) -> Any:
     """A position row with ``side`` from its quantity's sign, when the quantity is there (with
-    quantities hidden the portfolio's floor removed it, and the direction cannot be told)."""
+    quantities hidden the portfolio's floor removed it, and the direction cannot be told). Shares
+    the portfolio names ``sold`` (out of the holdings) are no short (E61)."""
     if not isinstance(row, Mapping):
         return row
     qty = row.get("qty_u")
     if isinstance(qty, bool) or not isinstance(qty, int):
+        return dict(row)
+    if qty < 0 and row.get("side") == "sold":
         return dict(row)
     return {**row, "side": "long" if qty > 0 else "short" if qty < 0 else "closed"}
 
@@ -237,7 +240,7 @@ def rows_of(data: Any) -> list[Any]:
 def position_count(rows: list[Any]) -> dict[str, int] | None:
     """Open, long and short positions; None when the rows cannot say (quantities hidden)."""
     sides = [row.get("side") for row in rows if isinstance(row, Mapping)]
-    if any(side not in ("long", "short", "closed") for side in sides):
+    if any(side not in ("long", "short", "sold", "closed") for side in sides):
         return None
     long, short = sides.count("long"), sides.count("short")
     return {"open": long + short, "long": long, "short": short}

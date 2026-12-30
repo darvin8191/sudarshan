@@ -135,6 +135,26 @@ def test_closing_orders_for_more_than_is_held():
     ]
 
 
+def test_shares_held_for_delivery_are_never_sold_short():
+    """E61: a delivery stop for more than is held said that the extra would open a short position."""
+    shares = {"symbol": "GOLDBEES", "exchange": "NSE", "product": "CNC"}
+    bought = order("e1", "complete", "BUY", "10:00:00", quantity=100, **shares)
+    left = stop(quantity=100, **shares)
+
+    def said(sold: int) -> list[str]:
+        rows = [position(quantity=100 - sold, day_buy=100, day_sell=sold, **shares)]
+        sale = target(quantity=sold, **shares)
+        judged = judge("NSE:GOLDBEES", books(rows, [bought, left, sale]), {}, TODAY)
+        return [text for _said, _ids, text in lines(judged, TODAY)]
+
+    assert said(50) == [
+        "More than you hold: GOLDBEES: you hold 50, but SELL stops for 100 are working. The extra "
+        "50 can only come from your holdings. Cancel or reduce one in Orders."
+    ]
+    # With none of today's left it sells from the holdings, which are not read here: no words.
+    assert said(100) == []
+
+
 def test_a_fill_through_zero_says_the_older_stop_adds_to_the_short():
     rows = [position(quantity=-65, day_buy=65, day_sell=130)]
     through = order("x1", "complete", "SELL", "10:03:00", quantity=130)

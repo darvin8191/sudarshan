@@ -222,10 +222,13 @@ def held_qty_u(row: Mapping[str, Any]) -> int:
     return row["qty_u"] if "qty_u" in row else row["qty"]
 
 
-def side_of(qty: int) -> str:
-    """Which way a position faces, from its quantity's sign: long, short or closed. A family
-    member is shown it whatever the mask hides (M2.8): the floor removes the quantity, never this
-    word, so the direction no longer goes with it."""
+def side_of(qty: int, key: str = "", product: str = "") -> str:
+    """Which way a position faces, from its quantity's sign: long, short or closed; ``sold`` for
+    delivery shares (NSE, BSE) below zero, which were sold out of the holdings and are no short
+    (E61). A family member is shown it whatever the mask hides (M2.8): the floor removes the
+    quantity, never this word, so the direction no longer goes with it."""
+    if qty < 0 and product == "D" and key.startswith(("NSE_EQ|", "BSE_EQ|")):
+        return "sold"
     return "long" if qty > 0 else "short" if qty < 0 else "closed"
 
 
@@ -236,13 +239,14 @@ def parse_position(item: Mapping[str, Any]) -> dict[str, Any]:
     close = price_u(item.get("close_price"))
     multiplier = _decimal(item.get("multiplier"))
     qty = _need(qty_u(item.get("quantity")), "quantity")
+    product = _text(item.get("product")) or ""
     return {
         "instrument_key": key,
         "exchange": None,
         "symbol": None,
         "name": _text(item.get("trading_symbol")) or key,
-        "product": _text(item.get("product")) or "",
-        "side": side_of(qty),
+        "product": product,
+        "side": side_of(qty, key, product),
         "qty_u": qty,
         "overnight_qty_u": qty_u(item.get("overnight_quantity")) or 0,
         "day_buy_qty_u": qty_u(item.get("day_buy_quantity")) or 0,

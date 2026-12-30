@@ -595,6 +595,11 @@ def test_a_direction_the_portfolio_sent_beside_no_quantity_reaches_the_phone():
         assert books_module.position_count(got) == {"open": 2, "long": 1, "short": 1}
         # where the quantity is there, its sign decides
         assert books_module.with_side({"qty_u": -5, "side": "long"})["side"] == "short"
+        # E61: shares sold out of the holdings are no short, and no open position.
+        sold = books_module.with_side({"qty_u": -5, "side": "sold"})
+        assert sold["side"] == "sold"
+        assert books_module.with_side({"qty_u": 5, "side": "sold"})["side"] == "long"
+        assert books_module.position_count([*got, sold]) == {"open": 2, "long": 1, "short": 1}
 
     run(go())
 

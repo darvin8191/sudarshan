@@ -37,8 +37,8 @@ from sudarshan.books.telegram_words import (
     cancel_all_left_lines,  # SUDARSHAN v0.25.0
     cancel_all_unsure_line,
     close_failed_line,
+    exit_all_done_lines,  # SUDARSHAN E61
     is_app_exit,
-    markdown_safe,
     not_sent_lines,
     placed_symbol_line,
     said_symbol,  # SUDARSHAN E31
@@ -263,20 +263,9 @@ class TelegramAlertService:
                             ]
                         )
                     else:
-                        closed = response.get("closed_positions", 0)
-                        failed = response.get("failed_closures", 0)
-                        if closed or failed:
-                            details.extend(
-                                [
-                                    f"Closed: {closed} positions",
-                                    f"Failed: {failed} positions",
-                                ]
-                            )
-                        else:
-                            details.append("All positions closed successfully")
-                        # SUDARSHAN M6.9: what Exit all could not check (the open orders, say).
-                        if response.get("note"):
-                            details.append(markdown_safe(str(response["note"])))
+                        # SUDARSHAN E61: in Live its orders have gone, none has filled yet; and
+                        # what Exit all could not check (the open orders, say; M6.9).
+                        details.extend(exit_all_done_lines(response))
                 else:
                     # SUDARSHAN M6.9: Exit all's own sentence under its own title, not "Error: ...".
                     details.append(close_failed_line(order_data, response))

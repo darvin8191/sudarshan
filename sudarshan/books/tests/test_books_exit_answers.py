@@ -531,6 +531,16 @@ def test_exit_all_with_no_open_positions_is_still_a_success(monkeypatch):
     )
 
 
+@pytest.mark.parametrize("rows", [(), (("NSE_EQ|1", 0, "I"),)], ids=["no rows", "all flat"])
+def test_exit_all_with_nothing_open_says_so(published, monkeypatch, rows):
+    """E61: it answered "All Open Positions Squared Off", and the phone said "Exit all sent"."""
+    monkeypatch.setattr(upstox, "get_positions", lambda auth: _book_of(*rows))
+    success, body, code = _close_all(monkeypatch, [])
+    assert (success, code) == (True, 200)
+    assert body == {"status": "success", "message": "No open positions to close"}
+    assert [event.message for event in published] == ["No open positions to close"]
+
+
 def test_exit_all_that_closed_everything_answers_as_before(published, monkeypatch):
     """With each position's orders added, for the phone's hold."""
     success, body, code = _close_all(monkeypatch, [PLACED, PLACED])
@@ -1020,7 +1030,7 @@ def test_exit_all_whose_order_book_was_not_read_sends_nothing_and_says_so(monkey
 
 def test_exit_all_with_nothing_shown_open_still_reads_the_order_book_once(monkeypatch):
     """A row showing 0 may be a fill the positions book has not caught up with (M6.9, N2), so the
-    order book is read; with nothing filled, there is nothing to close."""
+    order book is read; with nothing filled, there is nothing to close, and it says so (E61)."""
     reads = []
     monkeypatch.setattr(
         upstox,
@@ -1029,7 +1039,7 @@ def test_exit_all_with_nothing_shown_open_still_reads_the_order_book_once(monkey
     )
     monkeypatch.setattr(upstox, "get_positions", lambda auth: _book_of(("NSE_EQ|1", 0, "I")))
     assert upstox.close_all_positions("key", "token") == (
-        {"status": "success", "message": "All Open Positions SquaredOff"},
+        {"message": "No Open Positions Found"},
         200,
     )
     assert reads == ["token"]

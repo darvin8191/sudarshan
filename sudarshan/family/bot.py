@@ -572,7 +572,7 @@ class Bot:
     def _position(self, row: Mapping[str, Any], hidden: set[str], language: str | None) -> str:
         bits = [_clean(row.get("symbol")) or "-", _clean(row.get("exchange"), 12)]
         side = row.get("side")
-        if side in ("long", "short", "closed"):
+        if side in ("long", "short", "sold", "closed"):
             qty = _int(row.get("qty_u"))
             shown = qty is not None and "qty" not in hidden and side != "closed"
             bits.append(words.say(side, language) + (f" {words.quantity(qty)}" if shown else ""))

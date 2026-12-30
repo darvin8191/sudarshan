@@ -365,6 +365,14 @@ def _readable(rows: list[dict]) -> bool:
     )
 
 
+def _sells_shares(judged: Judged, orders: list[dict]) -> bool:
+    """Whether these orders all sell shares for delivery, which opens no short (E61)."""
+    return _word(judged.exchange) in CASH_EXCHANGES and all(
+        _word(order.get("action")) == "SELL" and _word(order.get("product")) == "CNC"
+        for order in orders
+    )
+
+
 def lines(judged: Judged, today: date) -> list[tuple[str, tuple[str, ...], str]]:
     """(what is said, the order ids named, the line) for everything the answer is worth telling."""
     answer, out = judged.answer, []
@@ -380,9 +388,11 @@ def lines(judged: Judged, today: date) -> list[tuple[str, tuple[str, ...], str]]
     for kind, stop in (("stop", True), ("target", False)):
         excess = answer[f"excess_{kind}"]
         if excess > 0:
+            closing = [judged.working[i] for i in answer[f"{kind}s"] if i in judged.working]
             text = messages.excess_line(
-                judged.symbol, answer["held"], stop, answer[f"covered_{kind}"], excess, today
-            )
+                judged.symbol, answer["held"], stop, answer[f"covered_{kind}"], excess, today,
+                shares=_sells_shares(judged, closing),
+            )  # fmt: skip
             out.append((f"{EXCESS}_{kind}", tuple(sorted(answer[f"{kind}s"])), text))
     return out
 

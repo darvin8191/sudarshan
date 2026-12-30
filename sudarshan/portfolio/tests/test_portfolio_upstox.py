@@ -444,6 +444,13 @@ def test_a_positions_direction_is_its_quantitys_sign():
     from sudarshan.portfolio.upstox import parse_position, side_of
 
     assert [side_of(q) for q in (65_000_000, -1, 0)] == ["long", "short", "closed"]
+    # E61: delivery shares below zero were sold out of the holdings; nothing else was.
+    share, option = "NSE_EQ|INF204KB17I5", "NSE_FO|1"
+    assert [side_of(-1, share, p) for p in ("D", "I", "MTF")] == ["sold", "short", "short"]
+    assert [side_of(q, share, "D") for q in (1, 0)] == ["long", "closed"]
+    assert (side_of(-1, option, "D"), side_of(-1, "BSE_EQ|1", "D")) == ("short", "sold")
     row = {"instrument_token": "NSE_FO|1", "quantity": 0, "last_price": "101.5"}
     assert parse_position(row)["side"] == "closed"
     assert parse_position({**row, "quantity": 30})["side"] == "long"
+    sold = {**row, "instrument_token": share, "quantity": -40, "product": "D"}
+    assert parse_position(sold)["side"] == "sold"

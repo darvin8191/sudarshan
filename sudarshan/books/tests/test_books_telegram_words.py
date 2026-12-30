@@ -20,6 +20,7 @@ from sudarshan.books.exit_guard import EXIT_ALL_BEING_PLACED
 NOT_READ = (
     "Nothing was sent: the positions could not be read from Upstox. Check Positions and try again."
 )
+REFUSED = {"status": "error", "message": NOT_READ}
 NOT_CANCELLED = "Nothing was cancelled: the orders could not be read from the broker. Check Orders and try again."
 SEMI_AUTO = (
     "Cancel all orders operation is not allowed in Semi-Auto mode. Please switch to Auto mode to "
@@ -143,21 +144,51 @@ def test_a_title_is_not_said_twice_and_markdown_stays_whole():
 
 
 @pytest.mark.parametrize(
-    ("callback", "said"),
+    ("callback", "answer", "said"),
     [
-        ("confirm_closeall", f"*Exit all not sent*\n\n{NOT_READ}"),
-        ("confirm_closeall_with_strategies", f"Exit all not sent: {NOT_READ}"),
+        ("confirm_closeall", _json(424, REFUSED), f"*Exit all not sent*\n\n{NOT_READ}"),
+        (
+            "confirm_closeall_with_strategies",
+            _json(424, REFUSED),
+            f"Exit all not sent: {NOT_READ}",
+        ),
+        # E61: "Positions Closed" stood over orders that had only gone.
+        (
+            "confirm_closeall",
+            _json(200, {"status": "success", "message": "All Open Positions Squared Off"}),
+            f"*Exit all sent*\n━━━━━━━━━━━━━━━\n\n{words.CLOSED_ONCE_FILLED}",
+        ),
+        (
+            "confirm_closeall_with_strategies",
+            _json(200, {"status": "success", "message": "All Open Positions Squared Off"}),
+            f"Exit all sent. {words.CLOSED_ONCE_FILLED}",
+        ),
+        (
+            "confirm_closeall",
+            _json(200, {"status": "success", "message": "No open positions to close"}),
+            "*No open positions*\n━━━━━━━━━━━━━━━\n\nNothing was sent.",
+        ),
+        (
+            "confirm_closeall",
+            _json(200, {"status": "success", "message": "Closed 2 positions", "mode": "analyze"}),
+            "*Positions closed*\n━━━━━━━━━━━━━━━\n\nClosed 2 positions",
+        ),
     ],
-    ids=["/closeall", "/closeall and stop strategies"],
+    ids=[
+        "/closeall",
+        "/closeall and stop strategies",
+        "sent",
+        "sent, and stop strategies",
+        "nothing open",
+        "closed in the sandbox",
+    ],
 )
-def test_the_bot_s_closeall_reply_says_the_app_s_sentence(monkeypatch, callback, said):
+def test_the_bot_s_closeall_reply_says_the_app_s_sentence(monkeypatch, callback, answer, said):
     import services.telegram_bot_service as bot
 
     service = bot.TelegramBotService()
     client = MagicMock()
-    client.closeposition.return_value = _sdk_answer(
-        _json(424, {"status": "error", "message": NOT_READ})
-    )
+    client.closeposition.return_value = _sdk_answer(answer)
     monkeypatch.setattr(bot, "get_telegram_user", lambda telegram_id: {"telegram_id": telegram_id})
     monkeypatch.setattr(bot, "log_command", lambda *args, **kwargs: None)
     monkeypatch.setattr(bot, "_running_python_strategies", lambda: [])
@@ -238,7 +269,7 @@ def test_the_note_on_an_exit_all_that_closed_everything_keeps_its_own_markdown(a
         "closeposition",
         {"status": "success", "message": "All Open Positions Squared Off", "note": "a_b *c* [d]"},
     )
-    assert "All positions closed successfully\na\\_b \\*c\\* \\[d]\nTime: " in message
+    assert f"{words.CLOSED_ONCE_FILLED} a\\_b \\*c\\* \\[d]\nTime: " in message
 
 
 @pytest.mark.parametrize(
@@ -265,9 +296,31 @@ def test_the_note_on_an_exit_all_that_closed_everything_keeps_its_own_markdown(a
             "Of 2 exits, 1 was sent and 1 was not sent. An exit for NIFTY 25900 CE",
         ),
         (
+            # E61: in Live its orders have gone, and none of them has filled yet.
             {"status": "success", "message": "All Open Positions Squared Off"},
+            "*Exit all sent*",
+            "Each position shows as closed once its exit has filled.",
+        ),
+        (
+            {"status": "success", "message": "No open positions to close"},
+            "*No open positions*",
+            "Nothing was sent.",
+        ),
+        (
+            {
+                "status": "success",
+                "message": "Closed 2 positions",
+                "mode": "analyze",
+                "closed_positions": 2,
+                "failed_closures": 0,
+            },
             "*Position Closed*",
-            "All positions closed successfully",
+            "Closed: 2 positions\nFailed: 0 positions",
+        ),
+        (
+            {"status": "success", "message": "No open positions to close", "mode": "analyze"},
+            "*No open positions*",
+            "Nothing was sent.",
         ),
         (
             {
@@ -276,8 +329,8 @@ def test_the_note_on_an_exit_all_that_closed_everything_keeps_its_own_markdown(a
                 "note": "The open orders could not be read from Upstox, so an order already "
                 "working to close a position was not looked for. Check Orders.",
             },
-            "*Position Closed*",
-            "All positions closed successfully\nThe open orders could not be read from Upstox, "
+            "*Exit all sent*",
+            "once its exit has filled. The open orders could not be read from Upstox, "
             "so an order already working to close a position was not looked for. Check Orders.",
         ),
     ],
@@ -286,8 +339,11 @@ def test_the_note_on_an_exit_all_that_closed_everything_keeps_its_own_markdown(a
         "refused while one is placed",
         "every position busy",
         "some sent, one busy",
-        "everything closed",
-        "everything closed, the orders not read",
+        "every exit sent",
+        "nothing open",
+        "the sandbox closed two",
+        "nothing open in the sandbox",
+        "every exit sent, the orders not read",
     ],
 )
 def test_an_exit_all_alert_has_its_own_title(alerts, response, title, line):
@@ -305,7 +361,7 @@ FLOW_CLOSE = {"strategy": "flow_workflow", "symbol": "SBIN", "exchange": "NSE", 
     [
         (
             {"status": "success", "message": "Position close order placed.", "orderid": "1"},
-            "*Position Closed*",
+            "*Position close sent*",
             "Symbol: `SBIN`\nExchange: NSE\nProduct: MIS\nOrder ID: `1`",
         ),
         (
@@ -449,3 +505,42 @@ def test_a_cancel_all_that_left_orders_working_says_so(alerts, response, lines):
     assert message.startswith("*Cancel all did not cancel every order*\n")
     for line in lines:
         assert line in message
+
+
+@pytest.mark.parametrize(
+    ("rows", "summary"),
+    [
+        (
+            [("NIFTY27OCT2625900CE", "NFO", "MIS", 65), ("GOLDBEES", "NSE", "CNC", -40)],
+            "Active Positions: 1\n├ Long Positions: 1\n├ Short Positions: 0\n"
+            "└ Sold from holdings: 1",
+        ),
+        (
+            [("NIFTY27OCT2625900CE", "NFO", "NRML", -65)],
+            "Active Positions: 1\n├ Long Positions: 0\n└ Short Positions: 1",
+        ),
+    ],
+    ids=["shares sold out of the holdings", "a sold option"],
+)
+def test_positions_never_calls_sold_shares_a_short(monkeypatch, rows, summary):
+    """E61: the bot's /positions listed 40 shares sold for delivery as a short position."""
+    import services.telegram_bot_service as bot
+
+    service = bot.TelegramBotService()
+    client = MagicMock()
+    client.positionbook.return_value = {
+        "status": "success",
+        "data": [
+            {"symbol": s, "exchange": e, "product": p, "quantity": q, "average_price": "10"}
+            for s, e, p, q in rows
+        ],
+    }
+    monkeypatch.setattr(bot, "get_telegram_user", lambda telegram_id: {"telegram_id": telegram_id})
+    monkeypatch.setattr(bot, "log_command", lambda *args, **kwargs: None)
+    monkeypatch.setattr(service, "_get_sdk_client", lambda telegram_id: client)
+    update = MagicMock()
+    update.message.reply_text = AsyncMock()
+    asyncio.run(service.cmd_positions(update, MagicMock()))
+    said = update.message.reply_text.call_args.args[0]
+    assert said.endswith(summary)
+    assert ("[SOLD]" in said, "[SHORT]" in said) == ("Sold" in summary, "Sold" not in summary)

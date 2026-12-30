@@ -15,10 +15,12 @@ import { type PositionNow, positionNow } from './live'
 import { CARD, CHIP, Figure, LINK, NoFigures, PartNote, ReadStamp } from './parts'
 import { instrumentOf, type UpstoxLive } from './useUpstoxLive'
 
-function side(qtyU: number): string {
-  if (qtyU > 0) return 'Long'
-  if (qtyU < 0) return 'Short'
-  return 'Closed'
+/** Which way a position faces; shares sold out of the holdings are no short (E61). */
+const SIDE: Record<UpstoxPosition['side'], string> = {
+  long: 'Long',
+  short: 'Short',
+  sold: 'Sold',
+  closed: 'Closed',
 }
 
 export function PositionsView({
@@ -118,7 +120,7 @@ function PositionList({
               <div className="min-w-0">
                 <p className="truncate text-base font-bold">{row.symbol ?? row.name}</p>
                 <p className="text-sm text-[color:var(--text-secondary)]">
-                  {side(row.qty_u)} {row.qty_u === 0 ? '' : quantityText(Math.abs(row.qty_u))}
+                  {SIDE[row.side]} {row.qty_u === 0 ? '' : quantityText(Math.abs(row.qty_u))}
                   {row.avg_price_u > 0 ? ` · avg ${priceText(row.avg_price_u)}` : ''}
                 </p>
               </div>

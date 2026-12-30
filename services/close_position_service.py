@@ -6,7 +6,12 @@ from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, PositionClosedEvent
 from sudarshan.books import expected_mode  # SUDARSHAN D22
-from sudarshan.books.exit_guard import close_all_once, one_exit  # SUDARSHAN M6.9
+from sudarshan.books.exit_guard import (  # SUDARSHAN M6.9
+    NOTHING_FOUND,
+    NOTHING_OPEN,
+    close_all_once,
+    one_exit,
+)
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED, exit_live, not_confirmed
 from utils.broker_backpressure import BrokerBusyError
 from utils.event_bus import bus
@@ -218,11 +223,14 @@ def close_position_with_auth(
     # SUDARSHAN M6.9: what became of each position (the broker's close-all says, for Upstox).
     each = response_code.get("positions") if isinstance(response_code, dict) else None
     if status_code == 200:
-        response_data = {"status": "success", "message": "All Open Positions Squared Off"}
+        # SUDARSHAN E61: with nothing open nothing went, and the answer says so, as the sandbox's.
+        found = response_code.get("message") if isinstance(response_code, dict) else None
+        done = NOTHING_OPEN if found == NOTHING_FOUND else "All Open Positions Squared Off"
+        response_data = {"status": "success", "message": done}
         # SUDARSHAN M6.9: every exit went; what the close-all could not check is said too.
         note = response_code.get("note") if isinstance(response_code, dict) else None
         if note:
-            message = f"All Open Positions Squared Off. {note}"
+            message = f"{done}. {note}"
             response_data = {**response_data, "message": message, "note": note}
         if each:
             response_data["positions"] = each

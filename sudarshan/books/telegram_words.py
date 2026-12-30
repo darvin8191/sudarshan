@@ -26,14 +26,20 @@ from typing import Any
 
 from sudarshan.alerts.messages import contract_words
 from sudarshan.autologin.schedule import IST
+from sudarshan.books.exit_guard import NOTHING_OPEN
 from sudarshan.books.sandbox_words import ORDER_NOT_CONFIRMED
 
 EXIT_ALL_NOT_ALL_CLOSED = "Exit all did not close every position"
 EXIT_ALL_NOT_CONFIRMED_TITLE = "Exit all not confirmed"
 EXIT_ALL_NOT_SENT_TITLE = "Exit all not sent"
+#: E61: an Exit all in Live whose orders have gone, and one with nothing open.
+EXIT_ALL_SENT = "Exit all sent"
+CLOSED_ONCE_FILLED = "Each position shows as closed once its exit has filled."
+NO_OPEN_POSITIONS = "No open positions"
 #: One position's close that is not the app's Exit (Flow's "Close Positions" node with a symbol).
 POSITION_NOT_CLOSED = "Position not closed"
 POSITION_CLOSE_NOT_CONFIRMED = "Position close not confirmed"
+POSITION_CLOSE_SENT = "Position close sent"
 CANCEL_ALL_NOT_ALL_CANCELLED = "Cancel all did not cancel every order"
 #: v0.25.0 review 2, L5: the sandbox's and the Orders page's words, as a title ("No open orders
 #: to cancel" before).
@@ -151,6 +157,30 @@ def sdk_sentence(answer: Any) -> tuple[str, str]:
     return EXIT_ALL_NOT_ALL_CLOSED, message
 
 
+def exit_all_went(answer: dict[str, Any]) -> tuple[str, str]:
+    """What an Exit all that answered success did, as (title, sentence). In Live its orders have only
+    gone (E61: it said "Positions Closed" before any had filled); the sandbox fills them at once."""
+    message = str(answer.get("message") or "").strip()
+    if message.startswith(NOTHING_OPEN):
+        return NO_OPEN_POSITIONS, message[len(NOTHING_OPEN) :].lstrip(". ") or "Nothing was sent."
+    if answer.get("mode") == "analyze":
+        return "Positions closed", message or "All positions closed"
+    note = str(answer.get("note") or "").strip()
+    return EXIT_ALL_SENT, f"{CLOSED_ONCE_FILLED} {note}".strip()
+
+
+def exit_all_done_reply(answer: dict[str, Any]) -> str:
+    """The bot's whole reply, in Markdown, for an Exit all that answered success."""
+    title, sentence = exit_all_went(answer)
+    return f"*{title}*\n━━━━━━━━━━━━━━━\n\n{markdown_safe(sentence)}"
+
+
+def exit_all_done_line(answer: dict[str, Any]) -> str:
+    """One Markdown line for a reply that says more than Exit all's result."""
+    title, sentence = exit_all_went(answer)
+    return markdown_safe(f"{title}. {sentence}")
+
+
 def exit_all_failed_reply(answer: Any) -> str:
     """The bot's whole reply, in Markdown, for an Exit all that did not answer success."""
     title, sentence = sdk_sentence(answer)
@@ -204,6 +234,12 @@ def alert_template(
         else:  # an Exit all
             title = EXIT_ALL_NOT_ALL_CLOSED if went else EXIT_ALL_NOT_SENT_TITLE
         return f"*{title}*\n{{details}}"
+    if order_type == "closeposition" and response.get("mode") != "analyze":  # E61: sent, not closed
+        if order_data.get("symbol"):
+            return f"*{POSITION_CLOSE_SENT}*\n{{details}}"
+        return f"*{exit_all_went(response)[0]}*\n{{details}}"
+    if order_type == "closeposition" and str(response.get("message")).startswith(NOTHING_OPEN):
+        return f"*{NO_OPEN_POSITIONS}*\n{{details}}"
     if order_type == "placesmartorder" and not succeeded and _position_size(order_data) == 0:
         # Its lines say "nothing sent" with the reason, or what may have gone: never "Placed".
         went = bool(response.get("not_confirmed"))
@@ -267,6 +303,18 @@ def not_sent_lines(
     message = str(response.get("message") or "").strip() or EXIT_NOT_SENT_REASON
     lines.append(markdown_safe(message))
     return lines
+
+
+def exit_all_done_lines(response: dict[str, Any]) -> list[str]:
+    """The alert's lines for an Exit all that answered success: the sandbox's counts, or that its
+    orders went (Live), or that nothing was open; and what it could not check."""
+    title, sentence = exit_all_went(response)
+    if title in (NO_OPEN_POSITIONS, EXIT_ALL_SENT):
+        return [markdown_safe(sentence)]
+    closed, failed = response.get("closed_positions", 0), response.get("failed_closures", 0)
+    lines = [f"Closed: {closed} positions", f"Failed: {failed} positions"]
+    note = [markdown_safe(str(response["note"]))] if response.get("note") else []
+    return [*(lines if closed or failed else ["All positions closed successfully"]), *note]
 
 
 def close_failed_line(order_data: dict[str, Any], response: dict[str, Any]) -> str:

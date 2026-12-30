@@ -8,6 +8,7 @@
  * this file a quantity is a number.
  */
 
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import type { Order, Position, Trade } from '@/types/trading'
 import { timeKey } from './format'
 
@@ -189,13 +190,16 @@ export interface OpenPnl {
   closed: number
 }
 
-/** P&L across the rows that still hold a quantity, and how many rows do. */
+/**
+ * P&L across the rows that are still open, and how many rows are. SUDARSHAN E61: delivery shares
+ * sold out of the holdings are no open position: Close all leaves them alone.
+ */
 export function sumOpenPnl(positions: readonly DockPosition[]): OpenPnl {
   let pnl = 0
   let open = 0
   let closed = 0
   for (const p of positions) {
-    if (p.quantity === 0) {
+    if (p.quantity === 0 || soldFromHoldings(p)) {
       closed += 1
       continue
     }

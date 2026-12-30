@@ -9,6 +9,7 @@ back if the app does not come up healthy.
 
 Small mends found while v0.30.0 was tried in full on 30 December, most of them in what the app says.
 **No new switch, no new way to place an order, and no order is sent that v0.30.0 did not send.**
+Close is no longer offered on shares you sold out of your holdings.
 
 ### What changes for you from the day you install it
 - **A strategy's order that Upstox refuses in Live is told on Telegram and on the phone.** Only the Log had
@@ -24,6 +25,15 @@ Small mends found while v0.30.0 was tried in full on 30 December, most of them i
 - **An index's chart says "Closing value" when that value has come.** NSE goes on sending the last value after
   15:30, and the closing value only once its auction is over: on 30 December NIFTY's chart said "Closing value
   · 15:31" over 25,148.00, and it closed at 25,078.65. Until then it says "Market closed".
+- **Exit all in Live says that the exits were sent, not that the positions are closed.** Telegram said "Position
+  Closed. All positions closed successfully" while the orders were still on their way. With nothing open it
+  now says "No open positions"; it said that it had closed everything.
+- **Shares sold out of your holdings are called "sold" in every place.** v0.30.0 did that on the Positions page.
+  The Dashboard, the Upstox tab of Portfolio, the bottom panel of the chart page, Telegram's /positions and the
+  family's app still called them a short position. The chart page also offered Close on them, which would have
+  bought the shares back.
+- **A stop for more shares than you hold (CNC)** no longer warns that the extra ones "would open a short
+  position", which delivery cannot do: it says that they can only come from your holdings.
 
 ## v0.30.0 (30 Dec 2026)
 

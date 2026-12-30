@@ -106,13 +106,18 @@ function Direction({ figures }: { figures: PositionFigures }) {
   if (side === 'closed') {
     return <span className="text-[0.8125rem] font-semibold text-muted-foreground">Closed</span>
   }
-  const word = side === 'long' ? 'LONG' : 'SHORT'
+  // Shares sold out of the holdings say SOLD in grey: no short, and no open position (E61).
+  const word = side === 'long' ? 'LONG' : side === 'sold' ? 'SOLD' : 'SHORT'
   return (
     <span
       data-side={word}
       className={cn(
         'inline-flex items-center gap-1 text-[0.8125rem] font-bold whitespace-nowrap',
-        side === 'long' ? 'text-[color:var(--buy-solid)]' : 'text-[color:var(--sell-solid)]'
+        side === 'long'
+          ? 'text-[color:var(--buy-solid)]'
+          : side === 'sold'
+            ? 'text-[color:var(--text-secondary)]'
+            : 'text-[color:var(--sell-solid)]'
       )}
     >
       {quantity !== undefined ? (
@@ -402,6 +407,7 @@ function ClosedCard({
   onOpen: (id: string) => void
 }) {
   const named = describe(row.symbol ?? row.name ?? '', row.exchange ?? '')
+  const sold = figures.side === 'sold'
   return (
     <li data-position={id} data-closed="true">
       <button
@@ -418,9 +424,9 @@ function ClosedCard({
         </span>
         <span className="flex items-baseline justify-between gap-3 text-xs font-medium text-[color:var(--text-tertiary)]">
           <span className="min-w-0 truncate">
-            {named.detail} · {row.product} · Closed
+            {named.detail} · {row.product} · {sold ? 'Sold from holdings' : 'Closed'}
           </span>
-          <span>Booked</span>
+          {!sold && <span>Booked</span>}
         </span>
       </button>
     </li>
@@ -484,7 +490,9 @@ function PositionSheet({
         </div>
         {!open && (
           <p className="text-sm font-medium text-muted-foreground">
-            Closed. The P&amp;L above is what it booked.
+            {figures.side === 'sold'
+              ? 'Sold out of the holdings today. That is no open position.'
+              : 'Closed. The P&L above is what it booked.'}
           </p>
         )}
         <Details

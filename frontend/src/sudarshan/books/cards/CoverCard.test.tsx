@@ -95,6 +95,25 @@ describe('what the card says', () => {
     )
   })
 
+  it('never says of shares held for delivery that a sale opens a short (E61)', () => {
+    const shares = { symbol: 'GOLDBEES', exchange: 'NSE', product: 'CNC' }
+    const bought = { ...BUY, ...shares, quantity: 100 } as Order
+    const stop = { ...STOP, ...shares, quantity: 100 } as Order
+    const sold = { ...TARGET_FILLED, ...shares } as Order
+    const said = (left: number) =>
+      coverRows(
+        coverOfBooks(
+          [row({ ...shares, quantity: left })],
+          [bought, stop, { ...sold, quantity: 100 - left } as Order]
+        )
+      ).map((one) => one.text)
+    expect(said(50)).toEqual([
+      'GOLDBEES: you hold 50, but SELL stops for 100 are working. The extra 50 can only come from your holdings.',
+    ])
+    // With none of today's left it sells from the holdings, which are not read here: no words.
+    expect(said(0)).toEqual([])
+  })
+
   it('says a leftover would add to the short a larger sale left', () => {
     const sold = order({ orderid: 'M2', quantity: 130, timestamp: '2026-12-07 09:30:00' })
     const rows = coverRows(coverOfBooks([row({ quantity: -65 })], [BUY, STOP, sold]))

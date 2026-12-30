@@ -1606,6 +1606,8 @@ def close_all_positions(current_api_key, auth):
         if counts["sent"] < attempted or unmatched or skipped or late:
             return _close_all_summary(counts, unmatched, refused, reason, skipped, late, outcomes)
 
+        if not outcomes:  # SUDARSHAN E61: every row was flat already, so no exit went
+            return {"message": "No Open Positions Found"}, 200
         logger.debug("Successfully initiated closing of all open positions.")
         done = {"status": "success", "message": "All Open Positions SquaredOff"}
         if outcomes:  # SUDARSHAN M6.9: each position's own orders, for the phone's hold

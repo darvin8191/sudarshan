@@ -14,7 +14,7 @@
 // quantity while the row's P&L is absent, even from an average a server left in by mistake.
 //
 // The one thing the mask must leave and the portfolio rows do not carry once `qty_u` is gone is
-// the direction of a position. It is assumed to arrive as `side` ('long', 'short' or 'closed'),
+// the direction of a position. It is assumed to arrive as `side` ('long', 'short', 'sold' or 'closed'),
 // and where `qty_u` is present its sign decides, so a wrong `side` can never contradict it.
 import { feedPriceU, valuePaise } from '@/sudarshan/portfolio/money'
 import { PRICE_SCALE, QTY_SCALE } from '@/sudarshan/portfolio/types'
@@ -28,7 +28,8 @@ export interface RowTick {
   live: boolean
 }
 
-export type Side = 'long' | 'short' | 'closed'
+/** `sold`: delivery shares sold out of the holdings, which are no open position (E61). */
+export type Side = 'long' | 'short' | 'sold' | 'closed'
 
 export interface RowBase {
   instrument_key?: string
@@ -148,9 +149,9 @@ export function movedPriceU(tick: RowTick | undefined, readAt: number | null): n
 
 /** The direction of a position: the sign of its quantity where known, else the service's `side`. */
 export function sideOf(row: Pick<MaskedPosition, 'qty_u' | 'side'>): Side | null {
-  if (typeof row.qty_u === 'number')
-    return row.qty_u > 0 ? 'long' : row.qty_u < 0 ? 'short' : 'closed'
-  return row.side ?? null
+  if (typeof row.qty_u !== 'number') return row.side ?? null
+  if (row.qty_u < 0) return row.side === 'sold' ? 'sold' : 'short'
+  return row.qty_u > 0 ? 'long' : 'closed'
 }
 
 /** What a quantity-free row can still say: an open row has a side that is not 'closed'. */

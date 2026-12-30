@@ -164,6 +164,7 @@ LINES: dict[str, tuple[str, str, str]] = {
     ),
     "long": ("Long", "લોંગ", "Long"),
     "short": ("Short", "શોર્ટ", "Short"),
+    "sold": ("Sold from holdings", "હોલ્ડિંગમાંથી વેચ્યા", "Holdings se beche"),
     "closed": ("Closed", "બંધ", "Closed"),
     "buy": ("Buy", "ખરીદી", "Buy"),
     "sell": ("Sell", "વેચાણ", "Sell"),

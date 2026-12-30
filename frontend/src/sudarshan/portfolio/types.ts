@@ -1269,8 +1269,11 @@ export interface UpstoxPosition {
   symbol: string | null
   name: string
   product: string
-  /** Which way it faces, from the quantity's sign; a family member sees it whatever is hidden. */
-  side: 'long' | 'short' | 'closed'
+  /**
+   * Which way it faces, from the quantity's sign; a family member sees it whatever is hidden.
+   * `sold`: delivery shares sold out of the holdings, which are no short (E61).
+   */
+  side: 'long' | 'short' | 'sold' | 'closed'
   /** Net, signed. */
   qty_u: QtyU
   overnight_qty_u: QtyU

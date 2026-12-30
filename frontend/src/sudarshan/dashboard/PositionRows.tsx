@@ -17,6 +17,7 @@ import {
 import { useSandbox } from '@/sudarshan/books/cards/parts'
 import { type BookOverlay, useBookOverlay } from '@/sudarshan/books/cards/useBookOverlay'
 import { bookRow, useFramePrices } from '@/sudarshan/books/cards/useFramePrices'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { useBookFeed } from '@/sudarshan/books/feed'
 import { closePositionSend } from '@/sudarshan/books/orderSends'
 import { exitMark, useSentMarks } from '@/sudarshan/books/sent'
@@ -74,7 +75,8 @@ function ContractLink({ row, children }: { row: PositionRow; children: ReactNode
  * The open positions in the P&L card (SUDARSHAN M3.3, D4): the contract, its expiry, the signed
  * quantity and the product, and the P&L with arrow and sign, largest first, five at most and then
  * "N more · See all positions". Long and short are told by the sign and, for a screen reader, by
- * Buy or Sell, never by colour alone. A row no tick has moved since the broker's read is grey with
+ * Buy or Sell, never by colour alone; shares sold out of the holdings say "sold" (E61), since they
+ * are no short. A row no tick has moved since the broker's read is grey with
  * a clock, and the line under the rows says when that read was.
  *
  * v0.26.0: on the owner's dashboard (`sheet`) a row opens that position's own sheet, the one the
@@ -234,6 +236,7 @@ function Rows({
       >
         {shown.map((row) => {
           const direction = row.pnl === null ? 'flat' : directionOf(row.pnl)
+          const sold = soldFromHoldings(row)
           const side = row.quantity > 0 ? 'Buy' : 'Sell'
           const signed = `${row.quantity > 0 ? '+' : MINUS}${units(Math.abs(row.quantity))}`
           const { name, expiry } = contractWords(row.symbol)
@@ -259,10 +262,10 @@ function Rows({
                 )}
               </span>
               <span className="truncate text-[0.75rem] font-medium text-[color:var(--text-tertiary)]">
-                {[expiry, mask.quantity ? 'Hidden' : signed, row.product]
+                {[expiry, mask.quantity ? 'Hidden' : signed, row.product, sold && 'sold']
                   .filter(Boolean)
                   .join(' · ')}
-                <span className="sr-only">{mask.quantity ? '' : `, ${side}`}</span>
+                <span className="sr-only">{mask.quantity || sold ? '' : `, ${side}`}</span>
               </span>
               {note && (
                 <span

@@ -47,6 +47,14 @@ describe('the position rows', () => {
     expect(screen.queryByText(/No tick yet/)).toBeNull()
   })
 
+  it('says sold of shares sold out of the holdings, which are no short (E61)', () => {
+    const shares = { ...row('GOLDBEES', -40, -5.2), exchange: 'NSE', product: 'CNC' }
+    render(<PositionRows rows={[shares]} readAt={READ} />)
+    const [sold] = screen.getAllByRole('listitem')
+    expect(sold).toHaveTextContent('GOLDBEES, −40 · CNC · sold')
+    expect(sold).not.toHaveTextContent('Sell')
+  })
+
   it("marks a row no tick has moved with a clock and gives the broker's read time", () => {
     render(<PositionRows rows={[row('QUIET', 65, 650, false)]} readAt={READ} />)
     const [quiet] = screen.getAllByRole('listitem')

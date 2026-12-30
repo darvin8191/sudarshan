@@ -233,18 +233,26 @@ def leftover_line(symbol: str, exchange: str, held: int, effect: str, orders: li
     return f"{label}: {start}. {when} {does}. Cancel {'it' if one else 'them'} in Orders."
 
 
-def excess_line(symbol: str, held: int, stop: bool, covered: int, excess: int, today: date) -> str:
-    """Working stops (or limit orders) on the closing side that add up to more than is held."""
+def excess_line(symbol: str, held: int, stop: bool, covered: int, excess: int, today: date,
+                *, shares: bool = False) -> str:  # fmt: skip
+    """Working stops (or limit orders) on the closing side that add up to more than is held.
+    ``shares``: all of them sell shares for delivery, which opens no short; the shares he holds
+    from an earlier day are not read here, so it says only where the extra ones can come from
+    (E61)."""
     name = instrument(symbol, today)
     side, way = ("SELL", "short") if held > 0 else ("BUY", "long")
     kind = "stops" if stop else "limit orders"
     # A short is said as a trader says it (v0.23.0 server review L5), never "you hold".
     have = f"you hold {quantity(abs(held))}" if held > 0 else f"you are short {quantity(abs(held))}"
     label = "More than you hold" if held > 0 else "More than you are short"
+    does = (
+        f"The extra {quantity(excess)} can only come from your holdings"
+        if shares
+        else f"The extra {quantity(excess)} would open a {way} position"
+    )
     return (
-        f"{label}: {name}: {have}, but {side} {kind} for "
-        f"{quantity(covered)} are working. The extra {quantity(excess)} would open a {way} "
-        "position. Cancel or reduce one in Orders."
+        f"{label}: {name}: {have}, but {side} {kind} for {quantity(covered)} are working. {does}. "
+        "Cancel or reduce one in Orders."
     )
 
 

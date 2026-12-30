@@ -23,6 +23,7 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button'
 import type { SearchRow } from '@/lib/trading/terminal'
 import { cn } from '@/lib/utils'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { type DockPosition, positionKey } from './blotter'
 import {
   ACTION_TOUCH,
@@ -95,7 +96,9 @@ export function PositionsTable({ positions, activeSymbol, onPick, onClose, isLoa
           )}
           {positions.map((p) => {
             const active = isActiveRow(activeSymbol, p)
-            const open = p.quantity !== 0
+            // SUDARSHAN E61: shares sold out of the holdings are no position, so nothing to close.
+            const sold = soldFromHoldings(p)
+            const open = p.quantity !== 0 && !sold
             return (
               <tr
                 key={positionKey(p)}
@@ -127,6 +130,7 @@ export function PositionsTable({ positions, activeSymbol, onPick, onClose, isLoa
                   <span className={toneClass(p.pnl)}>{signed(p.pnl)}</span>
                 </td>
                 <td className={cn(TD, 'text-right')}>
+                  {sold && <span title="Sold from your holdings: no open position">Sold</span>}
                   {open && (
                     <Button
                       variant="danger-outline"

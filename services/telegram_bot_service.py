@@ -54,6 +54,7 @@ from services.telegram_bot_reconnect import (
 
 # SUDARSHAN M6.9: Exit all's result in the app's own words, never the SDK's "HTTP <code>: <body>".
 from sudarshan.books import telegram_words
+from sudarshan.books.cover import sold_from_holdings  # SUDARSHAN E61
 from sudarshan.books.telegram_words import exit_all_failed_line, exit_all_failed_reply
 from sudarshan.common import funds_words  # SUDARSHAN M3.1
 from utils import real_threading
@@ -2250,6 +2251,7 @@ Once paired, any other message goes to your bot.
         message = "*POSITIONS*\n━━━━━━━━━━━━━━━\n\n"
         total_long = 0
         total_short = 0
+        total_sold = 0  # SUDARSHAN E61
 
         for pos in active_positions[:10]:  # Limit to 10 positions
             # Handle quantity and average_price (might be strings from some brokers)
@@ -2268,6 +2270,11 @@ Once paired, any other message goes to your bot.
                 position_type = "LONG"
                 position_emoji = "[LONG]"
                 total_long += 1
+            elif sold_from_holdings(pos.get("exchange"), pos.get("product"), quantity):
+                # SUDARSHAN E61: delivery cannot be sold short, so it is no position.
+                position_type = "SOLD, from your holdings"
+                position_emoji = "[SOLD]"
+                total_sold += 1
             else:
                 position_type = "SHORT"
                 position_emoji = "[SHORT]"
@@ -2288,11 +2295,12 @@ Once paired, any other message goes to your bot.
             message += f"_... and {len(active_positions) - 10} more positions_\n\n"
 
         # Add summary
+        sold = f"\n└ Sold from holdings: {total_sold}" if total_sold else ""  # SUDARSHAN E61
         message += (
             "*Summary*\n"
-            f"├ Active Positions: {len(active_positions)}\n"
+            f"├ Active Positions: {len(active_positions) - total_sold}\n"
             f"├ Long Positions: {total_long}\n"
-            f"└ Short Positions: {total_short}"
+            f"{'├' if sold else '└'} Short Positions: {total_short}{sold}"
         )
 
         await update.message.reply_text(message, parse_mode=ParseMode.MARKDOWN)
@@ -3058,10 +3066,9 @@ Once paired, any other message goes to your bot.
                 response = await loop.run_in_executor(None, client.closeposition)
 
                 if response and response.get("status") == "success":
-                    msg = response.get("message", "All positions closed")
                     await context.bot.send_message(
                         chat_id=chat_id,
-                        text=f"*Positions Closed*\n━━━━━━━━━━━━━━━\n\n{msg}",
+                        text=telegram_words.exit_all_done_reply(response),  # SUDARSHAN E61
                         parse_mode=ParseMode.MARKDOWN,
                     )
                 else:
@@ -3097,7 +3104,7 @@ Once paired, any other message goes to your bot.
                 loop = asyncio.get_event_loop()
                 response = await loop.run_in_executor(None, client.closeposition)
                 if response and response.get("status") == "success":
-                    close_msg = f"{response.get('message', 'All positions closed')}"
+                    close_msg = telegram_words.exit_all_done_line(response)  # SUDARSHAN E61
                 else:
                     close_msg = exit_all_failed_line(response)  # SUDARSHAN M6.9
             except Exception as e:

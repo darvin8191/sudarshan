@@ -271,6 +271,13 @@ describe('direction', () => {
   it('the sign of the quantity decides over a stale side', () => {
     expect(sideOf({ qty_u: qty(-3), side: 'long' })).toBe('short')
   })
+  it('shares sold out of the holdings are no short, and not open (E61)', () => {
+    const sold = { qty_u: qty(-40), side: 'sold' } as const
+    expect(sideOf(sold)).toBe('sold')
+    expect(isOpen(sold)).toBe(false)
+    expect(isOpen({ side: 'sold' })).toBe(false)
+    expect(sideOf({ qty_u: qty(40), side: 'sold' })).toBe('long')
+  })
   it('without a quantity the service side decides, and closed is not open', () => {
     expect(sideOf({ side: 'short' })).toBe('short')
     expect(isOpen({ side: 'closed' })).toBe(false)

@@ -97,6 +97,10 @@ from utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+#: E61: what the brokers' close-all answers with nothing open, and what the service makes of it: the
+#: sandbox's own sentence. It said "All Open Positions Squared Off", and the phone "Exit all sent".
+NOTHING_FOUND = "No Open Positions Found"
+NOTHING_OPEN = "No open positions to close"
 EXIT_ALL_BEING_PLACED = "Exit all is still being placed. Wait for it, then check Orders."
 
 #: How long an exit whose answer named no order id counts as placed just now: the book has no
