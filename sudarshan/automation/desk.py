@@ -117,6 +117,22 @@ def senders() -> frozenset[str]:
     return frozenset(part.strip() for part in raw.split(",") if part.strip())
 
 
+def _login_ended(answer: tuple[bool, Any, int]) -> bool:
+    """Whether a Live order did not go because the login is not today's (E62). Yesterday's token
+    stays stored until somebody opens the app; Upstox answers a 401 to its every read, and the
+    order service that the position could not be read. An order that may have gone, one Upstox
+    refused for a reason of its own (a 400) and one a guard tells of itself keep their answer."""
+    from sudarshan.books.telegram_words import Told
+    from utils.broker_keys import live_broker
+
+    ok, body, status = answer
+    if ok or isinstance(body, Told) or status not in (401, 403, 500):
+        return False
+    if isinstance(body, dict) and body.get("not_confirmed"):
+        return False
+    return live_broker() is None
+
+
 class Desk:
     """The real readers and the one sender. Each method is one small piece of I/O."""
 
@@ -630,9 +646,12 @@ class Desk:
         # positions row that may not show the strategy's last fill yet. The mark is this call's
         # alone and no part of the order, so no event or log line carries it.
         with add_sizing.sized_from_fills():
-            return place_smart_order(
+            answer = place_smart_order(
                 dict(order), api_key=api_key, auth_token=token, broker=broker, analyze=analyze
             )
+        if not analyze and _login_ended(answer):
+            return False, {"status": "error", "message": NO_SESSION}, 403
+        return answer
 
     # -- telling the owner ----------------------------------------------------------------------
 

@@ -216,6 +216,30 @@ def test_m2_the_live_read_is_the_row_corrected_by_the_fills(live):
     assert read() is None  # an unread book is never "flat"
 
 
+@pytest.mark.parametrize("login", [None, "upstox"])
+def test_e62_a_morning_with_yesterday_s_login_says_that_the_login_is_missing(
+    live, monkeypatch, login
+):
+    """Nobody opened the app: yesterday's token is still stored and Upstox refuses its every read. It
+    was "not confirmed: ... could not read your open position. Check your positions and try again"."""
+    import broker.upstox.api.order_api as upstox
+    import utils.broker_keys as keys
+    from sudarshan.automation.desk import NO_SESSION
+
+    broker, desk, send = live
+    assert send("long").verdict == "sent"
+    monkeypatch.setattr(keys, "live_broker", lambda: login)
+    monkeypatch.setattr(upstox, "get_positions", lambda auth: {"status": "error"})
+    got = send("flat")
+    assert _sent(broker) == [("BUY", 65)]
+    if login is None:
+        assert got.verdict == "order_refused" and NO_SESSION in got.sentence
+        assert "is still open in Positions, close it there" in desk.told[-1][2]
+        assert NO_SESSION in desk.told[-1][2]
+    else:
+        assert "could not read your open position" in got.sentence
+
+
 def test_m2_no_broker_session_or_another_broker_reads_as_unknown(monkeypatch):
     from database import auth_db
 
