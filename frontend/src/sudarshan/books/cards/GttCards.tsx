@@ -276,12 +276,13 @@ const GttBoard = memo(function GttBoard({
   const rows = shown?.gtts ?? NONE
 
   // Read again on order events that may have changed the book, on return, on a reconnect and
-  // every 45 s while a market is open; and whenever the app says a GTT changed.
+  // every 45 s while a market is open; and whenever the app or Upstox (D27) says a GTT changed.
   const watched = useMemo(() => watchedOf(rows), [rows])
   const { anyOpen } = useMarketCalendar()
   const sync = useBookSync(onRefresh, {
     marketOpen: anyOpen,
     accept: (event, frame) => gttBookMayChange(event, frame, watched),
+    books: ['gtt'],
   })
   const { socket } = useSocketContext()
   useEffect(() => {

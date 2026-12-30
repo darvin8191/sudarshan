@@ -14,8 +14,10 @@ re-fetched on every (re)connect, not cached):
 """
 
 import json
+import time  # SUDARSHAN D27
 
 from database.auth_db import get_auth_token
+from sudarshan.books.book_changed import tell as tell_book_changed  # SUDARSHAN D27
 from utils.httpx_client import get_httpx_client
 from utils.logging import get_logger
 from websocket_proxy.order_adapter import BaseOrderUpdateAdapter
@@ -29,6 +31,15 @@ UPSTOX_PORTFOLIO_AUTH_URL = "https://api.upstox.com/v2/feed/portfolio-stream-fee
 UPSTOX_PORTFOLIO_DIRECT_WS_URL = (
     "wss://api.upstox.com/v2/feed/portfolio-stream-feed?update_types=order"
 )
+
+# SUDARSHAN D27: the stream is first asked for its holding, position and GTT messages too. They are
+# used only as "this book changed" (sudarshan/books/book_changed.py); normalize() still returns
+# orders alone. The orders come first: when Upstox refuses the longer list, or a socket opened with it
+# does not last, this adapter asks for orders alone, as before, until the next login makes a new one.
+_WIDE_TYPES = "order,holding,position,gtt_order"
+_WIDE_LASTS_S = 60.0  # a socket that lived this long shows that Upstox takes the list
+_WIDE_TRIES = 3  # asks that got no answer (a timeout, a server fault) before it is given up
+_WIDE_TIMEOUT_S = 10.0
 
 # Upstox order "status" free-text values -> OpenAlgo's lowercase order_status
 # vocabulary. Upstox statuses are already close to lowercase; unrecognized
@@ -66,6 +77,63 @@ class UpstoxOrderUpdateAdapter(BaseOrderUpdateAdapter):
     def __init__(self, user_id: str, access_token: str):
         super().__init__(broker_name="upstox", user_id=user_id)
         self.access_token = access_token
+        self._wide_tries = _WIDE_TRIES  # SUDARSHAN D27
+        self._wide_at: float | None = None  # SUDARSHAN D27: when the last wide URL was handed out
+
+    def _wide_url(self) -> str | None:
+        """SUDARSHAN D27: the URL of the stream that also tells of the holdings, the positions and the
+        GTT orders; None to ask for the orders alone, exactly as before."""
+        now = time.monotonic()
+        if self._wide_at is not None:  # called again: the socket opened with the last one is gone
+            lasted = now - self._wide_at >= _WIDE_LASTS_S
+            self._wide_tries, self._wide_at = _WIDE_TRIES if lasted else 0, None
+            if not lasted:
+                self.logger.warning(
+                    "The Upstox stream with holdings and positions did not last; asking for "
+                    "orders alone until the next login"
+                )
+        if self._wide_tries <= 0:
+            return None
+        self._wide_tries -= 1
+        try:
+            response = get_httpx_client().get(
+                UPSTOX_PORTFOLIO_AUTH_URL,
+                params={"update_types": _WIDE_TYPES},
+                headers={
+                    "Authorization": f"Bearer {self.access_token}",
+                    "Accept": "application/json",
+                },
+                timeout=_WIDE_TIMEOUT_S,
+            )
+            if response.status_code == 200:
+                url = (response.json().get("data") or {}).get("authorized_redirect_uri")
+                if url:
+                    self._wide_tries, self._wide_at = _WIDE_TRIES, now
+                    return url
+            elif 400 <= response.status_code < 500 and response.status_code not in (401, 429):
+                self._wide_tries = 0  # the list itself was refused: a 401 is about the token
+            self.logger.info(
+                f"Upstox did not give a stream with holdings and positions "
+                f"({response.status_code}); asking for orders alone"
+            )
+        except Exception as e:
+            self.logger.info(
+                f"Upstox did not give a stream with holdings and positions "
+                f"({type(e).__name__}); asking for orders alone"
+            )
+        return None
+
+    def _connect_once(self, generation: int | None = None) -> None:
+        """SUDARSHAN D27: a refusal at the door of the longer stream is not yet a refusal of the
+        token. The base class stands down on a 401 or 403 until the next login; here the stream of
+        orders alone is asked for first, and its answer is the one that counts, as before."""
+        try:
+            super()._connect_once(generation)
+        except Exception as e:
+            if self._wide_at is None or getattr(e, "status_code", None) not in (401, 403):
+                raise
+        if self._wide_at is not None:
+            self._auth_rejected = False
 
     def get_ws_url(self) -> str:
         """
@@ -76,6 +144,8 @@ class UpstoxOrderUpdateAdapter(BaseOrderUpdateAdapter):
         endpoint (Bearer-header auth, 302-redirect handshake) if the
         authorize endpoint is unavailable.
         """
+        if (wide := self._wide_url()) is not None:  # SUDARSHAN D27
+            return wide
         try:
             client = get_httpx_client()
             response = client.get(
@@ -114,6 +184,7 @@ class UpstoxOrderUpdateAdapter(BaseOrderUpdateAdapter):
             return None
 
         if data.get("update_type") not in (None, "order"):
+            tell_book_changed(data)  # SUDARSHAN D27: "this book changed", no figure of it
             return None  # gtt_order/position/holding updates — not in scope here
 
         raw_status = str(data.get("status", "")).lower()

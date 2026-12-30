@@ -6,7 +6,7 @@
 // not be read is named over the figure and left out of it. Owner's page only.
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, FlaskConical, RefreshCw, TriangleAlert } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/themeStore'
 import { holdingsMayChange, useBookSync } from '@/sudarshan/books/useBookSync'
@@ -35,7 +35,7 @@ import {
   type NetWorthReport,
 } from '../types'
 import { ANALYZE_WORDS } from '../upstox/UpstoxTab'
-import { HOLDINGS_RESYNC_MS } from '../upstox/useUpstoxBook'
+import { EVENT_MAX_AGE_S, HOLDINGS_RESYNC_MS } from '../upstox/useUpstoxBook'
 import { useTabLive } from '../useTabLive'
 import { NetWorthLine } from './NetWorthLine'
 import { agesOf, counted, figures, inTwoTabs, listed, partsNow, rowsOf } from './networth'
@@ -401,10 +401,13 @@ export function NetWorthView({
   const analyzer = useThemeStore((s) => s.appMode) === 'analyzer'
   const day = useIstDay()
   const { isOpen, anyOpen } = useMarketOpen(market)
+  const maxAge = useRef<number | undefined>(undefined)
   const query = useQuery({
     queryKey: NETWORTH_KEY,
     queryFn: async ({ signal }): Promise<NetWorthReport> => {
-      const result = await portfolioCall('networth', {}, signal)
+      const asked = maxAge.current
+      maxAge.current = undefined
+      const result = await portfolioCall('networth', { max_age: asked }, signal)
       if (!result.enabled) {
         throw new PortfolioError({ code: 'unavailable', message: result.message, entryId: null })
       }
@@ -414,9 +417,16 @@ export function NetWorthView({
     staleTime: 0,
     refetchOnWindowFocus: false,
   })
-  // Between reads only ticks move a figure; a share that was bought or sold is read again.
-  useBookSync(query.refetch, {
+  // Between reads only ticks move a figure; a share that was bought or sold is read again, and so are
+  // the holdings when Upstox says that they changed (D27), no older than two seconds.
+  const { refetch } = query
+  const read = useCallback(() => {
+    maxAge.current = EVENT_MAX_AGE_S
+    return refetch()
+  }, [refetch])
+  useBookSync(read, {
     events: ['order_update'],
+    books: ['holdings'],
     resyncMs: HOLDINGS_RESYNC_MS,
     marketOpen: anyOpen,
     accept: holdingsMayChange,

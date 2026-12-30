@@ -164,7 +164,8 @@ export default function Holdings() {
   }, [fetchHoldings])
 
   // SUDARSHAN: re-read after an update that can change the holdings (an equity
-  // delivery fill or rejection, the sandbox's settlement), on a Socket.IO
+  // delivery fill or rejection, the sandbox's settlement), when Upstox says
+  // the holdings changed (D27), on a Socket.IO
   // reconnect, on coming back after 15 s, and every 45 s while a market is
   // open. The "being refreshed" note shows while a read on coming back runs.
   const onReturnRead = useCallback((read: Promise<void>) => {
@@ -174,6 +175,7 @@ export default function Holdings() {
   useBookSync(fetchHoldings, {
     marketOpen: anyMarketOpen,
     accept: holdingsMayChange,
+    books: ['holdings'],
     onReturnRead,
   })
 

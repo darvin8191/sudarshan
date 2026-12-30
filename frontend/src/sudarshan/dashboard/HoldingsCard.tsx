@@ -112,6 +112,7 @@ export function HoldingsCard({
     enabled: supported && !!apiKey,
     marketOpen: anyMarketOpen,
     accept: holdingsMayChange,
+    books: ['holdings'], // D27: and when Upstox says that they changed
   })
 
   const { data: priced, feed } = useLivePrice(holdings, {

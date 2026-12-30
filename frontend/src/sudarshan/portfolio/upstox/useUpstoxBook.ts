@@ -3,14 +3,15 @@
  *
  * The service reads Upstox; the page asks the service for the parts of the shown view: on open,
  * after an `order_update` that can change them (the way books/useBookSync.ts does it, one read per
- * burst, once more when the broker has caught up), on a reconnect, on coming back after 15 seconds,
+ * burst, once more when the broker has caught up), when Upstox's stream says that the book changed
+ * (D27: a delivery that arrived, a pledge, a conversion in Upstox's app), on a reconnect, on coming back after 15 seconds,
  * and as a slow re-sync of account state while the market is open and the page is shown. Never on
  * an `analyzer_update`: the sandbox's orders are not in the real Upstox account. Prices, values
  * and P&L between reads come only from ticks.
  */
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
-import { holdingsMayChange, useBookSync } from '@/sudarshan/books/useBookSync'
+import { holdingsMayChange, type StreamBook, useBookSync } from '@/sudarshan/books/useBookSync'
 import { PortfolioError, portfolioCall, problemOf } from '../api'
 import { PORTFOLIO_KEY } from '../tab/ActivityTab'
 import type { UpstoxBook, UpstoxFund, UpstoxPart, UpstoxPartName } from '../types'
@@ -35,6 +36,13 @@ export const PARTS_OF: Record<BookView, UpstoxPartName[]> = {
   holdings: ['holdings'],
   positions: ['positions', 'mtf'],
   funds: ['funds'],
+}
+
+/** The books of Upstox's stream each view stands on (D27); the money moves with the positions. */
+const BOOKS_OF: Record<BookView, readonly StreamBook[]> = {
+  holdings: ['holdings'],
+  positions: ['positions'],
+  funds: ['positions'],
 }
 
 export function useUpstoxBook(view: BookView, marketOpen: () => boolean | null) {
@@ -62,6 +70,7 @@ export function useUpstoxBook(view: BookView, marketOpen: () => boolean | null) 
   }, [refetch])
   useBookSync(read, {
     events: ['order_update'],
+    books: BOOKS_OF[view],
     resyncMs: view === 'holdings' ? HOLDINGS_RESYNC_MS : ACCOUNT_RESYNC_MS,
     marketOpen,
     // A holding changes only with an equity delivery order; positions and funds with any fill.
