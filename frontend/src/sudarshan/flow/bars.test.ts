@@ -1,7 +1,17 @@
 import { cumulativeDelta, diagonalImbalances } from 'openalgo-charts/profile'
 import { describe, expect, it } from 'vitest'
 import vectors from '../../../../sudarshan/flow/tests/vectors/sums.json'
-import { filled, fittingWidth, rangeOf, rowMiddle, sumBars, sumOf, WIDTHS, widen } from './bars'
+import {
+  filled,
+  fittingWidth,
+  rangeOf,
+  rowMiddle,
+  sumBars,
+  summing,
+  sumOf,
+  WIDTHS,
+  widen,
+} from './bars'
 import { axisWords, cumulative, footprintBars, gapBars, imbalanceFloor } from './flowChart'
 import { IMBALANCE_RATIO } from './room'
 import type { Cell, Minute } from './types'
@@ -56,6 +66,31 @@ describe('the hand-worked sums', () => {
     }))
     const marks = diagonalImbalances(drawn, IMBALANCE_RATIO, height, floor)
     expect(marks.map((each) => [Math.floor(each.price / height), each.side]).sort()).toEqual(found)
+  })
+})
+
+describe('a sum that goes on', () => {
+  it('works out again only the bars whose minutes changed, and says the same as a fresh one', () => {
+    const minutes = minutesOf(vectors.cases[0].from)
+    const inThrees = summing(3)
+    const first = inThrees(minutes)
+    const moved: Minute = [minutes[3][0], 23999, 24001, 23996, 23997, 0, [[4799, 200, 130]]]
+    const next: Minute = [minutes[3][0] + 60, 23997, 23998, 23997, 23998, 0, [[4799, 0, 65]]]
+    const second = inThrees([...minutes.slice(0, 3), moved, next])
+    expect(second[0]).toBe(first[0])
+    expect(second[1]).not.toBe(first[1])
+    expect(second).toEqual(sumBars([...minutes.slice(0, 3), moved, next], 3))
+    // A minute read again after a hole changes the bar in the middle, however late it comes.
+    const third = inThrees([
+      minutes[0],
+      [...minutes[1]] as unknown as Minute,
+      minutes[2],
+      moved,
+      next,
+    ])
+    expect(third[0]).not.toBe(second[0])
+    expect(third).toEqual(second)
+    expect(inThrees([])).toEqual([])
   })
 })
 

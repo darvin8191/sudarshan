@@ -30,7 +30,7 @@ import { usePhoneSideways } from '@/sudarshan/chart/usePhoneLayout'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { type FlowError, problemOf } from '@/sudarshan/flow/api'
-import { fittingWidth, rangeOf, sumBars, sumOf, type Timeframe } from '@/sudarshan/flow/bars'
+import { fittingWidth, rangeOf, summing, sumOf, type Timeframe } from '@/sudarshan/flow/bars'
 import { FlowCanvas } from '@/sudarshan/flow/FlowCanvas'
 import { BarStrip, Chips, Figures, Toolbar } from '@/sudarshan/flow/FlowParts'
 import { AboutSheet, DaySheet, ListSheet } from '@/sudarshan/flow/FlowSheets'
@@ -220,7 +220,8 @@ function Screen({ list }: { list: FlowList }) {
 
   // -- what is drawn --------------------------------------------------------------------------
   const all = day?.bars ?? NONE
-  const plain = useMemo(() => sumBars(all, minutes), [all, minutes])
+  const inBars = useMemo(() => summing(minutes), [minutes])
+  const plain = useMemo(() => inBars(all), [inBars, all])
   const sum = useMemo(() => sumOf(plain), [plain])
   const row = day?.row ?? null
   // Rows as wide as the prices in sight need for their figures to be read, unless a width was picked.
@@ -240,9 +241,10 @@ function Screen({ list }: { list: FlowList }) {
     return next
   }, [plain, row, size, seen, key])
   const joined = width ?? fits
+  const inWideRows = useMemo(() => summing(minutes, joined), [minutes, joined])
   const bars = useMemo(
-    () => (view === 'footprint' && joined > 1 ? sumBars(all, minutes, joined) : plain),
-    [all, plain, view, minutes, joined]
+    () => (view === 'footprint' && joined > 1 ? inWideRows(all) : plain),
+    [all, plain, view, joined, inWideRows]
   )
   const forming = day !== null && day.forming !== null
   const data = useMemo<FlowChartData>(
@@ -251,11 +253,10 @@ function Screen({ list }: { list: FlowList }) {
       bars,
       height: row === null ? null : row * joined,
       tick: day?.instrument.tick ?? 0,
-      forming,
       gaps: day?.gaps ?? [],
       span: minutes * 60,
     }),
-    [key, bars, row, joined, day?.instrument.tick, day?.gaps, forming, minutes]
+    [key, bars, row, joined, day?.instrument.tick, day?.gaps, minutes]
   )
 
   const today = day === null || day.day === day.today

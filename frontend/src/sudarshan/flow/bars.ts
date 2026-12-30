@@ -43,39 +43,61 @@ export function widen(cells: readonly Cell[], width: number): Cell[] {
     .map(([row, [sold, bought]]) => [row, sold, bought] as const)
 }
 
-/** The minutes (from the oldest) as bars of `minutes` each, their rows joined by `width`. */
-export function sumBars(all: readonly Minute[], minutes: number, width = 1): FlowBar[] {
-  const span = minutes * 60
-  const bars: FlowBar[] = []
-  let parts: Cell[] = []
-  const finish = () => {
-    const bar = bars[bars.length - 1]
-    if (!bar) return
-    bar.cells = widen(parts, width)
-    for (const [, sold, bought] of bar.cells) {
-      bar.sold += sold
-      bar.bought += bought
-    }
-    bar.delta = bar.bought - bar.sold
+/** One bar from the minutes that make it, the oldest first. */
+function barOf(time: number, parts: readonly Minute[], width: number): FlowBar {
+  const cells = widen(
+    parts.flatMap((minute) => minute[6]),
+    width
+  )
+  const sold = cells.reduce((sum, cell) => sum + cell[1], 0)
+  const bought = cells.reduce((sum, cell) => sum + cell[2], 0)
+  return {
+    time,
+    open: parts[0][1],
+    high: Math.max(...parts.map((minute) => minute[2])),
+    low: Math.min(...parts.map((minute) => minute[3])),
+    close: parts[parts.length - 1][4],
+    unjudged: parts.reduce((sum, minute) => sum + minute[5], 0),
+    cells,
+    sold,
+    bought,
+    delta: bought - sold,
   }
-  for (const [start, open, high, low, close, unjudged, cells] of all) {
-    const time = start - (start % span)
-    const bar = bars[bars.length - 1]
-    if (bar && bar.time === time) {
-      bar.high = Math.max(bar.high, high)
-      bar.low = Math.min(bar.low, low)
-      bar.close = close
-      bar.unjudged += unjudged
-      parts.push(...cells)
-      continue
-    }
-    finish()
-    parts = [...cells]
-    bars.push({ time, open, high, low, close, unjudged, cells: [], sold: 0, bought: 0, delta: 0 })
-  }
-  finish()
-  return bars
 }
+
+/**
+ * Sums a day's minutes (from the oldest) into bars of `minutes` each, their rows joined by `width`. It
+ * remembers the bars it made: a push changes the last minute or two of hundreds, and only the bars
+ * those stand in are worked out again.
+ */
+export function summing(minutes: number, width = 1): (all: readonly Minute[]) => FlowBar[] {
+  const span = minutes * 60
+  let made = new Map<number, { parts: readonly Minute[]; bar: FlowBar }>()
+  return (all) => {
+    const next: typeof made = new Map()
+    const bars: FlowBar[] = []
+    for (let from = 0; from < all.length; ) {
+      const time = all[from][0] - (all[from][0] % span)
+      let to = from + 1
+      while (to < all.length && all[to][0] < time + span) to++
+      const before = made.get(time)
+      const same =
+        before !== undefined &&
+        before.parts.length === to - from &&
+        before.parts.every((minute, i) => minute === all[from + i])
+      const parts = same ? before.parts : all.slice(from, to)
+      const bar = same ? before.bar : barOf(time, parts, width)
+      next.set(time, { parts, bar })
+      bars.push(bar)
+      from = to
+    }
+    made = next
+    return bars
+  }
+}
+
+export const sumBars = (all: readonly Minute[], minutes: number, width = 1): FlowBar[] =>
+  summing(minutes, width)(all)
 
 export interface DaySum {
   sold: number

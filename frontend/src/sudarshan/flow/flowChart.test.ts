@@ -5,6 +5,7 @@
  * last bar without drawing the day again.
  */
 import type { Chart, SeriesApi } from 'openalgo-charts'
+import type { Footprint } from 'openalgo-charts/profile'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The token asked for, as written: jsdom has no stylesheet to resolve it through.
@@ -69,7 +70,6 @@ const dataOf = (minutes: readonly Minute[], width = 1, key = 'a'): FlowChartData
   bars: sumBars(minutes, 1, width),
   height: (day.row as number) * width,
   tick: day.instrument.tick as number,
-  forming: true,
   gaps: day.gaps,
   span: 60,
 })
@@ -107,6 +107,7 @@ const privately = () =>
     price: SeriesApi
     delta: SeriesApi
     cvd: SeriesApi
+    footprint: Footprint
   }
 const engine = () => privately().chart
 
@@ -164,6 +165,51 @@ describe('the footprint', () => {
     await footprint({ ...dataOf(minutes), gaps: [] })
     expect(paper.frames.filter((colour) => colour === INK)).toHaveLength(3)
     expect(paper.triangles).toBe(6)
+  })
+
+  it('has the engine work out the bars in sight and near them, and more as a pan comes to them', async () => {
+    const start = day.bars[0][0]
+    // A whole day; each bar's figures are its own: 1,001 sold in the second, 1,002 in the third.
+    const minutes: Minute[] = Array.from({ length: 375 }, (_, at) => [
+      start + at * 60,
+      50_010,
+      50_019,
+      50_000,
+      50_015,
+      0,
+      [[10_000, at % 1000, 500] as const, [10_001, 700, 700] as const],
+    ])
+    await footprint({ ...dataOf(minutes), gaps: [] })
+    const handed = () =>
+      privately()
+        .footprint.stats()
+        .map((bar) => (bar.time - start) / 60)
+    expect(handed()[handed().length - 1]).toBe(374)
+    expect(handed().length).toBeLessThan(40)
+    expect(paper.texts).toContain('373')
+
+    const worked = vi.spyOn(privately().footprint, 'setBars')
+    engine().setVisibleLogicalRange({ from: 360, to: 363.4 })
+    engine().emit('pan', { deltaBars: 10 } as never)
+    expect(worked).not.toHaveBeenCalled() // its cells are ready
+    engine().setVisibleLogicalRange({ from: 120, to: 123.4 })
+    engine().emit('pan', { deltaBars: 240 } as never)
+    expect(worked).toHaveBeenCalledTimes(1) // before the pan comes to rest
+    paint()
+    expect(paper.texts).toContain('122')
+    expect(handed()[0]).toBeGreaterThan(80)
+    expect(handed()[handed().length - 1]).toBeLessThan(160)
+
+    // Another mode draws the chart anew at the same place; "Newest" leaves it, and says so at once.
+    host.setAppMode('analyzer')
+    paint()
+    expect(paper.texts).toContain('122')
+    vi.advanceTimersByTime(200)
+    expect(heard.views[heard.views.length - 1].away).toBe(true)
+    host.toEnd()
+    expect(heard.views[heard.views.length - 1].away).toBe(false)
+    paint()
+    expect(paper.texts).toContain('373')
   })
 
   it('says so when its drawing cannot be read, and draws it once it can', async () => {

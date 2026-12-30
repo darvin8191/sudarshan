@@ -45,8 +45,6 @@ export interface FlowChartData {
   /** A drawn row's height in rupees; null while no price was judged. */
   height: number | null
   tick: number
-  /** The last bar is still forming. */
-  forming: boolean
   gaps: readonly Gap[]
   /** The timeframe in seconds. */
   span: number
@@ -80,7 +78,10 @@ export function footprintBars(
   }))
 }
 
-/** What a cell must hold to be called an imbalance: no less than an average cell of these bars. */
+/**
+ * What a cell must hold to be called an imbalance: no less than an average cell of these bars. A whole
+ * quantity, so a push seldom changes it.
+ */
 export function imbalanceFloor(bars: readonly FlowBar[]): number {
   let total = 0
   let sides = 0
@@ -90,7 +91,7 @@ export function imbalanceFloor(bars: readonly FlowBar[]): number {
       sides += (sold > 0 ? 1 : 0) + (bought > 0 ? 1 : 0)
     }
   }
-  return sides > 0 ? total / sides : 0
+  return sides > 0 ? Math.round(total / sides) : 0
 }
 
 /** The day's cumulative delta at each bar. */
@@ -179,7 +180,7 @@ type Tier = typeof import('openalgo-charts/profile')
  */
 class CellMarks implements IPrimitive {
   private bars: readonly FootprintBar[] = []
-  private floor = 0
+  floor = 0
   private readonly tier: Tier
   private readonly cells: Footprint
   private readonly ink: string
@@ -258,6 +259,8 @@ export interface BarsInSight {
 
 /** A pan is over once this long has passed without a move. */
 const REST_MS = 150
+/** Bars on each side of the ones in sight whose cells are ready before a pan comes to them. */
+const REACH_BARS = 24
 
 export interface FlowChartOptions {
   container: HTMLElement
@@ -289,6 +292,8 @@ export class FlowChart {
   private tier: Tier | null = null
   private footprint: Footprint | null = null
   private marks: CellMarks | null = null
+  /** The bars whose cells the footprint has, from the first to the one after the last. */
+  private reach = { from: 0, to: 0 }
   private data: FlowChartData | null = null
   /** What is on the chart now, so a push moves the last bar instead of drawing all of them again. */
   private drawn: { key: string; height: number | null; times: number[] } | null = null
@@ -341,6 +346,7 @@ export class FlowChart {
   toEnd(): void {
     if (this.destroyed || !this.data) return
     this.toNewest(this.data.bars.length)
+    this.tellView()
   }
 
   destroy(): void {
@@ -463,9 +469,7 @@ export class FlowChart {
     }
     for (const event of ['pan', 'zoom'] as const) {
       chart.on(event, () => {
-        if (this.destroyed || chart !== this.chart) return
-        clearTimeout(this.resting)
-        this.resting = setTimeout(() => this.tellView(), REST_MS)
+        if (!this.destroyed && chart === this.chart) this.moved()
       })
     }
     // A finger cannot hover: a tap chooses a bar (and the row under it), and the crosshair stays on it;
@@ -506,6 +510,42 @@ export class FlowChart {
         ? { from: count - slots - 0.4, to: count - 0.4 }
         : { from: Math.max(-1, count - DELTA_BARS), to: Math.max(count, FEWEST_SLOTS) }
     )
+  }
+
+  /**
+   * The view moved over the bars, by a finger or by this page (the engine tells of both): it needs the
+   * cells it came to, and the page hears where it comes to rest.
+   */
+  private moved(): void {
+    const { from, to } = this.inSight()
+    if (from < this.reach.from || to > this.reach.to) this.drawCells()
+    clearTimeout(this.resting)
+    this.resting = setTimeout(() => this.tellView(), REST_MS)
+  }
+
+  /** The bars in sight, wholly or in part: from the first to the one after the last. */
+  private inSight(): { from: number; to: number } {
+    const { from, to } = this.chart.getVisibleLogicalRange()
+    const all = this.data?.bars.length ?? 0
+    return { from: Math.max(0, Math.floor(from)), to: Math.min(all, Math.ceil(to) + 1) }
+  }
+
+  /**
+   * The cells of the bars in sight and of those near them. The engine works out every bar it is given,
+   * at each push: a whole day of them would cost a phone more than the push itself.
+   */
+  private drawCells(): void {
+    const { data } = this
+    if (!data || !this.footprint || !this.marks) return
+    const { from, to } = this.inSight()
+    const beside = Math.max(REACH_BARS, to - from)
+    this.reach = { from: Math.max(0, from - beside), to: Math.min(data.bars.length, to + beside) }
+    const near = data.bars.slice(this.reach.from, this.reach.to)
+    const columns = data.height === null ? [] : footprintBars(near, data.height, data.tick)
+    const floor = imbalanceFloor(data.bars)
+    if (floor !== this.marks.floor) this.footprint.setOptions({ imbalanceThreshold: floor })
+    this.footprint.setBars(columns)
+    this.marks.set(columns, floor)
   }
 
   private tellView(): void {
@@ -583,13 +623,7 @@ export class FlowChart {
     this.drawn = { key: data.key, height, times }
     this.tellView()
     this.gaps.set(gapBars(data.gaps, times, data.span))
-    if (this.footprint && this.marks) {
-      const columns = height === null ? [] : footprintBars(bars, height, tick)
-      const floor = imbalanceFloor(bars)
-      this.footprint.setOptions({ imbalanceThreshold: floor, formingLastBar: data.forming })
-      this.footprint.setBars(columns)
-      this.marks.set(columns, floor)
-    }
+    this.drawCells()
   }
 }
 
