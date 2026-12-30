@@ -391,7 +391,10 @@ describe('MarketDataManager reconnects after the server closes the socket', () =
     expect(await closedBy({ wasClean: false, code: 1006 })).toBe(2)
   })
 
-  it('opens none after a plain clean close', async () => {
-    expect(await closedBy({ wasClean: true, code: 1000 })).toBe(1)
+  // E49: whatever its code. The proxy says 1011 to a phone that slept through two of its pings,
+  // 4401 to one too slow to sign in, and a plain 1000 as it restarts; each left the page without
+  // prices until another page was opened.
+  it.each([1000, 1005, 1008, 1011, 4401])('opens a new socket after a clean %i', async (code) => {
+    expect(await closedBy({ wasClean: true, code })).toBe(2)
   })
 })

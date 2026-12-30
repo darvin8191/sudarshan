@@ -196,10 +196,17 @@ export interface ManagerTransport {
   onClose?: (code: number) => void
 }
 
-// SUDARSHAN (M3.7): close codes a server sends when the client should come back: going away
-// (1001), service restart (1012, the proxy's close at a broker login change) and try again
-// later (1013).
-const SERVER_CLOSES_TO_RECONNECT: ReadonlySet<number> = new Set([1001, 1012, 1013])
+// SUDARSHAN (E49): how long one try to connect and sign in may take: short at first, for a phone
+// whose network had not woken yet, longer after that, for one that is only slow.
+const ATTEMPT_MS = [10_000, 20_000, 30_000] as const
+/** SUDARSHAN (E49): the server would not sign the page in; it says so itself when a login changes. */
+const REFUSED_MS = 60_000
+/** SUDARSHAN (E49): nothing heard for this long, and the server is asked whether it is there. */
+const QUIET_MS = 20_000
+/** SUDARSHAN (E49): how long it may take to answer. */
+const ANSWER_MS = 5_000
+/** SUDARSHAN (E49): a sign-in that held this long starts the waits between tries over. */
+const STEADY_MS = 10_000
 
 // REST API response types
 interface QuotesApiData {
@@ -243,6 +250,16 @@ export class MarketDataManager {
   private userDisconnected: boolean = false
   private connectAbortController: AbortController | null = null
   private connectionEpoch: number = 0
+  /** SUDARSHAN (E49): when the try under way is given up. */
+  private attemptTimeout: ReturnType<typeof setTimeout> | null = null
+  /** SUDARSHAN (E49): the next look at a signed-in feed that may have gone quiet. */
+  private quietTimeout: ReturnType<typeof setTimeout> | null = null
+  /** SUDARSHAN (E49): when the server was last heard, whatever it said. */
+  private lastHeard: number = 0
+  /** SUDARSHAN (E49): when the connection there is, or was, signed in; 0 once it has been counted. */
+  private signedInAt: number = 0
+  /** SUDARSHAN (E49): the server answered, and would not sign this try in. */
+  private refused: boolean = false
 
   // REST API fallback properties
   private fallbackMode: boolean = false
@@ -550,14 +567,17 @@ export class MarketDataManager {
 
     // Clear user disconnect flag when starting a new connection
     this.userDisconnected = false
-
-    // SUDARSHAN P6 D2: a transport of its own takes its own, shorter path.
-    if (this.transport) return this.connectViaTransport(this.transport)
+    this.clearRetry() // SUDARSHAN (E49): this is the try that was waited for
+    this.refused = false
 
     // Abort any previous connect attempt
     this.connectAbortController?.abort()
     this.connectAbortController = new AbortController()
     const abortSignal = this.connectAbortController.signal
+    this.watchAttempt() // SUDARSHAN (E49)
+
+    // SUDARSHAN P6 D2: a transport of its own takes its own, shorter path.
+    if (this.transport) return this.connectViaTransport(this.transport)
 
     this.setConnectionState('connecting')
     this.error = null
@@ -565,11 +585,9 @@ export class MarketDataManager {
     try {
       const csrfToken = await fetchCSRFToken()
 
-      // Check if disconnect was called during async operation
-      if (this.userDisconnected || abortSignal.aborted) {
-        this.setConnectionState('disconnected')
-        return
-      }
+      // Check if disconnect was called during async operation. SUDARSHAN (E49): whoever ended this
+      // try has set the state, and a newer try may be under way: it is not touched here.
+      if (abortSignal.aborted) return
 
       // Get WebSocket config
       const configResponse = await fetch('/api/websocket/config', {
@@ -584,30 +602,28 @@ export class MarketDataManager {
       }
 
       // Check again after config fetch
-      if (this.userDisconnected || abortSignal.aborted) {
-        this.setConnectionState('disconnected')
-        return
-      }
+      if (abortSignal.aborted) return
 
       const wsUrl = configData.websocket_url
       const socket = new WebSocket(wsUrl)
 
       socket.onopen = async () => {
-        // Check if disconnect was called before socket opened
-        if (this.userDisconnected) {
+        // Check if disconnect was called before socket opened. SUDARSHAN (E49): or this socket was
+        // let go of (a pause, a try given up), here and after each wait below.
+        if (this.socket !== socket) {
           socket.close(1000, 'User disconnect during connection')
           return
         }
 
+        // SUDARSHAN (E49): the tries are counted until it has signed in, not until it is open.
         this.setConnectionState('connected')
-        this.reconnectAttempts = 0
 
         try {
           // Get API key for authentication
           const authCsrfToken = await fetchCSRFToken()
 
           // Check again after async operation
-          if (this.userDisconnected) {
+          if (this.socket !== socket) {
             socket.close(1000, 'User disconnect during authentication')
             return
           }
@@ -619,7 +635,7 @@ export class MarketDataManager {
           const apiKeyData = await readJsonReply(apiKeyResponse)
 
           // Check again after API key fetch
-          if (this.userDisconnected) {
+          if (this.socket !== socket) {
             socket.close(1000, 'User disconnect during authentication')
             return
           }
@@ -631,12 +647,18 @@ export class MarketDataManager {
             this.setError('No API key found - please generate one at /apikey')
           }
         } catch (err) {
-          this.setError(`Authentication error: ${err}`)
+          // SUDARSHAN (E49): the key could not be read (a phone's network just back): try again.
+          if (this.socket === socket) this.giveUp(`Authentication error: ${err}`)
         }
       }
 
       socket.onclose = (event) => {
+        // SUDARSHAN (E49): one this manager let go of says nothing more. The close of a dead
+        // connection comes seconds late, and took the new one's place and state with it.
+        if (this.socket !== socket) return
         this.socket = null
+        this.clearAttempt()
+        this.clearQuiet()
 
         if (this.connectionState !== 'paused') {
           this.setConnectionState('disconnected')
@@ -647,42 +669,34 @@ export class MarketDataManager {
           this.consecutiveFailures++
         }
 
-        // SUDARSHAN (M3.7): a clean close that the server chose still leaves the screen without
-        // prices. The proxy closes every socket with 1012 when the broker login changes (the
-        // morning auto-login, a manual login, a logout), and a server going away says 1001 or
-        // 1013, so those reconnect as a dropped socket does. A close this manager asks for
-        // (pause, disconnect) carries 1000 and is never followed by a reconnect.
-        const serverAskedBack = SERVER_CLOSES_TO_RECONNECT.has(event.code)
-
-        // Auto-reconnect if not clean close and not paused
-        if (
-          this.autoReconnect &&
-          (!event.wasClean || serverAskedBack) &&
-          !this.userDisconnected &&
-          this.connectionState !== 'paused' &&
-          this.reconnectAttempts < this.maxReconnectAttempts
-        ) {
-          this.reconnectAttempts++
-          const delay = Math.min(1000 * 2 ** (this.reconnectAttempts - 1), 30000) // Exponential backoff, max 30s
-          this.reconnectTimeout = setTimeout(() => this.connect(), delay)
-        } else if (
-          this.reconnectAttempts >= this.maxReconnectAttempts ||
-          this.consecutiveFailures >= this.maxConsecutiveFailures
-        ) {
+        // SUDARSHAN (M3.7, E49): a close that reaches here is the other side's, whatever its code,
+        // and it leaves the screen without prices: the proxy's 1012 when the broker login changes,
+        // its 1011 to a phone that slept through two of its pings, its 4401 to one too slow to
+        // sign in, its plain 1000 as it restarts. All are tried again. A close this manager asks
+        // for (pause, disconnect) let the socket go first and never comes this far.
+        if (this.reconnectAttempts >= this.maxReconnectAttempts) {
           // Max reconnect attempts reached - switch to REST API fallback
           this.enableFallbackMode()
         }
+        this.retry()
       }
 
       socket.onerror = () => {
+        if (this.socket !== socket) return // SUDARSHAN (E49)
         this.consecutiveFailures++
         this.setError('WebSocket connection error')
       }
 
-      socket.onmessage = (event) => this.handleMessage(event)
+      socket.onmessage = (event) => {
+        if (this.socket !== socket) return // SUDARSHAN (E49)
+        this.lastHeard = Date.now()
+        this.handleMessage(event)
+      }
 
       this.socket = socket
     } catch (err) {
+      if (abortSignal.aborted) return // SUDARSHAN (E49): as above
+      this.clearAttempt()
       this.consecutiveFailures++
       this.setError(`Connection failed: ${err}`)
       this.setConnectionState('disconnected')
@@ -691,6 +705,10 @@ export class MarketDataManager {
       if (this.consecutiveFailures >= this.maxConsecutiveFailures) {
         this.enableFallbackMode()
       }
+      // SUDARSHAN (E49): and it is tried again. One request that failed as a phone came back to the
+      // page left the prices "Reconnecting" for good (4 minutes on 30 Dec 2026, until another page
+      // was opened).
+      this.retry()
     }
   }
 
@@ -709,36 +727,142 @@ export class MarketDataManager {
     } catch (err) {
       this.setError(`Connection failed: ${err}`)
       this.setConnectionState('disconnected')
-      this.retryViaTransport()
+      this.clearAttempt()
+      this.retry()
       return
     }
     socket.onopen = () => {
-      if (this.userDisconnected) {
+      if (this.socket !== socket) {
         socket.close(1000, 'User disconnect during connection')
         return
       }
       this.setConnectionState('authenticating')
-      this.reconnectAttempts = 0
       transport.authenticate(socket)
     }
-    socket.onmessage = (event) => this.handleMessage(event)
-    socket.onerror = () => this.setError('WebSocket connection error')
+    socket.onmessage = (event) => {
+      if (this.socket === socket) this.handleMessage(event)
+    }
+    socket.onerror = () => {
+      if (this.socket === socket) this.setError('WebSocket connection error')
+    }
     socket.onclose = (event) => {
-      if (this.socket === socket) this.socket = null
-      if (this.connectionState !== 'paused') this.setConnectionState('disconnected')
+      if (this.socket !== socket) return
+      this.socket = null
+      this.clearAttempt()
+      this.setConnectionState('disconnected')
       transport.onClose?.(event.code)
       if (transport.stopAfter?.includes(event.code)) return
-      this.retryViaTransport()
+      this.retry()
     }
     this.socket = socket
   }
 
-  private retryViaTransport(): void {
+  // ---- SUDARSHAN (E49): a connection that is down is tried again until it is up ----
+
+  /** Another try after a wait that doubles to 30 s, and to a minute once ten have failed. */
+  private retry(): void {
     if (!this.autoReconnect || this.userDisconnected || this.connectionState === 'paused') return
+    // One that signs in and is closed at once, over and over, still waits longer each time.
+    if (this.signedInAt && Date.now() - this.signedInAt >= STEADY_MS) this.reconnectAttempts = 0
+    this.signedInAt = 0
     this.reconnectAttempts++
-    const delay = Math.min(1000 * 2 ** (this.reconnectAttempts - 1), 30000)
+    const longest = this.reconnectAttempts > this.maxReconnectAttempts ? 60_000 : 30_000
+    const delay = Math.min(1000 * 2 ** (this.reconnectAttempts - 1), longest)
+    this.clearRetry()
+    this.reconnectTimeout = setTimeout(() => {
+      this.reconnectTimeout = null
+      void this.connect()
+    }, delay)
+  }
+
+  private clearRetry(): void {
     if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout)
-    this.reconnectTimeout = setTimeout(() => void this.connect(), delay)
+    this.reconnectTimeout = null
+  }
+
+  /** The try under way ends by then: a request or a handshake lost on the way never answers. */
+  private watchAttempt(within?: number): void {
+    this.clearAttempt()
+    const last = ATTEMPT_MS.length - 1
+    this.attemptTimeout = setTimeout(() => {
+      this.attemptTimeout = null
+      if (this.connectionState !== 'authenticated') this.giveUp('The live feed did not answer')
+    }, within ?? ATTEMPT_MS[Math.min(this.reconnectAttempts, last)])
+  }
+
+  private clearAttempt(): void {
+    if (this.attemptTimeout) clearTimeout(this.attemptTimeout)
+    this.attemptTimeout = null
+  }
+
+  /** Let go of the try or the socket there is, and try again. */
+  private giveUp(why: string): void {
+    this.letGo()
+    this.setError(why)
+    this.setConnectionState('disconnected')
+    // The owner's REST quotes stand in for a feed that cannot be reached, not for one that has no
+    // broker login: they would be refused as well, every 5 s.
+    if (!this.refused) this.consecutiveFailures++
+    if (!this.transport && this.consecutiveFailures >= this.maxConsecutiveFailures) {
+      void this.enableFallbackMode()
+    }
+    this.retry()
+  }
+
+  /** End the try and the socket there is. What either says later is not heard (`this.socket`). */
+  private letGo(reason = 'No answer'): void {
+    this.clearAttempt()
+    this.clearQuiet()
+    this.connectAbortController?.abort()
+    this.connectAbortController = null
+    const socket = this.socket
+    if (!socket) return
+    this.socket = null
+    socket.close(1000, reason)
+    this.transport?.onClose?.(1000)
+  }
+
+  /**
+   * Look, once it has said nothing for `QUIET_MS`, whether the feed is still there. A phone's
+   * connection can die without a word (a lift, another mast), and the page would go on showing old
+   * prices from a socket that reads as open. A transport's server is not asked: only the owner's
+   * proxy answers a ping.
+   */
+  private listen(): void {
+    this.clearQuiet()
+    if (this.transport) return
+    const quiet = () => Date.now() - this.lastHeard
+    this.quietTimeout = setTimeout(
+      () => (quiet() < QUIET_MS ? this.listen() : this.ask()),
+      Math.max(0, QUIET_MS - quiet())
+    )
+  }
+
+  private clearQuiet(): void {
+    if (this.quietTimeout) clearTimeout(this.quietTimeout)
+    this.quietTimeout = null
+  }
+
+  /** Ask the server for a word; without one in `ANSWER_MS` the socket is taken for dead. */
+  private ask(): void {
+    const asked = Date.now()
+    this.clearQuiet()
+    this.socket?.send(JSON.stringify({ action: 'ping', timestamp: asked }))
+    this.quietTimeout = setTimeout(() => {
+      if (this.lastHeard >= asked) this.listen()
+      else this.giveUp('The live feed stopped answering')
+    }, ANSWER_MS)
+  }
+
+  /**
+   * The page came back into view, or the network did: what is down is tried now, not at the end of
+   * its wait, and what reads as up is asked whether it is.
+   */
+  wake(): void {
+    if (this.connectionState === 'disconnected' && this.reconnectTimeout) {
+      this.reconnectAttempts = 0
+      void this.connect()
+    } else if (this.connectionState === 'authenticated' && !this.transport) this.ask()
   }
 
   /**
@@ -749,20 +873,9 @@ export class MarketDataManager {
     this.userDisconnected = true
 
     // Abort any in-progress connection attempt
-    if (this.connectAbortController) {
-      this.connectAbortController.abort()
-      this.connectAbortController = null
-    }
-
-    if (this.reconnectTimeout) {
-      clearTimeout(this.reconnectTimeout)
-      this.reconnectTimeout = null
-    }
-
-    if (this.socket) {
-      this.socket.close(1000, 'User disconnect')
-      this.socket = null
-    }
+    this.letGo('User disconnect')
+    this.clearRetry()
+    this.reconnectAttempts = 0
 
     // Stop fallback polling on disconnect
     this.fallbackGeneration += 1
@@ -783,15 +896,8 @@ export class MarketDataManager {
       return
     }
 
-    if (this.reconnectTimeout) {
-      clearTimeout(this.reconnectTimeout)
-      this.reconnectTimeout = null
-    }
-
-    if (this.socket) {
-      this.socket.close(1000, 'Paused')
-      this.socket = null
-    }
+    this.clearRetry()
+    this.letGo('Paused')
 
     this.setConnectionState('paused')
   }
@@ -805,6 +911,7 @@ export class MarketDataManager {
       return
     }
 
+    this.reconnectAttempts = 0 // SUDARSHAN (E49)
     await this.connect()
   }
 
@@ -820,6 +927,10 @@ export class MarketDataManager {
             this.setConnectionState('authenticated')
             this.error = null
             this.consecutiveFailures = 0 // Reset failure count on successful auth
+            // SUDARSHAN (E49): the try is over, and from here the feed must be heard.
+            this.signedInAt = Date.now()
+            this.clearAttempt()
+            this.listen()
             // Disable fallback mode now that WebSocket is working
             this.disableFallbackMode()
             // Resubscribe to all active subscriptions
@@ -902,6 +1013,12 @@ export class MarketDataManager {
 
         case 'error':
           this.setError(`WebSocket error: ${data.message}`)
+          // SUDARSHAN (E49): not signed in (no broker login yet, its feed refused): the socket stays,
+          // since the server closes it as soon as a login changes; else it is tried again later.
+          if (this.connectionState === 'authenticating') {
+            this.refused = true
+            this.watchAttempt(REFUSED_MS)
+          }
           break
 
         default:

@@ -228,5 +228,7 @@ export class MarketDataManager {
 
   async resumeConnection(): Promise<void> {}
 
+  wake(): void {}
+
   setFallbackPollingRate(): void {}
 }
