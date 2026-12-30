@@ -10,7 +10,7 @@ from events import (
     OrderPlacedEvent,
     SmartOrderNoActionEvent,
 )
-from sudarshan.books import expected_mode  # SUDARSHAN D22
+from sudarshan.books import expected_mode, outside_orders  # SUDARSHAN D22, E62
 from sudarshan.books.telegram_words import Told  # SUDARSHAN E59
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
@@ -115,6 +115,7 @@ def place_smart_order_with_auth(
     broker: str,
     original_data: dict[str, Any],
     analyze: bool | None = None,
+    tell: bool = False,  # SUDARSHAN E62: nobody else tells the owner when it is refused in Live
 ) -> tuple[bool, dict[str, Any], int]:
     """
     Place a smart order using provided auth token.
@@ -284,7 +285,7 @@ def place_smart_order_with_auth(
                 mode="live",
                 api_type="placesmartorder",
                 request_data=order_request_data,
-                response_data=error_response,
+                response_data=outside_orders.marked(error_response, tell),
                 api_key=api_key,
                 error_message=str(e),
             )
@@ -299,8 +300,8 @@ def place_smart_order_with_auth(
             else "Failed to place smart order due to internal error",
         }
         bus.publish(OrderFailedEvent(
-            mode="live", api_type="placesmartorder",
-            request_data=order_request_data, response_data=error_response,
+            mode="live", api_type="placesmartorder", request_data=order_request_data,
+            response_data=outside_orders.marked(error_response, tell, unsure=True),
             api_key=api_key, error_message=str(e),
         ))
         return False, error_response, 502 if unanswered else 500
@@ -326,7 +327,9 @@ def place_smart_order_with_auth(
         bus.publish(OrderFailedEvent(
             mode="live", api_type="placesmartorder",
             request_data=order_request_data,
-            response_data={**error_response, "nothing_sent": True} if heard else error_response,
+            response_data=outside_orders.marked(
+                error_response, heard or tell, unsure=not heard and bool(unanswered or fork_said)
+            ),
             api_key=api_key, error_message=message,
         ))
         status_code = res.status if res and hasattr(res, "status") else 500
@@ -381,10 +384,12 @@ def place_smart_order(
         if AUTH_TOKEN is None:
             error_response = {"status": "error", "message": "Invalid openalgo apikey"}
             # Skip logging for invalid API keys to prevent database flooding
-            return False, error_response, 403
+            answer = False, error_response, 403
+            return outside_orders.not_logged_in(answer, "placesmartorder", original_data, api_key)
 
+        tell = outside_orders.nobody_hears()
         return place_smart_order_with_auth(
-            order_data, AUTH_TOKEN, broker_name, original_data, analyze=analyze
+            order_data, AUTH_TOKEN, broker_name, original_data, analyze=analyze, tell=tell
         )
 
     # Case 2: Direct internal call with auth_token and broker

@@ -27,6 +27,7 @@ from typing import Any
 from sudarshan.alerts.messages import contract_words
 from sudarshan.autologin.schedule import IST
 from sudarshan.books.exit_guard import NOTHING_OPEN
+from sudarshan.books.outside_orders import MAY_HAVE_GONE
 from sudarshan.books.sandbox_words import ORDER_NOT_CONFIRMED
 
 EXIT_ALL_NOT_ALL_CLOSED = "Exit all did not close every position"
@@ -102,6 +103,8 @@ EXIT_ALL_NOT_CONFIRMED = (
 # The SDK's own shape for every answer that is not a 200: "HTTP <code>: <body>".
 _WRAPPED = re.compile(r"\AHTTP (\d{3}): (.*)\Z", re.S)
 _MARKDOWN = re.compile(r"([_*`\[])")
+#: Upstox's error code before its words ("UDAPI100050: "): nothing a trader can act on.
+_ERROR_CODE = re.compile(r"\b[A-Z]{3,}\d{3,}\s*:\s*")
 
 
 class Told(dict):
@@ -290,12 +293,15 @@ def _unplaced(order_type: str, response: dict[str, Any]) -> str | None:
 
     Refused by the risk settings or a guard (``nothing_sent``, M5.13), or by the sandbox (E59),
     whose refusals come on the placed orders' own event: such an alert said "Order Placed", and a
-    smart order's did not even say why. Live raises no alert for any other failure. An answer with
-    each order's own result keeps its lines."""
+    smart order's did not even say why. Live raises an alert for no other failure than an outside
+    program's order (``outside_orders``, E62). An answer with each order's own result keeps its
+    lines."""
     if order_type not in NOT_SENT_TITLES or response.get("status") == "success":
         return None
     if response.get("nothing_sent") is True:
         return NOT_SENT_TITLES[order_type]
+    if response.get(MAY_HAVE_GONE) is True:  # E62: an outside program's, its reply lost in Live
+        return NOT_CONFIRMED_TITLES[order_type]
     if response.get("mode") != "analyze" or response.get("results"):
         return None
     if response.get("not_confirmed") or response.get("message") == ORDER_NOT_CONFIRMED:
@@ -328,7 +334,7 @@ def not_sent_lines(
     orders = order_data.get("orders") or order_data.get("legs")
     if isinstance(orders, list) and orders:
         lines.append(f"Orders in it: {len(orders)}")
-    message = str(response.get("message") or "").strip()
+    message = _ERROR_CODE.sub("", str(response.get("message") or "")).strip()
     lines.append(markdown_safe(NO_ORDER_NUMBER if numberless else message or EXIT_NOT_SENT_REASON))
     return lines
 
@@ -489,7 +495,7 @@ def smart_order_action_lines(order_data: dict[str, Any], response: dict[str, Any
             f"Position Size: {order_data.get('position_size', 'N/A')}",
         ]
     succeeded = response.get("status") == "success"
-    reason = str(response.get("message") or "").strip()
+    reason = _ERROR_CODE.sub("", str(response.get("message") or "")).strip()
     because = [markdown_safe(reason)] if reason else []
     if (succeeded and not response.get("orderid")) or (
         not succeeded and not response.get("not_confirmed")

@@ -23,6 +23,7 @@ from services.alerts.categories import CATEGORY_BY_TOPIC
 from services.alerts.channels.base import AlertChannel
 from services.alerts.formatting import BOT_REPORT, NOTICE_TYPES, RELEASE_NOTICE, WHATSAPP_LOGGED_OUT
 from services.alerts.settings import settings_for
+from sudarshan.books.outside_orders import MAY_HAVE_GONE  # SUDARSHAN E62
 from utils.event_bus import Event
 
 #: SUDARSHAN M6.8: a refusal nobody else would hear of is told as an alert of its own. A failure
@@ -38,12 +39,13 @@ NOTHING_SENT_CHANNELS = frozenset({"telegram"})
 
 
 def _nothing_sent(event: OrderEvent) -> bool:
-    """SUDARSHAN M6.8: whether ``event`` is a failure marked as having sent nothing."""
+    """SUDARSHAN M6.8: whether ``event`` is a failure marked as having sent nothing, or, for an
+    outside program's order whose reply was lost, as one that may have gone (E62)."""
     response = event.response_data
     return (
         event.topic in NOTHING_SENT_TOPICS
         and isinstance(response, dict)
-        and response.get("nothing_sent") is True
+        and (response.get("nothing_sent") is True or response.get(MAY_HAVE_GONE) is True)  # E62
     )
 
 
