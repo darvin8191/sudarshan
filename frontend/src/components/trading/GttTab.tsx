@@ -52,6 +52,7 @@ import {
   withoutCode,
 } from '@/sudarshan/books/sendOutcome'
 import type { SendOutcome } from '@/sudarshan/books/sent'
+import { useReadSoon } from '@/sudarshan/books/useReadSoon' // SUDARSHAN M6.9
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import type { GttOrder } from '@/types/trading'
 import { showToast } from '@/utils/toast'
@@ -222,6 +223,7 @@ export default function GttTab({ refuse, cards = false, onRows }: GttTabProps = 
     const unsubscribe = onModeChange(() => fetchGtts())
     return () => unsubscribe()
   }, [fetchGtts])
+  const readSoon = useReadSoon(() => fetchGtts(true), 800) // SUDARSHAN M6.9
 
   const fieldId = useId()
 
@@ -242,13 +244,13 @@ export default function GttTab({ refuse, cards = false, onRows }: GttTabProps = 
         if (said.detail) showToast.success(said.text, 'orders', { description: said.detail })
         else showToast.success(said.text, 'orders')
         // Give the broker a moment to reflect the change.
-        setTimeout(() => fetchGtts(true), 800)
+        readSoon()
         return 'sent'
       }
       const held = answeredHeld(response)
       if (held) {
         showToast.warning(heldText('gttCancel', held, response), 'orders')
-        setTimeout(() => fetchGtts(true), 800)
+        readSoon()
         return held
       }
       showToast.error(withoutCode(response.message) || 'Failed to cancel GTT', 'orders')
@@ -256,7 +258,7 @@ export default function GttTab({ refuse, cards = false, onRows }: GttTabProps = 
       const outcome = thrownOutcome(e)
       if (outcome !== 'refused') {
         showToast.warning(heldText('gttCancel', outcome, answerBody(e)), 'orders')
-        setTimeout(() => fetchGtts(true), 800)
+        readSoon()
         return outcome
       }
       showToast.error(withoutCode(refusalReason(e)) || 'Failed to cancel GTT', 'orders')
@@ -359,7 +361,7 @@ export default function GttTab({ refuse, cards = false, onRows }: GttTabProps = 
         if (said.id) showToast.success(said.text, 'orders', { id: said.id })
         else showToast.success(said.text, 'orders')
         setModifyOpen(false)
-        setTimeout(() => fetchGtts(true), 800)
+        readSoon()
       } else {
         // SUDARSHAN v0.25.0: Upstox's refusal without its error code, as the cancel shows it.
         showToast.error(withoutCode(response.message) || 'Failed to modify GTT', 'orders')

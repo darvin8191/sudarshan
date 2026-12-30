@@ -118,6 +118,7 @@ import {
 } from '@/sudarshan/books/sendOutcome'
 import type { SendOutcome, SentAnswer } from '@/sudarshan/books/sent'
 import { useBookSync, useLatestRead } from '@/sudarshan/books/useBookSync'
+import { useReadSoon } from '@/sudarshan/books/useReadSoon' // SUDARSHAN M6.9
 // SUDARSHAN M4.15: on a phone, a symbol opens the phone chart (src/sudarshan/chart).
 import { BookSymbolLink } from '@/sudarshan/chart/BookSymbolLink'
 import { usePhoneLayout } from '@/sudarshan/chart/usePhoneLayout'
@@ -494,6 +495,7 @@ export default function OrderBook() {
   const handleCancelOrder = (orderid: string): Promise<SendOutcome> =>
     cancelOrderSend(orderid, () => void fetchOrders(true))
 
+  const readSoon = useReadSoon(() => fetchOrders(true), 2000) // SUDARSHAN M6.9
   const handleCancelAllOrders = async (): Promise<SendOutcome | SentAnswer> => {
     // SUDARSHAN: the orders working now are the ones this cancels; their cancels are not alerts.
     noteCancelAllFromApp()
@@ -519,13 +521,13 @@ export default function OrderBook() {
         )
         if (response.status === 'info') return 'refused'
         // Delay refresh to allow broker to process cancellations
-        setTimeout(() => fetchOrders(true), 2000)
+        readSoon()
         return cancelAllSettled('sent', response)
       }
       const held = answeredHeld(response)
       if (held) {
         showToast.warning(heldText('cancelAll', held, response), 'orders', once('warning'))
-        setTimeout(() => fetchOrders(true), 2000)
+        readSoon()
         return cancelAllSettled(held, response)
       }
       showToast.error(response.message || 'Failed to cancel all orders', 'orders', once('error'))
@@ -537,7 +539,7 @@ export default function OrderBook() {
         const words = `${heldText('cancelAll', outcome, body)}${reasons ? ` ${reasons}` : ''}`
         // With no answer at all the sandbox's toast may be the answer that never came: its own.
         showToast.warning(words, 'orders', once('warning', outcome !== 'unanswered'))
-        setTimeout(() => fetchOrders(true), 2000)
+        readSoon()
         return cancelAllSettled(outcome, body)
       }
       // A cancel refused among them (the page's 400 carries the lists): counted as the sandbox
@@ -550,7 +552,7 @@ export default function OrderBook() {
       )
       // SUDARSHAN v0.25.0 (livecancel): the ones it did cancel are held until Orders shows them.
       const settled = cancelAllSettled('refused', body)
-      if (settled !== 'refused') setTimeout(() => fetchOrders(true), 2000)
+      if (settled !== 'refused') readSoon()
       return settled
     }
     return 'refused'
