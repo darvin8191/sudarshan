@@ -5,9 +5,14 @@ import { forgetApiKey } from '@/sudarshan/signout' // SUDARSHAN: release review 
 const API_BASE_URL = import.meta.env.VITE_API_URL || ''
 
 // Helper to fetch CSRF token
-export async function fetchCSRFToken(): Promise<string> {
+// SUDARSHAN (E49): never through the browser's cache. While one request for it goes unanswered (a
+// phone back on a connection that has died), Chromium holds every later one back 20 s for the
+// cache's sake, and with it each try for live prices and an Exit pressed in that moment.
+export async function fetchCSRFToken(signal?: AbortSignal): Promise<string> {
   const response = await fetch('/auth/csrf-token', {
     credentials: 'include',
+    cache: 'no-store',
+    signal,
   })
   // A failed reply has no token in it. Without this the request it was for
   // would go out without one and come back refused for a reason the trader

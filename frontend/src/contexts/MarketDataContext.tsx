@@ -106,8 +106,9 @@ export function MarketDataProvider({
 
     const manager = managerRef.current
 
-    if (!isVisible && (isConnected || isAuthenticated)) {
-      // Page became hidden - schedule pause after delay
+    if (!isVisible) {
+      // Page became hidden - schedule pause after delay. SUDARSHAN (E49): also while it is down,
+      // which the manager pauses with its tries and REST quotes; one never asked for stays as it is.
       wasConnectedRef.current = true
       pauseTimeoutRef.current = setTimeout(() => {
         manager.pauseConnection()
@@ -131,7 +132,7 @@ export function MarketDataProvider({
         pauseTimeoutRef.current = null
       }
     }
-  }, [isVisible, isConnected, isAuthenticated, isPaused, pauseWhenHidden, pauseDelay])
+  }, [isVisible, isPaused, pauseWhenHidden, pauseDelay])
 
   // SUDARSHAN (E49): back in view, or back on a network, a connection that is down is tried at
   // once, and one that only reads as up is found out in seconds. A paused one resumes above.

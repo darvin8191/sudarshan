@@ -21,8 +21,8 @@ class FakeSocket {
   static readonly CLOSING = 2
   static readonly CLOSED = 3
   static made: FakeSocket[] = []
-  /** A server with no broker login: it opens a socket and will not sign it in. */
-  static refuses = false
+  /** A server that opens a socket and will not sign it in, with this code. */
+  static refuses: string | false = false
   readyState = FakeSocket.CONNECTING
   sent: Array<Record<string, unknown>> = []
   closedWith: string | null = null
@@ -32,7 +32,9 @@ class FakeSocket {
   onclose: ((event: CloseLike) => void) | null = null
   onerror: (() => void) | null = null
   onmessage: ((event: MessageEvent) => void) | null = null
-  constructor(readonly url: string) {
+  readonly url: string
+  constructor(url: string) {
+    this.url = url
     FakeSocket.made.push(this)
     if (FakeSocket.refuses) setTimeout(() => this.open(), 50)
   }
@@ -42,7 +44,10 @@ class FakeSocket {
     if (message.action === 'ping' && this.there)
       setTimeout(() => this.say({ type: 'pong', status: 'success' }), 50)
     if (message.action === 'authenticate' && FakeSocket.refuses)
-      setTimeout(() => this.say({ status: 'error', message: 'No broker configuration found' }), 50)
+      setTimeout(
+        () => this.say({ status: 'error', code: FakeSocket.refuses, message: 'Refused' }),
+        50
+      )
   }
   close(_code?: number, reason = ''): void {
     this.readyState = FakeSocket.CLOSING
@@ -62,22 +67,41 @@ class FakeSocket {
   }
 }
 
-type Answer = 'ok' | 'fail' | 'hang'
-/** What each request does now, by its address; late answers are let through by `answerLate`. */
+type Answer = 'ok' | 'fail' | 'hang' | number
+/** What each request does now, by its address: a number is how many ms it takes. */
 let requests: Record<string, Answer> = {}
 let late: Array<() => void> = []
+/** Requests that go through the browser's cache and are not answered yet, by address. */
+let open: Record<string, number> = {}
 const BODIES: Record<string, unknown> = {
   '/auth/csrf-token': { csrf_token: 'csrf' },
   '/api/websocket/config': { status: 'success', websocket_url: 'ws://proxy.test/' },
   '/api/websocket/apikey': { status: 'success', api_key: 'key' },
 }
-const asked = vi.fn((input: RequestInfo | URL) => {
+const asked = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input)
   const reply = () => new Response(JSON.stringify(BODIES[url] ?? {}), { status: 200 })
   const now = requests[url] ?? 'ok'
-  if (now === 'fail') return Promise.reject(new TypeError('Failed to fetch'))
-  if (now === 'hang') return new Promise<Response>((resolve) => late.push(() => resolve(reply())))
-  return Promise.resolve(reply())
+  // Chromium's cache lock: while a request that may be cached is open, a second one of the same
+  // address waits 20 s for it (measured by the review of 30 Dec 2026).
+  const cached = init?.cache !== 'no-store'
+  const held = cached && (open[url] ?? 0) > 0 ? 20_000 : 0
+  if (cached) open[url] = (open[url] ?? 0) + 1
+  return new Promise<Response>((resolve, reject) => {
+    const end = (tell: () => void) => () => {
+      if (cached) open[url] -= 1
+      tell()
+    }
+    init?.signal?.addEventListener(
+      'abort',
+      end(() => reject(new DOMException('', 'AbortError')))
+    )
+    const answer = end(() => resolve(reply()))
+    if (now === 'fail') end(() => reject(new TypeError('Failed to fetch')))()
+    else if (now === 'hang') late.push(answer)
+    else if (typeof now === 'number' || held) setTimeout(answer, held + (Number(now) || 0))
+    else answer()
+  })
 })
 
 const time = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -107,6 +131,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', asked)
   requests = {}
   late = []
+  open = {}
   asked.mockClear()
 })
 afterEach(() => {
@@ -158,6 +183,98 @@ describe('a try that does not get through', () => {
     await time(100)
     expect(FakeSocket.made).toHaveLength(1)
     expect(state()).toBe('authenticated')
+  })
+
+  // The review of 30 Dec 2026, H1: the page came back in 200 s to nothing. Its one lost request for
+  // the token held every later one back, longer than a try lasts.
+  it.each([
+    '/auth/csrf-token',
+    '/api/websocket/config',
+    '/api/websocket/apikey',
+  ])('%s lost on a dead connection holds back no later try', async (url) => {
+    requests[url] = 'hang'
+    void MarketDataManager.getInstance().connect()
+    await time(0)
+    if (FakeSocket.made.length) last().open()
+    await time(0)
+    requests = {} // new connections work; the lost request never answers
+    await time(10_000 + 1_000)
+    const made = FakeSocket.made.length
+    expect(made).toBeGreaterThan(0)
+    await signIn()
+    expect(FakeSocket.made).toHaveLength(made)
+  })
+
+  it('each step has its own time: a slow link that goes on answering signs in at the first try', async () => {
+    requests = {
+      '/auth/csrf-token': 4_500,
+      '/api/websocket/config': 4_500,
+      '/api/websocket/apikey': 4_500,
+    }
+    void MarketDataManager.getInstance().connect()
+    await time(9_000)
+    expect(FakeSocket.made).toHaveLength(1)
+    await time(4_500)
+    last().open()
+    await time(9_000)
+    expect(last().sent[0]).toMatchObject({ action: 'authenticate' })
+    await time(4_500)
+    last().say({ type: 'auth', status: 'success' })
+    expect(state()).toBe('authenticated')
+    expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  it('left waiting when the page comes back is begun anew, one just begun is not', async () => {
+    const manager = MarketDataManager.getInstance()
+    await manager.connect()
+    for (let n = 0; n < 4; n += 1) {
+      last().end(1006, false)
+      await time(20_000)
+    }
+    const hung = last() // a handshake that hangs, with up to 30 s to go
+    const made = FakeSocket.made.length
+    await time(2_000)
+    // The page's return, its focus and `online` together.
+    for (let n = 0; n < 3; n += 1) manager.wake()
+    await time(0)
+    expect(hung.closedWith).toBe('No answer')
+    expect(FakeSocket.made).toHaveLength(made + 1)
+    await time(1_500)
+    manager.wake()
+    await signIn()
+    expect(FakeSocket.made).toHaveLength(made + 1)
+    // And the waits have started over.
+    last().end(1006, false)
+    await time(1_000)
+    expect(FakeSocket.made).toHaveLength(made + 2)
+  })
+
+  it('REST quotes begin once their key can be read, not only if it could be at first', async () => {
+    const manager = MarketDataManager.getInstance()
+    manager.subscribe('NIFTY', 'NSE_INDEX', 'LTP', () => undefined)
+    requests = { '/auth/csrf-token': 'fail' }
+    await manager.connect()
+    await time(20_000)
+    expect(manager.getState().isFallbackMode).toBe(true)
+    expect(polls()).toBe(0)
+    requests = { '/api/websocket/config': 'fail' } // OpenAlgo is back, its price proxy is not
+    await time(40_000)
+    expect(polls()).toBeGreaterThan(0)
+  })
+
+  it('REST quotes stand in after three failures, also when the proxy only closes politely', async () => {
+    const manager = MarketDataManager.getInstance()
+    manager.subscribe('NIFTY', 'NSE_INDEX', 'LTP', () => undefined)
+    await manager.connect()
+    for (const wait of [1_000, 2_000, 4_000]) {
+      expect(polls()).toBe(0)
+      last().open()
+      await time(0)
+      last().end(4401) // "auth timeout": it took the socket and never answered
+      await time(wait)
+    }
+    expect(polls()).toBeGreaterThan(0)
+    expect(manager.getState().isFallbackMode).toBe(true)
   })
 
   it('a handshake that hangs is given up, for longer each time', async () => {
@@ -306,38 +423,100 @@ describe('a page the server will not sign in', () => {
     await signIn()
   })
 
-  it('through a night asks for no REST quotes, and is up after the login', async () => {
+  it('is up a second after the login, however long it has waited', async () => {
     const manager = MarketDataManager.getInstance()
     manager.subscribe('NIFTY', 'NSE_INDEX', 'LTP', () => undefined)
-    FakeSocket.refuses = true
+    BODIES['/api/v1/multiquotes'] = { status: 'error', message: 'Invalid token' }
+    FakeSocket.refuses = 'BROKER_ERROR'
     await manager.connect()
     await time(3_600_000)
-    // About one in two minutes, each held open for the minute in which a login may end it.
-    expect(FakeSocket.made.length).toBeGreaterThan(25)
-    expect(FakeSocket.made.length).toBeLessThan(40)
-    expect(polls()).toBe(0)
+    // One a minute, each open for that minute, in which a login ends it.
+    expect(FakeSocket.made.length).toBeGreaterThan(50)
+    expect(FakeSocket.made.length).toBeLessThan(62)
+    // REST quotes have no login either: soon they are asked for every 80 s, not every 5 s.
+    expect(polls()).toBeGreaterThan(40)
+    expect(polls()).toBeLessThan(55)
     FakeSocket.refuses = false
     const made = FakeSocket.made.length
-    while (FakeSocket.made.length === made) await time(1_000)
+    expect(last().closedWith).toBeNull()
+    last().end(1012)
+    await time(1_000)
+    expect(FakeSocket.made).toHaveLength(made + 1)
     await signIn()
     expect(manager.getState().isFallbackMode).toBe(false)
+  })
+
+  it('for a feed the broker did not take is tried again in seconds, with REST quotes meanwhile', async () => {
+    const manager = MarketDataManager.getInstance()
+    manager.subscribe('NIFTY', 'NSE_INDEX', 'LTP', () => undefined)
+    BODIES['/api/v1/multiquotes'] = {
+      status: 'success',
+      results: [{ symbol: 'NIFTY', exchange: 'NSE_INDEX', data: { ltp: 25_300 } }],
+    }
+    FakeSocket.refuses = 'BROKER_CONNECTION_ERROR'
+    await manager.connect()
+    await time(1_000)
+    expect(polls()).toBe(1)
+    expect(manager.getCachedData('NIFTY', 'NSE_INDEX')?.data.ltp).toBe(25_300)
+    await time(2_200)
+    expect(FakeSocket.made).toHaveLength(2)
+    await time(300_000)
+    // 2, 4, 8 ... up to 60 s, and quotes every 5 s all the while.
+    expect(FakeSocket.made.length).toBeLessThan(12)
+    expect(polls()).toBeGreaterThan(55)
+    FakeSocket.refuses = false
+    MarketDataManager.getInstance().wake() // he looks at the page again
+    await time(0)
+    await signIn()
+    expect(manager.getState()).toMatchObject({ isFallbackMode: false, error: null })
+  })
+
+  it('for want of an API key says so for as long as it lasts', async () => {
+    const key = BODIES['/api/websocket/apikey']
+    BODIES['/api/websocket/apikey'] = { status: 'error' }
+    const manager = MarketDataManager.getInstance()
+    await manager.connect()
+    last().open()
+    await time(0)
+    const said = 'No API key found - please generate one at /apikey'
+    expect(manager.getState().error).toBe(said)
+    await time(60_500)
+    expect(manager.getState()).toMatchObject({ connectionState: 'disconnected', error: said })
+    BODIES['/api/websocket/apikey'] = key
   })
 })
 
 describe('a feed that has gone quiet', () => {
   const pings = (socket: FakeSocket) => socket.sent.filter((each) => each.action === 'ping').length
 
-  it('is asked after 20 s whether it is there, and one that answers is kept', async () => {
+  it('is asked after 10 s whether it is there, every 20 s, and one that answers is kept', async () => {
     const socket = await connected()
-    await time(19_999)
+    await time(9_999)
     expect(pings(socket)).toBe(0)
     await time(1)
     expect(pings(socket)).toBe(1)
-    await time(20_050)
+    await time(20_000)
     expect(pings(socket)).toBe(2)
     await time(600_000)
+    expect(pings(socket)).toBe(32)
     expect(state()).toBe('authenticated')
     expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  it.each([
+    ['back an hour', -3_600_000],
+    ['back a second and a half', -1_500],
+    ['on by ten minutes', 600_000],
+  ])('is judged by no clock: the phone sets its own %s', async (_name, by) => {
+    const socket = await connected()
+    await time(10_010) // the question is out
+    vi.setSystemTime(Date.now() + by)
+    await time(120_000)
+    expect(socket.closedWith).toBeNull()
+    expect(FakeSocket.made).toHaveLength(1)
+    socket.there = false
+    await time(30_000)
+    expect(socket.closedWith).toBe('No answer')
   })
 
   it('is not asked while it ticks', async () => {
@@ -352,7 +531,7 @@ describe('a feed that has gone quiet', () => {
   it('that does not answer is let go of, and a new one is up in seconds', async () => {
     const socket = await connected()
     socket.there = false
-    await time(20_000 + 5_000)
+    await time(10_000 + 10_000)
     expect(socket.closedWith).toBe('No answer')
     expect(state()).toBe('disconnected')
     await time(1_000)
@@ -379,5 +558,25 @@ describe('a feed that has gone quiet', () => {
     expect(pings(socket)).toBe(0)
     expect(FakeSocket.made).toHaveLength(1)
     expect(state()).toBe('paused')
+  })
+
+  it('and one that is down is not tried, nor its quotes asked for, for a hidden page', async () => {
+    const manager = MarketDataManager.getInstance()
+    manager.subscribe('NIFTY', 'NSE_INDEX', 'LTP', () => undefined)
+    await manager.connect()
+    for (let n = 0; n < 5; n += 1) {
+      last().end(1006, false)
+      await time(20_000)
+    }
+    last().end(1006, false)
+    expect(manager.getState().isFallbackMode).toBe(true)
+    manager.pauseConnection()
+    const [made, so] = [FakeSocket.made.length, polls()]
+    await time(600_000)
+    expect(FakeSocket.made).toHaveLength(made)
+    expect(polls()).toBe(so)
+    expect(state()).toBe('paused')
+    await manager.resumeConnection()
+    await signIn()
   })
 })

@@ -825,7 +825,8 @@ class WebSocketProxy(SudarshanProxyMixin):  # SUDARSHAN: mixin (M18.2)
             # Accept both 'action' and 'type' fields for better compatibility with different clients
             action = data.get("action") or data.get("type")
             # OPTIMIZATION: Only log important actions, not every subscribe/unsubscribe
-            if action not in ["subscribe", "unsubscribe"]:
+            # SUDARSHAN E49: nor a page's ping, one every 20 s of a quiet market
+            if action not in ["subscribe", "unsubscribe", "ping"]:
                 logger.info(f"Client {client_id} requested action: {action}")
 
             # One check, here, on the derived action, so the "type" alias

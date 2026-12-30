@@ -151,6 +151,7 @@ export const useThemeStore = create<ThemeStore>()(
           // First fetch CSRF token
           const csrfResponse = await fetch('/auth/csrf-token', {
             credentials: 'include',
+            cache: 'no-store', // SUDARSHAN E49, as in api/client.ts
           })
           // Without a token the switch would be refused for a reason the
           // trader cannot see, so stop here with one they can act on.
