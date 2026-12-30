@@ -86,6 +86,9 @@ from sudarshan.alerts.owner import _file_state
 from sudarshan.alerts.store import _cause, _private_file
 
 DB_FILENAME = "market.db"
+#: The exchanges whose prices the engine counts finer than a paisa (grain.per_rupee): what a fire's
+#: ``value_paise`` and ``level_paise`` could not hold.
+FINER = frozenset({"CDS", "BCD"})
 KEEP_DAYS, MIN_KEEP_DAYS, BASELINE_DAYS = 100, 90, 10
 DAY_MS = 86_400_000
 #: The financial year in India starts on 1 April. Through April the year just ended is still
@@ -721,7 +724,9 @@ class MarketStore:
                 "trade_time": fire.trade_time, "symbol": row.symbol, "exchange": row.exchange,
                 "kind": row.kind, "title": title, "line": line, "detail": detail, "note": note,
                 "value": value, "level": level,
-                "value_paise": fire.value, "level_paise": fire.level,
+                # not in paise (grain.per_rupee): ``value`` and ``level`` have it in words
+                "value_paise": None if row.exchange in FINER else fire.value,
+                "level_paise": None if row.exchange in FINER else fire.level,
                 "found_later": int(fire.found_later is not None), "opening": int(fire.opening),
                 "test": 0,
             })  # fmt: skip

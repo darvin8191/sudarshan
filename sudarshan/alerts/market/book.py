@@ -242,7 +242,7 @@ class Book:
         if says_why(alert):
             return MODULES[alert.kind].unread(alert, market)
         need = needs(alert)
-        if need is None or self.past.stamp(alert.key, need[0], alert.segment, market) is not None:
+        if need is None or self.past.stamp(alert.key, need[0], alert.grid, market) is not None:
             return None
         return MODULES[alert.kind].UNREAD
 
@@ -326,8 +326,8 @@ class Book:
         chained = chain.SOURCE in frame  # the option chain's reading, no tick of the index
         recv = _ms(frame.get("ts_recv"))
         recv = now if recv is None else recv
-        segment = alerts[0].segment
-        cls = segment + AUCTION if key in market.auction else segment  # its session's key
+        segment, grid_key, per = alerts[0].segment, alerts[0].grid, alerts[0].per
+        cls = segment + AUCTION if key in market.auction else grid_key  # its session's key
         ltp, ltt = frame.get("ltp"), _ms(frame.get("ltt"))
         volume, last = _volume(frame.get("vtt")), self._volumes.get(key)
         if volume is not None:
@@ -337,7 +337,7 @@ class Book:
             identity = (ltt, ltp, frame.get("ltq"))
             if identity != self._trades.get(key):
                 trade = gate(market, cls, ltt, recv, now, trade=True)
-                if trade != OK and cls != segment:  # the closing auction's print?
+                if trade != OK and cls != grid_key:  # the closing auction's print?
                     trade = auction(market, segment, ltt, recv, now)
                     rose = volume is not None and last is not None and volume > last
                     if trade == AUCTION_PRINT and not rose:
@@ -354,9 +354,9 @@ class Book:
         outcomes: list[Outcome] = []
         judged = bad = False
         if key in self._timed and not chained:
-            judged = self._read(key, frame, trade, ltt, ltp, segment, market)
-        if trade in READINGS and (made := paise(ltp)) is not None:  # today's candles (past.py)
-            grid = market.sessions[segment]
+            judged = self._read(key, frame, trade, ltt, ltp, grid_key, market, per)
+        if trade in READINGS and (made := paise(ltp, per)) is not None:  # today's candles (past.py)
+            grid = market.sessions[grid_key]
             self.past.trade(key, made, ltt if trade == OK else grid.end - 1, grid)
         states, today = self._states, market.today
         pauses = market.pauses and _session_pauses(market, cls)
@@ -415,7 +415,7 @@ class Book:
                     continue
                 at = recv
             if value is None:
-                value = paise(raw)
+                value = paise(raw, per)
                 if value is None:
                     bad = True
                     continue
@@ -445,10 +445,10 @@ class Book:
                 if got.derived is not old.derived:
                     start_state = old._replace(derived=got.derived)
             if alert.at_close or alert.frequency == PER_CANDLE:
-                grid = market.sessions[segment]  # the cash grid, a CAS key's too
+                grid = market.sessions[grid_key]  # the cash grid, a CAS key's too
                 k, start, end = candle(grid, alert.candle_min, grid.end - 1 if last else at)
                 due = None
-                if cls != segment and end == grid.end and alert.kind in AUCTION_KINDS:
+                if cls != grid_key and end == grid.end and alert.kind in AUCTION_KINDS:
                     due = market.sessions[cls].auction_until + CLOSE_CHECK_MS  # waits for it
                 elif (
                     grid.close_until is not None and end == grid.end and alert.kind in AUCTION_KINDS
@@ -464,13 +464,13 @@ class Book:
             breaks = () if windowed else pauses
             if chained:
                 obs, breaks = obs._replace(anew=got.anew), _breaks(alert, start_state, at, pauses)
-            out = step(alert, start_state, obs, now, market.previous, breaks)
+            out = step(alert, start_state, obs, now, market.before(grid_key), breaks)
             if chained:
                 out = _chain_note(out)
             if got is not None:
                 out = _context(alert, old, out, got)
             elif out.fire is not None and source in figures.SOURCES:  # an IV or delta fire
-                out = out._replace(fire=out.fire._replace(price=paise(frame.get("ltp"))))
+                out = out._replace(fire=out.fire._replace(price=paise(frame.get("ltp"), per)))
             done = None
             if printed and alert.at_close:
                 done = _close_at_print(alert, out, obs.candle, now, pauses)
@@ -497,20 +497,20 @@ class Book:
         alert, made, outcomes = self._active.get(alert_id), _ms(frame.get("ltt")), []
         if alert is None or alert.cond.source != "ltp" or not says_why(alert):
             return outcomes
-        ltp, session = frame.get("ltp"), market.sessions.get(alert.segment)
+        ltp, session = frame.get("ltp"), market.sessions.get(alert.grid)
         if self._trades.get(alert.key) != (made, ltp, frame.get("ltq")) or session is None:
             return outcomes
-        cls = alert.segment + AUCTION if alert.key in market.auction else alert.segment
+        cls = alert.segment + AUCTION if alert.key in market.auction else alert.grid
         if made < session.start or gate(market, cls, now, now, now, trade=False) != OK:
             return outcomes
-        state, value = self._states[alert.id], paise(ltp)
+        state, value = self._states[alert.id], paise(ltp, alert.per)
         got = conditions.edges(alert, state, frame, value, made, market, self.past)
         if got.__class__ is not conditions.Edges:
             return outcomes
         k, start, end = candle(session, alert.candle_min or 0, made)
         obs = Obs(got.value, made, market.today, got.up, got.down, k, start, end, None, got.before,
                   got.figure)  # fmt: skip
-        out = step(alert, state, obs, now, market.previous, _session_pauses(market, cls))
+        out = step(alert, state, obs, now, market.before(alert.grid), _session_pauses(market, cls))
         self._apply(alert, _context(alert, state, out, got), outcomes)
         return outcomes
 
@@ -528,9 +528,9 @@ class Book:
                 continue
             pauses = market.pauses
             if pauses:
-                pauses = clipped.get(alert.segment)
+                pauses = clipped.get(alert.grid)
                 if pauses is None:
-                    pauses = clipped[alert.segment] = _session_pauses(market, alert.segment)
+                    pauses = clipped[alert.grid] = _session_pauses(market, alert.grid)
             chained = alert.cond.source == chain.SOURCE
             if chained and state.forming is not None:
                 pauses = _breaks(alert, state, state.forming.end, pauses)
@@ -559,12 +559,12 @@ class Book:
             value = figures.value(source, frame, self.iv_unit)
             value = None if value.__class__ is str else value
         else:
-            value = paise(frame.get(source))
+            value = paise(frame.get(source), alert.per)
         at = _ms(frame.get("ltt" if source == "ltp" else "ts_recv"))
         if value is None or at is None:
             return False
         day = day_key(datetime.fromtimestamp(at / 1000, IST).date())
-        cls = alert.segment + AUCTION if alert.key in market.auction else alert.segment
+        cls = alert.segment + AUCTION if alert.key in market.auction else alert.grid
         session = market.sessions.get(cls)
         today = (
             day == market.today
@@ -574,7 +574,8 @@ class Book:
                 or (source == "ltp" and session.end <= at <= _last_until(session))
             )
         )  # a CAS key's print (the official close), or an index's closing value, seeds too
-        before = day == market.previous and carries(alert, State(day, 0), market.previous)
+        previous = market.before(alert.grid)
+        before = day == previous and carries(alert, State(day, 0), previous)
         if not (today or before) or day < state.session:
             return False
         if day != state.session:
@@ -595,7 +596,7 @@ class Book:
         return True
 
     # ---- inside ----------------------------------------------------------------------------
-    def _read(self, key, frame, trade, at, ltp, segment, market: Market) -> bool:
+    def _read(self, key, frame, trade, at, ltp, grid: str, market: Market, per: int) -> bool:
         """A trade the gate let through becomes the key's reading for its time alerts (one it
         let through before, for another alert, too); the first at or after an alert's time keeps
         the reading as it stood for that alert, when the key was followed before it, and an
@@ -606,12 +607,12 @@ class Book:
         if not taken and not (trade is None and at is not None
                               and self._trades.get(key) == (at, ltp, frame.get("ltq"))):  # fmt: skip
             return False
-        value = paise(ltp)
+        value = paise(ltp, per)
         if value is None:
             return False
         if old is not None and old.session != market.today:
             old = None
-        new = timed.reading_of(frame, market, segment, value, at, trade == AUCTION_PRINT)
+        new = timed.reading_of(frame, market, grid, value, at, trade == AUCTION_PRINT, per)
         for alert in self._timed[key]:
             due = timed.planned(alert, market)
             if due is None or timed.judged(self._states[alert.id], market.today, due):
@@ -644,8 +645,8 @@ class Book:
         its last trade, when that is of today's session."""
         key = alert.key
         old = self._readings.setdefault(key, None)
-        value, at = paise(frame.get("ltp")), _ms(frame.get("ltt"))
-        cls = alert.segment + AUCTION if key in market.auction else alert.segment
+        value, at = paise(frame.get("ltp"), alert.per), _ms(frame.get("ltt"))
+        cls = alert.segment + AUCTION if key in market.auction else alert.grid
         session = market.sessions.get(cls)
         if value is None or at is None or session is None:
             return False
@@ -653,7 +654,7 @@ class Book:
             return False
         if old is not None and old.session == market.today and old.ltt >= at:
             return False
-        self._readings[key] = timed.reading_of(frame, market, alert.segment, value, at)
+        self._readings[key] = timed.reading_of(frame, market, alert.grid, value, at, per=alert.per)
         return True
 
     def _spike(self, alert: Alert, key: str, cls: str, frame, at: int, market: Market):

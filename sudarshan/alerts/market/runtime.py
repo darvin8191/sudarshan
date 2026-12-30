@@ -27,6 +27,9 @@ What it owes the engine (the independent review's A7, cross-design X6, X7):
 - Option chains (M10.2, D9): ``chains.ChainWatch`` keeps the options nearest the money of
   each index with an alert on its chain claimed beside the alerts' own keys, and every second the
   clock job has the chain's figures judged (``_step_chains``).
+- MCX and currency (M10.2, evening.py): their sessions stand beside NSE's (``_others``) only while an
+  alert on one of them is held, on the calendar the feed holds its socket by. NSE's side reads
+  ``_sessions`` as ever. Outside NSE's hours a silence of prices is no pause there (``_quiet``).
 - One writer (A7.k, l, n): every market.db write goes through one thread, in the order the
   decisions were made: a fire's record before any flush that carries its state; the flush every
   second and on a clean stop. A fire whose record raised NotFound (the alert was deleted) is
@@ -51,7 +54,17 @@ import httpx
 from cryptography.fernet import Fernet
 
 from sudarshan.alerts.config import Settings
-from sudarshan.alerts.market import chain, clock, engine, past, sessions, spec, timed, words
+from sudarshan.alerts.market import (
+    chain,
+    clock,
+    engine,
+    evening,
+    past,
+    sessions,
+    spec,
+    timed,
+    words,
+)
 from sudarshan.alerts.market.book import READY, Book, says_why
 from sudarshan.alerts.market.chains import ChainWatch
 from sudarshan.alerts.market.clock import (
@@ -127,6 +140,9 @@ OWNER = "owner"
 TICK_S = 1.0
 #: Turns the clock job gives the frames job before judging candles (256 frames each).
 SETTLE_YIELDS = 100
+#: With MCX or currency alone on the feed's socket, nothing of any kind for this long is a pause: its
+#: own pings are answered every 20 s, and it is closed when one is not within 20 s more.
+FRAME_GAP_S = 45
 #: Connected and claimed this long with no price for a key: the card says so (design 2.3).
 NO_PRICES_MS = 60_000
 FLUSH_MS = 1_000
@@ -192,7 +208,7 @@ class MarketRuntime:
         self._replayed = TickClock() if market.replay and clock is None else None
         self.clock = clock or self._replayed or (lambda: datetime.now(IST))
         calendar = TradingCalendar(alerts.holidays_file, alerts.extra_days_file, logger=log)
-        self.days = Days(calendar)
+        self.days = Days(calendar, market.market_days_file)
         self.book = Book(market.iv_unit)
         self.store: MarketStore | None = None
         self.link: FeedLink | None = None
@@ -236,6 +252,11 @@ class MarketRuntime:
         self._today: date | None = None
         self._sessions: dict = {}
         self._previous = 0
+        #: MCX's and currency's, by session key, only of the alerts held: today's sessions, the ones
+        #: before them (Market.befores), and whether one of those alerts is Active.
+        self._grids: frozenset[str] = frozenset()
+        self._others: dict = {}
+        self._befores: dict[str, tuple[int, int]] = {}
         self._fno: frozenset[str] = frozenset()
         #: Underlying -> its expiry days (YYYYMMDD), from the last good read of the master.
         self._expiry: dict[str, frozenset[int]] | None = None
@@ -593,7 +614,7 @@ class MarketRuntime:
     def session_open(self, alert: spec.Alert, now: int) -> bool:
         """Whether an Active alert should be judged now: its session is open and the feed is up."""
         cas = alert.key in self.market.auction
-        cls = alert.segment + sessions.AUCTION if cas else alert.segment
+        cls = alert.segment + sessions.AUCTION if cas else alert.grid
         printed = cas and self.book.printed(alert.key, self.market.today)
         return (self._down_since is None
                 and clock.status(self.market, cls, now, printed=printed) == clock.OK)  # fmt: skip
@@ -690,12 +711,21 @@ class MarketRuntime:
         state = health.state == "connected" or (self.config.replay and health.state == "replay")
         if not heard:
             return False, health.heard_at
+        quiet = self._quiet(now)
         if not (state and self._live(health)):
-            return False, None
-        age = health.message_age_s
-        if age is not None and age > GAP_S:  # silence on the whole socket (A7.e)
+            return False, health.heard_at - int(health.frame_age_s * 1000) if quiet else None
+        age, most = (health.frame_age_s, FRAME_GAP_S) if quiet else (health.message_age_s, GAP_S)
+        if age is not None and age > most:  # silence on the whole socket (A7.e)
             return False, health.heard_at - int(age * 1000)
         return True, None
+
+    def _quiet(self, now: int) -> bool:
+        """Whether a silence of prices says nothing now: an alert on MCX or currency is held, and nothing
+        of NSE's or BSE's trades. A thin contract may not trade for minutes; the feed then says when
+        a frame of any kind last came, and a drop is dated back to it."""
+        return (bool(self._others) and self._health is not None
+                and self._health.frame_age_s is not None
+                and not self._inside(now, list(self._sessions.values())))  # fmt: skip
 
     def _watch(self, now: int) -> None:
         """Open, close and tell pauses, as far as they fall inside today's sessions."""
@@ -746,14 +776,32 @@ class MarketRuntime:
         with only cash alerts, the F&O session's 15:40 end made a 15:35 outage a told pause)."""
         auction = self.market.auction
         classes = {
-            alert.segment + sessions.AUCTION if alert.key in auction else alert.segment
+            alert.segment + sessions.AUCTION if alert.key in auction else alert.grid
             for alert in self.book.alerts()
         }
-        return [session for key, session in self._sessions.items() if key in classes]
+        return [session for key, session in self._today_sessions().items() if key in classes]
+
+    def _today_sessions(self) -> dict:
+        """Every session of today an alert can be in."""
+        return self._sessions if not self._others else self._sessions | self._others
 
     def in_session(self, now: int) -> bool:
-        """Inside any of today's sessions: where a list's one-minute check is allowed."""
-        return self._inside(now, list(self._sessions.values()))
+        """Inside any of today's sessions: where a list's one-minute check is allowed. MCX's and
+        currency's count while a list alert has a contract there."""
+        if self._inside(now, list(self._sessions.values())):
+            return True
+        listed = {alert.grid for alert in self.book.alerts() if alert.group_id is not None}
+        return self._inside(now, [s for grid, s in self._others.items() if grid in listed])
+
+    def other_hours(self, day: date) -> list[tuple[int, int]]:
+        """The sessions of MCX and currency on ``day`` with an Active alert, in IST minutes: how long
+        the order alerts stay connected for them (alerts/window.py)."""
+        found = []
+        for segment in {alert.segment for alert in self.book.alerts()} & evening.SEGMENTS:
+            span = self.days.others.span(segment, day)
+            if span is not None and (held := evening.longest(segment, day, span)) is not None:
+                found.append(held)
+        return found
 
     @staticmethod
     def _inside(now: int, watched: list) -> bool:
@@ -1044,22 +1092,49 @@ class MarketRuntime:
             return
         self._checked_at = time.monotonic()
         found, previous = self.days.of(today)
+        self._grids = self._grids_held()
+        others = self._other_days(today)
         rolled = self._today is not None and today != self._today
         if today != self._today:
             if self._today is not None:
                 self._day_summary()
             self._today, self._pauses = today, []
-        elif found == self._sessions and previous == self._previous:
+        elif (found, previous, others) == (self._sessions, self._previous,
+                                           (self._others, self._befores)):  # fmt: skip
             return
         else:
             log.info("the trading calendar changed; today's sessions were read again")
         self._sessions, self._previous = found, previous
+        self._others, self._befores = others
         self._rebuild()
         if rolled:  # a new day: each time alert's card names its time on another day (review L1)
             self._time_moved(self._time_ids())
 
+    def others_health(self) -> dict | None:
+        """/health's word on MCX and currency: how many alerts are Active there and which calendar
+        they go by; None with none held."""
+        if not self._grids or self._today is None:
+            return None
+        active = sum(1 for alert in self.book.alerts() if alert.segment in evening.SEGMENTS)
+        return {"alerts_active": active, "calendar": self.days.others.note(self._today)}
+
+    def _grids_held(self) -> frozenset[str]:
+        """The session keys of the alerts held on MCX and currency, Paused and Stopped ones too: the
+        page says of each when its market trades."""
+        return frozenset(alert.grid for alert in self._alerts.values()
+                         if alert.segment in evening.SEGMENTS)  # fmt: skip
+
+    def _other_days(self, today: date) -> tuple[dict, dict[str, tuple[int, int]]]:
+        """(their sessions today, the sessions before those) by session key; empty with none held."""
+        found = {grid: self.days.other(grid, today) for grid in sorted(self._grids)}
+        return ({grid: session for grid, session in found.items() if session is not None},
+                {grid: self.days.before(grid, today) for grid in found})  # fmt: skip
+
     def _rebuild(self) -> None:
         """The Market as the runtime knows it now: what every judgement reads."""
+        if self._today is not None and (grids := self._grids_held()) != self._grids:
+            self._grids = grids  # the first alert there, or the last one gone
+            self._others, self._befores = self._other_days(self._today)
         health = self._health
         feed = Feed(health.state, self._live(health), health.heard_at) if health else Feed()
         pauses = tuple(self._pauses)
@@ -1072,7 +1147,7 @@ class MarketRuntime:
             self._claims_wake.set()
         self.market = Market(
             sessions.day_key(self._today) if self._today else 0,
-            self._sessions,
+            self._today_sessions(),
             self._previous,
             health.status if health else {},
             feed,
@@ -1082,6 +1157,7 @@ class MarketRuntime:
             NO_EXPIRIES if self._expiry is None else self._expiry,
             self.positions.table,
             self.chains.table,
+            self._befores,
         )
 
     def closes_by_auction(self, alert: spec.Alert) -> bool:
@@ -1220,11 +1296,12 @@ class MarketRuntime:
         while True:
             self._daily_wake.clear()
             await self._follow_splits()
-            today = self._today
-            if today is not None and self._sessions:
+            today, held = self._today, self._today_sessions()
+            if today is not None and held:
                 moment, session = self.clock().astimezone(IST), sessions.day_key(today)
                 if moment.date() == today:
-                    done, failed = await self.daily.step(self.book.alerts(), today, session, moment)
+                    alerts = [a for a in self.book.alerts() if a.grid in held]  # its market trades
+                    done, failed = await self.daily.step(alerts, today, session, moment)
                     for _key, why in failed:
                         self._throttle(logging.WARNING, "daily", "The earlier sessions' volume "
                                        "could not be read from OpenAlgo (%s); day's-volume alerts "
@@ -1278,15 +1355,19 @@ class MarketRuntime:
         if owner is None or self.client is None:
             raise Unreadable("OpenAlgo's API key could not be read")
         first = today - timedelta(days=past.days_back(minutes, count))
-        session = self._sessions.get(alert.segment)
+        session = self._today_sessions().get(alert.grid)
         begun = bool(minutes) and session is not None and now >= session.start
         last = today if begun else today - timedelta(days=1)
         found = await history_rows(self.client, self.settings.openalgo_url, owner.api_key,
                                    alert.symbol, alert.exchange, INTERVALS[minutes], first,
                                    last)  # fmt: skip
+        previous, session_on = self._previous, None
+        if alert.segment in evening.SEGMENTS:  # its own calendar, and its own day's hours
+            previous = self.days.whole_before(alert.grid, today)
+            session_on = lambda day: self.days.candles_on(alert.grid, day)  # noqa: E731
         return past.read_of(found, segment=alert.segment, minutes=minutes, count=count, today=today,
-                            at=now, previous=self._previous, asked_from=first,
-                            window_of=self.days.window)  # fmt: skip
+                            at=now, previous=previous, asked_from=first,
+                            window_of=self.days.window, session_on=session_on)  # fmt: skip
 
     async def _read_daily(self, alert: spec.Alert, today: date) -> tuple[int, ...]:
         owner = self._owner()
@@ -1453,8 +1534,8 @@ class MarketRuntime:
             log.info("a pause left open by the last run: %s to %s", _hms(start), _hms(end))
             if words.tells_pause(start, end, len(self.book.alerts())):
                 self._tell_line(words.pause_ended(start, end, cause), now)
-        if self._sessions:
-            since = min(s.start for s in self._sessions.values())
+        if held := self._today_sessions():
+            since = min(s.start for s in held.values())
             self._pauses = list(await self._db(self.store.pauses, OWNER, since))
             self._rebuild()
 

@@ -26,6 +26,7 @@ from datetime import date
 from typing import Any
 
 from sudarshan.alerts.market import held
+from sudarshan.alerts.market.evening import SEGMENTS as OTHER_SEGMENTS
 from sudarshan.alerts.market.grain import Grain, edge_up, rupees, to_decimal
 from sudarshan.alerts.market.held import LIVE, SANDBOX, Row
 from sudarshan.alerts.market.kindbase import (
@@ -65,10 +66,18 @@ NO_AVERAGE = "position_no_average"
 ENDS = frozenset({held.CLOSED, held.TURNED, held.REOPENED, held.GONE})
 
 NOT_HELD_HERE = "An index is not held, so it has no profit or loss. Pick a position's own contract."
+#: How Upstox counts a lot of theirs in a position is not checked yet: a figure that may be wrong many
+#: times over is not judged.
+NOT_FOLLOWED = (
+    "A profit or a loss is followed on NSE and BSE positions only for now. Set a price alert on this "
+    "contract instead."
+)
 
 
 def check(params, segment: str, grain: Grain, day: date | None = None) -> dict[str, Any]:
     params = params if isinstance(params, Mapping) else {}
+    if segment.partition("+")[0] in OTHER_SEGMENTS:
+        raise SpecError("instrument", NOT_FOLLOWED)
     if segment not in FO_SEGMENTS | AUCTION_SEGMENTS:
         raise SpecError("instrument", NOT_HELD_HERE)
     side = params.get("side")

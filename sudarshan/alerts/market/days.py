@@ -20,18 +20,24 @@ Expiry days (``expiry_days``, a time alert's "expiry days"): the dates in the NF
 symbols of the same master, by underlying, read with the CAS keys.
 
 An index's options (``option_rows``), for the alerts on its chain (chains.py), from the same master.
+
+MCX and currency (evening.py) keep calendars of their own: ``others`` is the one the price feed holds its
+socket by (sudarshan/feed/markets.py, the file it keeps), so an alert is never judged on another day's
+hours than the feed's. Until the feed has read it from Upstox, NSE's trading days stand in, and
+``calendar_note`` says so. They are asked only by an alert on one of them.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from sudarshan.alerts.market import sessions
+from sudarshan.alerts.market import evening, sessions
 from sudarshan.alerts.market.sessions import Session
-from sudarshan.autologin.schedule import TradingCalendar, window_text
+from sudarshan.autologin.schedule import IST, TradingCalendar, window_text
+from sudarshan.feed.markets import MarketDays
 
 log = logging.getLogger("sudarshan.alerts.market")
 
@@ -53,9 +59,15 @@ class MasterUnavailable(Exception):
     """OpenAlgo's master contract could not be read."""
 
 
+#: How far a day before, or the next session, is looked for.
+HORIZON_DAYS = 15
+
+
 class Days:
-    def __init__(self, calendar: TradingCalendar):
+    def __init__(self, calendar: TradingCalendar, market_days: Path | None = None):
         self.calendar = calendar
+        #: MCX's and currency's days, as the feed keeps them; without a file NSE's stand in.
+        self.others = MarketDays(market_days, calendar)
         self._refused: set[date] = set()
 
     def window(self, day: date) -> tuple[int, int] | None:
@@ -80,6 +92,55 @@ class Days:
         found = sessions.sessions_of(day, trading_day=trading, window=self.window(day))
         before = sessions.previous_trading_day(day, self.calendar.is_trading_day)
         return found, sessions.day_key(before) if before else 0
+
+    # ---- MCX and currency (evening.py) ------------------------------------------------------------
+    def other(self, grid: str, day: date) -> Session | None:
+        """The session of an MCX or currency contract's ``grid`` on ``day``; None: closed."""
+        span = self.others.span(grid.partition("+")[0], day)
+        return None if span is None else evening.session_on(grid, day, span)
+
+    def session_on(self, grid: str, day: date) -> Session | None:
+        """Any alert's session on a day: NSE's and BSE's as ``of`` gives them."""
+        if grid.partition("+")[0] in evening.SEGMENTS:
+            return self.other(grid, day)
+        segment, _, auction = grid.partition("+")
+        return sessions.session(segment, day, trading_day=self.calendar.is_trading_day(day),
+                                window=self.window(day), auction=bool(auction))  # fmt: skip
+
+    def before(self, grid: str, day: date) -> tuple[int, int]:
+        """The session before ``day``'s of an MCX or currency grid: (its day as YYYYMMDD, its end in
+        epoch ms); (0, 0) when none is in sight."""
+        for back in range(1, HORIZON_DAYS + 1):
+            found = self.other(grid, day - timedelta(days=back))
+            if found is not None:
+                return found.key, found.end
+        return 0, 0
+
+    def whole_before(self, grid: str, day: date) -> int:
+        """The last day before ``day`` with the grid's usual hours (YYYYMMDD; 0: none in sight). An
+        evening alone may leave no day candle of its own in the history."""
+        for back in range(1, HORIZON_DAYS + 1):
+            earlier = day - timedelta(days=back)
+            found, usual = self.other(grid, earlier), evening.session_on(grid, earlier)
+            if found is not None and found == usual:
+                return found.key
+        return 0
+
+    def candles_on(self, grid: str, day: date) -> tuple[Session | None, bool]:
+        """How the history's candles of ``day`` lie on an MCX or currency grid (past.read_of): its
+        session and whether it kept other hours. A day its calendar has closed, with candles in the
+        history all the same, is taken at the usual hours."""
+        found, usual = self.other(grid, day), evening.session_on(grid, day)
+        return (usual, True) if found is None else (found, found != usual)
+
+    def next_other(self, grid: str, after_ms: int) -> Session | None:
+        """The grid's first session starting after ``after_ms`` (sessions.next_session's twin)."""
+        first = datetime.fromtimestamp(after_ms / 1000, IST).date()
+        for ahead in range(HORIZON_DAYS + 1):
+            found = self.other(grid, first + timedelta(days=ahead))
+            if found is not None and found.start > after_ms:
+                return found
+        return None
 
 
 def cas_keys(alerts, day: date, fno: frozenset[str]) -> frozenset[str]:

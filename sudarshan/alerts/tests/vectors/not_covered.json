@@ -1,12 +1,9 @@
 {
-  "about": "MCX and currency (market/evening.py, M10.2). 'refusals' is what the owner reads for each exchange, the same from the alert service and on the phone's form (frontend words.ts). 'hours' is the segment's session that day in IST; 'group' names contracts with hours of their own; null: no session.",
-  "refusals": [
-    {"exchange": "MCX", "words": "MCX trades to 23:30, and to 23:55 from November to March, but the price feed closes at 15:55: an alert would go quiet while its market still moves. So none is set on MCX yet. Until then, an alert set on the chart in Trading works while that chart is open."},
-    {"exchange": "CDS", "words": "Currency contracts trade to 17:00, but the price feed closes at 15:55, and their prices move in steps finer than a paisa, which alerts do not count in. So none is set on them yet. Until then, an alert set on the chart in Trading works while that chart is open."},
-    {"exchange": "BCD", "words": "Currency contracts trade to 17:00, but the price feed closes at 15:55, and their prices move in steps finer than a paisa, which alerts do not count in. So none is set on them yet. Until then, an alert set on the chart in Trading works while that chart is open."},
-    {"exchange": "NCDEX", "words": "Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now."},
-    {"exchange": "GLOBAL_INDEX", "words": "Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now."}
-  ],
+  "about": "MCX and currency (market/evening.py, M10.2). 'refused' is what the owner reads for an instrument of any other exchange, the same from the alert service and on the phone's form (frontend words.ts). 'hours' is the segment's session that day in IST; 'group' names contracts with hours of their own; null: no session. 'own' is one contract's session on a day its exchange trades 'span' (null: its usual hours), by its session key.",
+  "refused": {
+    "exchanges": ["NCDEX", "NCO", "GLOBAL_INDEX", "NSECUR"],
+    "words": "Market alerts work on NSE and BSE shares, indices, futures and options, and on MCX and currency contracts."
+  },
   "hours": [
     {"why": "winter time in New York", "segment": "MCX_FO", "day": "2026-12-23", "hours": ["09:00", "23:55"]},
     {"why": "its last trading day before New York changed to winter time on Sunday 1 Nov 2026", "segment": "MCX_FO", "day": "2026-10-30", "hours": ["09:00", "23:30"]},
@@ -21,5 +18,19 @@
     {"why": "a rupee pair", "segment": "NCD_FO", "day": "2026-12-23", "hours": ["09:00", "17:00"]},
     {"why": "a cross-currency pair", "segment": "NCD_FO", "group": "cross", "day": "2026-12-23", "hours": ["09:00", "19:30"]},
     {"why": "not one of these segments", "segment": "NSE_EQ", "day": "2026-12-23", "hours": null}
+  ],
+  "own": [
+    {"symbol": "GOLD05FEB27FUT", "segment": "MCX_FO", "grid": "MCX_FO", "span": null, "hours": ["09:00", "23:55"]},
+    {"symbol": "GOLDM05FEB27131000CE", "segment": "MCX_FO", "grid": "MCX_FO", "span": ["17:00", "23:55"], "hours": ["17:00", "23:55"]},
+    {"symbol": "CRUDEOIL19JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO", "span": ["09:00", "17:00"], "hours": ["09:00", "17:00"], "why": "New Year's Day: the morning alone"},
+    {"symbol": "MENTHAOIL29JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO+farm", "span": null, "hours": ["09:00", "17:00"]},
+    {"symbol": "MENTHAOIL29JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO+farm", "span": ["17:00", "23:55"], "hours": null, "why": "no evening for it"},
+    {"symbol": "COTTONCNDY29JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO+linked_farm", "span": ["09:00", "23:55"], "hours": ["09:00", "21:00"]},
+    {"symbol": "COTTONCNDY29JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO+linked_farm", "span": ["09:00", "17:00"], "hours": ["09:00", "17:00"], "why": "never after an exchange that shut early"},
+    {"symbol": "USDINR27JAN27FUT", "segment": "NCD_FO", "grid": "NCD_FO", "span": ["09:00", "17:00"], "hours": ["09:00", "17:00"]},
+    {"symbol": "EURUSD27JAN27FUT", "segment": "NCD_FO", "grid": "NCD_FO+cross", "span": ["09:00", "17:00"], "hours": ["09:00", "19:30"], "why": "it trades on after the rupee's pairs"},
+    {"symbol": "EURUSD27JAN27FUT", "segment": "NCD_FO", "grid": "NCD_FO+cross", "span": ["09:00", "13:00"], "hours": ["09:00", "13:00"]},
+    {"symbol": "USDINR27JAN2784.5CE", "segment": "BCD_FO", "grid": "BCD_FO", "span": null, "hours": ["09:00", "17:00"]},
+    {"symbol": "NIFTY26JAN27FUT", "segment": "NSE_FO", "grid": "NSE_FO", "span": null, "hours": null, "why": "NSE's own table has it"}
   ]
 }

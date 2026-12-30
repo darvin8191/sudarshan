@@ -16,11 +16,17 @@ minutes before, 20 after: 13:50-16:00 here; around 09:00-15:45 from 7 Dec 2026),
 that follows the close, such as the exchange cancelling an open order, is still told. On a
 weekday that trades anyway the window is added to the usual hours. Auto-login reads only the first word of a line and the deploy tool only
 the date at its start, so both keep working with the window there (a test holds each to it).
+
+While a market alert on MCX or on a currency contract is Active, that market's session is added too,
+with the same margins (``others``: market/runtime.py, on the calendar the price feed goes by): an order
+of the owner's there, and what changes a position, are then told in the evening as in the day. MCX in
+winter: 08:45 to midnight. With no such alert the window is what it always was.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Collection
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
 from pathlib import Path
@@ -86,6 +92,9 @@ class AlertWindow:
         self.default = window
         self.always_on = always_on
         self._days = _DayWindows(extra_days_file)
+        #: M10.2: the sessions of MCX and currency on a day while an alert there is Active, in IST
+        #: minutes (MarketRuntime.other_hours, wired in service.py); none without market alerts.
+        self.others: Callable[[date], Collection[tuple[int, int]]] = lambda day: ()
 
     def spans(self, day: date) -> tuple[tuple[int, int], ...]:
         """When the alerts are connected on a trading day, in IST minutes: the usual window (its
@@ -100,13 +109,20 @@ class AlertWindow:
             return union([usual, session])
         return (session,)
 
+    def held(self, day: date) -> tuple[tuple[int, int], ...]:
+        """When the alerts are connected on any day: ``spans`` on a trading day, and the session of
+        MCX or currency while an alert there is Active, with the usual margins. () when closed."""
+        usual = self.spans(day) if self.calendar.is_trading_day(day) else ()
+        others = [with_margins(own, self.default) for own in self.others(day)]
+        return union([*usual, *others]) if others else usual
+
     def status(self, now: datetime) -> tuple[bool, str]:
         if self.always_on:
             return True, "always on (SUDARSHAN_ALERTS_ALWAYS_ON)"
         local = now.astimezone(IST)
-        if not self.calendar.is_trading_day(local.date()):
+        spans = self.held(local.date())
+        if not spans:
             return False, "not a trading day"
-        spans = self.spans(local.date())
         minute = minute_of_day(local)
         if any(start <= minute < end for start, end in spans):
             return True, "alert window"
@@ -122,7 +138,7 @@ class AlertWindow:
         if self.always_on:
             return None
         day = now.astimezone(IST).date()
-        start = self.spans(day)[0][0]
+        start = (self.held(day) or self.spans(day))[0][0]
         return datetime.combine(day, dtime(start // 60, start % 60), IST)
 
     def market_opens(self, now: datetime) -> datetime | None:
@@ -135,7 +151,9 @@ class AlertWindow:
         day = now.astimezone(IST).date()
         own = self._days.get(day)
         opens = session_of(day)[0]
-        if own is None:
+        if not self.calendar.is_trading_day(day) and (others := self.others(day)):
+            start = min(start for start, _ in others)  # MCX's evening on a holiday of NSE's
+        elif own is None:
             start = opens
         elif self.calendar.trades_anyway(day):
             start = min(opens, own[0])
@@ -148,9 +166,7 @@ class AlertWindow:
         today = now.astimezone(IST).date()
         for offset in range(15):
             day = today + timedelta(days=offset)
-            if not self.calendar.is_trading_day(day):
-                continue
-            for start, _ in self.spans(day):
+            for start, _ in self.held(day):
                 opens = datetime.combine(day, dtime(start // 60, start % 60), IST)
                 if opens > now:
                     return opens

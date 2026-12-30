@@ -60,23 +60,11 @@ _NAME = re.compile(
 )
 Span = tuple[int, int]  # IST minutes after midnight, [start, end)
 
-_CHART = "Until then, an alert set on the chart in Trading works while that chart is open."
-REFUSAL = {
-    MCX: "MCX trades to 23:30, and to 23:55 from November to March, but the price feed closes at "
-    f"15:55: an alert would go quiet while its market still moves. So none is set on MCX yet. {_CHART}",
-    "currency": "Currency contracts trade to 17:00, but the price feed closes at 15:55, and their "
-    "prices move in steps finer than a paisa, which alerts do not count in. So none is set on them "
-    f"yet. {_CHART}",
-    "other": "Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now.",
-}
-
-
-def refusal(exchange: object) -> str:
-    """Why no market alert is set on ``exchange``, for the owner: the cause and what works now."""
-    segment = EXCHANGES.get(exchange) if isinstance(exchange, str) else None
-    if segment is None:
-        return REFUSAL["other"]
-    return REFUSAL[MCX if segment == MCX else "currency"]
+#: What the owner reads for an instrument of any other exchange.
+REFUSAL = (
+    "Market alerts work on NSE and BSE shares, indices, futures and options, and on MCX and currency "
+    "contracts."
+)
 
 
 def us_winter(day: date) -> bool:

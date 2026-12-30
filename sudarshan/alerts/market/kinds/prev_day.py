@@ -132,14 +132,14 @@ def edges(alert, state, frame, value: int, at: int, market, past):
     level = state.derived
     held = level.__class__ is Level and level.session == today
     if what == CLOSE:
-        close = paise(frame.get("cp"))
+        close = paise(frame.get("cp"), alert.per)
         if close is None:
             return WAITING_CLOSE
         if not held:
             level = Level(today, 0, close, _side(value, close, close), None)
         return _against(alert, state, value, level._replace(paise=close) if
                         level.paise != close else level, market)  # fmt: skip
-    stamp = past.stamp(alert.key, 0, alert.segment, market)
+    stamp = past.stamp(alert.key, 0, alert.grid, market)
     if stamp is None:
         return WAITING_DAY
     if not held or level.stamp != stamp:
@@ -158,10 +158,10 @@ def _read(alert, frame, value: int, at: int, market, read, held: Level | None):
             return WAITING_CLOSE
         if abs(read.bars[-1].close - close) * 100 > close * APART:
             return MISMATCH
-    bar, opens = read.bars[-1], market.sessions[alert.segment].start
+    bar, opens = read.bars[-1], market.sessions[alert.grid].start
     high = alert.cond.extra[0] == HIGH
     level = bar.high if high else bar.low
-    of = _own_day(bar, market)
+    of = _own_day(alert, bar, market)
     if held is not None:  # read again inside the session: what the first trade was stays
         return held._replace(stamp=read.at, paise=level, of=of)
     if alert.since is not None and alert.since > opens:
@@ -174,10 +174,11 @@ def _read(alert, frame, value: int, at: int, market, read, held: Level | None):
     return Level(market.today, read.at, level, None, since if since > opens else OPENED, of)
 
 
-def _own_day(bar, market) -> int | None:
-    """The day candle's own day when it is newer than the calendar's previous trading day."""
-    own = day_key(_day(bar.start))
-    return own if market.previous and own > market.previous else None
+def _own_day(alert, bar, market) -> int | None:
+    """The day candle's own day when it is not the calendar's previous trading day: a newer one, or,
+    on MCX, the day before an evening alone that left no day candle (days.Days.whole_before)."""
+    own, before = day_key(_day(bar.start)), market.before(alert.grid)
+    return own if before and own != before else None
 
 
 def _side(value: int, up: int, down: int) -> int:
@@ -188,7 +189,7 @@ def _against(alert, state, value: int, level: Level, market) -> Edges:
     what, at = alert.cond.extra[0], level.paise
     up, down = {HIGH: (at + 1, at), LOW: (at, at - 1), CLOSE: (at, at)}[what]
     fresh = state.side is None or state.session != market.today
-    figure = (at, level.of or market.previous, level.mark if fresh else None)
+    figure = (at, level.of or market.before(alert.grid), level.mark if fresh else None)
     return Edges(value, up, down, level, at, figure=figure, before=level.first)
 
 
@@ -242,10 +243,10 @@ def condition(alert) -> str:
 
 def today_words(alert, past, market, today: date) -> str | None:
     """"Today's level: ₹812.40, yesterday's high", once its day candle is read."""
-    if needs(alert) is None or past.stamp(alert.key, 0, alert.segment, market) is None:
+    if needs(alert) is None or past.stamp(alert.key, 0, alert.grid, market) is None:
         return None
     bar, what = past.read(alert.key, 0).bars[-1], alert.cond.extra[0]
-    previous = _own_day(bar, market) or market.previous
+    previous = _own_day(alert, bar, market) or market.before(alert.grid)
     whose = session_before(key_day(previous), today) if previous else "the last"
     level = amount(alert, bar.high if what == HIGH else bar.low)
     return f"Today's level: {level}, {whose} {what}"

@@ -35,7 +35,7 @@ from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
 from sudarshan.alerts.market.clock import GAP_MS, Market, candle, within
-from sudarshan.alerts.market.grain import paise
+from sudarshan.alerts.market.grain import paise, per_rupee
 from sudarshan.alerts.market.sessions import (
     AUCTION_SEGMENTS,
     INDEX_SEGMENTS,
@@ -118,19 +118,29 @@ def read_of(
     previous: int,
     asked_from: date,
     window_of: Callable[[date], tuple[int, int] | None],
+    session_on: Callable[[date], tuple[Session | None, bool]] | None = None,
 ) -> Read:
     """The history's rows ({timestamp (epoch s), high, low, close, volume}) as a ``Read`` asked at
     ``at``. ``previous`` is the trading day before today (YYYYMMDD), ``asked_from`` the first day
-    asked for and ``window_of`` a day's own session window (a Muhurat evening). ``Unreadable``
-    when they cannot give whole candles."""
+    asked for and ``window_of`` a day's own session window (a Muhurat evening). ``session_on`` is
+    MCX's or a currency segment's day instead: (its session, whether it kept other hours).
+    ``Unreadable`` when they cannot give whole candles."""
     if not isinstance(rows, list):
         raise Unreadable("OpenAlgo's history came back in an unexpected shape")
+
+    def day_of(day: date) -> tuple[Session | None, bool]:
+        if session_on is not None:
+            return session_on(day)
+        window = window_of(day)
+        return session(segment, day, trading_day=True, window=window), window is not None
+
     grids: dict[date, Session] = {}
     own: dict[date, bool] = {}
     found: dict[int, Bar] = {}
     last_of: dict[date, int] = {}
     forming = None
-    for stamp, high, low, close in sorted(_prices(rows, segment in INDEX_SEGMENTS)):
+    index, per = segment in INDEX_SEGMENTS, per_rupee(segment)
+    for stamp, high, low, close in sorted(_prices(rows, index, per)):
         day = datetime.fromtimestamp(stamp / 1000, IST).date()
         if day > today or (day == today and not minutes):
             continue
@@ -138,9 +148,7 @@ def read_of(
             start = epoch_ms(day, 0)
         else:
             if day not in grids:
-                window = window_of(day)
-                own[day] = window is not None
-                grids[day] = session(segment, day, trading_day=True, window=window)
+                grids[day], own[day] = day_of(day)
             grid = grids[day]
             if grid is None or stamp < grid.start:
                 continue
@@ -167,7 +175,7 @@ def read_of(
     if previous and _day(before[-1].start) < key_day(previous):
         raise Unreadable("the last session's candles are not in the history yet")
     bars, cut = _whole(bars, segment)
-    grid = session(segment, today, trading_day=True, window=window_of(today))
+    grid, _ = day_of(today)
     if grid is None:
         raise Unreadable("the market has no session today")
     open_start = _open_start(grid, minutes, at)
@@ -176,7 +184,7 @@ def read_of(
                 before[-1].close)  # fmt: skip
 
 
-def _prices(rows, index: bool):
+def _prices(rows, index: bool, per: int):
     """(epoch ms, high, low, close) of each row in which something traded, prices in paise."""
     for row in rows:
         stamp = row.get("timestamp") if isinstance(row, dict) else None
@@ -185,7 +193,7 @@ def _prices(rows, index: bool):
         volume = row.get("volume")
         if not index and volume == 0:  # nothing traded in it: a chart draws no candle
             continue
-        prices = [paise(row.get(name)) for name in ("high", "low", "close")]
+        prices = [paise(row.get(name), per) for name in ("high", "low", "close")]
         if None in prices:
             raise Unreadable("a history row has no price")
         yield round(stamp * 1000), *prices

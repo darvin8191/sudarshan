@@ -1,7 +1,8 @@
 """The small pieces every market alert's words are made of (words.py and the kinds). Pure.
 
 A price has two decimals with Indian grouping: rupees for a traded instrument (₹1,428.25), plain
-points for an index (25,903.15). Times are IST.
+points for an index (25,903.15). A currency contract's has four (₹84.2575), and one foreign currency
+priced in another has no rupee sign (EURUSD 1.0850). Times are IST.
 """
 
 from __future__ import annotations
@@ -9,7 +10,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sudarshan.alerts.market.grain import rupees
+from sudarshan.alerts.market.evening import CROSS
+from sudarshan.alerts.market.grain import PER_RUPEE, rupees
 from sudarshan.alerts.market.kindbase import AT_CLOSE, DAY
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
 from sudarshan.alerts.messages import quantity
@@ -22,9 +24,16 @@ def number(value: Decimal, sign: str = "") -> str:
     return f"{'-' if value < 0 else ''}{sign}{text}"
 
 
+def sign(alert) -> str:
+    """'₹' for what is priced in rupees."""
+    foreign = getattr(alert, "grid", "").endswith(f"+{CROSS}")
+    return "" if foreign or alert.segment in INDEX_SEGMENTS else "₹"
+
+
 def amount(alert, paise: int) -> str:
-    """'₹1,428.25' for a traded instrument, '25,903.15' (points) for an index."""
-    return number(rupees(paise), "" if alert.segment in INDEX_SEGMENTS else "₹")
+    """'₹1,428.25' for a traded instrument, '25,903.15' (points) for an index; ``paise`` is in the
+    alert's own unit (grain.per_rupee)."""
+    return number(rupees(paise, getattr(alert, "per", PER_RUPEE)), sign(alert))
 
 
 def figure(value: float, places: str = "0.01") -> Decimal:

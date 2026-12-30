@@ -146,9 +146,9 @@ class Behind(NamedTuple):
 
 def edges(alert, state, frame, value: int, at: int, market, past):
     """The indicator with this price as the forming candle's close, and the line it crosses."""
-    minutes, grid = alert.candle_min, market.sessions[alert.segment]
+    minutes, grid = alert.candle_min, market.sessions[alert.grid]
     start = candle(grid, minutes, min(at, grid.end - 1))[1]
-    stamp = past.stamp(alert.key, minutes, alert.segment, market)
+    stamp = past.stamp(alert.key, minutes, alert.grid, market)
     if stamp is None:
         return WAITING_CANDLES
     behind = state.derived
@@ -168,7 +168,7 @@ def _behind(alert, past, frame, start: int, stamp: int):
     what, length, slow, _ = alert.cond.extra
     minutes = alert.candle_min
     read = past.read(alert.key, minutes)
-    close = paise(frame.get("cp"))
+    close = paise(frame.get("cp"), alert.per)
     if alert.segment in AUCTION_SEGMENTS and close and read.eve:
         if abs(read.eve - close) * 100 > close * APART:
             return MISMATCH

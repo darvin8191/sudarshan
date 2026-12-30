@@ -669,6 +669,8 @@ class FeedService(ClaimsMixin):
                 for mode, keys in groups.items():
                     await self._send(ws, "sub", keys, mode)
                 self._live = True
+            if self._phase == OTHERS:  # a consumer's pause there ends now, not at the next beat
+                self._publish_health()
             summary = ", ".join(f"{len(keys)} {mode}" for mode, keys in groups.items())
             log.info("subscribed %s on the new socket", summary or "nothing")
         except ConnectionClosed:

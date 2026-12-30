@@ -11,7 +11,8 @@
 
 A standalone asyncio process, never inside the OpenAlgo app (no thread, scheduler or event loop is
 added to gunicorn). It holds the proxy connection only on trading days inside the alert window
-(08:45-16:00 IST). While any client of the owner is signed in, the proxy keeps one pooled Upstox
+(08:45-16:00 IST), and through MCX's or the currency market's session while a market alert there is
+Active (window.py). While any client of the owner is signed in, the proxy keeps one pooled Upstox
 market-data connection for him open, so this service keeps it open through the window.
 
 The proxy replays nothing on connect. So after every subscription the order book is read
@@ -929,6 +930,7 @@ def main() -> int:
     if hasattr(runtime, "phone"):  # D13: market alerts and the screener's results
         runtime.phone = phone
         runtime.follow_orders(service)  # M10.2, D9: a fill changes what a position alert counts
+        service.window.others = runtime.other_hours  # M10.2: connected as long as such an alert is
     try:
         asyncio.run(_serve(service, runtime, api, port))
     except Exception:  # a bug: systemd restarts it

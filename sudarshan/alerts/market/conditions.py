@@ -68,10 +68,10 @@ def edges(
     if kind == "oi":
         return _oi(alert, state, frame, value, at, market)
     atp = frame.get("atp")  # vwap
-    if paise(atp) is None:  # not sent yet, 0, or not a number
+    if paise(atp, alert.per) is None:  # not sent yet, 0, or not a number
         return WAITING_VWAP
     vwap = to_decimal(atp)
-    return Edges(value, edge_up(vwap), edge_down(vwap))
+    return Edges(value, edge_up(vwap, alert.per), edge_down(vwap, alert.per))
 
 
 def todays(frame: Mapping, market: Market, segment: str) -> Mapping | None:
@@ -91,28 +91,28 @@ def _move(alert: Alert, state: State, frame: Mapping, value: int, market: Market
     if alert.params["base"] == "close":
         raw, waiting = frame.get("cp"), WAITING_CLOSE
     else:
-        ohlc = todays(frame, market, alert.segment)
+        ohlc = todays(frame, market, alert.grid)
         raw, waiting = (ohlc.get("open") if ohlc is not None else None), WAITING_OPEN
     derived = state.derived
     if derived is not None and derived[0] == today and derived[1] == raw:
         return Edges(value, derived[3], derived[4], derived, derived[2])
-    base = paise(raw)
+    base = paise(raw, alert.per)
     if base is None:
         return waiting
     exact = to_decimal(raw)
     rise, fall = alert.cond.extra
-    up, down = edge_up(exact * rise), edge_down(exact * fall)
+    up, down = edge_up(exact * rise, alert.per), edge_down(exact * fall, alert.per)
     if down < 1 and alert.cond.direction == DOWN:
         return UNREACHABLE
     return Edges(value, up, down, (today, raw, base, up, down), base)
 
 
 def _break(alert: Alert, state: State, frame: Mapping, value: int, at: int, market: Market):
-    ohlc = todays(frame, market, alert.segment)
+    ohlc = todays(frame, market, alert.grid)
     high = alert.cond.direction == UP
-    day = paise(ohlc.get("high" if high else "low")) if ohlc is not None else None
+    day = paise(ohlc.get("high" if high else "low"), alert.per) if ohlc is not None else None
     remembered = state.ref if state.session == market.today else None
-    session = market.sessions[alert.segment]
+    session = market.sessions[alert.grid]
     live = remembered is not None and at >= session.start + alert.cond.extra[0] * 60_000
     seen = [v for v in (value, day, remembered) if v is not None]
     if high:
@@ -129,6 +129,14 @@ def previous_end(segment: str, previous: int) -> int | None:
     return sessions.epoch_ms(day, hours[1]) if hours else None
 
 
+def end_before(alert: Alert, market: Market) -> int | None:
+    """The end of the alert's own session on the trading day before its today."""
+    own = market.befores.get(alert.grid)
+    if own is not None:
+        return own[1] or None
+    return previous_end(alert.segment, market.previous)
+
+
 def oi_base(alert: Alert, state: State, value: int, at: int, market: Market) -> figures.Base:
     """The base an open interest alert counts from this session: the one it holds, else the one
     this frame starts. The Book keeps it for a build-up that still waits for the previous close
@@ -137,8 +145,8 @@ def oi_base(alert: Alert, state: State, value: int, at: int, market: Market) -> 
     base = derived if derived.__class__ is figures.Base else None
     if base is None or base.session != market.today:
         last = (state.session, state.ref, state.seen_at)
-        end = previous_end(alert.segment, market.previous)
-        base = figures.oi_base(base, market.today, last, market.previous, end, value, at)
+        end, before = end_before(alert, market), market.before(alert.grid)
+        base = figures.oi_base(base, market.today, last, before, end, value, at)
     return base
 
 
@@ -150,13 +158,13 @@ def _oi(alert: Alert, state: State, frame: Mapping, value: int, at: int, market:
     edges = figures.oi_edges(base.oi, percent)
     if edges is None:
         return figures.WAITING_OI
-    price, close = paise(frame.get("ltp")), None
+    price, close = paise(frame.get("ltp"), alert.per), None
     if what == "change":
         up, down = edges
         if alert.cond.direction == DOWN and down == -figures.NEVER:
             return figures.OI_UNREACHABLE
     else:
-        close = paise(frame.get("cp"))
+        close = paise(frame.get("cp"), alert.per)
         if close is None or price is None:
             return WAITING_CLOSE
         up, down = figures.buildup_edges(what, edges, figures.price_side(price, close))

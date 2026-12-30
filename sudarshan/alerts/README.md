@@ -135,7 +135,10 @@ Connected on trading days from 08:45 to 16:00 IST (to 16:05 from 7 Dec 2026, whe
 (`sudarshan/autologin/schedule.py`): weekends and the dates in `/etc/sudarshan/nse_holidays.txt`
 are closed, a date in `/etc/sudarshan/nse_extra_trading_days.txt` is open. Both files are read
 again when they change. Outside the window the process stays up, disconnected, and connects again
-at the next opening. The MCX evening session is not covered.
+at the next opening. While a market alert on MCX or on a currency contract is Active, that market's
+session is added with the same margins ("MCX and currency", below): 08:45 to midnight for MCX in
+winter, and 16:45 to midnight on a holiday of NSE's on which it opens for the evening. Deleted, paused
+or fired, the alert lets the window go back to what it was.
 
 A special session gets its own window after the date: the exchange's session as its circulars
 give it, from the start of the pre-open to the F&O close. For the Muhurat session on Sunday
@@ -646,6 +649,7 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300); an index with a put-call ratio or max pain alert counts as 43 |
 | `SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE` | `500` | Active alerts at once |
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
+| `SUDARSHAN_ALERTS_MARKET_DAYS_FILE` | `/var/lib/sudarshan-feed/market_days.json` | MCX's and currency's days, as the price feed keeps them; read only |
 | `SUDARSHAN_FEED_IV_UNIT` | not set | the unit Upstox's feed sends an option's IV in: `fraction` (0.185) or `percent` (18.5). Not set, an IV alert is refused when it is saved, with the reason on the form; nothing guesses the unit. Set it after reading one option's IV on a trading day, then restart the service ("The IV unit", below). `/health` names it (`feed_iv_unit`) |
 | `SUDARSHAN_MARKET_ALERTS_REPLAY` | `0` | tests only: trust a replay's health and judge on its ticks' clock (`python -m sudarshan.feed.replay`) |
 
@@ -1015,37 +1019,61 @@ A % move counts from the adjusted close by itself, and an indicator or a break o
 high is not judged on a day its history does not match. A future's or an option's own contract is
 adjusted by the exchange and is not covered: look at its alerts on the ex-date.
 
-### MCX and currency (refused for now)
+### MCX and currency (M10.2, D10)
 
-An alert on an MCX or currency contract is refused when it is set, on the page and by the service in
-the same words (`market/evening.py`, `tests/vectors/not_covered.json`): "MCX trades to 23:30, and to
-23:55 from November to March, but the price feed closes at 15:55: an alert would go quiet while its
-market still moves. ..." A list alert leaves such rows out and counts them.
+An alert is set on a future or an option of MCX (`MCX`) and of the currency markets (`CDS`, `BCD`) as on
+any contract, and watched for the whole of that market's session, also after NSE has closed, on Telegram
+and the phone like every other. Every kind that makes sense there: price (last, bid, ask), % move, day high
+or low, VWAP, the previous day's high, low and close, EMA and RSI, volume, open interest, IV and delta, a
+time. Not there: the put-call ratio, max pain and IV rank (an index of NSE's or BSE's), and a position's
+profit or loss (how Upstox counts a lot of theirs is not checked; the refusal says to set a price alert).
 
-Their sessions are built and tested, not used: MCX from 09:00 to 23:30, and to 23:55 while New York
-is on winter time, with the shorter hours of farm contracts and an evening-only day; currency from
-09:00 to 17:00, and to 19:30 for cross-currency pairs. The times are the exchanges' as brokers
-publish them; check them against MCX's and NSE's own circulars before they are used.
+**Until when** (`market/evening.py`, cases in `tests/vectors/not_covered.json`). MCX from 09:00 to 23:30, and to
+23:55 while New York is on winter time; mentha oil and cardamom to 17:00, cotton, kapas and crude palm oil
+to 21:00; currency from 09:00 to 17:00, a cross-currency pair to 19:30. Candles are counted from 09:00. The form
+says it: "MCX trades until 23:55." A contract whose hours are in doubt has the longer ones.
 
-What the feed can carry today: it takes `MCX_FO|...`, `NCD_FO|...` and `BCD_FO|...` keys in any mode,
-and its health passes on those segments' status from Upstox. What it cannot do is stay open: one
-socket, on NSE's trading days only, 08:58 to 15:55. `SUDARSHAN_FEED_ALWAYS_ON=1` or a longer
-`SUDARSHAN_FEED_WINDOW` would hold the socket, but would not make it safe to rely on. It needs:
+**On which days.** Their own, never NSE's: Upstox's calendar, which the price feed reads once a day and keeps in
+`/var/lib/sudarshan-feed/market_days.json` (`sudarshan/feed/README.md`, "MCX and currency"). The alerts read that
+file, so an alert is judged by the calendar the socket is held by. Friday 25 Dec 2026: NSE closed, MCX from
+17:00 to 23:55, and Monday's gap, "yesterday's" high and open interest count from that evening. An evening
+alone may leave no day candle in the history: the previous day's level is then the day before it, and
+the words name its day. Until the list is read, NSE's trading days stand in; `/health` (`other_markets`) and
+the form say so.
 
-1. **Hours for each segment** (`sudarshan/feed/window.py`): the evening held only while a key of that
-   segment is claimed, on MCX's own calendar (it opens in the evening on some of NSE's holidays, and
-   closes on some of its own).
-2. **A watchdog in the evening**: it runs only in NSE's continuous session, so a socket that went
-   silent at 19:00 would look healthy. It has to count the segments that are trading, and not call a
-   thin contract's silence a stall.
-3. **The server's evening kept free**: releases install from 16:00 and the backups run at 16:30 and
-   22:30; each would fall inside MCX's session.
-4. **The recorder's day**: `SUDARSHAN_FEED_RECORD_MAX_MB` (1024) is sized for a day that ends at
-   15:55.
+**Nothing of it without such an alert.** NSE's sessions stay in the table the screener, the journal and the portfolio
+read too (`sessions.SEGMENTS`), which does not hold these segments; `clock.Market` is given theirs only while an
+alert on one of them is held.
 
-Then, here: the two segments in `sessions.SEGMENTS` with `evening.session`; the trading day before
-today by segment, since the calendars differ; candles counted from 09:00; and for currency a price
-unit finer than a paisa (`grain.py`), since those prices move in 0.0025.
+**Currency is counted finer.** Its prices move in 0.0025, so the engine counts them in ten-thousandths of a rupee
+(`grain.per_rupee`) and the words have four decimals (₹84.2575; EURUSD 1.0850, with no rupee sign). Everything
+else is counted in paise as before: a stored row, a fire's record and the golden vectors of an NSE or BSE
+alert are what they were. The record's `value_paise` and `level_paise` are empty for a currency fire (paise could
+not hold it); `value` and `level` have it in words.
+
+**An evening alert never goes quiet without saying so.**
+
+- *A silence of prices* is usual there, so it is no pause: the feed says when a frame of any kind last came (its own
+  pings are answered every 20 s). Nothing for 45 seconds, or a feed that is down, is a pause, dated back to
+  the last frame: "Market alerts paused since 20:14:05 IST: the price feed is reconnecting." after a minute,
+  the card at once, and a crossing first seen after it says so. In NSE's hours NSE's rule stands (10 s).
+- *A socket that answers but went deaf* is found by the feed within two minutes on a busy contract and
+  within 15 on any (its watchdog).
+- *An install or a backup in the evening* (from 16:00; 16:30 and 22:30) restarts the feed and the alerts, and both
+  come back by themselves within a minute. The side the price stood on is in market.db. The first frame the
+  feed sends of the contract is its last trade, so a level crossed inside the gap is judged on that first price, and
+  told once: "crossed above ₹1,31,000.00: now ₹1,31,050.00 (MCX) (seen after a pause in market alerts, 20:00
+  to 20:03)". One crossed and crossed back inside the gap is not seen; the message about the pause says that.
+- *Night hours* (`SUDARSHAN_ALERTS_NIGHT_HOURS`) hold back only those of TRINETRA's messages that can wait. A market
+  alert goes at once at any hour. A list alert's lines keep the way picked for it: the first at once, those that
+  follow in one message a few minutes later.
+
+The feed does not record these segments, so the evening replay check judges no alert on them.
+
+To confirm on the first live read: the mode a contract's price, volume and open interest come in; the
+stamp of MCX's day candle and that its 60-minute candles start at 09:00; the status Upstox gives `MCX_FO` in
+the evening; and whether an expiring currency contract stops before 17:00 (NSE's specification is said to
+have it at 12:30): its alert ends at the session's close until then.
 
 ### Adding a kind of alert
 

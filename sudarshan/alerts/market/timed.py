@@ -36,7 +36,7 @@ from sudarshan.alerts.market import clock
 from sudarshan.alerts.market.clock import Market, Pause
 from sudarshan.alerts.market.conditions import todays
 from sudarshan.alerts.market.engine import CLOSE_CHECK_MS, Fire, Outcome, Reason, State, claim
-from sudarshan.alerts.market.grain import paise
+from sudarshan.alerts.market.grain import PER_RUPEE, paise
 from sudarshan.alerts.market.sessions import AUCTION, day_key, epoch_ms, key_day
 from sudarshan.alerts.market.spec import ONCE, Alert
 
@@ -70,23 +70,24 @@ class Reading(NamedTuple):
 
 
 def reading_of(
-    frame: Mapping, market: Market, segment: str, value: int, at: int, auction: bool = False
-) -> Reading:
+    frame: Mapping, market: Market, segment: str, value: int, at: int, auction: bool = False,
+    per: int = PER_RUPEE,
+) -> Reading:  # fmt: skip
     """A frame's trade as a reading: its price and time, the previous close and today's high and
     low, from today's day candle only, widened to hold the trade itself."""
     ohlc = todays(frame, market, segment)
     high = low = None
     if ohlc is not None:
-        high, low = paise(ohlc.get("high")), paise(ohlc.get("low"))
+        high, low = paise(ohlc.get("high"), per), paise(ohlc.get("low"), per)
         high = None if high is None else max(high, value)
         low = None if low is None else min(low, value)
-    return Reading(market.today, value, at, paise(frame.get("cp")), high, low, auction)
+    return Reading(market.today, value, at, paise(frame.get("cp"), per), high, low, auction)
 
 
 def planned(alert: Alert, market: Market) -> int | None:
     """Today's moment of the alert's time (epoch ms) when today is one of its days, whether or
     not it falls inside today's session; None when today is not one of its days."""
-    if alert.segment not in market.sessions:
+    if alert.grid not in market.sessions:
         return None
     if alert.params.get("days") == "expiry":
         if alert.expiry is not None:  # a contract: its own expiry day
@@ -122,7 +123,7 @@ def due(
     done = _judged(state, market.today, at, now)
     if alert.since is not None and alert.since > at:
         return Outcome(alert.id, done)  # set or changed after today's time
-    session = market.sessions[alert.segment]
+    session = market.sessions[alert.grid]
     if not session.start <= at < session.end:
         return Outcome(alert.id, done, note=Reason(OUTSIDE_SESSION, at))
     cause = _cause(market.pauses, at)
@@ -131,7 +132,7 @@ def due(
             TIME_MISSED if cause == "service" else TIME_UNSENT, at))  # fmt: skip
     if reading is not None and reading.session != market.today:
         reading = None
-    cls = alert.segment + AUCTION if alert.key in market.auction else alert.segment
+    cls = alert.segment + AUCTION if alert.key in market.auction else alert.grid
     code = clock.status(market, cls, now, printed=printed)
     if code == clock.FEED_DOWN:
         if market.feed.heard_at is None:

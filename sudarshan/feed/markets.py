@@ -141,8 +141,8 @@ def read_timings(payload: object, day: date) -> dict[str, Span]:
 class MarketDays:
     """The kept calendar; the file is read again when it changes (the alerts' side of it)."""
 
-    def __init__(self, path: Path, nse: TradingCalendar):
-        self.path, self.nse = path, nse
+    def __init__(self, path: Path | None, nse: TradingCalendar):
+        self.path, self.nse = path, nse  # no path: NSE's trading days for every day
         self._kept = Kept()
 
     def span(self, segment: str, day: date) -> Span | None:
@@ -205,6 +205,8 @@ class MarketDays:
         return f"{len(days)} days of their own in {when}, {ahead} to come"
 
     def _read(self) -> Kept:
+        if self.path is None:
+            return self._kept
         try:
             stamp = self.path.stat().st_mtime_ns
         except OSError:  # not there yet, or not to be read: what was read stays
