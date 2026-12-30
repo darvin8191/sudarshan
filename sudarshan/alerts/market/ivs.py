@@ -12,9 +12,9 @@ expiry from the feed's frames, by the screener's own functions.
 What a reading and a year are, and the words, are ownyear.py's.
 
 **When it is judged**, as the put-call ratio is: once a second inside the index's session, on both options'
-latest frames. An option counts once it has sent a frame since it is followed and since the price feed
-last paused, and for 2 minutes after its last one: at the money of the month-end one is silent for
-seconds, not minutes, and an older IV is another moment's.
+latest frames. A frame counts for 2 minutes, and only when it came after the price feed's last pause: at
+the money of the month-end an option is silent for seconds, not minutes, and an older IV is another
+moment's.
 """
 
 from __future__ import annotations

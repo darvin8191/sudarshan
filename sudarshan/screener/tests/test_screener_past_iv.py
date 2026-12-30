@@ -61,7 +61,7 @@ def test_a_days_iv_from_its_closes(case):
     assert _worth(False, forward, strike, years, found) == pytest.approx(put, abs=0.005)
 
 
-def test_the_solver_and_the_forward_are_openalgos_own():
+def test_the_solver_and_the_forward_are_openalgos_own(tmp_path):
     """The two answer what services/option_greeks_service.py and services/parity_forward.py do: asked in
     a process of their own, since importing them sets up OpenAlgo's log files."""
     asked = [
@@ -81,7 +81,8 @@ for strike, call, put, spot, years in {asked!r}:
     out.append([found.price if found.source == ATM_PAIR else None, *ivs])
 print("ANSWER" + json.dumps(out))
 """
-    env = {**os.environ, "DATABASE_URL": "sqlite:///:memory:", "LOG_LEVEL": "ERROR"}
+    env = {**os.environ, "DATABASE_URL": "sqlite:///:memory:", "LOG_LEVEL": "ERROR",
+           "LOG_DIR": str(tmp_path / "log")}  # fmt: skip
     ran = subprocess.run([sys.executable, "-c", code], cwd=REPO, env=env, capture_output=True, text=True,
                          timeout=90)  # fmt: skip
     assert ran.returncode == 0, ran.stderr[-600:]
