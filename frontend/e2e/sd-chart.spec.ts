@@ -583,19 +583,20 @@ async function checkTicket(page: Page, ticket: Locator, held: string, tag: strin
 /**
  * The ticket's first fields on its first screen, upright, in their order: side, quantity, price
  * type, product, price. As many as the screen holds (v0.16.0 phone review H2): all five on a
- * 360 x 800 phone at either text size; on a 320 x 640 one the first four, whole, at either size.
- * With Larger text there the title lets its "Place Order -" go (v0.17.0 verification V5) and the
- * body its top padding (test day V5), so the price type and the product, whose boxes' last 1.6 px
- * sat under the edge before, are whole. The price is reached by scrolling, and the line beside
- * Place says every one of them.
+ * 360 x 800 phone at either text size, and since E47 on a 320 x 640 one, where the title lets its
+ * "Place Order -" go and the rows stand closer. With Larger text there the first four are whole
+ * (v0.17.0 verification V5, test day V5): the price is reached by scrolling or by its pill, and the
+ * line beside Place says every one of them.
  */
 async function checkFirstScreen(page: Page, ticket: Locator) {
   const height = page.viewportSize()?.height ?? 800
   const width = page.viewportSize()?.width ?? 360
   const larger = await page.evaluate(() => document.documentElement.dataset.text === 'large')
-  // V5: the lead is read, not shown, below 360 px with Larger text, and only there.
+  // V5, E47: the lead is read, not shown, on a screen below 48rem in width and height, and below
+  // 360 px with Larger text.
   const lead = (await ticket.locator('.sd-ticket-lead').boundingBox()) as DOMRect
-  if (larger && width < 360) expect(lead.width, 'the title lead is off the screen').toBeLessThanOrEqual(1)
+  if (height < 768 || (larger && width < 360))
+    expect(lead.width, 'the title lead is off the screen').toBeLessThanOrEqual(1)
   else expect(lead.width, 'the title lead is shown').toBeGreaterThan(1)
   const body = (await ticket.getByTestId('ticket-body').boundingBox()) as DOMRect
   const end = body.y + body.height
@@ -606,7 +607,7 @@ async function checkFirstScreen(page: Page, ticket: Locator) {
     ticket.getByRole('combobox', { name: 'Product' }),
     ticket.getByRole('spinbutton', { name: 'Price', exact: true }),
   ]
-  const whole = height >= 800 ? 5 : 4
+  const whole = height >= 800 || !larger ? 5 : 4
   for (const field of fields.slice(0, whole)) {
     const box = (await field.boundingBox()) as DOMRect
     expect(box.y, 'starts inside the body').toBeGreaterThanOrEqual(body.y - 0.5)
