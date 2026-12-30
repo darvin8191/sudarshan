@@ -52,7 +52,8 @@ to Live now asks first.**
   again at once: prices are there within a second, and within about ten when the old connection has died
   without a word. A page left in view finds that out by itself in half a minute.
 - **When Upstox does not take the feed,** or OpenAlgo's price service is down, prices come every five
-  seconds by another way after a few seconds ("Delayed"). They took three minutes, or never came.
+  seconds by another way after a few seconds. The line then says "Delayed", or when the figures were read.
+  This took three minutes, or never began.
 - **From Analyze to Live asks first.** One tap on the icon beside your initial did it, with a two-second
   message, and the next order went out with real money. Now a box says so and offers "Stay in Analyze" and
   "Switch to Live". Back to Analyze asks nothing. With two devices open, a page that did not know yet that
