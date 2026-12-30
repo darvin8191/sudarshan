@@ -58,7 +58,7 @@ to Live now asks first.**
   message, and the next order went out with real money. Now a box says so and offers "Stay in Analyze" and
   "Switch to Live". Back to Analyze asks nothing. With two devices open, a page that did not know yet that
   the other had gone back to Analyze turned the app Live when you pressed "Switch to Analyze" on it. It
-  cannot any more.
+  cannot any more. When the server's answer to a switch is lost, the page asks which mode it is in now.
 - **The order ticket on the phone** shows its price without scrolling, with the browser's bars in sight too.
   The Price box of a target, and a stop's trigger, stood below the edge, so a target could go at the price
   the ticket opened with. For a stop, the trigger now comes first and the limit price after it. Where a
@@ -90,6 +90,8 @@ to Live now asks first.**
 ### What you must do
 - **Publish when the link comes.** The deploy tool installs it outside 08:30 to 16:00 on a trading
   day, once its build is done (about an hour). Nothing on the server or the laptop.
+- **After the install, load the app once more on each device it is open on.** A page from before does not
+  ask before Live yet; its "Switch to Live" says "Refresh the page and try again" and changes nothing.
 
 ### Checks after the install
 1. **The install:** About shows v0.30.0; Telegram said "v0.30.0 installed at ... A backup was taken."
@@ -113,6 +115,7 @@ to Live now asks first.**
   buy-back is refused, the bought leg is still sold, as before.
 - **There is no switch for these.** A stop sends nothing that it did not send before, and only while the
   position is still open. Say so if you want one.
+- **Telegram's /mode** goes to Live on one tap on its button "Switch to Live", as before.
 - **The family's pages** try again by themselves, too. They do not find out by themselves that a connection
   has died without a word: opening the page again does.
 - **Restarted in the seconds in which a stop's order is out,** the app does not look after it. The order's
