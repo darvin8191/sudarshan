@@ -18,17 +18,21 @@ and of the stops are in the order path and have no switch.
 - **The server watch, a second trade in the same contract.** You had bought, the server's stop or target had
   ended, and you bought the same contract again: the new watch read the price the app had kept from the first
   trade, and when that was past the new level it sold at once. A watch is now judged only on a price that
-  Upstox has sent since the contract is followed again; it comes within a second or so. v0.30.2 still has the
-  fault. It acts in Analyze mode only, because the server watch is not on for Live yet.
+  Upstox has sent since the contract is followed again; it comes within a second or so. When none comes for a
+  minute, the watch says that it is not watching, on the page and on Telegram. v0.30.2 still has the fault. It
+  acts in Analyze mode only, because the server watch is not on for Live yet.
 - **A stop that was reached and has not filled says so.** When the price jumps over a stop's limit, the order
   stays at Upstox as a limit order and closes nothing. The position's card went on saying "Stop 88.00 for 65".
-  It now says "reached, not filled", where the order waits, and "Exit, or change the order". Telegram's
-  "Triggered" names the limit and the next step too.
+  Once the price has stood past the stop for five seconds it now says "reached, not filled", where the order
+  waits, and "Exit, or change the order". Telegram's "Triggered" names the limit and the next step too.
 - **A stop that has triggered is still read as a stop,** also when Upstox lists it as a limit order from then
   on. It would have been taken for a second target: "No stop" on the card, and a target left behind after the
-  exit would not have been cancelled.
+  exit would not have been cancelled. When you change it, the change goes to Upstox as the limit order it is by
+  then: asked as a stop anew, Upstox may refuse it, since the price is past the trigger. The kill switch's
+  counts and the family's card read it as a stop, too.
 - **After your own Exit in the app** with a stop still waiting, Telegram said that "a strategy, an alert or a
-  script" had closed the position. It counts as yours now.
+  script" had closed the position. It counts as yours now. After an Exit all it says that who closed the
+  position could not be told.
 - **A GTT on Telegram says what it is:** the contract, the side and the quantity, at which trigger, and whether
   it was placed, changed, cancelled, fired or has expired. It was "Order Update" and the time. A Protect that
   you change or remove on the page is told in Live, too.
