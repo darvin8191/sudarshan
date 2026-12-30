@@ -152,9 +152,9 @@ describe('a new alert on India VIX', () => {
     expect(within(sheet).queryByText(/^Now /)).toBeNull()
   })
 
-  it('is not among another index’s choices', () => {
+  it('is not among another index’s choices: NIFTY’s IV rank is its own (IvRankKind.test.tsx)', () => {
     const { sheet } = renderForm({
-      prefill: { symbol: 'NIFTY', exchange: 'NSE_INDEX', tick: null, price: 26012.35 },
+      prefill: { symbol: 'SENSEX', exchange: 'BSE_INDEX', tick: null, price: 84_872.1 },
     })
     expect(within(sheet).queryByRole('button', { name: 'IV rank' })).toBeNull()
     expect(within(sheet).getByRole('button', { name: 'Put-call ratio' })).toBeEnabled()

@@ -550,8 +550,8 @@ Price, % move, day high or low, VWAP and time alerts the owner sets on the Alert
 tick by tick on the price feed in this same service, and told on Telegram (and, with M10.7, in the app).
 Two more kinds compare with the candles before now: an indicator (EMA, RSI) at a candle's close, and
 the previous day's high, low and close; one watches an open position's profit or loss; two watch an
-index's option chain, its put-call ratio and its max pain; and one India VIX's rank in its own last year
-(their own sections below).
+index's option chain, its put-call ratio and its max pain; one India VIX's rank in its own last year, and
+one NIFTY's or BANKNIFTY's own IV in its (their own sections below).
 On a futures or option contract there are three more kinds, judged on the feed's own figures
 (`market/figures.py`, vectors in `tests/vectors/figures.json`): open interest up or down by a
 percent, or one of the four build-up states (the price against the previous close with open
@@ -643,7 +643,8 @@ sudarshan-feed (one Upstox socket) -> ZMQ 127.0.0.1:5581 (ticks, __health__)
 | `SUDARSHAN_ALERTS_FEED_URL` | `http://127.0.0.1:5580` | the feed's HTTP API, loopback only |
 | `SUDARSHAN_ALERTS_FEED_ZMQ` | `tcp://127.0.0.1:5581` | the feed's ZMQ, loopback only |
 | `SUDARSHAN_ALERTS_PORTFOLIO_URL` | `http://127.0.0.1:5583` | the portfolio's API, loopback only: splits and bonuses, so a price alert set before one stops (below) |
-| `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300); an index with a put-call ratio or max pain alert counts as 43 |
+| `SUDARSHAN_ALERTS_SCREENER_URL` | `http://127.0.0.1:5584` | the screener's API, loopback only: NIFTY's and BANKNIFTY's own IV of the last year (below) |
+| `SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS` | `200` | instruments followed at once (the feed's quota is 300); an index with a put-call ratio or max pain alert counts as 43, one with an alert on its own IV rank as 11 |
 | `SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE` | `500` | Active alerts at once |
 | `SUDARSHAN_MARKET_ALERTS_KEEP_DAYS` | `100` | days of history kept (never under 90). An alert that fired is also kept until the end of the April after its financial year, so the year's records pack lists the whole year (about 13 months at most) |
 | `SUDARSHAN_FEED_IV_UNIT` | not set | the unit Upstox's feed sends an option's IV in: `fraction` (0.185) or `percent` (18.5). Not set, an IV alert is refused when it is saved, with the reason on the form; nothing guesses the unit. Set it after reading one option's IV on a trading day, then restart the service ("The IV unit", below). `/health` names it (`feed_iv_unit`) |
@@ -957,8 +958,8 @@ are not there (`market/unjudged.py`). Three places say so:
 The 5 minutes count only inside the alert's own session with the feed up: a pause of the feed has its own two
 messages. Nothing is told, on Telegram, of a reason with nothing missing: no trade or no bid yet today, a
 volume spike's warming up, a level the price cannot reach today. `/health` gives the whole minutes of today's
-session each index's chain could not be judged (`chain_unjudged_minutes`), for the first weeks of the
-put-call ratio and max pain alerts.
+session each index's chain could not be judged (`chain_unjudged_minutes`; `NIFTY IV` for its own IV), for
+the first weeks of these alerts.
 
 ### IV rank: India VIX in its last year (M10.2, D9)
 
@@ -987,9 +988,45 @@ until they are read (a read that fails is tried again after a growing wait); "No
 history has 41 daily closes, and its place in the year needs 60"; "Not checking: India VIX's closes of
 the last year are all the same, so it has no rank".
 
-NIFTY's and BANKNIFTY's own IV rank is not among the alerts. It would be ranked against the ATM IV the
-screener records at each day's close (`screener/record.py`), which this service has no way to ask for,
-and which needs 20 sessions before it says anything. The screener's own screens can use it (`IV rank`).
+### IV rank: NIFTY's and BANKNIFTY's own (M10.2, D9)
+
+"NIFTY IV rank in its last year crosses above 80", or its percentile (`market/kinds/iv_rank.py`; the year and
+the words in `market/ownyear.py`, what is followed in `market/ivs.py`, today's IV in `market/ivstrikes.py`,
+cases in `tests/vectors/iv_rank.json`, which the phone runs too). On those two only: theirs is the IV the
+screener's closing record keeps.
+
+**On which value.** The mean of the at-the-money call's and put's IV of the nearest month-end expiry at least
+two sessions away: the figure the record measures at 15:25, on the same expiry and by the same functions
+(`screener/record.py`, `options.py`), so like is placed among like. The five strikes nearest the index are
+followed, ten options, and placed again when the money reaches the outermost one. The feed's unit does not
+matter here: an index's IV is never under 3% nor over 300%, so a figure up to 3 is read as a fraction
+(`record.hundredths`), and `SUDARSHAN_FEED_IV_UNIT` is not needed.
+
+**In which year.** The last 252 sessions before today that the record holds an IV of. It began when it was
+switched on, so the screener works out the days before from Upstox's closing prices (`screener/history/`,
+README there). The two kinds of days are never taken for one: every sentence says how many sessions the
+place stands on and how many of them were worked out: "of its last 126 sessions (9.80% to 21.40%), 120 worked
+out from closing prices". The service asks the screener on 127.0.0.1:5584, sealed under a purpose of its own
+that opens that one read (`SCREENER_ALERTS_API_INFO`, the op `iv_year`: public figures, nothing of the
+owner's), at start, each day from 08:35, every 10 minutes while it cannot be had, and when an alert is
+being set; the last answer serves three days at most.
+
+**It cannot be set under 60 sessions.** Save is refused with how many there are and from when it can be: "NIFTY's
+own IV rank needs 60 sessions of its IV, and 8 are kept so far. One is added each trading day, so it can be set
+from Wed 10 Mar 2027.", and, while the screener still has days to read, that the evening may bring it forward.
+The same when the record is switched off. The form says where the IV stood at the last record, and the IV the
+typed level stands at today.
+
+**Of which time, and when it is told.** As the put-call ratio: once a second inside the index's session, or at
+candle close on the candle's last reading. The day's first reading, and the first after the month-end or the
+year changed, only says on which side it stands, and the card says so for as long as it stands past the level.
+The strike at the money moving with the index is no such change.
+
+**When it is not judged**, and what the card says: "Waiting for the call and the put at the money to send their
+first figures" (after they are followed, and after a pause of the feed); "Not checking: the call or the put at
+the money has sent nothing for 2 minutes" (shorter than the ratio's 10: an IV moves with every tick of the
+index); "Not checking: Upstox gives no IV for the call or the put at the money now"; the year's reasons, as at
+Save; the contract list's and the feed's, as the ratio's. An index counts as 11 instruments with it.
 
 ### A price alert after a split or a bonus (M10.2)
 
@@ -1061,8 +1098,8 @@ Each new kind is one small module on each side, so two can be built without touc
    type check fails until all are there.
 
 A kind that only some instruments have says so itself: `Kind.refuses(symbol, segment)` answers why
-an alert cannot be set there, in the owner's words, and None where it can (`pcr`, `max_pain` and
-`vix_rank` do). The service refuses it on every way in; on the phone the part's `off` gives the same
+an alert cannot be set there, in the owner's words, and None where it can (`pcr`, `max_pain`,
+`vix_rank` and `iv_rank` do). The service refuses it on every way in; on the phone the part's `off` gives the same
 words, and `rare: true` keeps the kind out of the row of choices for every other instrument.
 
 A release that does not know a kind skips its rows and leaves them as they are, so a rollback is

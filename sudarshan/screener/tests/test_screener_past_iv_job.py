@@ -319,6 +319,26 @@ def test_a_governor_that_is_off_is_asked_only_for_its_switch(store, calendar):
     go(scenario)
 
 
+def test_by_day_it_says_whether_there_are_days_still_to_read(store, calendar):
+    """What the alerts tell an owner whose year is too short yet (``filling``): asked for once, before the
+    first evening, and over when a pass has read what there is."""
+
+    async def scenario():
+        for on in (False, True):
+            async with (
+                fakes.OptionFeed(calendar, today=TODAY, on=on, since=date(2026, 11, 1)) as feed,
+                Run(store, feed, calendar, at=ms(2026, 12, 22, 10, 0)) as run,
+            ):
+                await run.until(ms(2026, 12, 22, 10, 5))
+                assert run.job.filling is on and feed.polls == 1
+                assert feed.asked == feed.expired_asked == []
+                await run.until(ms(2026, 12, 22, 21, 0))
+                assert run.job.filling is False
+                assert run.job.status()["state"] == ("done" if on else "off")
+
+    go(scenario)
+
+
 @pytest.mark.parametrize(("reason", "status", "least_min"), [
     ("busy", 503, 1), ("bulk-hours", 503, 1), ("token", 503, 10), ("client", 401, 30), ("off", 503, 1),
 ])  # fmt: skip

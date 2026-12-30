@@ -31,6 +31,7 @@ READS = {
     "position": "its profit or loss when last read",
     "pcr": "the ratio when last read",
     "max_pain": "max pain when last read",
+    "iv_rank": "its place when last read, and the IV its level stands at today",
 }
 #: How the two figures of a firing are named, for a kind whose second one is no level of the owner's.
 FIGURES = {"max_pain": ("the strike max pain is at now", "the strike it was at before")}
@@ -45,6 +46,10 @@ MEANS = {
     "another strike for 3 minutes.",
     "vix_rank": "The rank is where India VIX sits between the lowest and the highest close of its last "
     "252 sessions, 0 to 100; the percentile is the share of those closes that were below it.",
+    "iv_rank": "The rank is where the index's own IV (the at-the-money call's and put's, of the month-end "
+    "expiry) sits between the lowest and the highest of its last 252 sessions, 0 to 100; the percentile is "
+    "the share of those sessions with a lower IV. Some of those days are worked out from closing prices, "
+    "not measured, and the words say how many.",
 }
 
 

@@ -3,6 +3,7 @@
  * percentile, the way and the level, and where it stands now by the IV tab's own rules
  * (options/volContext.ts), from the daily closes that tab reads once a day. Each control is 48 dp.
  */
+import type { ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { usePriceAccess } from '@/sudarshan/access'
 import { useIstDay } from '@/sudarshan/dashboard/MarketCalendar'
@@ -11,15 +12,16 @@ import { MIN_SESSIONS, VIX, VIX_KEY, yearOf } from '@/sudarshan/options/volConte
 import { BOX, Choices, Field, type KindFieldsProps, marksOf } from './fields'
 import { isVix, PLACE_WORDS, placeOf, type VixRankForm } from './vixRank'
 
-export function VixRankKind({
+/** The rank or the percentile, the way and the level: the same for India VIX and an index's own IV. */
+export function RankFields({
   own,
   set,
   errorOf,
   invalid,
   inputId,
-  instrument,
-  price = null,
-}: KindFieldsProps<VixRankForm>) {
+  legend,
+  children,
+}: KindFieldsProps<VixRankForm> & { legend: string; children?: ReactNode }) {
   const bad = own.level !== '' && placeOf(own.level) === null
   const { errorAt, markAt } = marksOf(
     { level: bad ? PLACE_WORDS : null },
@@ -30,7 +32,7 @@ export function VixRankKind({
   return (
     <>
       <Choices
-        legend="India VIX in its last year"
+        legend={legend}
         value={own.what}
         options={[
           { value: 'rank' as const, label: 'Rank' },
@@ -65,10 +67,19 @@ export function VixRankKind({
           {...markAt('level')}
         />
       </Field>
+      {children}
+    </>
+  )
+}
+
+export function VixRankKind(props: KindFieldsProps<VixRankForm>) {
+  const { own, instrument, price = null } = props
+  return (
+    <RankFields {...props} legend="India VIX in its last year">
       {instrument && isVix(instrument.symbol, instrument.exchange) && price !== null && (
         <PlaceNow what={own.what} price={price} />
       )}
-    </>
+    </RankFields>
   )
 }
 
@@ -86,5 +97,8 @@ function PlaceNow({ what, price }: { what: VixRankForm['what']; price: number })
     year.kind === 'few'
       ? `India VIX’s history has ${year.sessions} daily closes, and its place in the year needs ${MIN_SESSIONS}.`
       : `Now ${place ?? 'no rank'} at ${price.toFixed(2)}, of its last ${year.sessions} sessions (${year.low.toFixed(2)} to ${year.high.toFixed(2)}).`
-  return <p className="-mt-2 text-sm font-medium text-[color:var(--text-secondary)]">{text}</p>
+  return <p className={STANDS}>{text}</p>
 }
+
+/** The line under the level: where the figure stands. */
+export const STANDS = '-mt-2 text-sm font-medium text-[color:var(--text-secondary)]'

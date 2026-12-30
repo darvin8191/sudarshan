@@ -51,7 +51,9 @@ async def served(tmp_path):
 
 
 def test_every_contract_op_is_registered():
-    assert set(REGISTRY) == set(contract.OP_NAMES)
+    assert set(REGISTRY) == {*contract.OP_NAMES, *contract.ALERTS_OPS}
+    # the market alerts' own read is no op of the owner's, so no route of the bridge reaches it (D9)
+    assert not set(contract.ALERTS_OPS) & {op.name for op in contract.OPS}
 
 
 def test_screens_are_created_edited_paused_and_deleted_with_versions(tmp_path):

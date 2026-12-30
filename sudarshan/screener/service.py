@@ -11,7 +11,8 @@ and the sealed local API on 127.0.0.1:5584.
   keys inside the record's window and nothing outside it (runtime.record_specs); and, in the evening,
   the job that works out the IV of the days before the record began (history/iv_reader.py, while the
   feed's request governor is on). The API answers
-  ``state`` as off with ``record: "on"``, ``day_record`` and ``oi_record``; every other op as off.
+  ``state`` as off with ``record: "on"``, ``day_record``, ``oi_record`` and the market alerts' ``iv_year``;
+  every other op as off.
 * **The store** is opened once at start and closed on stop. The loop never does store work: the
   store owns its one writer thread and ``close_store`` ends it (S13).
 * **Jobs** register from their own modules with ``@job("name")`` (the run scheduler, the outbox,
@@ -37,6 +38,7 @@ from sudarshan.tasks import cancel_and_wait
 from sudarshan.vault import (
     ALERTS_SCREENER_DIGEST_INFO,
     PORTFOLIO_SCREENER_API_INFO,
+    SCREENER_ALERTS_API_INFO,
     SCREENER_API_INFO,
     SCREENER_INTERNAL_INFO,
     fernet_for,
@@ -105,10 +107,11 @@ class Service:
         opener: Callable[[Settings], Any] = open_store,
         closer: Callable[[Any], None] = close_store,
         port_retry_s: float = PORT_RETRY_S,
+        alerts_fernet=None,
     ):
         self.settings = settings
         self.enabled = settings.enabled
-        self.api = ScreenerApi(self, fernet)
+        self.api = ScreenerApi(self, fernet, alerts_fernet=alerts_fernet)
         #: The pepper-derived keys of the service's own calls (None in a test without a pepper).
         self.pepper: str | None = None
         self.store: Any = None
@@ -381,7 +384,7 @@ def main() -> int:
         return 2
     setup_logging({"SUDARSHAN_SCREENER_LOG_LEVEL": settings.log_level})
     fernet = fernet_for(pepper, SCREENER_API_INFO)
-    service = Service(settings, fernet)
+    service = Service(settings, fernet, alerts_fernet=fernet_for(pepper, SCREENER_ALERTS_API_INFO))
     service.pepper = pepper
     try:
         asyncio.run(_serve(service))

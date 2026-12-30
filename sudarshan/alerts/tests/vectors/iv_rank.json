@@ -249,5 +249,162 @@
    "low": 12.5,
    "high": 12.5
   }
+ ],
+ "refusals": {
+  "instrument": "IV rank is kept for NIFTY and BANKNIFTY, and for India VIX (INDIAVIX). Pick one of them.",
+  "level": "Enter a whole number from 1 to 99."
+ },
+ "offered": [
+  ["NIFTY", "NSE_INDEX", true],
+  ["BANKNIFTY", "NSE_INDEX", true],
+  ["INDIAVIX", "NSE_INDEX", false],
+  ["FINNIFTY", "NSE_INDEX", false],
+  ["SENSEX", "BSE_INDEX", false],
+  ["RELIANCE", "NSE", false]
+ ],
+ "level_about": "On the first year (10% to 19%), rank 80 stands from 17.16% to 17.24%: (17.16 - 10) / 9 is 79.56 and (17.24 - 10) / 9 is 80.44, both 80 when rounded; 17.15 is 79.44. Rank 20 from 11.76 to 11.84. Percentile 80 is a step: 90 of 126 days are below 17.00 (71) and 102 below anything over it up to 18 (81), so 80 is first reached just over 17.00.",
+ "levels": [
+  {
+   "what": "rank",
+   "level": 80,
+   "want": [17.16, 17.24]
+  },
+  {
+   "what": "rank",
+   "level": 20,
+   "want": [11.76, 11.84]
+  },
+  {
+   "what": "percentile",
+   "level": 80,
+   "want": [17.01, 17.0]
+  }
+ ],
+ "day_about": "An alert through Monday 28 Dec 2026 on the first year, judged once a second: 'steps' are [time, the index's IV in per cent, optional: 'expiry' the month-end after a roll, 'year' another year read, null: not known]. What is told: [time, IV, way, the place then]; 'card': each change of what the card says of a level passed untold, [time, since when or null].",
+ "day": [
+  {
+   "name": "it crosses rank 80",
+   "direction": "above",
+   "level": 80,
+   "steps": [
+    ["09:15:05", 16.9],
+    ["10:00:00", 17.15],
+    ["10:20:00", 17.16],
+    ["10:40:00", 17.5]
+   ],
+   "want": [
+    ["10:20:00", "17.16%", "above", 80]
+   ],
+   "card": []
+  },
+  {
+   "name": "past it at the day's first reading: not told, and the card says so until it comes back",
+   "direction": "above",
+   "level": 80,
+   "steps": [
+    ["09:15:05", 18.0],
+    ["09:40:00", 18.6],
+    ["10:00:00", 16.5],
+    ["10:30:00", 17.3]
+   ],
+   "want": [
+    ["10:30:00", "17.30%", "above", 81]
+   ],
+   "card": [
+    ["09:15:05", "09:15:05"],
+    ["10:00:00", null]
+   ]
+  },
+  {
+   "name": "down through rank 20",
+   "direction": "below",
+   "level": 20,
+   "steps": [
+    ["09:15:05", 12.4],
+    ["11:00:00", 11.85],
+    ["11:05:00", 11.84],
+    ["11:30:00", 11.2]
+   ],
+   "want": [
+    ["11:05:00", "11.84%", "below", 20]
+   ],
+   "card": []
+  },
+  {
+   "name": "either way, there and back",
+   "direction": "either",
+   "level": 50,
+   "steps": [
+    ["09:15:05", 14.0],
+    ["10:00:00", 15.0],
+    ["11:00:00", 13.9]
+   ],
+   "want": [
+    ["10:00:00", "15.00%", "above", 56],
+    ["11:00:00", "13.90%", "below", 43]
+   ],
+   "card": []
+  },
+  {
+   "name": "a percentile",
+   "what": "percentile",
+   "direction": "above",
+   "level": 80,
+   "steps": [
+    ["09:15:05", 17.0],
+    ["10:00:00", 17.01]
+   ],
+   "want": [
+    ["10:00:00", "17.01%", "above", 81]
+   ],
+   "card": []
+  },
+  {
+   "name": "another month-end is another IV: the first reading of it only says where it stands",
+   "direction": "above",
+   "level": 80,
+   "steps": [
+    ["09:15:05", 16.9],
+    ["10:00:00", 17.8, "expiry"],
+    ["10:30:00", 16.0, "expiry"],
+    ["11:00:00", 17.4, "expiry"]
+   ],
+   "want": [
+    ["11:00:00", "17.40%", "above", 82]
+   ],
+   "card": [
+    ["10:00:00", "10:00:00"],
+    ["10:30:00", null]
+   ]
+  },
+  {
+   "name": "another year read inside the session moves the level, never the IV: not told",
+   "direction": "above",
+   "level": 80,
+   "steps": [
+    ["09:15:05", 16.9],
+    ["10:00:00", 16.9, "year"],
+    ["10:30:00", 16.0, "year"]
+   ],
+   "want": [],
+   "card": [
+    ["10:00:00", "10:00:00"],
+    ["10:30:00", null]
+   ]
+  },
+  {
+   "name": "not judged for a while: what crossed meanwhile is told as first seen later",
+   "direction": "above",
+   "level": 80,
+   "steps": [
+    ["09:15:05", 16.9],
+    ["10:00:00", null],
+    ["10:03:00", 17.6]
+   ],
+   "want": [
+    ["10:03:00", "17.60%", "above", 84]
+   ],
+   "card": []
+  }
  ]
 }

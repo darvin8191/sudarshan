@@ -14,7 +14,8 @@ export interface VixRankForm {
   level: string
 }
 
-export const NOT_VIX = "IV rank is India VIX's, against its own last year. Pick INDIAVIX."
+export const NOT_VIX =
+  "This is India VIX's own rank. Pick INDIAVIX, or NIFTY or BANKNIFTY for theirs."
 export const PLACE_WORDS = 'Enter a whole number from 1 to 99.'
 
 export const isVix = (symbol: string, exchange: string): boolean =>

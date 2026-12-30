@@ -16,6 +16,7 @@ A value here the service cannot use keeps market alerts off and never stops orde
 | ``SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE`` | ``500`` |
 | ``SUDARSHAN_MARKET_ALERTS_KEEP_DAYS`` | ``100`` (never under 90) |
 | ``SUDARSHAN_ALERTS_PORTFOLIO_URL`` | ``http://127.0.0.1:5583`` (loopback only): splits and bonuses (splits.py) |
+| ``SUDARSHAN_ALERTS_SCREENER_URL`` | ``http://127.0.0.1:5584`` (loopback only): an index's own IV of the last year (ivs.py) |
 | ``SUDARSHAN_MARKET_ALERTS_REPLAY`` | ``0`` (tests only: trust a replay's health) |
 | ``SUDARSHAN_FEED_IV_UNIT`` | not set: IV alerts are refused when saved. ``fraction`` when the feed sends an option's IV as 0.185, ``percent`` when it sends 18.5; set it after reading one option's IV on a trading day |
 """
@@ -34,6 +35,7 @@ FEED_URL = "http://127.0.0.1:5580"
 FEED_ZMQ = "tcp://127.0.0.1:5581"
 HTTP_PORT = 5582
 PORTFOLIO_URL = "http://127.0.0.1:5583"
+SCREENER_URL = "http://127.0.0.1:5584"
 #: The feed's quota for this client (cross-design R1); the service keeps under its own ceiling.
 FEED_QUOTA = 300
 
@@ -94,6 +96,7 @@ class MarketSettings:
     #: The feed's IV unit ("fraction" or "percent"); None: not set, IV alerts are refused.
     iv_unit: str | None = None
     portfolio_url: str = PORTFOLIO_URL
+    screener_url: str = SCREENER_URL
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> MarketSettings:
@@ -107,6 +110,11 @@ class MarketSettings:
         if not (portfolio_url.startswith("http://") and is_loopback_url(portfolio_url)):
             raise ConfigError(
                 "SUDARSHAN_ALERTS_PORTFOLIO_URL must be http:// on this server (127.0.0.1)"
+            )
+        screener_url = (env.get("SUDARSHAN_ALERTS_SCREENER_URL") or SCREENER_URL).rstrip("/")
+        if not (screener_url.startswith("http://") and is_loopback_url(screener_url)):
+            raise ConfigError(
+                "SUDARSHAN_ALERTS_SCREENER_URL must be http:// on this server (127.0.0.1)"
             )
         feed_zmq = (env.get("SUDARSHAN_ALERTS_FEED_ZMQ") or FEED_ZMQ).strip()
         zmq = urlsplit(feed_zmq)
@@ -125,4 +133,5 @@ class MarketSettings:
             replay=_switch(env, "SUDARSHAN_MARKET_ALERTS_REPLAY", False),
             iv_unit=iv_unit_of(env),
             portfolio_url=portfolio_url,
+            screener_url=screener_url,
         )

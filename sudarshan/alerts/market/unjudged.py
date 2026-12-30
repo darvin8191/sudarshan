@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from typing import NamedTuple
 
-from sudarshan.alerts.market import chain, conditions, figures, volume
+from sudarshan.alerts.market import chain, conditions, figures, ownyear, volume
 from sudarshan.alerts.market.kinds import MODULES, position
 
 #: Not judged for this long, in the session: told. Judged again for this long: told.
@@ -46,6 +46,8 @@ FAMILIES: Mapping[str, str] = {
     **{module.UNREAD: "history" for name, module in MODULES.items()
        if name != position.NAME and name not in chain.KINDS},
     volume.WAITING_AVERAGE: "history",
+    # an index's own IV: its year is the screener's record's; what is one index's own is below
+    **dict.fromkeys(ownyear.OF_THE_RECORD, "record"),
 }  # fmt: skip
 
 
@@ -53,6 +55,8 @@ def cause_of(symbol: str, code: str) -> str | None:
     """The cause a card's reason counts under; None for a reason with nothing missing."""
     if code in NO_CAUSE:
         return None
+    if code in ownyear.OF_AN_INDEX:
+        return f"iv {symbol}"
     return f"chain {symbol}" if code in _OF_AN_INDEX else FAMILIES.get(code, code)
 
 

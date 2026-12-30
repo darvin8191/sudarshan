@@ -40,6 +40,9 @@ ALERTS_SCREENER_DIGEST_INFO = b"sudarshan/alerts/screener-digest/v1"
 PORTFOLIO_API_INFO = b"sudarshan/portfolio/api/v1"
 #: Seals OpenAlgo's bridge to the screener's local API (sudarshan-screener, 127.0.0.1:5584).
 SCREENER_API_INFO = b"sudarshan/screener/api/v1"
+#: Seals the market alerts' one read of the screener (principal sudarshan-alerts): ``iv_year``, NIFTY's
+#: and BANKNIFTY's own ATM IV of the last year, for the IV rank alert (M10.2, D9).
+SCREENER_ALERTS_API_INFO = b"sudarshan/screener/api/alerts/v1"
 #: Seals the screener's calls into OpenAlgo (its watchlist and push routes).
 SCREENER_INTERNAL_INFO = b"sudarshan/screener/internal/v1"
 #: Seals the market alerts' reads of OpenAlgo's watchlist members route (list alerts, M8.14).
@@ -102,6 +105,7 @@ PURPOSES = (
     ALERTS_SCREENER_DIGEST_INFO,
     PORTFOLIO_API_INFO,
     SCREENER_API_INFO,
+    SCREENER_ALERTS_API_INFO,
     SCREENER_INTERNAL_INFO,
     WATCHLISTS_INTERNAL_INFO,
     FAMILY_ADMIN_INFO,

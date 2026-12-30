@@ -40,7 +40,16 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from sudarshan.alerts.market import chain, clock, groups, sessions, spec, timed, words
+from sudarshan.alerts.market import (
+    chain,
+    clock,
+    groups,
+    ownyear,
+    sessions,
+    spec,
+    timed,
+    words,
+)
 from sudarshan.alerts.market.api import OWNER, SERVICE, ApiError
 from sudarshan.alerts.market.book import BASE_CHANGED, says_why
 from sudarshan.alerts.market.engine import NOT_CHECKED, NOT_JUDGED, Reason, stop_reason
@@ -128,6 +137,9 @@ WORDS = {
     "chain_instruments": f"This alert follows {chain.LEGS + 1} instruments: {{name}} and the "
     f"{chain.LEGS} options nearest its money. Alerts can follow at most {{n}} at once, and {{used}} are "
     "in use. Delete alerts you no longer need, then try again.",
+    "iv_instruments": f"This alert follows {chain.IV_LEGS + 1} instruments: {{name}} and "
+    f"{chain.IV_LEGS} options of its month-end nearest the money. Alerts can follow at most {{n}} at once, "
+    "and {used} are in use. Delete alerts you no longer need, then try again.",
     "active": "You can keep at most {n} alerts Active at once. Pause or delete one you no longer "
     "need.",
     "feed_full": "The price feed cannot take another instrument right now. Delete an alert on an "
@@ -196,7 +208,8 @@ class OwnerDesk:
         return {"service": SERVICE, "market_alerts": "on", "market_state": rt.state,
                 "alerts_active": len(rt.book.alerts()), "instruments": len(self._followed()),
                 "feed_iv_unit": rt.config.iv_unit or "not set",
-                "chain_unjudged_minutes": rt.chains.unjudged_minutes()}  # fmt: skip
+                "chain_unjudged_minutes": rt.chains.unjudged_minutes() | {
+                    f"{name} IV": n for name, n in rt.ivs.unjudged_minutes().items()}}  # fmt: skip
 
     async def call(self, op: str, message: Mapping[str, Any]) -> Any:
         return await getattr(self, f"_{op}")(message)
@@ -656,6 +669,7 @@ class OwnerDesk:
         now = rt.now_ms()
         checked = self._expiry_check(_checked(fields, now, self.rt.config.iv_unit))
         look = await self._look(checked)
+        await self._own_year(checked)
         deadline = asyncio.get_running_loop().time() + CHANGE_WAIT_S
         async with self._turn(deadline):
             probe = _probe(checked, 0, "active")
@@ -678,6 +692,8 @@ class OwnerDesk:
             raise ApiError(400, "invalid", WORDS["action"], "action")
         now = rt.now_ms()
         look = await self._look_again(alert_id, action, message.get("alert"), now)
+        if action == "edit":
+            await self._own_year(_draft(message.get("alert")))
         deadline = asyncio.get_running_loop().time() + CHANGE_WAIT_S
         async with self._turn(deadline):
             current = await self._write(rt.store.alert, OWNER, alert_id)
@@ -691,6 +707,21 @@ class OwnerDesk:
                 row = await self._move(current, version, action, now, deadline, look)
         log.info("market alert %d: %s by the owner", alert_id, action)
         return self._pushed(self._view(row, now), now)
+
+    async def _own_year(self, wanted: Mapping[str, Any]) -> None:
+        """An alert on an index's own IV rank is not set while its year is too short to place anything in
+        (ivs.py, D9): the words say from when it can be."""
+        rt, name = self.rt, str(wanted.get("symbol") or "")
+        if wanted.get("kind") != chain.IV_KIND or MODULES[chain.IV_KIND].refuses(
+            name, str(wanted.get("exchange") or "")
+        ):
+            return  # another kind, or an instrument spec.check refuses in its own words
+        if rt.years is None:
+            why = ownyear.WORDS["unread"].format(name=name.upper())
+        else:
+            why = await rt.years.refusal(name, rt.now_ms(), rt.days.calendar.is_trading_day)
+        if why is not None:
+            raise ApiError(400, "invalid", why, "kind")
 
     async def _not_a_member(self, current: Mapping[str, Any]) -> None:
         """A member of a list alert changes only through its group (A7): the group's next edit or
@@ -1161,9 +1192,10 @@ class OwnerDesk:
         keys = chain.followed([*held, (after.key, after.kind)])
         if len(keys) > config.max_instruments and not keys <= self._followed():
             n = quantity(config.max_instruments)
-            if after.kind in chain.KINDS:
+            if after.kind in chain.KINDS or after.kind == chain.IV_KIND:
                 used = quantity(len(chain.followed(held)))
-                words_ = WORDS["chain_instruments"].format(name=after.symbol, n=n, used=used)
+                what = "iv_instruments" if after.kind == chain.IV_KIND else "chain_instruments"
+                words_ = WORDS[what].format(name=after.symbol, n=n, used=used)
                 raise ApiError(409, "limit", words_)
             raise ApiError(409, "limit", WORDS["instruments"].format(n=n))
 

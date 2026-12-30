@@ -456,6 +456,10 @@ time (`history/iv_past.py` and `iv_reader.py`; history/README.md says when and h
 feed's request governor is on, with the screener on or with the record alone. Such a row holds the ATM IV
 and its expiry only, and says what it is: `iv_daily.source` is `close`, a measured day's is empty (step 10
 of `screener.db`). It never takes a measured row's place, one whose IV could not be measured included.
+The market alerts ask for the year under a key and a principal of their own (`iv_year`, api.py; answered
+with the record alone too): each index's days before today, the IV in hundredths of a per cent and
+whether it was worked out, and whether the evening job still has days to read. No route of OpenAlgo's
+bridge reaches that op.
 A screen, a preset's wait of 20 sessions and the replay check read the measured days alone, as before:
 their lines have no place to say what a day is. The Options page's IV tab and the IV rank alert (alerts/
 README.md) read both, and say how many of the year's days were worked out.

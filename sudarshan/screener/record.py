@@ -34,6 +34,7 @@ Pure: frames, listings, sessions and the calendar come in as arguments.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -332,6 +333,20 @@ def near_since(futures: Iterable[Any]) -> dict[str, int]:
     }
 
 
+def hundredths(iv: Any) -> int | None:
+    """An IV of ``iv_daily`` or of a frame in hundredths of a per cent (1342 for 13.42%), or None. The
+    feed's unit is its own (M11.3 has not seen it live) and a worked-out day is a fraction: an index's
+    IV is never under 3% nor over 300%, so a figure up to 3 is a fraction and anything above it is
+    already per cent, as the Options page reads it (``options/ivYear.ts``)."""
+    try:
+        value = float(iv)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return round((value * 100 if value <= 3 else value) * 100) or None
+
+
 def measured(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The rows of ``iv_daily`` the record measured itself, in their order."""
     return [row for row in rows if row.get("source") is None]
@@ -371,6 +386,7 @@ __all__ = [
     "NEAR_STRIKES",
     "UNDERLYINGS",
     "futures_set",
+    "hundredths",
     "instants",
     "measure_iv",
     "measure_oi",

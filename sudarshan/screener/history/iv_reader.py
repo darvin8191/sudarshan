@@ -141,17 +141,27 @@ class PastIv:
         self._misses = 0
         self._sent: deque[int] = deque()
         self._said: str | None = None
-        self._state = "waiting"
+        self._state, self._first = "waiting", True
         #: Underlying -> its counts after the last pass (/health).
         self.facts: dict[str, dict[str, int]] = {}
 
     async def aclose(self) -> None:
         await self.governor.aclose()
 
+    @property
+    def filling(self) -> bool:
+        """Whether more days are to be had: false once a pass has read what Upstox gives, or while the
+        governor is off."""
+        return self._state in ("waiting", "reading", "resting")
+
     # ---- one step --------------------------------------------------------------------------------
     async def step(self) -> float:
         """A pass when one is due; the seconds until the next look."""
         now = self.clock()
+        if self._first:  # what is said before the first slot: whether there will be a pass at all
+            self._first = False
+            if await self.governor.switched_on() is False:
+                self._state = "off"
         slot = slot_at(now, self.calendar, self.hours)
         if slot is None or now < self._quiet_until:
             return IDLE_S

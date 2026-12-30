@@ -10,6 +10,7 @@
 import type { AlertKind, Candle, Frequency, Params, PriceOp } from '@/api/marketAlerts'
 import { MAX_PAIN, PCR } from './chain'
 import { INDICATOR } from './indicator'
+import { IV_RANK } from './ivRank'
 import { POSITION } from './position'
 import { PREV_DAY } from './prevDay'
 import { VIX_RANK } from './vixRank'
@@ -63,6 +64,7 @@ const PARTS = {
   pcr: held(PCR),
   max_pain: held(MAX_PAIN),
   vix_rank: held(VIX_RANK),
+  iv_rank: held(IV_RANK),
 } satisfies Partial<Record<AlertKind, KindPart<unknown>>>
 
 export type OwnKind = keyof typeof PARTS

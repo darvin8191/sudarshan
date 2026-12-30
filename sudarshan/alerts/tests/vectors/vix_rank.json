@@ -1,6 +1,6 @@
 {
   "about": "India VIX's rank and percentile in its own last year (M10.2, D9, kind vix_rank). The figures themselves are held to the IV tab's cases (frontend/src/sudarshan/options/volContext.vectors.json, group 'year'). 'refusals' and 'typed' (text and the level stored, null when refused) are read by the phone's form too. 'level': closes as [close, sessions] runs, oldest first, and the India VIX that stands at a whole level: from, to (null: no such year). 'day': an alert through Tuesday 8 Dec 2026 on those closes: values as [time, India VIX], 'set' the time it was set when that was inside the session, and what is told: [time, way, the figure then, opened]. The year used by most cases is 126 closes at 10 and 126 at 20, so rank 80 stands from 17.95 to 18.04. A whole number is worked out in floating point as the tab does, so 19.95 there is still 99 (99.49999999999999).",
-  "refusals": { "instrument": "IV rank is India VIX's, against its own last year. Pick INDIAVIX.", "level": "Enter a whole number from 1 to 99." },
+  "refusals": { "instrument": "This is India VIX's own rank. Pick INDIAVIX, or NIFTY or BANKNIFTY for theirs.", "level": "Enter a whole number from 1 to 99." },
   "typed": [["80", 80], ["1", 1], ["99", 99], [" 7 ", 7], ["0", null], ["100", null], ["50.5", null], ["", null], ["-5", null], ["8o", null]],
   "level": [
     { "name": "a rank is a range of India VIX, a half going up", "runs": [[10, 126], [20, 126]], "what": "rank", "level": 80, "want": [17.95, 18.04] },

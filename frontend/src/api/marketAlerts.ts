@@ -62,6 +62,7 @@ export type AlertKind =
   | 'pcr'
   | 'max_pain'
   | 'vix_rank'
+  | 'iv_rank'
 export type Frequency = 'once' | 'per_candle' | 'at_close' | 'every_time'
 export type CandleMin = 1 | 5 | 15 | 30 | 60 | 0
 export type PriceOp = 'crosses_above' | 'crosses_below' | 'crosses' | 'at_or_above' | 'at_or_below'
@@ -154,6 +155,8 @@ export interface VixRankParams {
   /** A whole number, 1 to 99. */
   level: number
 }
+/** NIFTY's or BANKNIFTY's own IV against its own last year (M10.2, D9): the same choices. */
+export type IvRankParams = VixRankParams
 export type Params =
   | PositionParams
   | PcrParams
