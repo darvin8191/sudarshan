@@ -264,15 +264,27 @@ export interface CoverWords {
 /** What a stop reached and not filled needs of the trader (E68). */
 const REACHED_NEXT = 'Exit, or change the order.'
 
+/** A stop that is going to fill does so within a second or two of its trigger. */
+export const REACHED_AFTER_MS = 5000
+/** Order id to when the price was first seen past its trigger. */
+const pastSince = new Map<string, number>()
+
 /**
- * Whether the price is past a stop's trigger (E68). The stop still works, so it has triggered and
- * its limit was jumped over: it protects nothing until it fills. Asked only of a price that is
- * live: at the trigger itself it may be about to fill.
+ * Whether a stop was reached and jumped over (E68): the price has stood past its trigger for
+ * `REACHED_AFTER_MS` and the order still works, so its limit protects nothing until it fills. Not
+ * at the first price past it: that stop is about to fill, and the book is a moment behind. Asked
+ * only of a price that is live; one that is not says nothing either way.
  */
-function reached(order: BookOrder, last: number | null): boolean {
+function reached(order: BookOrder, last: number | null, now: number): boolean {
   const trigger = Number(order.trigger_price)
   if (last === null || !(last > 0) || !(trigger > 0)) return false
-  return order.action === 'SELL' ? last < trigger : last > trigger
+  if (!(order.action === 'SELL' ? last < trigger : last > trigger)) {
+    pastSince.delete(order.orderid)
+    return false
+  }
+  const since = pastSince.get(order.orderid)
+  if (since === undefined) pastSince.set(order.orderid, now)
+  return since !== undefined && now - since >= REACHED_AFTER_MS
 }
 
 /**
@@ -283,7 +295,8 @@ function reached(order: BookOrder, last: number | null): boolean {
 export function coverWords(
   entry: InstrumentCover | undefined,
   position: Pick<Position, 'product' | 'quantity' | 'exchange'>,
-  last: number | null = null
+  last: number | null = null,
+  now: number = Date.now()
 ): CoverWords | null {
   const held = Math.abs(Number(position.quantity) || 0)
   if (!entry?.answer.checked || held === 0) return null
@@ -316,7 +329,7 @@ export function coverWords(
   const stop = part('stop')
   const target = part('target')
   const stops = entry.answer.stops.flatMap((id) => entry.working.get(id) ?? [])
-  const past = stop ? stops.filter((order) => reached(order, last)) : []
+  const past = stop ? stops.filter((order) => reached(order, last, now)) : []
   if (past.length > 0) {
     const limit = Number(past[0].price)
     const lead =

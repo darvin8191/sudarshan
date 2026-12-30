@@ -20,6 +20,7 @@ import {
   DISTANCE_KEY,
   PositionActions,
   type PositionCover,
+  REACHED_AFTER_MS,
   rememberedDistance,
 } from './PositionActions'
 
@@ -545,36 +546,59 @@ describe('the cover line', () => {
   // E68: a stop is a limit order once its trigger is reached. Jumped over, it closes nothing, and
   // the card went on saying "Stop ₹88.00 for 65".
   describe('once the price is past a stop that still works', () => {
-    const at = (last: number | null, held: Position, ...orders: Order[]) =>
-      coverWords(coverOfBooks([held], orders).get(`NFO:${held.symbol}`), held, last)
+    const T0 = Date.parse('2026-12-31T10:00:00+05:30')
+    const at = (last: number | null, held: Position, orders: Order[], now = T0) =>
+      coverWords(coverOfBooks([held], orders).get(`NFO:${held.symbol}`), held, last, now)
+    /** The words once the price has stood there for `REACHED_AFTER_MS`. */
+    const later = (last: number, held: Position, ...orders: Order[]) => {
+      at(last, held, orders)
+      return at(last, held, orders, T0 + REACHED_AFTER_MS)
+    }
     const sell = stopOrder({ trigger_price: 88, price: 87.1 })
+    const plain = { text: 'Stop ₹88.00 for 65', state: 'ok' }
 
     it('says that it was reached, where it waits and what to do', () => {
       const says = {
         text: 'Stop ₹88.00 reached, not filled: it waits at ₹87.10. Exit, or change the order.',
         state: 'reached',
       }
-      expect(at(86.4, position, sell)).toEqual(says)
+      expect(later(86.4, position, sell)).toEqual(says)
       const target = stopOrder({ orderid: 'T1', pricetype: 'LIMIT', price: 132 })
-      expect(at(86.4, position, sell, target)).toEqual(says)
+      expect(later(86.4, position, sell, target)).toEqual(says)
+    })
+
+    it('keeps the plain line of a stop that is about to fill, each time the price gets there', () => {
+      expect(at(118, position, [sell])).toEqual(plain)
+      expect(at(87.9, position, [sell], T0 + 1000)).toEqual(plain)
+      expect(at(86.4, position, [sell], T0 + 1000 + REACHED_AFTER_MS - 1)).toEqual(plain)
+      expect(at(88.05, position, [sell], T0 + 7000)).toEqual(plain)
+      expect(at(87.9, position, [sell], T0 + 60_000)).toEqual(plain)
+      expect(at(87.9, position, [sell], T0 + 60_000 + REACHED_AFTER_MS)?.state).toBe('reached')
     })
 
     it('keeps the plain line at the trigger, above it, and while no price is live', () => {
       for (const last of [88, 88.05, 118, null, 0]) {
-        expect(at(last, position, sell)).toEqual({ text: 'Stop ₹88.00 for 65', state: 'ok' })
+        at(last, position, [sell])
+        expect(at(last, position, [sell], T0 + 3_600_000)).toEqual(plain)
       }
     })
 
     it('reads a short position the other way round, and one of two stops', () => {
       const short = { ...position, quantity: -65 }
-      const buy = stopOrder({ action: 'BUY', trigger_price: 140, price: 0, pricetype: 'SL-M' })
-      expect(at(139, short, buy)?.state).toBe('ok')
-      expect(at(141, short, buy)?.text).toBe(
+      const buy = stopOrder({
+        orderid: 'B1',
+        action: 'BUY',
+        trigger_price: 140,
+        price: 0,
+        pricetype: 'SL-M',
+      })
+      expect(later(139, short, buy)?.state).toBe('ok')
+      expect(later(141, short, buy)?.text).toBe(
         'Stop ₹140.00 reached, not filled. Exit, or change the order.'
       )
       const two = { ...position, quantity: 130 }
       const lower = stopOrder({ orderid: 'S2', trigger_price: 80, price: 79 })
-      expect(at(86.4, two, sell, lower)?.text).toBe(
+      expect(later(86.4, two, sell, lower)?.text).toBe(
         '1 of 2 stops reached, not filled. Exit, or change the order.'
       )
     })
@@ -595,11 +619,20 @@ describe('the cover line', () => {
           />
         </QueryClientProvider>
       )
-      const { rerender } = render(sheet(false))
-      expect(await screen.findByRole('button', { name: 'Modify stop' })).toBeInTheDocument()
-      expect(screen.queryByText(/reached, not filled/)).toBeNull()
-      rerender(sheet(true))
-      expect(screen.getByText(/^Stop ₹88\.00 reached, not filled/)).toBeInTheDocument()
+      at(118, position, [sell])
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(T0)
+      try {
+        const { rerender } = render(sheet(false))
+        expect(screen.getByRole('button', { name: 'Modify stop' })).toBeInTheDocument()
+        rerender(sheet(true))
+        clock.mockReturnValue(T0 + REACHED_AFTER_MS)
+        rerender(sheet(false))
+        expect(screen.queryByText(/reached, not filled/)).toBeNull()
+        rerender(sheet(true))
+        expect(screen.getByText(/^Stop ₹88\.00 reached, not filled/)).toBeInTheDocument()
+      } finally {
+        clock.mockRestore()
+      }
     })
   })
 
