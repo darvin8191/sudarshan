@@ -217,11 +217,18 @@ def test_the_session_toggle_route_answers_busy_with_a_sentence(sandbox, monkeypa
         (True, {"analyze_mode": False}, False),
         (False, {"analyze_mode": False}, False),
         (False, {"analyze_mode": True}, True),
-        (True, None, False),  # upstream's callers name nothing: the toggle, as before
-        (False, {}, True),
-        (True, [], False),
-        (True, {"analyze_mode": "false"}, None),  # not a mode: refused, nothing changes
+        (True, b'{"analyze_mode": false}', False),  # as text: it is named all the same
+        # A page still open from before names nothing: back to Analyze, never to Live unasked.
+        (False, None, True),
+        (True, None, None),
+        # A body that is there and names no mode is refused, and nothing changes.
+        (True, {}, None),
+        (False, {}, None),
+        (True, [], None),
+        (True, {"analyze_mode": "false"}, None),
         (True, {"analyze_mode": 0}, None),
+        (True, b'{"analyze_mode": fal', None),
+        (True, b"analyze_mode=false", None),
     ],
 )
 def test_the_session_toggle_route_sets_the_mode_it_is_given(
@@ -242,7 +249,9 @@ def test_the_session_toggle_route_sets_the_mode_it_is_given(
         with client.session_transaction() as sess:
             sess["user"] = "u"
             sess["logged_in"] = True
-        given = {} if body is None else {"json": body}
+        given = {"data": body} if isinstance(body, bytes) else {"json": body}
+        if body is None:
+            given = {}
         response = client.post(
             "/auth/analyzer-toggle", headers={"Sec-Fetch-Site": "same-origin"}, **given
         )

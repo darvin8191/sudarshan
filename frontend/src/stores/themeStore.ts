@@ -41,6 +41,9 @@ export function migrateThemeState(persisted: unknown, _version: number): unknown
   }
 }
 
+/** SUDARSHAN E50: how long the switch between Live and Analyze waits for the server. */
+const SWITCH_MS = 10_000
+
 // Event emitter for mode changes
 type ModeChangeCallback = (newMode: AppMode) => void
 const modeChangeListeners: Set<ModeChangeCallback> = new Set()
@@ -147,11 +150,15 @@ export const useThemeStore = create<ThemeStore>()(
         if (wanted === 'live' && !(await askGoLive())) return { success: false, cancelled: true }
 
         set({ isTogglingMode: true })
+        // SUDARSHAN E50: a request that is never answered does not keep the switch from working.
+        const limit = new AbortController()
+        const timer = setTimeout(() => limit.abort(), SWITCH_MS)
         try {
           // First fetch CSRF token
           const csrfResponse = await fetch('/auth/csrf-token', {
             credentials: 'include',
             cache: 'no-store', // SUDARSHAN E49, as in api/client.ts
+            signal: limit.signal,
           })
           // Without a token the switch would be refused for a reason the
           // trader cannot see, so stop here with one they can act on.
@@ -171,6 +178,7 @@ export const useThemeStore = create<ThemeStore>()(
               'X-CSRFToken': csrfData.csrf_token,
             },
             body: JSON.stringify({ analyze_mode: wanted === 'analyzer' }), // SUDARSHAN E50
+            signal: limit.signal,
           })
 
           const data = await response.json()
@@ -183,17 +191,28 @@ export const useThemeStore = create<ThemeStore>()(
             return { success: false, message: data.message || 'Failed to toggle mode' }
           }
         } catch (_error) {
-          return { success: false, message: 'Network error' }
+          // SUDARSHAN E50: the answer is lost, and the server may have switched all the same.
+          await get().syncAppMode()
+          if (get().appMode === wanted) return { success: true }
+          return {
+            success: false,
+            message: 'The switch is not confirmed. Look at the mode before you place an order.',
+          }
         } finally {
+          clearTimeout(timer)
           set({ isTogglingMode: false })
         }
       },
 
       // Sync app mode from backend
       syncAppMode: async () => {
+        const limit = new AbortController() // SUDARSHAN E50
+        const timer = setTimeout(() => limit.abort(), SWITCH_MS)
         try {
           const response = await fetch('/auth/analyzer-mode', {
             credentials: 'include',
+            cache: 'no-store', // SUDARSHAN E50
+            signal: limit.signal,
           })
 
           if (response.ok) {
@@ -211,6 +230,8 @@ export const useThemeStore = create<ThemeStore>()(
           // This preserves the theme across logout for visual continuity
         } catch (_error) {
           // On error, keep current appMode - preserves theme across logout
+        } finally {
+          clearTimeout(timer)
         }
       },
     }),

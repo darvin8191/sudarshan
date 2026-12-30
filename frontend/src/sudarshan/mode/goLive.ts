@@ -4,8 +4,8 @@
  *
  * `askGoLive` is awaited by the one function that switches the mode (`stores/themeStore.ts`), so
  * the switch of every page asks. The question is drawn once, at the app's root
- * (`GoLiveQuestion.tsx`). Where nothing draws it nobody can answer, and the switch goes as
- * upstream's does. Going back to Analyze asks nothing.
+ * (`GoLiveQuestion.tsx`). Where nothing draws it nobody can say yes, and the app stays in Analyze.
+ * Going back to Analyze asks nothing.
  */
 import { create } from 'zustand'
 
@@ -16,8 +16,7 @@ let drawn = 0
 
 /** Ask, and wait for the answer. A second press while it is asked is no yes. */
 export function askGoLive(): Promise<boolean> {
-  if (drawn === 0) return Promise.resolve(true)
-  if (tell) return Promise.resolve(false)
+  if (drawn === 0 || tell) return Promise.resolve(false)
   return new Promise((resolve) => {
     tell = resolve
     useGoLive.setState({ asked: true })

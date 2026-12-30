@@ -9,6 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { useThemeStore } from '@/stores/themeStore'
 import { useOpenGuard } from '@/sudarshan/watchlist/openGuard'
 import { answerGoLive, drawsGoLive, useGoLive } from './goLive'
 
@@ -18,6 +19,12 @@ export function GoLiveQuestion() {
   // The second tap of a double tap on the switch never lands on an answer (rules file).
   const guard = useOpenGuard(asked)
   useEffect(drawsGoLive, [])
+  // Another device has gone Live meanwhile: there is nothing left to ask, and "Stay in Analyze"
+  // would not be true.
+  const live = useThemeStore((state) => state.appMode === 'live')
+  useEffect(() => {
+    if (asked && live) answerGoLive(false)
+  }, [asked, live])
   return (
     <AlertDialog
       open={asked}

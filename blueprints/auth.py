@@ -1519,22 +1519,29 @@ def toggle_analyzer_mode_session():
         return jsonify({"status": "error", "message": "Broker not connected"}), 401
 
     try:
-        from services.analyzer_service import MODE_BUSY_MESSAGE, apply_analyze_mode
+        from services.analyzer_service import (
+            MODE_BUSY_MESSAGE,
+            apply_analyze_mode,
+            get_analyze_mode,
+        )
         from utils.keyed_locks import LockBusy
 
         # SUDARSHAN E50: the page names the mode it was asked for, so one that another device has
-        # left behind never flips the app the other way. Without it, the toggle below.
-        asked = request.get_json(silent=True)
-        wanted = asked.get("analyze_mode") if isinstance(asked, dict) else None
-        if wanted is not None and not isinstance(wanted, bool):
+        # left behind never flips the app the other way. A request that names none (a page still
+        # open from before the update) can only go back to Analyze: nothing goes Live unasked.
+        if request.get_data(cache=True):
+            asked = request.get_json(silent=True, force=True)
+            wanted = asked.get("analyze_mode") if isinstance(asked, dict) else None
+        else:
+            wanted = None if get_analyze_mode() else True
+        if not isinstance(wanted, bool):
             message = "Could not switch mode. Refresh the page and try again."
             return jsonify({"status": "error", "message": message}), 400
 
-        # Toggle the current mode and start or stop the execution engine and
-        # square-off scheduler to match, as one step: the current mode is read
-        # under the same lock, so two clicks cannot both toggle from one value.
+        # Set the mode and start or stop the execution engine and
+        # square-off scheduler to match, as one step.
         try:
-            new_mode = apply_analyze_mode(wanted, toggle=wanted is None)
+            new_mode = apply_analyze_mode(wanted)
         except LockBusy:
             return jsonify({"status": "error", "message": MODE_BUSY_MESSAGE}), 409
 
