@@ -138,6 +138,8 @@ Conventions: one package per service (`sudarshan/<svc>/`), `pyproject`-managed w
 environment, tests in `sudarshan/<svc>/tests/`, unit files in `sudarshan/ops/systemd/`, config in
 `/etc/sudarshan/<svc>.env` (root:sudarshan 640; never in the repo). Feature ids from the
 feature list (e.g. `M9.4`) go in PR titles and in `sudarshan/STATUS.md`.
+[`WORKING-NOTES.md`](WORKING-NOTES.md) holds what was learned the hard way, for whoever changes the code
+next.
 
 ## OpenAlgo settings that ship with a release (M18.2)
 
