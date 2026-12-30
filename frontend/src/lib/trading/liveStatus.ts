@@ -253,6 +253,8 @@ export class LiveStatusTracker {
   /** SUDARSHAN (v0.30.1): the last price, and when it came as another one than that before it. */
   private price: number | null = null
   private changedAt: number | null = null
+  /** The instrument they are of, when it was named (`reset`). */
+  private instrument: string | null = null
   /** A price has come since this instrument was loaded, from the stream or a quote. */
   private priced = false
 
@@ -265,16 +267,21 @@ export class LiveStatusTracker {
     return this.opts.now ? this.opts.now() : Date.now()
   }
 
-  /** A new instrument, just loaded from history: nothing has ticked for it yet. */
-  reset(exchange: string): void {
+  /**
+   * A new instrument, just loaded from history: nothing has ticked for it yet. SUDARSHAN
+   * (v0.30.1): with its `symbol`, another timeframe of the one shown keeps its last price and when
+   * that came, so a closing value already named stays named.
+   */
+  reset(exchange: string, symbol = ''): void {
+    const instrument = symbol === '' ? null : `${exchange}:${symbol}`
+    if (instrument === null || instrument !== this.instrument) this.price = this.changedAt = null
+    this.instrument = instrument
     this.exchange = exchange
     this.stopsAt = null
     this.closing = null
     this.earlier = null
     this.closingAt = null
     this.lastStreamTime = null
-    this.price = null
-    this.changedAt = null
     this.priced = false
     this.lastTickAt = null
     this.lastTickTime = null

@@ -446,6 +446,34 @@ describe("an index's closing value after the cash close (v0.25.0)", () => {
     tracker.destroy()
   })
 
+  it('keeps the closing value named when another timeframe is picked (v0.30.1)', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at(15, 29, 50))
+    const tracker = new LiveStatusTracker({ exchange: 'NSE_INDEX', onChange: () => {} })
+    const load = (symbol: string) => {
+      tracker.reset('NSE_INDEX', symbol)
+      tracker.setCalendar(nse())
+      tracker.setTransport('live')
+      tracker.setClosing(closing)
+    }
+    const value = (price: number, h: number, mi: number, s = 0) => {
+      vi.advanceTimersByTime(Math.max(at(h, mi, s) - Date.now(), 0))
+      tracker.noteTick(at(h, mi, s) / 1000, true, at(h, mi, s) / 1000, price)
+    }
+    load('NIFTY')
+    value(25_148, 15, 30, 4)
+    value(25_078.65, 15, 44, 20)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingAt: at(15, 44, 20) })
+    vi.advanceTimersByTime(at(15, 46) - Date.now())
+    load('NIFTY') // another timeframe, and the stream sends the value again
+    value(25_078.65, 15, 44, 20)
+    expect(tracker.status().line).toEqual({ kind: 'closed', closingAt: at(15, 44, 20) })
+    load('BANKNIFTY') // another instrument: one value, repeated, says nothing yet
+    value(62_719.95, 15, 44, 20)
+    expect(tracker.status().line).toEqual({ kind: 'closed' })
+    tracker.destroy()
+  })
+
   it('says Real-time in a session the calendar lists later that day, as trades flow', () => {
     vi.useFakeTimers()
     vi.setSystemTime(at(18, 30))
