@@ -107,6 +107,8 @@ from services.agent.tools.order_vocab import (
     canonical_product,
     split_exchange_prefix,
 )
+from sudarshan.books import exit_guard  # SUDARSHAN E64
+from sudarshan.books.cover import sold_from_holdings  # SUDARSHAN E64
 from sudarshan.common import funds_words  # SUDARSHAN M3.1
 from utils import real_threading
 from utils.constants import (
@@ -687,6 +689,17 @@ class OrdersToolkit(OpenAlgoToolkit):
                             f"The position in {order['symbol']} ({order['product']}) could "
                             "not be read, so the size of this order is unknown. Try again."
                         ),
+                        code=RiskCode.POSITION_UNKNOWN,
+                    ),
+                    dispatch=lambda: None,
+                    label="place_order_service.place_order",
+                )
+            place = exit_guard.position_of(order["exchange"], order["symbol"], order["product"])
+            if target >= 0 and sold_from_holdings(place[0], place[2], held):  # SUDARSHAN E64
+                return _Plan(
+                    verdict=Verdict(
+                        allowed=False,
+                        reason=exit_guard.sold_from_holdings_today(place),
                         code=RiskCode.POSITION_UNKNOWN,
                     ),
                     dispatch=lambda: None,
@@ -1707,7 +1720,8 @@ class OrdersToolkit(OpenAlgoToolkit):
         )
 
         held = self._open_position_quantity(symbol, exchange, product)
-        if held == 0:
+        # SUDARSHAN E64: shares sold out of the holdings are no position to close either.
+        if held == 0 or sold_from_holdings(exchange, product, held):
             return _NothingToClose(symbol=symbol, exchange=exchange, product=product)
 
         order = {

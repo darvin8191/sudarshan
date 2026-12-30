@@ -428,7 +428,10 @@ class Desk:
         positions rows corrected by the order book's fills (``sudarshan.books.fills``), read in
         that order, as an exit is sized: the row alone can show a fill a minute late. This only
         reads; it is asked when an earlier alert's answer was never recorded (intake.settle).
+        Shares sold out of the holdings are no position (E64): a Delivery strategy only buys.
         """
+        from sudarshan.books.cover import sold_from_holdings
+
         try:
             if analyze:
                 from database.sandbox_db import SandboxPositions
@@ -440,7 +443,8 @@ class Desk:
                 row = SandboxPositions.query.filter_by(
                     user_id=user_id, symbol=symbol, exchange=exchange, product=product
                 ).first()
-                return int(row.quantity or 0) if row is not None else 0
+                quantity = int(row.quantity or 0) if row is not None else 0
+                return 0 if sold_from_holdings(exchange, product, quantity) else quantity
             token, broker = self.broker_session(api_key)
             if token is None or broker != "upstox":
                 return None
@@ -455,7 +459,9 @@ class Desk:
             if held is None:
                 return None
             found = held.get(map_product_type(product), 0)
-            return None if found is None else int(found)
+            if found is None:
+                return None
+            return 0 if sold_from_holdings(exchange, product, found) else int(found)
         except Exception:
             logger.exception("Automation: the position could not be read")
             return None

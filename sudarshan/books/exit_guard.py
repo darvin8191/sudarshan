@@ -412,6 +412,18 @@ def fills_not_shown_yet(position: Position) -> str:
     )
 
 
+def sold_from_holdings_today(position: Position) -> str:
+    """Why an order that would make shares a long position was not sent (E64): some were sold out of
+    the holdings today, which the broker counts as a position below zero. Measured from there an
+    order for 10 bought those shares back as well, and how many are held apart from them is in no
+    book."""
+    return (
+        f"You sold {trader_name(position)} from your holdings today, and the broker counts those "
+        "shares as a minus. SUDARSHAN cannot tell how many this order has to buy, so it was not "
+        "sent. Buy by hand if you still want them."
+    )
+
+
 def unlisted_not_sized(position: Position) -> str:
     """Why Exit all sent no exit for a position the order book shows traded today and held, which
     Upstox's positions do not list yet, when its contract, product or size could not be worked

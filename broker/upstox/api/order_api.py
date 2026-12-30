@@ -29,6 +29,7 @@ from database.token_db import get_br_symbol, get_symbol, get_token
 from sudarshan.books import (
     add_sizing,  # SUDARSHAN M12.1 (A7): the Automation intake's adds, sized from the fills
     cancel_all_flag,  # SUDARSHAN v0.25.0: Cancel all takes every order the book shows open, if on
+    cover,  # SUDARSHAN E64: shares sold out of the holdings are no short
     exit_guard,  # SUDARSHAN M6.9: an Exit all's exits, noted
     fills,
     lag_flag,  # SUDARSHAN M6.9 (GA1.2): a reversal the positions row hides
@@ -733,6 +734,19 @@ def _with_sent(response, action, quantity, closes):
 
 @risk_gate.handing_order_rows  # SUDARSHAN M5.13: its order book read serves the gate's judging
 @refuse_smart_order_on_read_failure
+def _over_a_sale(position_size, exchange, product, held):
+    """SUDARSHAN E64: whether an order toward a long would be measured from shares sold out of the
+    holdings, which Upstox lists as a position below zero (``cover.sold_from_holdings``)."""
+    return position_size > 0 and cover.sold_from_holdings(exchange, product, held)
+
+
+def _not_over_a_sale(exchange, symbol, product):
+    """SUDARSHAN E64: its refusal. A long of 10 after a sale of 40 went as BUY 50."""
+    logger.warning(f"Order for {symbol} not sent: shares of it were sold out of the holdings today")
+    said = exit_guard.sold_from_holdings_today(exit_guard.position_of(exchange, symbol, product))
+    return _ErrorResponse(409), {"status": "error", "message": said, "nothing_sent": True}, None
+
+
 def place_smartorder_api(data, auth):
     """
     Places a smart order by comparing the desired position size with the current open position.
@@ -778,8 +792,12 @@ def place_smartorder_api(data, auth):
                     )  # fmt: skip
                     held_now = 0  # nothing is sent below
                 current_position = held_now
+                if cover.sold_from_holdings(exchange, product, held_now):
+                    current_position = 0  # SUDARSHAN E64: no position, so nothing to buy back
             else:
                 row_position = int(get_open_position(symbol, exchange, request_product, auth))
+                if _over_a_sale(position_size, exchange, product, row_position):
+                    return _not_over_a_sale(exchange, symbol, product)  # SUDARSHAN E64
                 current_position = row_position
                 closes_from = row_position  # the position a working closing order is looked for on
                 claims = _reduces_or_crosses(row_position, position_size)
@@ -806,6 +824,8 @@ def place_smartorder_api(data, auth):
                         refusal = {"status": "error", "message": said, "nothing_sent": True}
                         return _ErrorResponse(424), refusal, None
                     current_position = add_held.get(request_product, 0)
+                    if _over_a_sale(position_size, exchange, product, current_position):
+                        return _not_over_a_sale(exchange, symbol, product)  # SUDARSHAN E64
                     closes_from = current_position
                     claims = _reduces_or_crosses(current_position, position_size)
                 also_closes_from = 0
@@ -872,6 +892,8 @@ def place_smartorder_api(data, auth):
                         refusal = {"status": "error", "message": said, "nothing_sent": True}
                         return _ErrorResponse(424), refusal, None
                     current_position = by_product.get(request_product, 0)
+                    if _over_a_sale(position_size, exchange, product, current_position):
+                        return _not_over_a_sale(exchange, symbol, product)  # SUDARSHAN E64
                     by_product = None  # only an exit's own guards read it
                     # SUDARSHAN M6.9 (Y2, R1): a reversal or part exit repeated while the first
                     # is held (its order sent, and not yet seen ended in the order book) or still
@@ -962,6 +984,9 @@ def place_smartorder_api(data, auth):
                     for each, quantity in by_product.items()
                     if each != request_product and quantity != 0 and (quantity > 0) == closing
                 }
+                for each in list(elsewhere):  # SUDARSHAN E64: nor is it held there
+                    if cover.sold_from_holdings(exchange, each, elsewhere[each]):
+                        del elsewhere[each]
             if elsewhere:
                 logger.warning(f"Exit for {symbol} not sent: it is held in another product")
                 said = exit_guard.held_in_another_product(

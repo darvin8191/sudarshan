@@ -21,6 +21,10 @@ from sandbox.position_locks import position_busy_response, position_lock
 from sandbox.position_manager import PositionManager
 from sudarshan.books import sandbox_words  # SUDARSHAN v0.25.0
 from sudarshan.books.cover import sold_from_holdings  # SUDARSHAN M6.9 (E58)
+from sudarshan.books.exit_guard import (  # SUDARSHAN E64
+    position_of,
+    sold_from_holdings_today,
+)
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED  # SUDARSHAN M6.9
 from utils.keyed_locks import LockBusy
 from utils.logging import get_logger
@@ -542,6 +546,14 @@ def _place_smart_order_locked(
         ):
             current_quantity = pos.get("quantity", 0)
             break
+
+    if target_quantity >= 0 and sold_from_holdings(exchange, product, current_quantity):
+        # SUDARSHAN E64: as Live. Shares sold out of the holdings are no position to close, and
+        # an order toward a long is not measured from them.
+        if target_quantity > 0:
+            place = position_of(exchange, symbol, product)
+            return _not_sent(sold_from_holdings_today(place))
+        current_quantity = 0
 
     if target_quantity == 0 and current_quantity == 0 and original_quantity != 0:
         # SUDARSHAN M6.9 (Z1): the same rule as Live (broker/upstox/api/order_api.py). A smart
