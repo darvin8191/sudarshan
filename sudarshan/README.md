@@ -1069,15 +1069,18 @@ only new files a server without the family set-up gets, and making them is not l
    To see first what it would do, without changing anything, put ` --dry-run` after
    `"$d/bootstrap.sh"`.
 3. What it does, saying each step: makes the account `sudarshan-family` (no home, no login shell,
-   not in the group `sudarshan`); makes `/etc/sudarshan-family` (root, group `sudarshan-family`,
-   750) and `/var/lib/sudarshan-family-export` (`sudarshan-family`, group `sudarshan`, 2750);
-   installs the account's allow-list of outgoing connections, an nftables table of its own
-   (`sudarshan_family`) loaded at every boot by `nft-sudarshan-family.service` (the account may
-   reach this server only on the ports the family view uses and the local name resolver, and
-   elsewhere only HTTPS); then runs the deploy tool's provision step (`sudarshan-deploy
-   --family-provision`): the seal keys, a storage key and a Web Push key pair made once, copies of
-   the NSE day files and of its feed token, and then the check, as the account itself. Nothing else
-   on the server is touched: no other firewall table, not nginx, no other service.
+   not in the group `sudarshan`) and, where a folder on the way to the app is closed to other
+   accounts, lets this account alone pass through it, and see the names in the app's own folder (an
+   access-list entry; that needs the package `acl`, and the set-up says so when it is missing);
+   makes `/etc/sudarshan-family` (root, group `sudarshan-family`, 750) and
+   `/var/lib/sudarshan-family-export` (`sudarshan-family`, group `sudarshan`, 2750); installs the account's allow-list of outgoing connections, an nftables table
+   of its own (`sudarshan_family`) loaded at every boot by `nft-sudarshan-family.service` (the
+   account may reach this server only on the ports the family view uses and the local name
+   resolver, and elsewhere only HTTPS); then runs the deploy tool's provision step
+   (`sudarshan-deploy --family-provision`): the seal keys, a storage key and a Web Push key pair
+   made once, copies of the NSE day files and of its feed token, and then the check, as the account
+   itself. Nothing else on the server is touched: no other firewall table, not nginx, no other
+   service.
 4. What you should see: lines starting `changed:` (or `in place:` on a later run), the provision
    step's lines starting `family:`, and at the end `PASS.`. If it lists `chmod o-rwx ...` lines,
    other accounts can read some of OpenAlgo's files: run those lines yourself (nothing that runs
@@ -1097,7 +1100,8 @@ release, switched off: `family/README.md` has the steps that follow this one.
 To take it out again: `systemctl disable --now nft-sudarshan-family.service`, `nft delete table
 inet sudarshan_family`, remove `/etc/systemd/system/nft-sudarshan-family.service`,
 `/etc/nftables-sudarshan-family.nft` and the folder `/etc/sudarshan-family` (the deploy tool then
-stops at once), and `userdel sudarshan-family`.
+stops at once), `setfacl -x u:sudarshan-family /opt/sudarshan /opt/sudarshan/apps
+/opt/sudarshan/apps/openalgo` if the set-up let it through them, and `userdel sudarshan-family`.
 
 Tests: `sudarshan/ops/tests/test_family_bootstrap.py` (the set-up, and its allow-list loaded in a
 network namespace of its own), `test_deploy_family.py` (the deploy tool's side, and that a server

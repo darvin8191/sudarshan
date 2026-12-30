@@ -64,6 +64,18 @@ if [[ "$1" == -c && "$2" == "%U:%G %a" && "$3" == -- ]]; then
 fi
 exec REAL_STAT "$@"
 """,
+    # one access-list entry a folder, as setfacl -m u:<account>:--x leaves it and getfacl -e shows it
+    "setfacl": r"""
+echo "$*" >> "${FAKE}/setfacl"
+[[ ! -e "${FAKE}/no_acl" ]] || { echo "setfacl: Operation not supported" >&2; exit 1; }
+[[ "$1" == -m && "$3" == -- ]] || exit 2
+printf '%s\t#effective:%s\n' "${2/#u:/user:}" "${2##*:}" > "${FAKE}/acl-$(printf %s "$4" | sha256sum | cut -c1-16)"
+""",
+    "getfacl": r"""
+echo "user::rwx"
+cat "${FAKE}/acl-$(printf %s "${@: -1}" | sha256sum | cut -c1-16)" 2>/dev/null
+echo "other::---"
+""",
     "systemctl": r"""
 echo "$*" >> "${FAKE}/systemctl"
 case "$1" in
@@ -380,6 +392,89 @@ def test_help_prints_the_header():
         ["bash", str(SCRIPT), "--help"], capture_output=True, text=True, timeout=30
     )
     assert done.returncode == 0 and "Usage: bootstrap.sh [--dry-run]" in done.stdout
+
+
+# ---- the way to the app's folder ----------------------------------------------------------------
+
+
+def test_the_account_alone_is_let_through_the_folders_that_are_closed_to_others(server):
+    """E72: the server's own set-up makes /opt/sudarshan and the app's folder 750, so the family
+    account could not run the app's Python and the check could never pass. The app's own folder
+    must be listed as well: Python finds no code in a folder whose names it cannot read."""
+    folders = [server.root / "opt", server.app]
+    for folder in folders:
+        folder.chmod(0o750)
+    done = server.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert server.log("setfacl") == [
+        f"-m u:{ACCOUNT}:--x -- {folders[0]}",
+        f"-m u:{ACCOUNT}:r-x -- {folders[1]}",
+    ]
+    said = changes(done.stdout)
+    assert (
+        "changed: the account may pass through /opt (it can change nothing there)" in said
+        and f"changed: the account may look into {APP_DIR} (it can change nothing there)" in said
+    )
+    assert [stat.S_IMODE(folder.stat().st_mode) for folder in folders] == [0o750, 0o750]
+    (server.fake / "tool_mode").write_text("same")
+    again = server.run()
+    assert changes(again.stdout) == [] and len(server.log("setfacl")) == 2
+    assert f"in place: the account may look into {APP_DIR}" in again.stdout
+
+
+@pytest.mark.parametrize(("mode", "asked"), [(0o755, 0), (0o751, 1), (0o754, 1)])
+def test_the_apps_own_folder_must_be_open_to_look_into_and_to_enter(server, mode, asked):
+    server.app.chmod(mode)
+    done = server.run()
+    assert done.returncode == 0 and len(server.log("setfacl")) == asked
+
+
+def test_a_right_that_is_too_small_is_made_whole(server):
+    """An entry of --x on the app's folder, as an earlier try by hand may have left."""
+    server.app.chmod(0o750)
+    env = {**os.environ, "FAKE": str(server.fake)}
+    command = [str(server.bin / "setfacl"), "-m", f"u:{ACCOUNT}:--x", "--", str(server.app)]
+    subprocess.run(command, env=env, check=True)
+    assert server.run().returncode == 0
+    assert server.log("setfacl")[1:] == [f"-m u:{ACCOUNT}:r-x -- {server.app}"]
+
+
+def test_folders_that_others_can_pass_through_are_left_alone(server):
+    done = server.run()
+    assert done.returncode == 0 and server.log("setfacl") == []
+    assert "may pass through" not in done.stdout and "may look into" not in done.stdout
+
+
+def test_a_dry_run_only_says_which_folders_it_would_open_the_way_through(server):
+    server.app.chmod(0o750)
+    done = server.run("--dry-run")
+    assert f"would change: the account may look into {APP_DIR}" in done.stdout
+    assert server.log("setfacl") == []
+
+
+def test_a_closed_folder_without_the_access_list_tools_is_told_before_anything_changes(server):
+    server.app.chmod(0o750)
+    kept = server.tmp / "kept"  # what the set-up asks for, without setfacl and getfacl
+    kept.mkdir()
+    for name in ("bash", "sed", "tail", "grep", "cat", "head", "cut", "sha256sum", "dirname"):
+        os.symlink(shutil.which(name), kept / name)
+    for name in ("setfacl", "getfacl"):
+        (server.bin / name).unlink()
+    done = server.run(path=str(kept))
+    nothing_changed(server, done)
+    assert done.stdout.splitlines()[:2] == [
+        f"This server has no setfacl command, which the set-up needs because {APP_DIR} is closed "
+        "to other",
+        "accounts. Install it with: apt install acl, then run this again.",
+    ]
+
+
+def test_a_disk_without_access_lists_is_a_fail_with_its_folder(server):
+    server.app.chmod(0o750)
+    (server.fake / "no_acl").touch()
+    done = server.run()
+    assert done.returncode == 1 and server.log("tool") == []
+    assert f"FAIL: the account could not be given its way through {APP_DIR}" in done.stdout
 
 
 # ---- OpenAlgo's open folders are named, never changed ------------------------------------------

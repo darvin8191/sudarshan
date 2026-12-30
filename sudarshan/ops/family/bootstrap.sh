@@ -6,7 +6,10 @@
 # firewall unit.
 #
 #   1. The account sudarshan-family: a system account with no home and no login shell, and not in the
-#      group sudarshan, so it cannot pass into /etc/sudarshan or read OpenAlgo's files.
+#      group sudarshan, so it cannot pass into /etc/sudarshan or read OpenAlgo's files. It runs the app's
+#      Python, so where a folder on the way to the app is closed to other accounts, this account alone may
+#      pass through it (an access-list entry, --x), and see the names in the app's own folder (r-x), which
+#      Python needs to find the code there. It can change nothing in any of them.
 #   2. /etc/sudarshan-family (root:sudarshan-family 750, files 640), where the deploy tool puts what the
 #      account needs, and /var/lib/sudarshan-family-export (sudarshan-family:sudarshan 2750), where the
 #      family view leaves what the ring may read (notices, the copy of its store for the nightly backup).
@@ -80,6 +83,24 @@ APP_DIR="$(sed -n 's/^[[:space:]]*APP_DIR=//p' "${DEPLOY_ENV}" | tail -n 1)"
 APP_DIR="${APP_DIR%\"}"; APP_DIR="${APP_DIR#\"}"; APP_DIR="${APP_DIR%\'}"; APP_DIR="${APP_DIR#\'}"
 [[ "${APP_DIR}" == /* ]] || stop "${DEPLOY_ENV} names no APP_DIR, so the app's folder is not known."
 APP="${ROOT}${APP_DIR}"
+WAY=()   # the folders down to the app that are closed to other accounts, each with the right it takes: to pass
+         # through the ones above the app (--x), and to list the app's own (r-x), or Python finds no code there
+step=""
+while IFS= read -r part; do
+    [[ -n "${part}" ]] || continue
+    step+="/${part}"
+    mode="$(stat -c %a -- "${ROOT}${step}" 2>/dev/null)" || stop "The app's folder ${APP_DIR} is not there."
+    if [[ "${step}" == "${APP_DIR%/}" ]]; then
+        if (( (8#${mode} & 8#005) != 8#005 )); then WAY+=("r-x ${step}"); fi
+    elif (( (8#${mode} & 8#001) == 0 )); then WAY+=("--x ${step}"); fi
+done <<< "${APP_DIR//\//$'\n'}"
+if [[ ${#WAY[@]} -gt 0 ]]; then
+    for cmd in setfacl getfacl; do
+        command -v "${cmd}" > /dev/null 2>&1 && continue
+        stop "This server has no ${cmd} command, which the set-up needs because ${WAY[0]#* } is closed to other
+accounts. Install it with: apt install acl, then run this again."
+    done
+fi
 if [[ -z "${TOOL}" ]]; then
     TOOL="$(systemctl show -p ExecStart --value sudarshan-deploy.service 2>/dev/null \
         | sed -n 's/.*path=\([^ ;]*\).*/\1/p' | head -n 1)"
@@ -111,6 +132,20 @@ else
         --comment "SUDARSHAN family view" "${ACCOUNT}" || stop "The account ${ACCOUNT} could not be made."
     changed "new account ${ACCOUNT} (no home, no login shell, not in the group ${RING})"
 fi
+may() {   # $1 = r-x or --x, $2 = a folder: 0 = the account has that right there. No grep -q at the end of a pipe:
+          # it may end first, and pipefail would call that a no
+    getfacl -c -p -e -- "$2" 2>/dev/null | grep -E -- "^user:${ACCOUNT}:${1/#--x/..x}[[:space:]]+#effective:${1/#--x/..x}" > /dev/null
+}
+for one in "${WAY[@]}"; do
+    right="${one%% *}"; d="${one#* }"
+    if [[ "${right}" == "--x" ]]; then what="may pass through ${d}"; else what="may look into ${d}"; fi
+    if may "${right}" "${ROOT}${d}"; then ok "the account ${what}"; continue; fi
+    if act setfacl -m "u:${ACCOUNT}:${right}" -- "${ROOT}${d}" && { [[ ${DRY} -eq 1 ]] || may "${right}" "${ROOT}${d}"; }; then
+        changed "the account ${what} (it can change nothing there)"
+    else
+        problem "the account could not be given its way through ${d}, so it cannot reach the app's code"
+    fi
+done
 
 # ---- 2. Its two folders ----------------------------------------------------------------------------
 owner_of() { stat -c '%U:%G %a' -- "$1" 2>/dev/null; }
