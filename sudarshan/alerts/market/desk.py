@@ -630,29 +630,31 @@ class OwnerDesk:
         state["groups_by_ref"] = {}  # which watchlist refs carry a group: the page syncs those
         for group in found:
             state["groups_by_ref"].setdefault(group["ref"], []).append(group["id"])
-        for segment in sorted({view["instrument_key"].partition("|")[0] for view in views}):
-            state["segments"][segment] = self.line(segment, now)
+        for cls in sorted({v.get("session") or v["instrument_key"].partition("|")[0] for v in views}):
+            state["segments"][cls] = self.line(cls, now)
         state["markets"] = self._markets(now)
         return state
 
     def _markets(self, now: int) -> dict[str, Any]:
-        """MCX and currency for the form, by exchange: until when it trades, in words, and the
-        contracts with hours of their own, by the name before their expiry date."""
+        """MCX and currency for the form, by exchange: until when it trades, in words, whether it
+        is open now, and the contracts with hours of their own, by the name before their expiry
+        date."""
         rt, today = self.rt, _day(now)
         held = {alert.segment for alert in rt.book.alerts()}
 
-        def said(name: str, grid: str) -> str:
-            return words.market_day(name, rt.days.other(grid, today), rt.days.next_other(grid, now),
-                                    now)  # fmt: skip
+        def said(name: str, grid: str) -> dict[str, Any]:
+            session = rt.days.other(grid, today)
+            return {"words": words.market_day(name, session, rt.days.next_other(grid, now), now),
+                    "open": session is not None and session.start <= now < session.end}  # fmt: skip
 
         found = {}
         for exchange, segment in evening.EXCHANGES.items():
             known = rt.days.others.known(today)
             found[exchange] = {
-                "words": said(words.MARKETS[exchange], segment),
+                **said(words.MARKETS[exchange], segment),
                 "calendar": words.market_calendar(known, segment in held),
                 "own": [{"names": list(evening.GROUPS[group]),
-                         "words": said("This contract", f"{segment}+{group}")}
+                         **said("This contract", f"{segment}+{group}")}
                         for of, group in evening.OTHER_CLOSE if of == segment],
             }  # fmt: skip
         return found
@@ -1162,6 +1164,8 @@ class OwnerDesk:
             "check": self.check(alert, now) if alert.status == "active" else None,
             "fired_today": _fired_today(state, today),
             "auction": auction,
+            # an MCX or currency contract with hours of its own: whose line in ``segments`` is its
+            **({} if alert.grid == alert.segment else {"session": alert.grid}),
         }  # fmt: skip
 
     def _checks_at(self, alert: spec.Alert, now: int) -> str | None:

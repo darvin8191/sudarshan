@@ -5,6 +5,7 @@
  * held to the same vectors (sudarshan/alerts/tests/vectors/figures.json, group `snap`).
  */
 import type { AlertKind, BuildUp, OiParams } from '@/api/marketAlerts'
+import { isDerivative } from './words'
 
 export type Snapped = 'percent' | 'iv' | 'delta' | 'ratio'
 
@@ -36,8 +37,7 @@ export const FIGURE_KINDS = new Set<AlertKind>(['oi', 'iv', 'greek'])
 
 /** What kind of contract a symbol is, by its ending, as the service reads it (spec.py). */
 export function contractOf(symbol: string, exchange: string): 'option' | 'future' | null {
-  const venue = exchange.toUpperCase()
-  if (venue !== 'NFO' && venue !== 'BFO') return null
+  if (!isDerivative(exchange)) return null
   const name = symbol.toUpperCase()
   if (name.endsWith('CE') || name.endsWith('PE')) return 'option'
   return name.endsWith('FUT') ? 'future' : null

@@ -32,6 +32,10 @@ FUTURE = {"instrument_key": GOLD, "symbol": "GOLD05FEB27FUT", "exchange": "MCX",
 SHARE = {"instrument_key": SBIN, "symbol": "SBIN", "exchange": "NSE", "tick_size": "0.05"}
 DOLLAR = {"instrument_key": "NCD_FO|1", "symbol": "USDINR27JAN27FUT", "exchange": "CDS",
           "tick_size": "0.0025", "expiry": "2027-01-27"}  # fmt: skip
+MINT = {"instrument_key": "MCX_FO|2", "symbol": "MENTHAOIL29JAN27FUT", "exchange": "MCX",
+        "tick_size": "0.1", "expiry": "2027-01-29"}  # fmt: skip
+EURO = {"instrument_key": "NCD_FO|3", "symbol": "EURUSD27JAN27FUT", "exchange": "CDS",
+        "tick_size": "0.0001", "expiry": "2027-01-27"}  # fmt: skip
 SHUT = {"NSE_EQ": "NORMAL_CLOSE", "NSE_FO": "NORMAL_CLOSE", "MCX_FO": "NORMAL_OPEN"}
 CHRISTMAS = {"data": [{
     "date": "2026-12-25", "closed_exchanges": ["NSE", "CDS"], "open_exchanges": [
@@ -225,6 +229,31 @@ def test_an_nse_holidays_evening(tmp_path, alerts, quick):
             await wait_until(lambda: "now ₹1,31,010.00" in e.told)
             assert desk.health()["other_markets"] == {
                 "alerts_active": 1, "calendar": "Upstox's calendar, read 1970-01-01 05:30"}  # fmt: skip
+
+    asyncio.run(scenario())
+
+
+def test_each_contract_has_the_line_of_its_own_session(tmp_path, alerts, quick):
+    """18:00: the rupee's pairs and mint oil have closed; gold and the euro against the dollar trade."""
+
+    async def scenario():
+        at = ist(2026, 12, 30, 18)
+        async with Evening(tmp_path, alerts, at, FUTURE, MINT, DOLLAR, EURO) as e:
+            state = await OwnerDesk(e.rt).call("state", {})
+            cards = {a["symbol"]: a for a in state["alerts"]}
+            line = {name: state["segments"][a.get("session") or a["instrument_key"].split("|")[0]]
+                    for name, a in cards.items()}  # fmt: skip
+            trading = {FUTURE["symbol"], EURO["symbol"]}
+            assert {name for name, each in line.items() if each["code"] == clocks.OK} == trading
+            assert {name for name, a in cards.items() if a["check"] is None} == trading
+            assert "session" not in cards[FUTURE["symbol"]] | cards[DOLLAR["symbol"]]
+            mcx, currency = state["markets"]["MCX"], state["markets"]["CDS"]
+            [mint] = [each for each in mcx["own"] if "MENTHAOIL" in each["names"]]
+            [cross] = currency["own"]
+            assert (mcx["open"], mint["open"]) == (True, False)
+            assert (currency["open"], cross["open"]) == (False, True)
+            assert mcx["words"] == "MCX trades until 23:55."
+            assert cross["words"] == "This contract trades until 19:30."
 
     asyncio.run(scenario())
 

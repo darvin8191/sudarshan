@@ -5,8 +5,26 @@
 import axios from 'axios'
 import { webClient } from './client'
 
-export type AlertExchange = 'NSE' | 'BSE' | 'NFO' | 'BFO' | 'NSE_INDEX' | 'BSE_INDEX'
-export type Segment = 'NSE_EQ' | 'BSE_EQ' | 'NSE_FO' | 'BSE_FO' | 'NSE_INDEX' | 'BSE_INDEX'
+export type AlertExchange =
+  | 'NSE'
+  | 'BSE'
+  | 'NFO'
+  | 'BFO'
+  | 'NSE_INDEX'
+  | 'BSE_INDEX'
+  | OtherExchange
+/** MCX and the currency markets of NSE and BSE: days and hours of their own (M10.2, D10). */
+export type OtherExchange = 'MCX' | 'CDS' | 'BCD'
+export type Segment =
+  | 'NSE_EQ'
+  | 'BSE_EQ'
+  | 'NSE_FO'
+  | 'BSE_FO'
+  | 'NSE_INDEX'
+  | 'BSE_INDEX'
+  | 'MCX_FO'
+  | 'NCD_FO'
+  | 'BCD_FO'
 
 /** A line's state: a session's, an alert's own (cards only), or the service's (the engine only). */
 export type LineCode =
@@ -202,13 +220,36 @@ export interface AlertRow {
   check: StatusLine | null
   fired_today: number
   auction: { from: number; close: number; until: number } | null
+  /**
+   * Whose line in `segments` is this alert's, for a contract that keeps other hours than its
+   * segment ('MCX_FO+farm'); absent: its segment's.
+   */
+  session?: string
+}
+
+/** When MCX or a currency market trades, or one contract of theirs, in the service's words. */
+export interface MarketDay {
+  /** 'MCX trades until 23:55.', 'MCX is closed now. It opens Fri 09:00 and trades until 23:55.' */
+  words: string
+  /** Whether it trades at `server_time`. */
+  open: boolean
+}
+
+export interface OtherMarket extends MarketDay {
+  /** What to add while the exchange's own calendar is not read; '' once it is. */
+  calendar: string
+  /** Contracts with hours of their own, by the name before their expiry date. */
+  own: Array<MarketDay & { names: string[] }>
 }
 
 export interface MarketAlertsState {
   /** False: switched off on the server (then `alerts` is empty). */
   enabled: boolean
   engine: StatusLine
-  segments: Partial<Record<Segment, StatusLine>>
+  /** By segment, and by a contract's own session (`AlertRow.session`). */
+  segments: Partial<Record<Segment, StatusLine>> & Record<string, StatusLine | undefined>
+  /** MCX and currency, for the form; absent while the alert service is not running. */
+  markets?: Partial<Record<OtherExchange, OtherMarket>>
   limits: Limits
   prefs: Prefs
   alerts: AlertRow[]

@@ -18,6 +18,7 @@ import { describe } from '@/sudarshan/watchlist/rows'
 import type { Position } from '@/types/trading'
 import { BOX, Choices, FIELD, Field, type KindFieldsProps, LEGEND, marksOf } from './fields'
 import { amountOf, amountWords, canWatch, type PositionForm, quantityOf, reached } from './position'
+import { isOther } from './words'
 
 export function PositionKind({
   own,
@@ -34,6 +35,7 @@ export function PositionKind({
   const { isOpen } = useMarketCalendar()
   const book = usePositionsBook({ apiKey })
   const items = useMemo(() => book.rows.filter(canWatch), [book.rows])
+  const elsewhere = book.rows.some((each) => quantityOf(each) !== 0 && isOther(each.exchange))
   const [choosing, setChoosing] = useState(false)
   const { rows } = useFramePrices({ items, bookAt: book.at, marketOpen: isOpen })
   const onInstrument = rows.filter(
@@ -91,7 +93,9 @@ export function PositionKind({
             text={
               editing
                 ? `Your open positions do not show this one under ${own.product} now.`
-                : `You have no open position${sandbox ? ' in the sandbox' : ''} to set an alert on.`
+                : elsewhere
+                  ? 'Your open positions are on MCX or in currency, where a profit or a loss is not followed yet. Set a price alert on the contract instead.'
+                  : `You have no open position${sandbox ? ' in the sandbox' : ''} to set an alert on.`
             }
             again={() => void book.refresh()}
           />

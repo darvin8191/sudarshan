@@ -429,7 +429,7 @@ function Sheet({
   const order = (action: 'BUY' | 'SELL') => {
     if (contract.data) onOrder({ item, action, contract: contract.data, product })
   }
-  // M10.2: market alerts cover NSE, BSE, NFO, BFO and their indices; anything else says why.
+  // M10.2: market alerts cover NSE, BSE, MCX and currency; anything else says why.
   const alertWhy = useWhyNot(whyNotOn(item.exchange))
   const alertPrefill = (): AlertPrefill => ({
     symbol: item.symbol,

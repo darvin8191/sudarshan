@@ -5,6 +5,7 @@
  * (sudarshan/alerts/tests/vectors/volume.json, group `snap`).
  */
 import type { Frequency, VolumeParams, VolumeWindow } from '@/api/marketAlerts'
+import { isOther } from './words'
 
 export type VolumeWay = VolumeParams['way']
 
@@ -45,12 +46,12 @@ export const VOLUME_WAYS: Array<{ value: VolumeWay; label: string }> = [
 
 /** The usual is the mean of this many earlier windows, so a window needs one more behind it. */
 export const EARLIER = 6
-/** The longest day's session the form's instruments trade, in minutes (F&O, 09:15 to 15:45). */
+/** The longest day's session of NSE and BSE, in minutes (F&O, 09:15 to 15:45). */
 const SESSION_MIN = 390
 const TOO_LONG =
   'A 60-minute window needs 7 hours of trading before it can be checked, longer than a day’s session.'
 
-/** The windows, with the one no session can warm up switched off and why. */
+/** The windows, with the one no session of NSE or BSE can warm up switched off and why. */
 export const VOLUME_WINDOWS: Array<{ value: VolumeWindow; label: string; off?: string }> = (
   [1, 5, 15, 30, 60] as const
 ).map((value) => ({
@@ -58,6 +59,11 @@ export const VOLUME_WINDOWS: Array<{ value: VolumeWindow; label: string; off?: s
   label: `${value} min`,
   off: (EARLIER + 1) * value > SESSION_MIN ? TOO_LONG : undefined,
 }))
+const EVERY_WINDOW = VOLUME_WINDOWS.map(({ value, label }) => ({ value, label }))
+
+/** The windows for an instrument: MCX and currency trade for 8 hours and more, so for them all. */
+export const windowsFor = (exchange: string | undefined): typeof VOLUME_WINDOWS =>
+  exchange !== undefined && isOther(exchange) ? EVERY_WINDOW : VOLUME_WINDOWS
 
 /** Why volume is off for an index, in the server's own sentence (spec.py). */
 export const NO_VOLUME = 'An index has no traded volume. Use its future.'

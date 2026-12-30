@@ -7,19 +7,27 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { POSITION } from './position'
 import {
   aheadToday,
   COVERED,
   checksAtWords,
+  FOREIGN_PAIRS,
+  foundWords,
+  isOther,
   levelEdges,
   levelFrom,
+  marketDayOf,
   paiseOf,
   paiseText,
+  perRupee,
   plainNumber,
+  priced,
   priceNote,
   tickEdges,
   tickOf,
   timePreview,
+  unitsText,
   whyNotOn,
 } from './words'
 
@@ -51,21 +59,118 @@ const prices = VECTORS.snap.filter((each): each is PriceCase => 'price' in each)
 /** JSON cannot carry NaN or Infinity, so the vectors write them as text. */
 const number = (value: number | string) => (typeof value === 'string' ? Number(value) : value)
 
+/** MCX and currency, on the service's own cases (test_market_evening.py runs them there). */
+const EVENING = JSON.parse(
+  readFileSync(
+    join(process.cwd(), '..', 'sudarshan', 'alerts', 'tests', 'vectors', 'evening.json'),
+    'utf-8'
+  )
+) as {
+  refused: { exchanges: string[]; words: string }
+  position: { exchanges: string[]; words: string }
+  foreign: string[]
+  snap: Array<{
+    why: string
+    exchange: string
+    symbol: string
+    tick: string
+    level: string
+    up: string
+    down: string
+    price: number
+    units: number
+    shown: string
+    checks: string | null
+  }>
+}
+
 describe('an exchange market alerts do not follow', () => {
-  const { refusals } = JSON.parse(
-    readFileSync(
-      join(process.cwd(), '..', 'sudarshan', 'alerts', 'tests', 'vectors', 'not_covered.json'),
-      'utf-8'
-    )
-  ) as { refusals: Array<{ exchange: string; words: string }> }
-  for (const { exchange, words } of refusals) {
+  for (const exchange of EVENING.refused.exchanges) {
     it(`says why on ${exchange}, in the service’s own sentence`, () => {
-      expect(whyNotOn(exchange)).toBe(words)
+      expect(whyNotOn(exchange)).toBe(EVENING.refused.words)
     })
   }
 
   it('has nothing to say where they are set', () => {
     for (const exchange of COVERED) expect(whyNotOn(exchange)).toBeNull()
+  })
+})
+
+describe('MCX and currency', () => {
+  it('are followed, for all but a position’s profit or loss, in the service’s sentence', () => {
+    for (const exchange of EVENING.position.exchanges) {
+      expect(COVERED.has(exchange) && isOther(exchange)).toBe(true)
+      expect(POSITION.off?.('GOLD05FEB27FUT', exchange)).toBe(EVENING.position.words)
+    }
+    expect(POSITION.off?.('SBIN', 'NSE')).toBeUndefined()
+    expect([...FOREIGN_PAIRS]).toEqual(EVENING.foreign)
+  })
+
+  it.each(EVENING.snap)('$why: $level on tick $tick', (vector) => {
+    const { exchange, symbol, level, tick } = vector
+    const per = perRupee(exchange)
+    const edges = levelEdges(level, per)
+    expect(edges ? unitsText(edges.up, per) : null).toBe(vector.up)
+    expect(edges ? unitsText(edges.down, per) : null).toBe(vector.down)
+    expect(paiseOf(vector.price, per)).toBe(vector.units)
+    expect(priced(exchange, vector.units, symbol)).toBe(vector.shown)
+    // On its tick the form still reads the level back.
+    expect(checksAtWords(exchange, 'crosses', level, tick, symbol)).toBe(
+      vector.checks ?? `Checks at ${vector.shown}`
+    )
+  })
+
+  it('hint the live price as it is quoted there', () => {
+    expect(levelFrom(84.2575, 'CDS')).toBe('84.2575')
+    expect(levelFrom(131005, 'MCX')).toBe('131005.00')
+    expect(
+      priceNote('USDINR FUT', 'CDS', 'at_or_above', '84.2575', 84.2575, 'USDINR27JAN27FUT')?.text
+    ).toBe('USDINR FUT is at or above ₹84.2575 now, so this fires at once.')
+    // A step under the level is no longer the level's own price, as it was in paise.
+    expect(
+      priceNote('USDINR FUT', 'CDS', 'at_or_above', '84.2575', 84.255, 'USDINR27JAN27FUT')
+    ).toBeNull()
+  })
+
+  it('say until when a contract trades: its exchange’s words, or its own', () => {
+    const markets = {
+      MCX: {
+        words: 'MCX trades until 23:55.',
+        open: true,
+        calendar: '',
+        own: [{ names: ['MENTHAOIL'], words: 'This contract trades until 17:00.', open: false }],
+      },
+    }
+    expect(marketDayOf(markets, 'GOLD05FEB27FUT', 'MCX')).toEqual({
+      words: 'MCX trades until 23:55.',
+      open: true,
+      calendar: '',
+    })
+    expect(marketDayOf(markets, 'MENTHAOIL29JAN27FUT', 'MCX')).toMatchObject({
+      words: 'This contract trades until 17:00.',
+      open: false,
+    })
+    expect(marketDayOf(markets, 'USDINR27JAN27FUT', 'CDS')).toBeNull()
+    expect(marketDayOf(undefined, 'GOLD05FEB27FUT', 'MCX')).toBeNull()
+    expect(marketDayOf(markets, 'SBIN', 'NSE')).toBeNull()
+  })
+
+  it('are found in words: a contract by its expiry, a share by its company', () => {
+    expect(foundWords({ symbol: 'GOLDM05FEB27131000CE', exchange: 'MCX', name: 'GOLDM' })).toEqual({
+      title: 'GOLDM 131000 CE',
+      detail: 'MCX · 5 Feb 2027',
+    })
+    expect(foundWords({ symbol: 'USDINR27JAN2784.5CE', exchange: 'CDS', name: 'USDINR' })).toEqual({
+      title: 'USDINR 84.5 CE',
+      detail: 'CDS · 27 Jan 2027',
+    })
+    expect(foundWords({ symbol: 'SBIN', exchange: 'NSE', name: 'STATE BANK OF INDIA' })).toEqual({
+      title: 'SBIN',
+      detail: 'NSE · STATE BANK OF INDIA',
+    })
+    expect(foundWords({ symbol: 'NIFTY', exchange: 'NSE_INDEX', name: 'NIFTY' }).detail).toBe(
+      'NSE INDEX'
+    )
   })
 })
 

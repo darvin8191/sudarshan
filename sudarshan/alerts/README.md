@@ -1028,7 +1028,7 @@ or low, VWAP, the previous day's high, low and close, EMA and RSI, volume, open 
 time. Not there: the put-call ratio, max pain and IV rank (an index of NSE's or BSE's), and a position's
 profit or loss (how Upstox counts a lot of theirs is not checked; the refusal says to set a price alert).
 
-**Until when** (`market/evening.py`, cases in `tests/vectors/not_covered.json`). MCX from 09:00 to 23:30, and to
+**Until when** (`market/evening.py`, cases in `tests/vectors/evening.json`). MCX from 09:00 to 23:30, and to
 23:55 while New York is on winter time; mentha oil and cardamom to 17:00, cotton, kapas and crude palm oil
 to 21:00; currency from 09:00 to 17:00, a cross-currency pair to 19:30. Candles are counted from 09:00. The form
 says it: "MCX trades until 23:55." A contract whose hours are in doubt has the longer ones.
@@ -1067,6 +1067,13 @@ not hold it); `value` and `level` have it in words.
 - *Night hours* (`SUDARSHAN_ALERTS_NIGHT_HOURS`) hold back only those of TRINETRA's messages that can wait. A market
   alert goes at once at any hour. A list alert's lines keep the way picked for it: the first at once, those that
   follow in one message a few minutes later.
+
+**On the phone.** The form's search offers MCX and currency contracts beside NSE's and BSE's, each result in words over
+two lines ("GOLDM 131000 CE", "MCX · 5 Feb 2027"; `FoundRows.tsx`), and under the picked one it says until when that
+contract trades and what is not known of its calendar. Only "Profit or loss" is off there, with the service's reason. An
+hour's volume window, too long for a day of NSE's, can be picked. In the page's state, `markets` has those words by
+exchange (`words`, `open`, `calendar`, and `own` for contracts with other hours), and `segments` a line of its own for
+such a contract (`MCX_FO+farm`), which its alert names as `session`.
 
 The feed does not record these segments, so the evening replay check judges no alert on them.
 

@@ -11,14 +11,16 @@ from pathlib import Path
 import pytest
 from candles_fakes import at, day_row
 
-from sudarshan.alerts.market import clock, evening, groups, past, sessions, spec, words
+from sudarshan.alerts.market import clock, evening, grain, groups, past, sessions, spec, words
 from sudarshan.alerts.market.book import Book
 from sudarshan.alerts.market.days import Days
 from sudarshan.alerts.market.engine import State
+from sudarshan.alerts.market.kinds import position
+from sudarshan.alerts.market.wording import amount
 from sudarshan.autologin.schedule import IST, TradingCalendar, minutes
 from sudarshan.feed.markets import MarketDays
 
-VECTORS = json.loads((Path(__file__).parent / "vectors" / "not_covered.json").read_text("utf-8"))
+VECTORS = json.loads((Path(__file__).parent / "vectors" / "evening.json").read_text("utf-8"))
 GOLD = {"instrument_key": "MCX_FO|466583", "symbol": "GOLD05FEB27FUT", "exchange": "MCX",
         "tick_size": "1", "expiry": "2027-02-05"}  # fmt: skip
 DOLLAR = {"instrument_key": "NCD_FO|1234", "symbol": "USDINR27JAN27FUT", "exchange": "CDS",
@@ -67,6 +69,32 @@ def test_what_the_owner_reads_for_an_exchange_alerts_do_not_follow(exchange):
         "instrument",
         VECTORS["refused"]["words"],
     )
+
+
+def test_the_form_has_the_words_and_the_pairs_of_the_service():
+    """The page shows them without asking (frontend position.ts, words.ts), on the same data."""
+    assert VECTORS["position"]["words"] == position.NOT_FOLLOWED
+    assert set(VECTORS["position"]["exchanges"]) == set(evening.EXCHANGES)
+    assert VECTORS["foreign"] == list(evening.GROUPS[evening.CROSS])
+
+
+@pytest.mark.parametrize("case", VECTORS["snap"], ids=lambda v: v["why"])
+def test_a_level_and_a_price_in_the_segments_own_unit(case):
+    exchange, symbol = case["exchange"], case["symbol"]
+    segment = evening.EXCHANGES[exchange]
+    per = grain.per_rupee(segment)
+    level = grain.to_decimal(case["level"])
+    edges = (grain.edge_up(level, per), grain.edge_down(level, per))
+    assert [f"{grain.rupees(edge, per)}" for edge in edges] == [case["up"], case["down"]]
+    assert grain.paise(case["price"], per) == case["units"]
+    made = alert(
+        {"instrument_key": f"{segment}|7", "symbol": symbol, "exchange": exchange,
+         "tick_size": case["tick"], "expiry": "2027-02-05"},
+        params={"op": "crosses", "level": case["level"]},
+    )  # fmt: skip
+    assert (made.cond.up, made.cond.down) == edges
+    assert amount(made, case["units"]) == case["shown"]
+    assert words.checks_at(made) == case["checks"]
 
 
 def test_nses_own_table_does_not_hold_them():
