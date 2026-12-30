@@ -1,7 +1,7 @@
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import { roundToTick, tickDecimals } from '@/components/trading/PlaceOrderDialog'
 import { units } from '@/sudarshan/books/cards/format'
-import { outcome, type PositionTicket } from '@/sudarshan/books/positionOrders'
+import { outcome, type PositionTicket, sameHolding } from '@/sudarshan/books/positionOrders'
 import { formatAmount } from '@/sudarshan/dashboard/format'
 
 /**
@@ -23,6 +23,9 @@ export interface OutcomeFields {
   quantity: number
   ltp: number | undefined
   tickSize: number
+  /** Where the ticket lets them be changed: in another, the order closes nothing. */
+  product?: string
+  exchange?: string
 }
 
 export interface Outcome {
@@ -39,13 +42,14 @@ function rupees(paise: number): string {
 
 /**
  * The sentence, or null when the ticket is not closing the position it opened from (the side
- * was switched to add to it) or has no price to read yet.
+ * was switched to add to it, or the product or exchange to one it is not held in) or has no price
+ * to read yet.
  */
 export function outcomeText(from: PositionTicket, order: OutcomeFields): Outcome | null {
   const held = Math.abs(from.held)
   if (!(held > 0) || !(from.average > 0) || !(order.quantity > 0)) return null
   const long = from.held > 0
-  if (order.action !== (long ? 'SELL' : 'BUY')) return null
+  if (order.action !== (long ? 'SELL' : 'BUY') || !sameHolding(from, order)) return null
   const type = order.priceType
   const raw =
     type === 'SL' || type === 'SL-M' ? order.trigger : type === 'LIMIT' ? order.price : order.ltp

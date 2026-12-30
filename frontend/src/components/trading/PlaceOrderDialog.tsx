@@ -44,6 +44,7 @@ import { KillSwitchNote } from '@/sudarshan/risk/RiskBanner'
 import { ChargesLine } from '@/sudarshan/ticket/ChargesLine'
 // SUDARSHAN B5 (M5.9): the margin the order needs and the funds available; it holds nothing back.
 import { MarginLine } from '@/sudarshan/ticket/MarginLine'
+import { MoreBelow } from '@/sudarshan/ticket/MoreBelow'
 // SUDARSHAN M5.20 (N9.2): what an order opened from a position would make or lose. Words only.
 import { OutcomeLine, outcomeText } from '@/sudarshan/ticket/OutcomeLine'
 // SUDARSHAN (v0.17.0 review L3): a Repeat of a stop the price has passed says so before Place.
@@ -310,6 +311,8 @@ export function PlaceOrderDialog({
   // Form state
   // SUDARSHAN (SCR-P item 7): each number box is its label's, so it has a name to be found and read by.
   const fieldId = useId()
+  // SUDARSHAN (E47): the part of the ticket that scrolls, for the line naming a box below it.
+  const bodyRef = useRef<HTMLDivElement>(null)
   const [formAction, setFormAction] = useState<'BUY' | 'SELL'>(initialAction)
   const [formQuantity, setFormQuantity] = useState(initialQuantity ?? lotSize)
   const [formPriceType, setFormPriceType] = useState(initialPriceType)
@@ -680,6 +683,8 @@ export function PlaceOrderDialog({
         quantity: formQuantity,
         ltp: mergedData.ltp,
         tickSize,
+        product: formProduct,
+        exchange: exchange_,
       })
     : null
   const described = [
@@ -698,7 +703,8 @@ export function PlaceOrderDialog({
         data-settling={guard.settling || undefined}
         // SUDARSHAN: on a short window the body scrolls inside the viewport and the title and
         // the Place / Cancel buttons stay in reach (the dialog is a three-row grid).
-        className="sm:max-w-[420px] max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4"
+        // `sd-ticket` (E47): on a short phone screen its rows stand closer (theme.css).
+        className="sd-ticket sm:max-w-[420px] max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4"
         aria-describedby={undefined}
         container={container}
         showCloseButton={false}
@@ -726,6 +732,7 @@ export function PlaceOrderDialog({
 
         {/* M20.2 (test day V5): below 360 px with Larger text its top padding goes (`sd-ticket-body`). */}
         <div
+          ref={bodyRef}
           data-testid="ticket-body"
           className="sd-ticket-body space-y-3 py-1 min-h-0 overflow-y-auto"
         >
@@ -743,24 +750,27 @@ export function PlaceOrderDialog({
             bidSize={mergedData.bidSize}
             askSize={mergedData.askSize}
             isLoading={isLoading}
+            // SUDARSHAN: never old numbers that look current.
+            status={
+              mergedData.ltp !== undefined &&
+              quoteFeed &&
+              quoteCalendar && (
+                <QuoteStatus
+                  exchange={exchange_}
+                  symbol={symbol}
+                  feed={quoteFeed}
+                  calendar={quoteCalendar}
+                />
+              )
+            }
           />
-          {/* SUDARSHAN: never old numbers that look current. */}
-          {!isLoading && mergedData.ltp !== undefined && quoteFeed && quoteCalendar && (
-            <QuoteStatus
-              exchange={exchange_}
-              symbol={symbol}
-              feed={quoteFeed}
-              calendar={quoteCalendar}
-              className="-mt-2"
-            />
-          )}
 
-          {/* SUDARSHAN (review H1): side, quantity, price type, product, price and trigger come
+          {/* SUDARSHAN (review H1): side, quantity, price type, product, trigger and price come
               first, in that order, so a phone held upright shows them without scrolling. Size by
               risk, the exchange and the depth follow. */}
           {/* Action Toggle */}
           <div className="space-y-1">
-            <Label id={`${fieldId}-action`} className="text-xs">
+            <Label id={`${fieldId}-action`} className="sd-ticket-label text-xs">
               Action
             </Label>
             {/* biome-ignore lint/a11y/useSemanticElements: a pressed pair under its label, not a fieldset */}
@@ -897,6 +907,45 @@ export function PlaceOrderDialog({
             </div>
           </div>
 
+          {/* Trigger Price Input (conditional). SUDARSHAN (E47): before the price, which on a
+              position's stop follows it. */}
+          {needsTrigger && (
+            <div className="space-y-1">
+              <Label htmlFor={`${fieldId}-trigger`} className="text-xs">
+                Trigger Price
+              </Label>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={STEP}
+                  aria-label="Lower the trigger price by one tick"
+                  onClick={() => changeTrigger(adjustPrice(formTriggerPrice, tickSize, 'down'))}
+                >
+                  -
+                </Button>
+                <Input
+                  id={`${fieldId}-trigger`}
+                  type="number"
+                  inputMode="decimal"
+                  {...triggerBox}
+                  className="h-12 flex-1 text-center"
+                  step={tickSize}
+                  min={0}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={STEP}
+                  aria-label="Raise the trigger price by one tick"
+                  onClick={() => changeTrigger(adjustPrice(formTriggerPrice, tickSize, 'up'))}
+                >
+                  +
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Price Input (conditional) */}
           {needsPrice && (
             <div className="space-y-1">
@@ -933,44 +982,6 @@ export function PlaceOrderDialog({
                   className={STEP}
                   aria-label="Raise the price by one tick"
                   onClick={() => stepPrice('up')}
-                >
-                  +
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Trigger Price Input (conditional) */}
-          {needsTrigger && (
-            <div className="space-y-1">
-              <Label htmlFor={`${fieldId}-trigger`} className="text-xs">
-                Trigger Price
-              </Label>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={STEP}
-                  aria-label="Lower the trigger price by one tick"
-                  onClick={() => changeTrigger(adjustPrice(formTriggerPrice, tickSize, 'down'))}
-                >
-                  -
-                </Button>
-                <Input
-                  id={`${fieldId}-trigger`}
-                  type="number"
-                  inputMode="decimal"
-                  {...triggerBox}
-                  className="h-12 flex-1 text-center"
-                  step={tickSize}
-                  min={0}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={STEP}
-                  aria-label="Raise the trigger price by one tick"
-                  onClick={() => changeTrigger(adjustPrice(formTriggerPrice, tickSize, 'up'))}
                 >
                   +
                 </Button>
@@ -1061,6 +1072,15 @@ export function PlaceOrderDialog({
               triggerPrice: formTriggerPrice,
             }}
           />
+
+          {/* SUDARSHAN (E47): on a screen too short for them all, the first box not in sight. */}
+          <MoreBelow
+            body={bodyRef}
+            boxes={[
+              ...(needsTrigger ? [{ id: `${fieldId}-trigger`, name: 'Trigger price' }] : []),
+              ...(needsPrice ? [{ id: `${fieldId}-price`, name: 'Price' }] : []),
+            ]}
+          />
         </div>
 
         {/* SUDARSHAN (v0.17.0 review L3): outside the body, so it is on screen when Place is. */}
@@ -1085,7 +1105,17 @@ export function PlaceOrderDialog({
             data-testid="ticket-summary"
             className="min-w-0 flex-1 text-left text-sm leading-snug font-medium text-[color:var(--text-primary)] [overflow-wrap:anywhere]"
           >
-            <span className={cn('font-bold', SIDE_INK[formAction])}>{line.side}</span> {line.rest}
+            <span className={cn('font-bold', SIDE_INK[formAction])}>{line.side}</span>{' '}
+            {/* SUDARSHAN (E47): a line never ends inside "SL-L". */}
+            {line.rest.split(/(SL-[LM])/).map((part, n) =>
+              n % 2 === 0 ? (
+                part
+              ) : (
+                <span key={part} className="whitespace-nowrap">
+                  {part}
+                </span>
+              )
+            )}
           </p>
           {/* M20.2 (v0.16.0 phone review H2): a label wider than its half of the row (Larger
               text at 320 px) goes onto a second line inside its button, never past its edge. */}

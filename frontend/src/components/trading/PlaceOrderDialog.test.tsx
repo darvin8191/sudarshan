@@ -180,8 +180,8 @@ describe('PlaceOrderDialog', () => {
     const boxes = screen.getAllByRole('spinbutton')
     expect(boxes).toHaveLength(3)
     expect(screen.getByRole('spinbutton', { name: 'Quantity' })).toBe(boxes[0])
-    expect(screen.getByRole('spinbutton', { name: 'Price' })).toBe(boxes[1])
-    expect(screen.getByRole('spinbutton', { name: 'Trigger Price' })).toBe(boxes[2])
+    expect(screen.getByRole('spinbutton', { name: 'Trigger Price' })).toBe(boxes[1])
+    expect(screen.getByRole('spinbutton', { name: 'Price' })).toBe(boxes[2])
     // One box a label: none is named twice, none shares an id.
     expect(new Set(boxes.map((box) => box.id)).size).toBe(3)
   })
@@ -447,7 +447,8 @@ describe('PlaceOrderDialog on a phone', () => {
   const comesBefore = (first: Element, second: Element) =>
     Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-  it('puts price type, product, price and trigger straight under quantity, before Size by risk (H1)', () => {
+  // E47: the trigger before the price, which on a position's stop follows it.
+  it('puts price type, product, trigger and price straight under quantity, before Size by risk (H1)', () => {
     render(<PlaceOrderDialog {...nifty} priceType="SL" price={101} triggerPrice={100.5} />)
     const quantity = screen.getByRole('spinbutton', { name: 'Quantity' })
     const type = screen.getByRole('combobox', { name: 'Price Type' })
@@ -456,9 +457,9 @@ describe('PlaceOrderDialog on a phone', () => {
     const risk = screen.getByRole('button', { name: 'Size by risk' })
     const depth = screen.getByRole('button', { name: /Market Depth/ })
     expect(comesBefore(quantity, type)).toBe(true)
-    expect(comesBefore(type, price)).toBe(true)
-    expect(comesBefore(price, trigger)).toBe(true)
-    expect(comesBefore(trigger, risk)).toBe(true)
+    expect(comesBefore(type, trigger)).toBe(true)
+    expect(comesBefore(trigger, price)).toBe(true)
+    expect(comesBefore(price, risk)).toBe(true)
     expect(comesBefore(risk, depth)).toBe(true)
   })
 

@@ -166,7 +166,7 @@ describe('an order opened from a position (E45)', () => {
     average: 110,
     held: units,
     limitFollowsTrigger: true,
-    resting,
+    beside: resting === null ? null : { resting, sold: null },
   })
   const line = () => screen.getByTestId('margin-line')
   const show = async (from: PositionTicket, order: Partial<MarginOrder> = {}, sandbox = false) => {
@@ -210,6 +210,14 @@ describe('an order opened from a position (E45)', () => {
     expect(marginReads()).toHaveLength(0)
   })
 
+  it('names the leg that a closed one may leave uncovered, and gives no figure of its own', async () => {
+    await show({ ...held(130), beside: { resting: 0, sold: 'NIFTY' } })
+    expect(line()).toHaveTextContent(
+      'You have also sold NIFTY: without this leg Upstox may ask more margin for it · available ₹2,50,000.00'
+    )
+    expect(marginReads()).toHaveLength(0)
+  })
+
   it.each([
     ['a short bought back', held(-65), 'BUY', 65, { units: 0, why: 'closes' }],
     ['a part of a position', held(130), 'SELL', 65, { units: 0, why: 'closes' }],
@@ -220,5 +228,38 @@ describe('an order opened from a position (E45)', () => {
     ['a ticket of its own', undefined, 'SELL', 65, { units: 65, why: 'opens' }],
   ] as const)('%s', (_name, from, action, quantity, expected) => {
     expect(newMargin(from, { action, quantity }, false)).toEqual(expected)
+  })
+
+  // The review of 30 Dec 2026 (M1, M2, L6): what the ticket lets the trader change, and what else
+  // is held.
+  const mis = { ...held(65), product: 'MIS', exchange: 'NFO' }
+  it.each([
+    ['as it is held', mis, { product: 'MIS', exchange: 'NFO' }, 'closes'],
+    ['in another product: a new short', mis, { product: 'NRML', exchange: 'NFO' }, 'opens'],
+    [
+      'on the other exchange',
+      { ...mis, exchange: 'NSE' },
+      { product: 'MIS', exchange: 'BSE' },
+      'opens',
+    ],
+    [
+      'a bought leg under a sold one',
+      { ...mis, beside: { resting: 0, sold: 'NIFTY' } },
+      { product: 'MIS' },
+      'uncovers',
+    ],
+  ] as const)('65 sold %s', (_name, from, over, why) => {
+    const order = { action: 'SELL', quantity: 65, ...over } as const
+    expect(newMargin(from, order, false).why).toBe(why)
+    // The sandbox margins each contract by itself: a sold leg beside changes nothing there.
+    expect(newMargin(from, order, true).why).toBe(why === 'uncovers' ? 'closes' : why)
+  })
+
+  it('prices shares bought again after a sale from the holdings, and a sold leg bought back is a close', () => {
+    const sale = { ...held(-10), product: 'CNC', exchange: 'NSE' }
+    const buy = { action: 'BUY', quantity: 10, product: 'CNC', exchange: 'NSE' } as const
+    expect(newMargin(sale, buy, false)).toEqual({ units: 10, why: 'opens' })
+    const sold = { ...held(-65), beside: { resting: 0, sold: 'NIFTY' } }
+    expect(newMargin(sold, { action: 'BUY', quantity: 65 }, false).why).toBe('closes')
   })
 })

@@ -242,21 +242,43 @@ export interface PositionTicket {
   /** Signed quantity held. */
   held: number
   limitFollowsTrigger: boolean
-  /** What its other working stops and targets already close; null or absent when not read. */
-  resting?: number | null
+  /** What it is held as, where the ticket lets the order's own be changed. */
+  product?: string
+  exchange?: string
+  beside?: BesidePosition | null
+}
+
+/** What else the books show that weighs on an exit of the position; null when not read. */
+export interface BesidePosition {
+  /** What its other working stops and targets already close. */
+  resting: number
+  /** The underlying's name when the account has also sold another contract of it: this may cover it. */
+  sold: string | null
+}
+
+/** Whether an order in this product, on this exchange, can close the position it was opened from. */
+export function sameHolding(
+  from: PositionTicket,
+  order: { product?: string; exchange?: string }
+): boolean {
+  const same = (held?: string, asked?: string) =>
+    held === undefined || asked === undefined || held.toUpperCase() === asked.toUpperCase()
+  return same(from.product, order.product) && same(from.exchange, order.exchange)
 }
 
 export function ticketNote(
   position: HeldPosition,
   order: PositionOrder,
-  resting: number | null = null
+  beside: BesidePosition | null = null
 ): PositionTicket {
   return {
     kind: order.kind,
     average: position.average_price,
     held: position.quantity,
     limitFollowsTrigger: order.priceType === 'SL',
-    resting,
+    product: position.product,
+    exchange: position.exchange,
+    beside,
   }
 }
 
@@ -265,7 +287,7 @@ export function ticketProps(
   position: HeldPosition,
   contract: ContractSizes,
   order: PositionOrder,
-  resting: number | null = null
+  beside: BesidePosition | null = null
 ) {
   return {
     symbol: position.symbol,
@@ -278,6 +300,6 @@ export function ticketProps(
     priceType: order.priceType,
     price: order.price,
     triggerPrice: order.triggerPrice,
-    fromPosition: ticketNote(position, order, resting),
+    fromPosition: ticketNote(position, order, beside),
   }
 }

@@ -41,7 +41,8 @@ export function contractInWords(symbol: string, exchange: string, now = Date.now
 /**
  * SUDARSHAN M20.2 N17.4: the symbol in the ticket's title. A contract reads in words, with its
  * code small on a line of its own under them, so the strike and expiry are never read out of a
- * code where a wrong one costs money. The code stays the title's last part, whole and as written.
+ * code where a wrong one costs money. The code stays the title's last part, whole and as written;
+ * on a short phone screen it is read, not shown (`sd-ticket-code`, theme.css; E47).
  */
 export function TicketTitleSymbol({ symbol, exchange }: { symbol: string; exchange: string }) {
   const words = contractInWords(symbol, exchange)
@@ -55,7 +56,7 @@ export function TicketTitleSymbol({ symbol, exchange }: { symbol: string; exchan
       <span
         className={
           words
-            ? 'min-w-0 basis-full text-muted-foreground font-normal text-xs break-words'
+            ? 'sd-ticket-code min-w-0 basis-full text-muted-foreground font-normal text-xs break-words'
             : 'min-w-0 text-muted-foreground font-normal text-sm break-words'
         }
       >

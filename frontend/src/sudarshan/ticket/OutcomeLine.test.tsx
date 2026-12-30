@@ -69,6 +69,18 @@ describe('the outcome sentence', () => {
     )
   })
 
+  // The review of 30 Dec 2026 (M1): 65 held as MIS, its stop changed to NRML, is a new short.
+  it('says nothing of closing in a product or on an exchange it is not held in', () => {
+    const mis = { ...long, product: 'MIS', exchange: 'NFO' }
+    expect(outcomeText(mis, fields({ product: 'MIS', exchange: 'NFO' }))?.text).toContain(
+      'closes 65'
+    )
+    expect(outcomeText(mis, fields({ product: 'NRML', exchange: 'NFO' }))).toBeNull()
+    expect(
+      outcomeText({ ...mis, exchange: 'NSE' }, fields({ product: 'MIS', exchange: 'BSE' }))
+    ).toBeNull()
+  })
+
   it('turns round for a short: buying back higher costs more than was received, and loses', () => {
     // A rule that read a short as a long would call this buy at 132 a gain.
     expect(outcomeText(short, fields({ action: 'BUY', trigger: 132, price: 133.35 }))).toEqual({

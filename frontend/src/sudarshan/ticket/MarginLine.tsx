@@ -1,7 +1,7 @@
 import { Wallet } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { apiClient } from '@/api/client'
-import type { PositionTicket } from '@/sudarshan/books/positionOrders'
+import { type PositionTicket, sameHolding } from '@/sudarshan/books/positionOrders'
 import { formatRupees } from '@/sudarshan/dashboard/format'
 
 /**
@@ -51,27 +51,35 @@ export function priceable(order: MarginOrder): boolean {
 /** How many units need margin of their own, and why, for the line's words. */
 export interface NewMargin {
   units: number
-  /** `opens` a position or adds to one; `beside` another exit still waiting; `closes` only. */
-  why: 'opens' | 'beside' | 'closes'
+  /**
+   * `opens` a position or adds to one; `beside` another exit still waiting; `closes` only, or
+   * closes what may cover a leg that is sold (`uncovers`).
+   */
+  why: 'opens' | 'beside' | 'closes' | 'uncovers'
 }
 
 /**
  * What of the order needs margin of its own. The sandbox asks none for a closing order. In Live,
  * a second exit beside one that waits can together sell more than is held, and Upstox may ask
- * margin for it as for a new position. With the order book not read, the whole order is priced.
+ * margin for it as for a new position; and a bought leg closed under a sold one leaves that one
+ * without its cover. An order in another product or on another exchange closes nothing, and shares
+ * sold out of the holdings are bought again at their price. With the books not read, the whole
+ * order is priced.
  */
 export function newMargin(
   from: PositionTicket | undefined,
-  order: Pick<MarginOrder, 'action' | 'quantity'>,
+  order: Pick<MarginOrder, 'action' | 'quantity'> &
+    Partial<Pick<MarginOrder, 'product' | 'exchange'>>,
   sandbox: boolean
 ): NewMargin {
   const whole: NewMargin = { units: order.quantity, why: 'opens' }
   if (!from || from.held === 0 || order.action !== (from.held > 0 ? 'SELL' : 'BUY')) return whole
+  if (!sameHolding(from, order) || (order.product === 'CNC' && from.held < 0)) return whole
   const held = Math.abs(from.held)
-  const resting = sandbox ? 0 : (from.resting ?? null)
-  if (resting === null) return whole
-  const units = Math.max(0, order.quantity - Math.max(0, held - resting))
-  if (units === 0) return { units, why: 'closes' }
+  const beside = sandbox ? { resting: 0, sold: null } : from.beside
+  if (!beside) return whole
+  const units = Math.max(0, order.quantity - Math.max(0, held - beside.resting))
+  if (units === 0) return { units, why: from.held > 0 && beside.sold ? 'uncovers' : 'closes' }
   return { units, why: order.quantity > held ? 'opens' : 'beside' }
 }
 
@@ -223,13 +231,16 @@ export function MarginLine({
     return () => clearTimeout(timer)
   }, [key, ready])
 
-  const nothing =
-    why === 'closes' || (why === 'beside' && margin?.key === key && margin.value === 0)
-  const lead = nothing
-    ? 'No new margin: this closes what you hold'
-    : why === 'beside'
-      ? 'Your other exit still waits, so Upstox may ask margin for this one: '
-      : 'Margin needed '
+  // Nothing to price: the words stand alone.
+  const nothing = units === 0 || (why === 'beside' && margin?.key === key && margin.value === 0)
+  const lead =
+    why === 'uncovers'
+      ? `You have also sold ${from?.beside?.sold}: without this leg Upstox may ask more margin for it`
+      : nothing
+        ? 'No new margin: this closes what you hold'
+        : why === 'beside'
+          ? 'Your other exit still waits, so Upstox may ask margin for this one: '
+          : 'Margin needed '
   const fresh = margin !== null && margin.key === key
   let needed: string
   let updating = false
