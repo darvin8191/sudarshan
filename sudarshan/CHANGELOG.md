@@ -5,7 +5,7 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
-## v0.30.1 (in preparation)
+## v0.30.1 (30 Dec 2026)
 
 Small mends found while v0.30.0 was tried in full on 30 December, most of them in what the app says.
 **No new switch, no new way to place an order, and no order is sent that v0.30.0 did not send.**
