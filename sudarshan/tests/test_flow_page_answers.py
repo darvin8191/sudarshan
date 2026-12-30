@@ -27,6 +27,7 @@ from flow_bridge_app import VIEWER, csrf_headers, login_session, make_app, reset
 
 import blueprints.sudarshan_flow as bp_module
 from sudarshan.flow import contract as c
+from sudarshan.flow.count import LATE_MS, MINUTE_MS
 from utils.thread_safe_cache import LockedTTLCache
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "flow" / "tests"))
@@ -126,10 +127,19 @@ async def play(ring: Ring, key: str, frames: list[dict]) -> None:
 
 
 async def moment(ring: Ring, now: int, state: str) -> None:
-    """The service's clock at ``now``, and the near future of NIFTY in ``state``."""
-    ring.now = ring.service.engine.heard_ms = now
+    """The service's clock at ``now``, and the near future of NIFTY in ``state``, with a minute that
+    is over by then closed: the state is read from the clock at once, a minute closes on a beat."""
+    engine = ring.service.engine
+    ring.now = engine.heard_ms = now
     await ring.feed.health()
-    await until(lambda: ring.service.engine.standing("NIFTY")["state"] == state)
+
+    def there() -> bool:
+        count = engine.tracks[NIFTY].count
+        over = count is not None and count.bar is not None and (
+            now >= count.bar.start_ms + MINUTE_MS + LATE_MS)  # fmt: skip
+        return engine.standing("NIFTY")["state"] == state and not over
+
+    await until(there)
 
 
 async def pushed(ring: Ring, frame: dict) -> dict:
