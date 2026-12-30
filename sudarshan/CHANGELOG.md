@@ -5,6 +5,24 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.30.2 (31 Dec 2026)
+
+Two mends before the first Live orders. **No new switch and no new way to place an order. One kind of order
+that v0.30.1 would have sent is refused from now on: one that would have bought back shares you sold out of
+your holdings.**
+
+### What changes for you from the day you install it
+- **No order buys back shares you sold out of your holdings.** On the day of such a sale the broker counts them
+  as a minus. After you had sold 40, an alert that wants to hold 10 bought 50, and an exit (a Flow, a strategy's
+  "flat", a page left open over an update) bought the 40 back. An exit now finds nothing to close. An alert that
+  wants to hold the share that day is refused, and Telegram says why: buy by hand if you still want them. From
+  the next trading day on it is as before. Analyze mode, the automation and the assistant follow the same rule.
+- **A Live order from TradingView, a Flow or a script that does not go is told on Telegram.** The refusal went
+  back to the program that had sent the order, which seldom shows it: only the Log had it. Telegram now says
+  "Order not sent" with what was asked and the reason. When Upstox did not answer it says "Order not confirmed"
+  and "Check Orders". And when the order came while the app was not logged in to Upstox, it says that. What
+  those programs get as an answer has not changed.
+
 ## v0.30.1 (30 Dec 2026)
 
 Small mends found while v0.30.0 was tried in full on 30 December, most of them in what the app says.
