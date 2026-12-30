@@ -261,6 +261,22 @@ def test_one_notice_a_minute_per_strategy_and_reason_the_rest_counted():
     ]
 
 
+def test_each_order_that_did_not_go_is_told_however_soon_after_another():
+    """E59: a put refused half a minute after a call was counted for a next notice that never came."""
+    sent = []
+    notices = telegram.Notices(send=sent.append, clock=lambda: 1000.0)
+    unplaced = [key for key, _title in m.UNPLACED.values()]
+    assert m.EACH == {"two_step", *unplaced}
+    for reason in sorted(m.EACH):
+        for what in ("the call", "the put"):
+            assert notices.tell(1, reason, f"{reason}: {what} was not sent.") is True
+    assert sent == [
+        f"{reason}: {what} was not sent."
+        for reason in sorted(m.EACH)
+        for what in ("the call", "the put")
+    ]
+
+
 def test_what_the_order_alerts_and_the_log_already_say_is_told_to_nobody():
     sent = []
     notices = telegram.Notices(send=sent.append)

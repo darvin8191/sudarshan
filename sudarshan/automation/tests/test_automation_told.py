@@ -206,16 +206,18 @@ def test_the_note_of_a_missing_alert_says_what_became_of_this_one(store, desk, a
 # ---- on Telegram and the phone --------------------------------------------------------------------
 
 
-def test_an_exits_notice_is_not_kept_back_by_an_entrys_in_the_same_minute():
+def test_each_of_them_reaches_telegram_and_the_phone_in_one_and_the_same_minute():
     sent, phone = [], []
     notices = telegram.Notices(sent.append, clock=lambda: 5.0, phone=lambda *a: phone.append(a[1]))
     for refused in (True, False):
         for exit_ in (False, True, True):
             notices.tell(1, m.UNPLACED[exit_, refused][0], "x")
-    assert len(sent) == 4 and phone == [
+    assert len(sent) == 6 and phone == [
         "entry_refused",
         "exit_refused",
+        "exit_refused",
         "entry_unsure",
+        "exit_unsure",
         "exit_unsure",
     ]
 

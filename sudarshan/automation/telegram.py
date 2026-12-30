@@ -17,8 +17,10 @@ elsewhere (CLAUDE.md "Nothing may block or be blocked across the eventlet bounda
 Notices are what the order alerts cannot say: late, out of order, a gap, not mapped, not sized,
 the mode's refusal, the two-step's stopped entry, the cap, a stopped strategy's ignored alert
 (once a day, counted by the intake), a switch moved; and since E59 an order that was refused or is
-not confirmed when no order alert tells of it (``model.UNPLACED``: Live, or no login to Upstox). At most one a minute per strategy and reason;
-the rest are counted and said with the next ("and 3 more like it"). A repeat is told to nobody.
+not confirmed when no order alert tells of it (``model.UNPLACED``: Live, or no login to Upstox).
+At most one a minute per strategy and reason; the rest are counted and said with the next ("and 3
+more like it"). An order that did not go is told each time (``model.EACH``). A repeat is told to
+nobody.
 Sending uses the queue the kill switch uses: it never waits for Telegram and never fails an alert.
 The counts are in memory and lost on a restart.
 """
@@ -170,7 +172,8 @@ async def handle(bot, update, context) -> None:
 
 class Notices:
     """One notice a minute per strategy and reason; what came meanwhile is counted and said with
-    the next. No timer: a count is said when the next notice of its kind is due."""
+    the next. No timer: a count is said when the next notice of its kind is due. The reasons of
+    ``model.EACH`` are said every time."""
 
     def __init__(self, send=None, clock=time.monotonic, phone=None):
         self._send = send or _queue
@@ -187,7 +190,7 @@ class Notices:
         key, now = (strategy_id, reason), self._clock()
         with self._lock:
             at, held = self._seen.get(key) or (None, 0)
-            if at is not None and now - at < MERGE_S:
+            if at is not None and now - at < MERGE_S and reason not in m.EACH:
                 self._seen[key] = (at, held + 1)
                 return False
             self._seen[key] = (now, 0)
