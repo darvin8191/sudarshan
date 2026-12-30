@@ -145,6 +145,15 @@ describe('the margin line', () => {
     expect(line()).not.toHaveTextContent('₹0')
   })
 
+  it('says nothing of closing with the quantity box empty', async () => {
+    render(
+      <MarginLine apiKey="k" order={{ ...ORDER, action: 'BUY', quantity: 0 }} sandbox={false} />
+    )
+    await wait(MARGIN_SETTLE_MS)
+    expect(line()).toHaveTextContent('Margin needed - · available ₹2,50,000.00')
+    expect(marginReads()).toHaveLength(0)
+  })
+
   it('reads nothing for an order not filled in: a limit with no price', async () => {
     render(
       <MarginLine apiKey="k" order={{ ...ORDER, pricetype: 'LIMIT', price: 0 }} sandbox={false} />

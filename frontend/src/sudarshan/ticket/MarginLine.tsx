@@ -239,8 +239,10 @@ export function MarginLine({
     return () => clearTimeout(timer)
   }, [key, ready])
 
-  // Nothing to price: the words stand alone.
-  const nothing = units === 0 || (why === 'beside' && margin?.key === key && margin.value === 0)
+  // Nothing to price: the words stand alone. An empty quantity box is no answer to that.
+  const nothing =
+    (units === 0 && why !== 'opens') ||
+    (why === 'beside' && margin?.key === key && margin.value === 0)
   const lead =
     why === 'uncovers'
       ? `You have also sold ${from?.beside?.sold}: without this leg Upstox may ask more margin for it`
