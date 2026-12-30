@@ -262,7 +262,15 @@ def alert_template(
         return f"*{title}*\n{{details}}"
     if _numberless(order_type, response):
         return f"*{NOT_CONFIRMED_TITLES[order_type]}*\n{{details}}"
+    if order_type == "placesmartorder" and _nothing_to_do(response):
+        return f"*{SMART_ORDER_NOT_SENT}*\n{{details}}"
     return template
+
+
+def _nothing_to_do(response: dict[str, Any]) -> bool:
+    """Whether a smart order found the position where it should be (E59): a success with no order.
+    An indicator that repeats its "long" was told as "Smart Order Placed, BUY 65" each time."""
+    return response.get("status") == "success" and not response.get("orderid")
 
 
 def _numberless(order_type: str, response: dict[str, Any]) -> bool:
@@ -470,10 +478,11 @@ def smart_order_action_lines(order_data: dict[str, Any], response: dict[str, Any
 
     A position size of 0 says the side and quantity sent ("SELL 65 to close"), or "to close the
     position" when that is not known, never the request's placeholders; nothing sent says so, with
-    the app's reason. Every other smart order keeps upstream's three lines.
+    the app's reason. Every other smart order keeps upstream's three lines, but one that found
+    nothing to do says that nothing was sent.
     """
     target = _position_size(order_data)
-    if target != 0:
+    if target != 0 and not _nothing_to_do(response):
         return [
             f"Action: {order_data.get('action', 'N/A')}",
             f"Quantity: {order_data.get('quantity', 'N/A')}",

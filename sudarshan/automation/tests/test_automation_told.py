@@ -72,16 +72,17 @@ def test_an_exit_upstox_refused_says_what_is_still_held(store, desk, live):
     )]  # fmt: skip
 
 
-def test_a_reversal_upstox_refused_says_both_sides(store, desk, live):
+def test_a_reversal_upstox_refused_sends_him_to_look_first(store, desk, live):
+    """It goes from flat too: when he, or a stop of his, has closed the long, "still holds long"
+    would have him sell twice."""
     _strategy, token = live()
     send(store, desk, token, indicator_alert("long", NOW - 2))
     desk.script = [MARGIN]
     send(store, desk, token, indicator_alert("short", NOW - 1))
     [(reason, said)] = _told(desk)
     assert reason == "entry_refused" and said == (
-        "ORB: the order was not sent. The chart says short, and ORB still holds long NIFTY 24 Nov "
-        "FUT. Set the position by hand: SUDARSHAN does not send this alert again. You need Rs. "
-        "1,96,000 more margin."
+        "ORB: the order was not sent. The chart says short. Look in Positions and set it by hand: "
+        "SUDARSHAN does not send this alert again. You need Rs. 1,96,000 more margin."
     )
 
 
@@ -135,14 +136,18 @@ def test_with_no_login_to_upstox_the_refusal_is_told_in_the_sandbox_too(store, d
     )
 
 
-def test_a_position_that_could_not_be_read_is_not_said_to_be_unconfirmed(store, desk, live):
-    """OpenAlgo answers it as any failure, with words that say that nothing went."""
+@pytest.mark.parametrize(
+    "unread",
+    [
+        "OpenAlgo could not read your open position from Upstox, so no order was sent. Check your "
+        "positions and try again.",
+        "The order was not sent: something went wrong before it could be. Try again.",
+    ],
+)
+def test_an_order_that_never_went_is_not_said_to_be_unconfirmed(store, desk, live, unread):
+    """Both are answered as any failure, with words that say that nothing went."""
     _strategy, token = live()
     send(store, desk, token, indicator_alert("long", NOW - 2))
-    unread = (
-        "OpenAlgo could not read your open position from Upstox, so no order was sent. Check your "
-        "positions and try again."
-    )
     desk.script = [(False, {"status": "error", "message": unread}, 500)]
     got = send(store, desk, token, indicator_alert("flat", NOW - 1))
     assert got.sentence == f"ORB: the order was not sent. {unread}"

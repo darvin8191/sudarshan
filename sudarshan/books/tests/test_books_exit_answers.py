@@ -989,6 +989,16 @@ def test_exit_all_s_answer_counts_each_kind_and_says_why_each_busy_one_was_not_s
     )
 
 
+def test_exit_all_says_why_once_of_a_contract_held_in_two_products():
+    said = "SUDARSHAN could not work out how much you hold in NIFTY 25900 CE, and sent no exit."
+    body, code = upstox._close_all_summary(
+        {"sent": 0, "refused": 0, "unknown": 0}, 0, 0, "", [said, said]
+    )
+    assert code == 409 and body["message"] == (
+        f"Exit all did not close every position. Of 2 exits, 2 were not sent. {said}"
+    )
+
+
 def test_exit_all_names_ten_positions_a_kind_and_counts_the_rest():
     """The second review's LOW-4: a Telegram message holds 4096 characters. The message names the
     first ten of each kind, and the answer's "positions" carries every one."""

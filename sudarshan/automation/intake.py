@@ -787,8 +787,9 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
         first_verdict = verdict if index == 0 else first_verdict
         body = response if isinstance(response, dict) else {}
         said = body.get("risk_note") or body.get("message") or ""
-        refused = verdict == rules.ORDER_REFUSED or _HELD_BACK in said
-        read = status not in (401, 403) and _HELD_BACK not in said
+        held_back = any(sentence in said for sentence in _HELD_BACK)
+        refused = verdict == rules.ORDER_REFUSED or held_back
+        read = status not in (401, 403, 429) and not held_back
         bare = words.order_refused(name, "") if refused else words.not_confirmed(name)
         # A reversal the risk gate cut to its exit left the position flat: the state says flat.
         reached = 0 if cut else step.target
@@ -867,9 +868,10 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
 
 #: An order's answers after which the strategy is where the alert wanted it.
 _WENT = (rules.SENT, rules.NO_ACTION)
-#: OpenAlgo's words when the position could not be read (utils/position_read.py). It answers them as
-#: any failure, but nothing went, for certain: E59 says so. The verdict stays as it was.
-_HELD_BACK = "so no order was sent"
+#: The words of an order that did not go, for certain, though it is answered as any failure: the
+#: position could not be read (utils/position_read.py), or the Upstox module broke before it sent.
+#: E59 says so. The verdict stays as it was.
+_HELD_BACK = ("so no order was sent", "The order was not sent: something went wrong")
 
 
 def _heard(body: dict[str, Any]) -> bool:

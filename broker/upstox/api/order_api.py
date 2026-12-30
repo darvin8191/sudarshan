@@ -1289,13 +1289,14 @@ def _close_all_summary(counts, unmatched, busy, reason, skipped=(), late=(), pos
     if late:
         parts.append(_counted(len(late), "was not sent in time", "were not sent in time"))
     total = sent + refused + unknown + unmatched + len(skipped) + len(late)
+    said = list(dict.fromkeys(skipped))  # E61: a contract held in two products says it once
     words = [
         f"Exit all did not close every position. Of {_counted(total, 'exit', 'exits')}, "
         f"{_listed(parts)}.",
-        *skipped[:_SAID_AT_MOST],
+        *said[:_SAID_AT_MOST],
     ]
-    if len(skipped) > _SAID_AT_MOST:
-        more = _counted(len(skipped) - _SAID_AT_MOST, "more position was", "more positions were")
+    if len(said) > _SAID_AT_MOST:
+        more = _counted(len(said) - _SAID_AT_MOST, "more position was", "more positions were")
         words.append(f"{more} not sent either. Check Positions.")
     if late:
         words.append(_late_words([exit_guard.trader_name(position) for position in late]))

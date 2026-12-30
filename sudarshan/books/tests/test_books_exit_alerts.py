@@ -269,13 +269,24 @@ def _smart(
             TV_EXIT,
             {"status": "success", "message": "Positions Already Matched. No Action needed."},
             _smart(
-                "Action: nothing sent\nPositions Already Matched. No Action needed.", order_id="N/A"
+                "Action: nothing sent\nPositions Already Matched. No Action needed.",
+                order_id="N/A",
+                title="Smart order not sent",
+            ),
+        ),
+        (
+            {**TV_EXIT, "quantity": "65", "position_size": "65"},  # E59: long already, told again
+            {"status": "success", "message": "Positions Already Matched. No Action needed."},
+            _smart(
+                "Action: nothing sent\nPositions Already Matched. No Action needed.",
+                order_id="N/A",
+                title="Smart order not sent",
             ),
         ),
     ],
-    ids=["closed, sent known", "sent not known", "flat: a fresh order", "nothing sent"],
+    ids=["closed", "sent not known", "flat: a fresh order", "nothing sent", "already at 65"],
 )
-def test_a_smart_order_to_a_position_size_of_0_never_shows_the_placeholders(
+def test_a_smart_order_never_shows_the_placeholders_nor_an_order_that_did_not_go(
     alert, order_data, response, text
 ):
     message = alert("placesmartorder", order_data, response)

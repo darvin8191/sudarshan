@@ -600,8 +600,9 @@ def by_hand(
     not confirmed (E59): for his Telegram, when nobody else tells him. ``symbol`` and ``side_`` are
     what the strategy holds after it (none: nothing). An alert's order is never sent again.
 
-    ``read``: whether the position was read before the refusal. When it was not (no login to Upstox,
-    say), what is held is only the strategy's own note, and the owner may have closed it himself.
+    ``read``: whether the position was read before an exit's refusal: an exit goes only from one.
+    When it was not (no login to Upstox, say), and of an order that opens the other side, which goes
+    from flat too, what is held is only the strategy's own note: the owner may have closed it.
     ``said`` is the reason, kept out of ``sentence``: a phone shows some 200 characters, so it comes
     last where something may still be held."""
     reason = _service(said)
@@ -617,11 +618,6 @@ def by_hand(
     elif target == 0:
         again = ": SUDARSHAN does not send this exit again." if refused else "."
         do = f"If {contract} is still open in Positions, close it there{again}"
-    elif read:
-        do = (
-            f"The chart says {side(target)}, and {name} still holds {side_} {contract}. Set the "
-            "position by hand: SUDARSHAN does not send this alert again."
-        )
     else:
         do = (
             f"The chart says {side(target)}. Look in Positions and set it by hand: SUDARSHAN does "
