@@ -834,7 +834,9 @@ def live_next(name: str, state: str) -> str:
 
 #: What the order services say when the broker gave no reason. It adds nothing to a refusal, and of
 #: an order that may have gone it says the opposite of "not confirmed" (E59).
-_NO_REASON = re.compile(r"failed to place (smart )?order( due to internal error)?\.?", re.IGNORECASE)
+_NO_REASON = re.compile(
+    r"failed to place (smart )?order( due to internal error)?\.?", re.IGNORECASE
+)
 
 
 def _service(said: str) -> str:
