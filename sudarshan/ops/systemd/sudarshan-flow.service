@@ -1,0 +1,70 @@
+# सुदर्शन / SUDARSHAN order flow (D17): who bought and who sold, minute by minute, for NIFTY's and
+# BANKNIFTY's near futures and the instruments the owner adds. It counts the price feed's ticks
+# (127.0.0.1:5580 and 5581), keeps the minutes of the last ten trading days in flow.db, and shows
+# them to OpenAlgo's bridge on 127.0.0.1:5590 (loopback only); GET /health there says which release is
+# installed and whether it is counting. It is market data only: it holds no broker token and no API
+# key, and it has no order path.
+# The service is off until SUDARSHAN_ORDER_FLOW is on in OpenAlgo's .env (ops/deploy/openalgo-env.conf
+# ships it off; the Features page turns it on); off, it follows no price and opens no record.
+# Docs: sudarshan/flow/README.md. Installed, enabled and restarted by sudarshan-deploy.
+
+[Unit]
+Description=SUDARSHAN order flow
+After=network-online.target
+Wants=network-online.target
+# Ordering only: no Wants= on OpenAlgo or the feed, which would start them while the deploy tool
+# has them stopped. It waits for both by itself.
+After=openalgo.service sudarshan-feed.service
+
+[Service]
+Type=simple
+User=sudarshan
+Group=sudarshan
+Slice=sudarshan.slice
+WorkingDirectory=/opt/sudarshan/apps/openalgo
+ExecStart=/opt/sudarshan/apps/openalgo/.venv/bin/python -m sudarshan.flow
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# The only place it writes: /var/lib/sudarshan-flow (flow.db). openalgo.db is read without write
+# access, for the day's list of instruments.
+StateDirectory=sudarshan-flow
+StateDirectoryMode=0750
+# Restarted after a crash, every 5 s: what trades meanwhile is a gap in the day. Not after exit
+# status 2 (a setting or key it cannot use).
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2
+# SIGTERM: where every count stands is written, then all is closed; killed after 20 s.
+TimeoutStopSec=20
+# Squeezed before it is killed (75% of MemoryMax), and behind TRINETRA when the box is busy.
+MemoryHigh=144M
+MemoryMax=192M
+CPUWeight=40
+UMask=0027
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=-/etc/sudarshan
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+# Loopback only: everything it needs is on this server.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

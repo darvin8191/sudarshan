@@ -83,6 +83,7 @@ SWITCHES: dict[str, Switch] = {
     "push": Switch("SUDARSHAN_PUSH", ("push",), ("push",), ("push", "push")),
     "watchlists": Switch("SUDARSHAN_WATCHLISTS_V2", ("app",), ("openalgo",)),
     "charts_sync": Switch("SUDARSHAN_CHARTS_SYNC", ("app",), ("openalgo",)),
+    "order_flow": Switch("SUDARSHAN_ORDER_FLOW", ("app",), ("flow",), ("flow", "flow")),
     "journal": Switch(
         "SUDARSHAN_JOURNAL",
         ("app",),
@@ -144,6 +145,7 @@ UNITS = {
     "journal": Unit(5586),
     "signals": Unit(5588),
     "push": Unit(5589),
+    "flow": Unit(5590),
 }
 
 #: The settings files: ``app`` is OpenAlgo's own .env, the others are root's, readable by one group.

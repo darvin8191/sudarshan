@@ -8,6 +8,7 @@ moved would otherwise undo every change of that switch, on the server only.
 
 from __future__ import annotations
 
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -97,8 +98,19 @@ def alerts(env, folder):
     return OwnerDesk(runtime).health()
 
 
+def flow(env, folder):
+    from sudarshan.flow.config import Settings
+    from sudarshan.flow.service import Service
+
+    env["SUDARSHAN_FLOW_STATE_DIR"] = str(folder)
+    service = Service(Settings.from_env(env), {"api": key(), "push": key()})
+    if service.settings.enabled:  # its start opened its record and looked up the day's instruments
+        service.engine.set_day(date(2026, 12, 23), {}, {})
+    return service.health()
+
+
 SERVICES = {"portfolio": portfolio, "journal": journal, "screener": screener, "signals": signals,
-            "feed": feed, "push": push, "family": family, "alerts": alerts}  # fmt: skip
+            "feed": feed, "push": push, "family": family, "alerts": alerts, "flow": flow}  # fmt: skip
 PROVED = {name: entry for name, entry in helper.SWITCHES.items() if entry.proof}
 
 

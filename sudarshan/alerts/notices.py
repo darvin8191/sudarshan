@@ -480,6 +480,11 @@ _SERVICES = {
         "server watch",
         "No position is being watched: set stop orders at Upstox for the ones you hold.",
     ),
+    # D17: only while order flow is switched on (the same rule)
+    "flow": (
+        "order flow service",
+        "The Order flow page is not counting; what trades meanwhile is a gap in the day.",
+    ),
 }
 #: Where the owner looks (M20.8): the System page shows every check the watch makes.
 LOOK = "open the System page and have the server looked at"

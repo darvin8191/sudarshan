@@ -123,6 +123,7 @@ The page says all of this before it asks for the password. Root decides it again
 | Phone notifications | `SUDARSHAN_PUSH` | `push.env` | the notification service | a release that has it |
 | Watchlist sections and lists that follow | `SUDARSHAN_WATCHLISTS_V2` | OpenAlgo's `.env` | OpenAlgo | |
 | Charts on every device | `SUDARSHAN_CHARTS_SYNC` | OpenAlgo's `.env` | OpenAlgo | |
+| Order flow | `SUDARSHAN_ORDER_FLOW` | OpenAlgo's `.env` | the order flow service | a release that has it |
 | Journal and reports | `SUDARSHAN_JOURNAL` | OpenAlgo's `.env` | the journal | Portfolio on |
 | Portfolio | `SUDARSHAN_PORTFOLIO` | OpenAlgo's `.env` | the portfolio | the read-only Upstox token |
 | Tax view and actual charges | `SUDARSHAN_TAX` | OpenAlgo's `.env` | the portfolio, the journal | Portfolio on |

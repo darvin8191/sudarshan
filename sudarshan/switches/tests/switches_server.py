@@ -31,6 +31,7 @@ READS = {
     "portfolio": ("app",),
     "journal": ("app",),
     "signals": ("app",),
+    "flow": ("app",),
 }
 
 
@@ -178,6 +179,7 @@ class Server:
             "portfolio": {"portfolio_state": {"enabled": on["SUDARSHAN_PORTFOLIO"]}},
             "journal": {"journal_state": {"enabled": on["SUDARSHAN_JOURNAL"]}},
             "signals": {"signals": word["SUDARSHAN_SIGNALS"]},
+            "flow": {"flow": word["SUDARSHAN_ORDER_FLOW"]},
         }[unit]
 
     def boot(self) -> None:

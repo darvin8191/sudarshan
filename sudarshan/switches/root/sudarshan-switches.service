@@ -12,7 +12,7 @@ Description=SUDARSHAN settings from the phone (one change)
 # Ordering only: at a boot the services come up first, so a change that was cut off is judged on them.
 After=openalgo.service sudarshan-feed.service sudarshan-alerts.service sudarshan-portfolio.service
 After=sudarshan-screener.service sudarshan-family.service sudarshan-journal.service
-After=sudarshan-signals.service sudarshan-push.service
+After=sudarshan-signals.service sudarshan-push.service sudarshan-flow.service
 # The page asks for at most 20 changes an hour. A program that went on leaving requests is stopped
 # here, and the watcher with it. Above the 120 starts that Restart= below can make by itself.
 StartLimitIntervalSec=600

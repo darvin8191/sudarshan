@@ -25,7 +25,9 @@ class Words:
 #: The page's headings, and the switches under each; the page shows them in this order.
 GROUPS: dict[str, tuple[str, ...]] = {
     "Alerts": ("market_alerts", "sandbox_alerts", "push"),
-    "Screener, watchlists and charts": ("screener", "screener_record", "watchlists", "charts_sync"),
+    "Screener, watchlists and charts": (
+        "screener", "screener_record", "watchlists", "charts_sync", "order_flow",
+    ),  # fmt: skip
     "Portfolio and journal": ("portfolio", "journal", "tax", "insights", "goals"),
     "TRINETRA, prices and family": ("signals", "feed_rest", "family"),
 }
@@ -72,6 +74,13 @@ SWITCHES: dict[str, Words] = {
         "Keeps your drawings, the phone chart's indicators and your saved layouts on the server, so "
         "every device you sign in on shows the same ones.",
         off="Each device keeps the copy it has.",
+    ),
+    "order_flow": Words(
+        "Order flow",
+        "The Order flow page: who bought and who sold, minute by minute, for NIFTY's and BANKNIFTY's "
+        "futures and up to 8 instruments you add.",
+        note="It counts from the moment it is on. Turned on before 09:15, it has the whole day.",
+        off="The last 10 trading days it counted are kept.",
     ),
     "portfolio": Words(
         "Portfolio",
@@ -143,6 +152,7 @@ SERVICES: dict[str, Service] = {
     "journal": Service("the journal", "The journal restarts."),
     "signals": Service("the TRINETRA reader", "The TRINETRA reader restarts."),
     "push": Service("the notification service", "The notification service restarts."),
+    "flow": Service("the order flow service", "The order flow service restarts."),
 }
 
 # ---- what is changed on the server ---------------------------------------------------------------

@@ -63,6 +63,7 @@ CLIENTS = (
     "sudarshan-journal",
     "sudarshan-family",
     "sudarshan-protect",
+    "sudarshan-flow",
     "sudarshan-signals",
     "sudarshan-app",
 )
@@ -247,7 +248,7 @@ def test_before_the_set_up_a_run_is_what_it_was_but_for_the_feed_tokens(
     for name in CLIENTS:
         content, mode = tokens[f"etc/feed-clients/{name}"]
         assert TOKEN.fullmatch(content.decode()) and mode == 0o640
-    assert len({tokens[f"etc/feed-clients/{c}"][0] for c in CLIENTS}) == 8  # each its own
+    assert len({tokens[f"etc/feed-clients/{c}"][0] for c in CLIENTS}) == 9  # each its own
     chowns = [line for line in now_view.pop("web/chown") if "feed-clients" not in line]
     assert chowns == old_view.pop("web/chown")
     assert {k: v for k, v in now_view.items() if k not in tokens} == old_view

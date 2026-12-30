@@ -330,6 +330,7 @@ def test_the_shipped_list_on_a_fresh_install(tmp_path):
         assert after[f"SUDARSHAN_{name}"] == "off"  # M5.20, M11.7, M6.9: order features ship off
     assert after["SUDARSHAN_SCALP_STOP_AT_ONCE"] == "off"  # M6.9: a stop's close waits as before
     assert after["SUDARSHAN_BRACKET"] == "off"  # M5.20: the server watch ships off
+    assert after["SUDARSHAN_ORDER_FLOW"] == "off"  # D17: order flow ships off
     assert after["OPENALGO_MCP_READ_ONLY"] == "1"  # M17.9: the assistant's three settings
     assert after["MCP_OAUTH_WRITE_SCOPE_ENABLED"] == "False"
     assert after["MCP_OAUTH_REQUIRE_APPROVAL"] == "True"
@@ -355,6 +356,7 @@ def test_the_shipped_list_on_a_fresh_install(tmp_path):
         "SUDARSHAN_CONVERT_POSITION",
         "SUDARSHAN_SCALP_STOP_AT_ONCE",
         "SUDARSHAN_BRACKET",
+        "SUDARSHAN_ORDER_FLOW",
         "MAX_WEBSOCKET_CONNECTIONS",
         "WEBSOCKET_BROKER_LINGER_SECONDS",
         "SUDARSHAN_RISK_GUARD",
