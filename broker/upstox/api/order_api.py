@@ -1454,10 +1454,12 @@ def close_all_positions(current_api_key, auth):
         candidates.sort(key=_turn)
         for position, held_now in candidates:
             shown = _shown(position.get("quantity", 0))
-            if shown == 0 and held_now is None:
+            if shown == 0 and held_now is None and orders is None:
                 # Nothing held, as far as the books say, and the order book did not say: with
                 # it unread, a row that shows a quantity carries the sentence for the whole
                 # answer (and when none does, the answer above said the book was not checked).
+                # SUDARSHAN E61: with it read, such a row traded today and could not be sized:
+                # it is named below as not worked out, never passed over as nothing open.
                 continue
             # A row at 0 whose corrected figure is 0 too is passed over below, once the hold of
             # an exit for it, if one is open, has been asked (E3).

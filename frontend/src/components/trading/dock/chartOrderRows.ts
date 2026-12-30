@@ -24,6 +24,7 @@
  *   reversed: the other side of a delivery position is a short delivery sale.
  */
 
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { type DockOrder, type DockPosition, isWorking } from './blotter'
 
 export type OrderSide = 'BUY' | 'SELL'
@@ -93,7 +94,10 @@ export function chartOrderRows(
   book: { orders: readonly DockOrder[]; positions: readonly DockPosition[] }
 ): ChartOrderRows | null {
   const working = book.orders.filter((o) => onChart(o, inst) && isWorking(o.order_status))
-  const open = book.positions.filter((p) => onChart(p, inst) && p.quantity !== 0)
+  // SUDARSHAN E61: shares sold out of the holdings are no position, so nothing to close.
+  const open = book.positions.filter(
+    (p) => onChart(p, inst) && p.quantity !== 0 && !soldFromHoldings(p)
+  )
   if (working.length === 0 && open.length === 0) return null
   const named = open.length > 1
   const positions = open.map((position): PositionRow => {

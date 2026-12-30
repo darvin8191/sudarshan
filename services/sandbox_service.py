@@ -391,7 +391,8 @@ def sandbox_close_position(
             positions = [
                 pos
                 for pos in positions_response.get("data", [])
-                if not sold_from_holdings(
+                if pos.get("quantity", 0) != 0  # E61: one closed today is not open either
+                and not sold_from_holdings(
                     pos.get("exchange"), pos.get("product"), pos.get("quantity")
                 )
             ]

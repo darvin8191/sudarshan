@@ -101,6 +101,17 @@ describe('the outcome sentence', () => {
     expect(outcomeText(long, fields({ priceType: 'MARKET', ltp: undefined }))).toBeNull()
   })
 
+  it('never says that delivery shares would open a short position (E61)', () => {
+    const shares = { ...long, product: 'CNC', exchange: 'NSE' }
+    const more = (product: string) => fields({ quantity: 130, product, exchange: 'NSE' })
+    expect(outcomeText(shares, more('CNC'))?.text).toContain(
+      'You hold 65: the other 65 can only come from your holdings.'
+    )
+    expect(outcomeText({ ...shares, product: 'MIS' }, more('MIS'))?.text).toContain(
+      'the other 65 would open a new short position.'
+    )
+  })
+
   it('says what an order larger than the position would do with the rest', () => {
     expect(outcomeText(long, fields({ quantity: 130 }))?.text).toBe(
       'At ₹88.00 this closes 65 for about ₹1,430 less than you paid. You hold 65: the other 65 would open a new short position.'

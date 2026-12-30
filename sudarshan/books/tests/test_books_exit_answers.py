@@ -541,6 +541,35 @@ def test_exit_all_with_nothing_open_says_so(published, monkeypatch, rows):
     assert [event.message for event in published] == ["No open positions to close"]
 
 
+def test_a_row_that_shows_nothing_and_could_not_be_sized_is_not_nothing_open(monkeypatch):
+    """E61: 65 bought, sold and bought again a moment ago: the row still shows 0, and the last
+    order is complete with no filled quantity yet. Nothing says how much is held, so Exit all
+    names it, and never answers that nothing is open."""
+    token = "NSE_FO|1001"
+
+    def order(number, side, filled):
+        return {
+            "order_id": number, "instrument_token": token, "exchange": "NFO", "product": "I",
+            "tradingsymbol": "CE", "transaction_type": side, "status": "complete",
+            "order_type": "MARKET", "quantity": 65, "filled_quantity": filled,
+            "pending_quantity": 0, "price": 0, "trigger_price": 0,
+            "order_timestamp": "2026-10-27 10:00:00", "exchange_timestamp": "2026-10-27 10:00:00",
+        }  # fmt: skip
+
+    row = {
+        "instrument_token": token, "exchange": "NFO", "product": "I", "tradingsymbol": "CE",
+        "quantity": 0, "day_buy_quantity": 65, "day_sell_quantity": 65, "average_price": 100.0,
+    }  # fmt: skip
+    book = [order("1", "BUY", 65), order("2", "SELL", 65), order("3", "BUY", None)]
+    monkeypatch.setattr(upstox, "get_positions", lambda auth: {"status": "success", "data": [row]})
+    monkeypatch.setattr(upstox, "get_order_book", lambda auth: {"status": "success", "data": book})
+    monkeypatch.setattr(upstox, "get_symbol", lambda token, exchange: "NIFTY27OCT2625900CE")
+    monkeypatch.setattr(upstox, "place_order_api", lambda *a: pytest.fail("no size, no order"))
+    body, code = upstox.close_all_positions("key", "token")
+    assert code != 200 and body["status"] == "error"
+    assert "NIFTY" in body["message"] and "No Open" not in body["message"]
+
+
 def test_exit_all_that_closed_everything_answers_as_before(published, monkeypatch):
     """With each position's orders added, for the phone's hold."""
     success, body, code = _close_all(monkeypatch, [PLACED, PLACED])

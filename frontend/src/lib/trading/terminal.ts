@@ -251,6 +251,7 @@ import type { AgentChartCommand } from '@/lib/agent/stream'
 import type { AppMode, ThemeMode } from '@/stores/themeStore'
 import { OrderWaits } from '@/sudarshan/books/approvalWords' // SUDARSHAN v0.28.0
 import { chartOrders, inWords } from '@/sudarshan/books/chartFetch' // SUDARSHAN v0.28.0
+import { soldFromHoldings } from '@/sudarshan/books/cover' // SUDARSHAN E61
 import { CHART_BRANDING } from '@/sudarshan/brand'
 import {
   type AlertChart,
@@ -2439,10 +2440,12 @@ export class TradingTerminal {
       const j = await this.api<{ data?: Record<string, unknown>[] }>('positionbook')
       this.renderPosition(
         (j.data || []).find(
-          (p) =>
-            p.symbol === this.sym!.symbol &&
-            p.exchange === this.sym!.exchange &&
-            Number(p.quantity) !== 0
+          ({ symbol, exchange, product, quantity }) =>
+            symbol === this.sym!.symbol &&
+            exchange === this.sym!.exchange &&
+            Number(quantity) !== 0 &&
+            // SUDARSHAN E61: shares sold out of the holdings are no short, and nothing to close.
+            !soldFromHoldings({ exchange, product, quantity })
         )
       )
     } catch {
@@ -7067,7 +7070,7 @@ export class TradingTerminal {
     // SUDARSHAN (v0.26.0): another timeframe keeps the closing value; another instrument does not.
     this.closingValue.begin(`${this.sym?.exchange ?? ''}:${this.sym?.symbol ?? ''}`)
     this.liveStatus.setCalendar(null)
-    this.liveStatus.reset(exchange)
+    this.liveStatus.reset(exchange, this.sym?.symbol)
     this.syncCountdown()
     if (!exchange) return
     this.askHours(exchange, builder, this.loadTicket, false)

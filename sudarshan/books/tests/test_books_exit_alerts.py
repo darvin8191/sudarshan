@@ -469,8 +469,10 @@ def test_the_sandbox_s_exit_all_leaves_shares_sold_out_of_the_holdings_alone(mon
     assert (ok, code, answer["closed_positions"]) == (True, 200, 3)
     assert closed == [(row["symbol"], row["exchange"], row["product"]) for row in others]
     closed.clear()
-    ok, answer, code = held(sold)
-    assert (ok, code, answer["message"]) == (True, 200, "No open positions to close")
+    # E61: with none open, a position closed today beside it included, it does not say "closed".
+    for rows in ((sold,), (sold, {**RELIANCE_LONG_1, "quantity": 0})):
+        ok, answer, code = held(*rows)
+        assert (ok, code, answer["message"]) == (True, 200, "No open positions to close")
     assert closed == []
 
 

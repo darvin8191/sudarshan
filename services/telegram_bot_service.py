@@ -2801,6 +2801,8 @@ Once paired, any other message goes to your bot.
                 quantity = 0
             position_emoji = "[LONG]" if quantity > 0 else "[SHORT]"
             position_type = "LONG" if quantity > 0 else "SHORT"
+            if sold_from_holdings(pos.get("exchange"), pos.get("product"), quantity):
+                position_emoji, position_type = "[SOLD]", "SOLD, from your holdings"  # E61
             message += (
                 f"{position_emoji} *{pos.get('symbol', 'N/A')}* ({pos.get('exchange', 'N/A')})\n"
             )

@@ -331,7 +331,7 @@ export default function Positions() {
       const qty = pos.quantity || 0
       if (filters.direction.length > 0) {
         const isLong = qty > 0
-        const isShort = qty < 0
+        const isShort = qty < 0 && !soldFromHoldings(pos) // SUDARSHAN E61
         if (filters.direction.includes('LONG') && !filters.direction.includes('SHORT') && !isLong)
           return false
         if (filters.direction.includes('SHORT') && !filters.direction.includes('LONG') && !isShort)

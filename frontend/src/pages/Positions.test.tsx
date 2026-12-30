@@ -301,12 +301,16 @@ describe('Positions with nothing to show, on a wide screen', () => {
   })
 
   /** The page as saved before: its grouping and filters, as upstream keeps them. */
-  function saved(prefs: { grouping?: string; product?: string[] }) {
+  function saved(prefs: { grouping?: string; product?: string[]; direction?: string[] }) {
     localStorage.setItem(
       'openalgo_positions_prefs',
       JSON.stringify({
         grouping: prefs.grouping ?? 'none',
-        filters: { product: prefs.product ?? [], direction: [], exchange: [] },
+        filters: {
+          product: prefs.product ?? [],
+          direction: prefs.direction ?? [],
+          exchange: [],
+        },
       })
     )
   }
@@ -343,6 +347,18 @@ describe('Positions with nothing to show, on a wide screen', () => {
 
     expect(screen.getByText(NONE)).toBeInTheDocument()
     expect(screen.queryByText(FILTER_WORDS)).not.toBeInTheDocument()
+  })
+
+  it('does not list shares sold out of the holdings under Short (E61)', async () => {
+    saved({ direction: ['SHORT'] })
+    const share = { ...OPEN_POSITION, exchange: 'NSE' }
+    const sold = { ...share, symbol: 'GOLDBEES', product: 'CNC', quantity: -40 }
+    const short = { ...share, symbol: 'SBIN', product: 'MIS', quantity: -10 }
+    mocks.getPositions.mockResolvedValue({ status: 'success', data: [sold, short] })
+    render(<Positions />)
+
+    expect(await screen.findByText('SBIN')).toBeInTheDocument()
+    expect(screen.queryByText('GOLDBEES')).not.toBeInTheDocument()
   })
 
   it("keeps upstream's words and Clear Filters when a filter hides every position", async () => {

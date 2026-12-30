@@ -1,6 +1,7 @@
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import { roundToTick, tickDecimals } from '@/components/trading/PlaceOrderDialog'
 import { units } from '@/sudarshan/books/cards/format'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { outcome, type PositionTicket, sameHolding } from '@/sudarshan/books/positionOrders'
 import { formatAmount } from '@/sudarshan/dashboard/format'
 
@@ -71,10 +72,13 @@ export function outcomeText(from: PositionTicket, order: OutcomeFields): Outcome
       ? `for about what ${basis}`
       : `for about ${rupees(paise)} ${more ? 'more' : 'less'} than ${basis}${named}`
   const extra = order.quantity - closes
-  const beyond =
-    extra > 0
-      ? ` You hold ${units(held)}: the other ${units(extra)} would open a new ${long ? 'short' : 'long'} position.`
-      : ''
+  // Delivery shares cannot be sold short: the rest can only be shares of an earlier day (E61).
+  const shares = soldFromHoldings({ exchange: from.exchange, product: from.product, quantity: -1 })
+  const does =
+    long && shares
+      ? 'can only come from your holdings'
+      : `would open a new ${long ? 'short' : 'long'} position`
+  const beyond = extra > 0 ? ` You hold ${units(held)}: the other ${units(extra)} ${does}.` : ''
   return {
     text: `${where} this closes ${units(closes)} ${result}.${beyond}`,
     tone: paise > 0 ? 'up' : paise < 0 ? 'down' : 'flat',

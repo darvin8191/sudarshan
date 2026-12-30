@@ -55,6 +55,15 @@ describe('chartOrderRows', () => {
     ).toBeNull()
   })
 
+  it('offers nothing on shares sold out of the holdings, and the intraday short beside them (E61)', () => {
+    const sold = pos({ product: 'CNC', quantity: -40 })
+    expect(chartOrderRows(SBIN, { orders: [], positions: [sold] })).toBeNull()
+    const rows = chartOrderRows(SBIN, { orders: [], positions: [sold, pos({ quantity: -10 })] })
+    expect(rows?.positions.map((r) => [r.side, r.quantity, r.position.product])).toEqual([
+      ['BUY', 10, 'MIS'],
+    ])
+  })
+
   it('takes only this symbol on this exchange', () => {
     const rows = chartOrderRows(SBIN, {
       orders: [ord({}), ord({ exchange: 'BSE' }), ord({ symbol: 'INFY' })],
