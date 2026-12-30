@@ -1435,6 +1435,12 @@ def close_all_positions(current_api_key, auth):
         if not candidates and not skipped:
             logger.debug("No open positions found to close.")
             return {"message": "No Open Positions Found"}, 200
+        # SUDARSHAN M6.9 (E44): what was sold is bought back first. Were the bought leg of a spread
+        # sold before it, the sold one would stand uncovered for that moment, and Upstox may
+        # refuse that sale for the margin it then asks. Within a side the order is Upstox's.
+        candidates.sort(
+            key=lambda each: (_shown(each[0].get("quantity")) if each[1] is None else each[1]) >= 0
+        )
         for position, held_now in candidates:
             shown = _shown(position.get("quantity", 0))
             if shown == 0 and held_now is None:

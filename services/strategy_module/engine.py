@@ -1325,6 +1325,9 @@ def _exit_legs(
         )
         if claimed is not None:
             targets.append((claimed, "superseded"))
+    # SUDARSHAN M6.9 (E44): a sold leg is bought back before the bought one that covers it is
+    # sold, as _place_entries buys first; Upstox may refuse that sale for margin the other way.
+    targets.sort(key=lambda target: target[0].get("position") != "S")
 
     unfilled = [
         {

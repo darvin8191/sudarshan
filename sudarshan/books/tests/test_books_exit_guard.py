@@ -636,7 +636,7 @@ def test_an_exit_all_holds_off_a_single_exit_and_a_second_exit_all(broker):
     broker["release"].set()
     everything.join(WAIT)
     assert answer["result"][0] == 200
-    assert broker["orders"] == [(X, "SELL", 65), (Y, "BUY", 30)]
+    assert broker["orders"] == [(Y, "BUY", 30), (X, "SELL", 65)]  # E44: the short first
 
 
 def test_an_exit_all_during_an_exit_closes_the_rest_at_once(broker):

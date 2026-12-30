@@ -651,3 +651,31 @@ def test_defect_without_the_cap_told_records_would_grow_without_end(monkeypatch)
     for each in range(900):  # a new leg each second, each told: none is ever stale
         holds.note((7, each), U, float(each))
     assert len(holds) == 900
+
+
+# ---- which leg goes first ----------------------------------------------------------------------
+def test_a_strategy_buys_back_its_sold_legs_before_it_sells_the_bought_ones(monkeypatch):
+    """E44: the reverse of its entries. The other way round a sold leg stands uncovered for a
+    moment, and Upstox may refuse to let its cover be sold, for the margin it then asks."""
+    from services.strategy_module import engine, order_dispatch, state
+
+    legs = [
+        {"leg_id": n, "position": side, "symbol": X, "exchange": "NFO", "qty": 65}
+        for n, side in enumerate("BSBS", start=1)
+    ]
+    monkeypatch.setattr(state, "claim_legs_for_exit", lambda run, ids, kind: (legs, []))
+    monkeypatch.setattr(state, "get_run_state", lambda run: {})
+    monkeypatch.setattr(state, "release_leg_exit", lambda *a: None)
+    monkeypatch.setattr(engine, "_binding_for", lambda *a: None)
+    # Each is held, so nothing is sent: what matters here is whose turn comes when.
+    monkeypatch.setattr(
+        order_dispatch, "kept_hold", lambda mode, order: _result("busy", order["action"])
+    )
+    monkeypatch.setattr(held_exits, "held", lambda *a, **k: None)
+    outcomes = engine._exit_legs(1, {"id": 1}, [1, 2, 3, 4], "exit", "live", "key", "owner")
+    assert [(each["leg_id"], each["error"]) for each in outcomes] == [
+        (2, "BUY"),
+        (4, "BUY"),
+        (1, "SELL"),
+        (3, "SELL"),
+    ]

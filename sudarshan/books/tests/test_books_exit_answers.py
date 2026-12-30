@@ -681,7 +681,7 @@ def test_exit_all_notes_each_position_whose_exit_went_or_may_have_gone(monkeypat
         ("NSE_EQ|4", 0, "I"),  # flat: no exit
         ("NSE_EQ|5", 7, "I"),  # no contract: not sent
     )
-    replies = iter([PLACED, REFUSED, TIMED_OUT])
+    replies = iter([REFUSED, PLACED, TIMED_OUT])  # E44: the short first, then the longs as listed
     monkeypatch.setattr(upstox, "get_positions", lambda auth: book)
     monkeypatch.setattr(upstox, "get_symbol", lambda token, exchange: names.get(token))
     monkeypatch.setattr(upstox, "place_order_api", lambda data, auth: next(replies))
@@ -690,12 +690,12 @@ def test_exit_all_notes_each_position_whose_exit_went_or_may_have_gone(monkeypat
     assert exit_guard.EXITS.placed_lately("live") == {("NSE", "SBIN", "MIS"), ("NSE", "TCS", "MIS")}
     # Each position's own outcome: the flat one had none, and one with no contract cannot be named.
     assert [(each["symbol"], each["outcome"]) for each in body["positions"]] == [
-        ("SBIN", "sent"),
         ("INFY", "not_sent"),
+        ("SBIN", "sent"),
         ("TCS", "not_confirmed"),
     ]
     assert (
-        body["positions"][1]["reason"] == "Upstox refused its exit: Quantity exceeds freeze limit"
+        body["positions"][0]["reason"] == "Upstox refused its exit: Quantity exceeds freeze limit"
     )
     assert body["positions"][2]["reason"] == EXIT_NOT_CONFIRMED
     # Every exit sent: noted too, and the answer is the one it always was, with its orders.
@@ -705,6 +705,37 @@ def test_exit_all_notes_each_position_whose_exit_went_or_may_have_gone(monkeypat
     assert [each["outcome"] for each in body.pop("positions")] == ["sent"]
     assert (body, code) == ({"status": "success", "message": "All Open Positions SquaredOff"}, 200)
     assert ("NSE", "INFY", "MIS") in exit_guard.EXITS.placed_lately("live")
+
+
+@pytest.mark.parametrize(
+    "shown, held, sent",
+    [
+        # A spread: the sold leg is bought back before the bought one that covers it is sold.
+        ([65, -65], [65, -65], ["BUY B", "SELL A"]),
+        # Within each side Upstox's own order stands.
+        ([65, -65, 30, -30], [65, -65, 30, -30], ["BUY B", "BUY D", "SELL A", "SELL C"]),
+        # What is held is what the order book says, not the row that lags behind it.
+        ([65, 65], [65, -65], ["BUY B", "SELL A"]),
+        ([65, 30], [65, 30], ["SELL A", "SELL B"]),
+    ],
+)
+def test_exit_all_buys_back_what_was_sold_before_it_sells(monkeypatch, shown, held, sent):
+    """E44: the other way round a spread's sold leg stands uncovered for a moment, and Upstox may
+    refuse to let its cover be sold, for the margin it then asks."""
+    names = "ABCD"
+    book = _book_of(*[(f"NSE_EQ|{n}", quantity, "I") for n, quantity in enumerate(shown)])
+    orders = []
+    monkeypatch.setattr(upstox, "get_positions", lambda auth: book)
+    monkeypatch.setattr(upstox.fills, "held_each", lambda rows, orders: held)
+    monkeypatch.setattr(upstox, "get_symbol", lambda token, exchange: names[int(token[-1])])
+    monkeypatch.setattr(
+        upstox,
+        "place_order_api",
+        lambda data, auth: orders.append(f"{data['action']} {data['symbol']}") or PLACED,
+    )
+    body, code = upstox.close_all_positions("key", "token")
+    assert (body["status"], code) == ("success", 200)
+    assert orders == sent
 
 
 def test_exit_all_that_breaks_while_sending_an_exit_notes_that_one_too(monkeypatch):
