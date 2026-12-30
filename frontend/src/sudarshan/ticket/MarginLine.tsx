@@ -1,6 +1,7 @@
 import { Wallet } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { apiClient } from '@/api/client'
+import type { PositionTicket } from '@/sudarshan/books/positionOrders'
 import { formatRupees } from '@/sudarshan/dashboard/format'
 
 /**
@@ -14,6 +15,10 @@ import { formatRupees } from '@/sudarshan/dashboard/format'
  * What could not be read says "not read", never ₹0: Upstox's funds answer with zeros outside
  * their hours (00:00 to 05:30), and an empty answer is not a balance of nothing. The line only
  * informs: it never holds the ticket's button back.
+ *
+ * The calculator is not told what is held, so it prices a stop or a target like a new short. An
+ * order opened from a position is therefore weighed against it first (E45): what it closes needs
+ * no margin of its own, and only the rest is priced.
  */
 
 /** How long after the last change the margin is read again. */
@@ -41,6 +46,33 @@ export function priceable(order: MarginOrder): boolean {
     return false
   }
   return true
+}
+
+/** How many units need margin of their own, and why, for the line's words. */
+export interface NewMargin {
+  units: number
+  /** `opens` a position or adds to one; `beside` another exit still waiting; `closes` only. */
+  why: 'opens' | 'beside' | 'closes'
+}
+
+/**
+ * What of the order needs margin of its own. The sandbox asks none for a closing order. In Live,
+ * a second exit beside one that waits can together sell more than is held, and Upstox may ask
+ * margin for it as for a new position. With the order book not read, the whole order is priced.
+ */
+export function newMargin(
+  from: PositionTicket | undefined,
+  order: Pick<MarginOrder, 'action' | 'quantity'>,
+  sandbox: boolean
+): NewMargin {
+  const whole: NewMargin = { units: order.quantity, why: 'opens' }
+  if (!from || from.held === 0 || order.action !== (from.held > 0 ? 'SELL' : 'BUY')) return whole
+  const held = Math.abs(from.held)
+  const resting = sandbox ? 0 : (from.resting ?? null)
+  if (resting === null) return whole
+  const units = Math.max(0, order.quantity - Math.max(0, held - resting))
+  if (units === 0) return { units, why: 'closes' }
+  return { units, why: order.quantity > held ? 'opens' : 'beside' }
 }
 
 /** A rupee figure from an answer, or null when it gives none. */
@@ -119,14 +151,20 @@ interface MarginRead {
 
 export function MarginLine({
   apiKey,
-  order,
+  order: ticketOrder,
   sandbox,
+  from,
 }: {
   apiKey: string | null
   order: MarginOrder
   /** Analyze mode: the funds are the sandbox's, and the line says so. */
   sandbox: boolean
+  /** The position the ticket was opened from, if it was. */
+  from?: PositionTicket
 }) {
+  const { units, why } = newMargin(from, ticketOrder, sandbox)
+  // The calculator is asked only for what needs margin of its own; for nothing, it is not asked.
+  const order = { ...ticketOrder, quantity: units }
   const key = JSON.stringify(order)
   const ready = apiKey !== null && priceable(order)
   const [margin, setMargin] = useState<MarginRead | null>(null)
@@ -185,6 +223,13 @@ export function MarginLine({
     return () => clearTimeout(timer)
   }, [key, ready])
 
+  const nothing =
+    why === 'closes' || (why === 'beside' && margin?.key === key && margin.value === 0)
+  const lead = nothing
+    ? 'No new margin: this closes what you hold'
+    : why === 'beside'
+      ? 'Your other exit still waits, so Upstox may ask margin for this one: '
+      : 'Margin needed '
   const fresh = margin !== null && margin.key === key
   let needed: string
   let updating = false
@@ -204,9 +249,11 @@ export function MarginLine({
     >
       <Wallet aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0">
-        <span className="text-[color:var(--text-secondary)]">Margin needed </span>
-        <span className="font-semibold">{needed}</span>
-        {updating && <span className="text-[color:var(--text-tertiary)]"> updating</span>}
+        <span className="text-[color:var(--text-secondary)]">{lead}</span>
+        {!nothing && <span className="font-semibold">{needed}</span>}
+        {!nothing && updating && (
+          <span className="text-[color:var(--text-tertiary)]"> updating</span>
+        )}
         <span className="text-[color:var(--text-secondary)]">
           {sandbox ? ' · available in the sandbox ' : ' · available '}
         </span>

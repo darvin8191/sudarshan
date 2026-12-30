@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const post = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', () => ({ apiClient: { post: (...args: unknown[]) => post(...args) } }))
 
-import { MARGIN_SETTLE_MS, MarginLine, type MarginOrder } from './MarginLine'
+import type { PositionTicket } from '@/sudarshan/books/positionOrders'
+import { MARGIN_SETTLE_MS, MarginLine, type MarginOrder, newMargin } from './MarginLine'
 
 const ORDER: MarginOrder = {
   symbol: 'NIFTY25NOV2625800PE',
@@ -156,5 +157,68 @@ describe('the margin line', () => {
     render(<MarginLine apiKey="k" order={ORDER} sandbox />)
     await wait(MARGIN_SETTLE_MS)
     expect(line()).toHaveTextContent('available in the sandbox ₹2,50,000.00')
+  })
+})
+
+describe('an order opened from a position (E45)', () => {
+  const held = (units: number, resting: number | null = 0): PositionTicket => ({
+    kind: 'stop',
+    average: 110,
+    held: units,
+    limitFollowsTrigger: true,
+    resting,
+  })
+  const line = () => screen.getByTestId('margin-line')
+  const show = async (from: PositionTicket, order: Partial<MarginOrder> = {}, sandbox = false) => {
+    render(<MarginLine apiKey="k" order={{ ...ORDER, ...order }} sandbox={sandbox} from={from} />)
+    await wait(MARGIN_SETTLE_MS)
+  }
+
+  it('asks for no margin where the order closes what is held, and reads none', async () => {
+    await show(held(130))
+    expect(line()).toHaveTextContent(
+      'No new margin: this closes what you hold · available ₹2,50,000.00'
+    )
+    expect(marginReads()).toHaveLength(0)
+  })
+
+  it('says a second exit beside one that waits may be asked margin, and how much', async () => {
+    await show(held(130, 130))
+    expect(line()).toHaveTextContent(
+      'Your other exit still waits, so Upstox may ask margin for this one: ₹12,345.50 · available'
+    )
+    expect(marginReads()).toHaveLength(1)
+  })
+
+  it('prices only what is more than the two exits may close together', async () => {
+    await show(held(130, 65))
+    expect(marginReads()[0][1]).toMatchObject({ positions: [{ quantity: '65' }] })
+    expect(line()).toHaveTextContent('Upstox may ask margin for this one: ₹6,200.25')
+  })
+
+  it('takes a calculator that asks nothing for the second exit at its word', async () => {
+    margins = { 130: 0 }
+    await show(held(130, 130), { product: 'CNC' })
+    expect(line()).toHaveTextContent('No new margin: this closes what you hold')
+  })
+
+  it('asks nothing for a second exit in Analyze mode: the sandbox blocks none', async () => {
+    await show(held(130, 130), {}, true)
+    expect(line()).toHaveTextContent(
+      'No new margin: this closes what you hold · available in the sandbox ₹2,50,000.00'
+    )
+    expect(marginReads()).toHaveLength(0)
+  })
+
+  it.each([
+    ['a short bought back', held(-65), 'BUY', 65, { units: 0, why: 'closes' }],
+    ['a part of a position', held(130), 'SELL', 65, { units: 0, why: 'closes' }],
+    ['more than is held: the rest opens one', held(65), 'SELL', 195, { units: 130, why: 'opens' }],
+    ['added to instead', held(65), 'BUY', 65, { units: 65, why: 'opens' }],
+    ['a book not read', held(65, null), 'SELL', 65, { units: 65, why: 'opens' }],
+    ['nothing held any more', held(0), 'SELL', 65, { units: 65, why: 'opens' }],
+    ['a ticket of its own', undefined, 'SELL', 65, { units: 65, why: 'opens' }],
+  ] as const)('%s', (_name, from, action, quantity, expected) => {
+    expect(newMargin(from, { action, quantity }, false)).toEqual(expected)
   })
 })

@@ -242,19 +242,31 @@ export interface PositionTicket {
   /** Signed quantity held. */
   held: number
   limitFollowsTrigger: boolean
+  /** What its other working stops and targets already close; null or absent when not read. */
+  resting?: number | null
 }
 
-export function ticketNote(position: HeldPosition, order: PositionOrder): PositionTicket {
+export function ticketNote(
+  position: HeldPosition,
+  order: PositionOrder,
+  resting: number | null = null
+): PositionTicket {
   return {
     kind: order.kind,
     average: position.average_price,
     held: position.quantity,
     limitFollowsTrigger: order.priceType === 'SL',
+    resting,
   }
 }
 
 /** The order ticket's own props for a position's order: where it starts, never what it sends. */
-export function ticketProps(position: HeldPosition, contract: ContractSizes, order: PositionOrder) {
+export function ticketProps(
+  position: HeldPosition,
+  contract: ContractSizes,
+  order: PositionOrder,
+  resting: number | null = null
+) {
   return {
     symbol: position.symbol,
     exchange: position.exchange,
@@ -266,6 +278,6 @@ export function ticketProps(position: HeldPosition, contract: ContractSizes, ord
     priceType: order.priceType,
     price: order.price,
     triggerPrice: order.triggerPrice,
-    fromPosition: ticketNote(position, order),
+    fromPosition: ticketNote(position, order, resting),
   }
 }

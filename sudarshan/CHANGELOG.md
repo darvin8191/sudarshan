@@ -7,10 +7,11 @@ back if the app does not come up healthy.
 
 ## v0.30.0 (30 Dec 2026)
 
-Two mends in what looks after your money, both before the scalping page or Semi-Auto goes Live. **In Live,
-the app now looks what became of a stop's order after Upstox has taken it.** Upstox can still reject it a
-second later, and the position then stood open without a stop. And **a basket that waited for your approval
-goes only while what it closes is still held.**
+Three mends in what looks after your money, all before the scalping page, Semi-Auto or a sold option goes
+Live. **In Live, the app now looks what became of a stop's order after Upstox has taken it.** Upstox can
+still reject it a second later, and the position then stood open without a stop. **A basket that waited for
+your approval goes only while what it closes is still held.** And **Exit all in Live buys back what you sold
+before it sells what you bought.**
 **No new switch, no new page and no new way to place an order. In Analyze mode a stop works as it did.**
 
 ### What changes for you from the day you install it
@@ -36,6 +37,16 @@ goes only while what it closes is still held.**
 - **Approve all:** baskets that close something go before new entries, the oldest first. An old basket sold
   a new entry of the same contract there. An alert's old stop or limit order for a position such a basket
   has closed, or finds closed, waits on and says so. It used to go to Upstox with nothing left to close.
+- **Exit all and the Kill switch, in Live:** what you sold is bought back first, then what you bought is
+  sold. They closed your positions in the order Upstox lists them. With the bought leg of a spread sold
+  first, the sold leg stood without its cover for that moment, and Upstox may refuse that sale for the
+  margin it then asks. A strategy of the Strategy page closes its legs the same way round, in both modes.
+- **The ticket of a stop, a target or a part exit** says "No new margin: this closes what you hold". It
+  showed what a new short of that size needs, about 2 lakh rupees for one lot of NIFTY. In Live, a second
+  exit beside one that still waits says that Upstox may ask margin for it, and how much.
+- **On the phone, the last buttons of seven of OpenAlgo's pages** stand clear of the bar at the bottom,
+  which covered their lower edge: the scalping page, the Strategy Builder, the new strategy form, Python
+  strategies, the sandbox's charges and the two backtesters.
 - **Watchlist before 09:00:** NIFTY, BANKNIFTY, SENSEX and INDIA VIX show the last session's change, as the
   shares beside them do. They had a value and no change. The Dashboard's line under its tiles names that
   day, too: "Market closed · change on Tue 29 Dec".
@@ -61,11 +72,15 @@ goes only while what it closes is still held.**
    Builder add that option as a Sell and another one as a Buy, then Execute. The Action Center says "One of
    its orders closes what you held". Exit the lot in Positions, then approve the basket: it says that the
    contract is no longer held, and still waits. Reject it there.
+4. **In Analyze mode, on a position's card, "Stop":** the margin line says "No new margin: this closes what
+   you hold". Close the ticket with Cancel.
 
 ### Still to check, or not covered
 - **A stop's order in Live has only been tried against a stand-in for Upstox.** Your first small Live test
   is the first real one: read what Telegram says of it.
-- **There is no switch for this.** It sends nothing that a stop did not send before, and only while the
+- **Exit all's new order in Live** has only been tried against a stand-in, too. The orders are the ones it
+  sent before; only their turn is new.
+- **There is no switch for these.** A stop sends nothing that it did not send before, and only while the
   position is still open. Say so if you want one.
 - **Restarted in the seconds in which a stop's order is out,** the app does not look after it. The order's
   own message on Telegram still says what became of it.

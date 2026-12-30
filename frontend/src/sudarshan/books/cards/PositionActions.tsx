@@ -458,6 +458,11 @@ export function PositionActions({
       ? targetTicket(row, sizes, rowCovered(entry, position.product, 'target'), prefs)
       : null
   const part = sizes ? partTicket(row, sizes, ltp) : null
+  // What the ticket's margin line weighs a new exit against (E45).
+  const resting =
+    checked && entry
+      ? rowCovered(entry, position.product, 'stop') + rowCovered(entry, position.product, 'target')
+      : null
   const stops = checked && entry ? entry.answer.stops.filter((id) => entry.working.has(id)) : []
   const targets = checked && entry ? entry.answer.targets.filter((id) => entry.working.has(id)) : []
   const words = coverWords(entry, position)
@@ -637,7 +642,7 @@ export function PositionActions({
           onOpenChange={(next) => {
             if (!next) setTicket(null)
           }}
-          {...ticketProps(row, sizes, ticket)}
+          {...ticketProps(row, sizes, ticket, resting)}
           warnPassedTrigger={ticket.kind === 'stop'}
           strategy="Positions"
           onSend={() => {

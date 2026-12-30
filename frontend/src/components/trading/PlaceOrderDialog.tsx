@@ -1034,6 +1034,7 @@ export function PlaceOrderDialog({
           <MarginLine
             apiKey={apiKey}
             sandbox={sandbox}
+            from={fromPosition}
             order={{
               symbol,
               exchange: exchange_,

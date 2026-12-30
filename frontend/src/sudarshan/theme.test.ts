@@ -9,7 +9,7 @@
  * clear it on the chip's own fill, and every outline that has to be seen to
  * clear 3:1.
  */
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SD_TOAST_COLOURS } from '@/components/ui/sonner'
@@ -292,6 +292,26 @@ describe('SUDARSHAN tokens', () => {
       expect(block, name).toContain(`.${name} {`)
       for (const size of sizes) expect(rule.slice(0, rule.indexOf('}')), name).toContain(size)
     }
+  })
+
+  it('lifts every dock of OpenAlgo’s clear of this app’s own bottom bar (E46)', () => {
+    const uses = globSync('src/**/*.{ts,tsx}')
+      .filter((file) => !file.includes('.test.'))
+      .flatMap(
+        (file) =>
+          readFileSync(file, 'utf8').match(/[\w:-]*\[calc\(3\.5rem\+env\([\w-]+\)\)\]/g) ?? []
+      )
+    expect(uses.length).toBeGreaterThan(5)
+    for (const name of new Set(uses)) {
+      const rule = `.${name.replace(/[^\w-]/g, '\\$&')}`
+      const at = css.indexOf(rule)
+      expect(at, name).toBeGreaterThan(-1)
+      expect(css.slice(at, css.indexOf('}', at)), name).toContain(
+        'calc(4.75rem + env(safe-area-inset-bottom))'
+      )
+    }
+    const bar = readFileSync('src/components/layout/MobileBottomNav.tsx', 'utf8')
+    expect(bar).toContain('h-[4.75rem]')
   })
 
   it.each([
