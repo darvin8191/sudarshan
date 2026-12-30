@@ -428,9 +428,11 @@ function Screen({ settings }: { settings: QuickSettings }) {
   }))
   const byId = new Map(heldRows.map((each) => [positionId(each.row.item), each]))
   const shownRows = order.flatMap((id) => byId.get(id) ?? [])
-  // An exit pressed just after a row came, went, or took a line more or less asks first.
+  // An exit pressed just after a row came, went, opened again, or took a line more or less asks first.
   const moved = useChangedAt(
-    shownRows.map(({ row, mark }) => `${positionId(row.item)}:${mark?.state ?? ''}`).join(' ')
+    shownRows
+      .map(({ row, mark }) => [positionId(row.item), isOpenRow(row.item), mark?.state].join(':'))
+      .join(' ')
   )
   const openRows = shownRows.filter(({ row }) => isOpenRow(row.item))
   const freeRows = openRows.filter(({ mark }) => !isHeld(mark))

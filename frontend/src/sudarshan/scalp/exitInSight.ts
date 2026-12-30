@@ -3,10 +3,10 @@
  * fills. On a phone with the browser's own bars in sight (384 x 636) a position's buttons were
  * under the buy bar until the page was scrolled.
  *
- * The page is moved by what the row lacks and no more, in the same moment as the row comes: an exit
- * pressed right after that asks first in any case (`moved`, QuickOrderPage.tsx), and Buy stands on
- * the bar, which does not move. Once the trader has scrolled the page himself, only a position that
- * is new moves it.
+ * The page is moved by what the row lacks and no more, in the same moment as the row opens, so an
+ * exit pressed right after that asks first (`moved`, QuickOrderPage.tsx, for JUST_MOVED_MS). Buy
+ * stands on the bar, which does not move. Once the trader has scrolled the page himself, only a
+ * position that is new moves it.
  */
 import { useLayoutEffect, useRef } from 'react'
 

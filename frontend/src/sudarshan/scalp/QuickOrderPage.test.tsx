@@ -885,6 +885,40 @@ describe('what is held', () => {
     expect(dialog()).toHaveTextContent('changed just before your press')
   })
 
+  it('one bought back while its closed row still stands: an exit pressed right after asks', async () => {
+    noQuestions()
+    const above = symbolOf(25_950, 'CE')
+    holding(held(), held({ symbol: above, quantity: 65 }))
+    close.mockResolvedValue({ status: 'success', orderid: 'B1' } as never)
+    await open()
+    await ticks()
+    await tick(1_000)
+    holding(held({ quantity: 0, pnl: 300 }), held({ symbol: above, quantity: 65 }))
+    press(button('all'))
+    await settle()
+    await tick(2_000)
+    await settle()
+    expect(row()).toHaveTextContent('Closed')
+    expect(close).toHaveBeenCalledTimes(1)
+    await tick(1_000)
+    await ticks()
+    // Bought again: "Bought at" is said first, and the row, there all along, opens a second later
+    // (E51 scrolls the page as it does).
+    ordersAre(orderRow())
+    const rows = [held({ quantity: 65 }), held({ symbol: above, quantity: 65 })]
+    const slow = { status: 'success', data: rows } as never
+    positions.mockImplementation(() => new Promise((go) => setTimeout(() => go(slow), 900)))
+    press(buy('ce'))
+    for (let waited = 0; !button('all') && waited < 6_000; waited += 20) {
+      await tick(20)
+      act(() => frames.flush())
+    }
+    press(button('all', above))
+    await settle()
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(dialog()).toHaveTextContent('changed just before your press')
+  })
+
   it('Exit half sells half in whole lots, and the rest can go the moment half is left', async () => {
     noQuestions()
     holding(held())
