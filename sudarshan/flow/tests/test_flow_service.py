@@ -18,6 +18,7 @@ from flow_ring import (
     NIFTY,
     NIFTY_NEXT,
     WEDNESDAY,
+    LocalHttp,
     Ring,
     at,
     make_master,
@@ -405,6 +406,19 @@ def test_a_write_that_fails_is_tried_again_whole(tmp_path, monkeypatch):
             await until(lambda: ring.service.engine.writes() == [])
             kept = await store.call(store.load, 20261223, NIFTY)
             assert [bar.buy for bar in kept.bars] == [65, 65] and kept.mark.vtt == 1_130
+
+    run(work())
+
+
+def test_the_rings_own_servers_end_a_line_on_which_nothing_was_asked():
+    """A client cancelled while it connected leaves one, and the tests' stop waited for it for ever."""
+
+    async def work():
+        server = LocalHttp(lambda *_asked: (200, {}))
+        port = int((await server.start()).rsplit(":", 1)[1])
+        _reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        await asyncio.wait_for(server.close(), 5)
+        writer.close()
 
     run(work())
 

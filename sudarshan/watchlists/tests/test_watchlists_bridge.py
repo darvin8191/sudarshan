@@ -480,10 +480,11 @@ def test_every_code_has_a_sentence_for_a_trader():
 
 
 # -- the switch and the registration ---------------------------------------------------------------------------------
-def test_the_switch_ships_off_in_the_deploy_settings():
+def test_the_switch_ships_on_and_an_owners_off_is_never_undone():
+    """No old value beside it: a value already in .env, "off" too, is the owner's and stays."""
     conf = (REPO / "sudarshan/ops/deploy/openalgo-env.conf").read_text()
     lines = [ln.split() for ln in conf.splitlines() if ln.startswith(contract.SWITCH_ENV)]
-    assert lines == [[contract.SWITCH_ENV, "off"]]
+    assert lines == [[contract.SWITCH_ENV, "on"]]
 
 
 def test_app_py_registers_the_blueprint_in_two_lines_of_its_own():

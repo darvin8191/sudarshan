@@ -98,12 +98,14 @@ class LocalHttp:
     def __init__(self, answer: Any):
         self.answer = answer
         self.server: asyncio.Server | None = None
+        self.lines: set[Any] = set()
 
     async def start(self) -> str:
         self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
         return f"http://127.0.0.1:{self.server.sockets[0].getsockname()[1]}"
 
     async def _serve(self, reader: Any, writer: Any) -> None:
+        self.lines.add(writer)
         with contextlib.suppress(ConnectionError, asyncio.IncompleteReadError):
             head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1").split("\r\n")
             method, path, _ = head[0].split(" ")
@@ -114,11 +116,18 @@ class LocalHttp:
             writer.write(f"HTTP/1.1 {status} X\r\nContent-Length: {len(data)}\r\n"
                          "Connection: close\r\n\r\n".encode() + data)  # fmt: skip
             await writer.drain()
+        self.lines.discard(writer)
         writer.close()
 
     async def close(self) -> None:
+        """A line on which nothing is asked is cut: a client cancelled while it connected leaves one
+        open, and ``wait_closed`` (Python 3.12) would wait for it for ever."""
         self.server.close()
-        await self.server.wait_closed()
+        closed = asyncio.ensure_future(self.server.wait_closed())
+        while not closed.done():
+            for writer in list(self.lines):
+                writer.transport.abort()
+            await asyncio.wait([closed], timeout=0.01)
 
 
 class FakeFeed:
