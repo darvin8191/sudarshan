@@ -7,7 +7,7 @@
 import type { PositionParams } from '@/api/marketAlerts'
 import type { Position } from '@/types/trading'
 import type { KindPart } from './kinds'
-import { isCovered } from './words'
+import { isCovered, isOther } from './words'
 
 export interface PositionForm {
   side: PositionParams['side']
@@ -19,11 +19,19 @@ export interface PositionForm {
 
 export const quantityOf = (position: Position): number => Number(position.quantity) || 0
 
-/** A position an alert can be set on: open, on an exchange alerts follow, not a sale of holdings. */
+/** Why no such alert is set on MCX and currency, in the service's words (kinds/position.py). */
+export const NOT_FOLLOWED =
+  'A profit or a loss is followed on NSE and BSE positions only for now. Set a price alert on this contract instead.'
+
+/** A position an alert can be set on: open, on NSE or BSE, not a sale of holdings. */
 export function canWatch(position: Position): boolean {
+  const { exchange, product } = position
   const quantity = quantityOf(position)
   return (
-    quantity !== 0 && isCovered(position.exchange) && !(position.product === 'CNC' && quantity < 0)
+    quantity !== 0 &&
+    isCovered(exchange) &&
+    !isOther(exchange) &&
+    !(product === 'CNC' && quantity < 0)
   )
 }
 
@@ -73,6 +81,8 @@ export const POSITION: KindPart<PositionForm> = {
     return amountOf(amount) === null ? { field: 'amount', text: amountWords(side) } : null
   },
   shown: () => ['product', 'side', 'amount'],
+  rare: 'elsewhere',
+  off: (_symbol, exchange) => (isOther(exchange) ? NOT_FOLLOWED : undefined),
   note: ({ product }) =>
     `The figure is the one Positions shows for this position, with what was booked on it today, and it is checked on every trade. The alert ends when the position is closed; one opened later is not it.${product === 'CNC' ? TO_HOLDINGS : ''}`,
   looks: (params) => ((params as PositionParams).side === 'profit' ? 'at_or_above' : 'at_or_below'),

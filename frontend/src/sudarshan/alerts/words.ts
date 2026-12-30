@@ -5,13 +5,25 @@
  * BigInt here), and a feed price becomes paise by rounding half to even, as Python's round
  * does. The snap group of sudarshan/alerts/tests/market_vectors.json pins both sides.
  *
+ * A currency contract moves in steps finer than a paisa (0.0025), so its prices are counted in
+ * ten-thousandths, on both sides (M10.2, D10): `per` is how many of the units make a rupee.
+ *
  * "Checks at" says where a level off the instrument's tick will be met, as the server's
  * words.checks_at says it on the saved alert; on the tick the form still shows the level as it
  * will be read ("Checks at ₹1,399.80" for "1,399.8").
  */
-import type { AlertExchange, AlertKind, Candle, Frequency, PriceOp } from '@/api/marketAlerts'
+import type {
+  AlertExchange,
+  AlertKind,
+  Candle,
+  Frequency,
+  MarketAlertsState,
+  MarketDay,
+  OtherExchange,
+  PriceOp,
+} from '@/api/marketAlerts'
 import { formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
-import { isIndex } from '@/sudarshan/watchlist/rows'
+import { contractParts, describe, isIndex, priceDecimals } from '@/sudarshan/watchlist/rows'
 import type { OwnKind } from './kinds'
 
 interface Exact {
@@ -43,7 +55,6 @@ export function plainNumber(text: string): boolean {
 }
 
 const TEN = BigInt(10)
-const HUNDRED = BigInt(100)
 const ZERO = BigInt(0)
 const ONE = BigInt(1)
 
@@ -51,11 +62,17 @@ const pow10 = (scale: number) => TEN ** BigInt(scale)
 /** n / d rounded up, for n >= 0 and d > 0. */
 const up = (n: bigint, d: bigint) => (n % d === ZERO ? n / d : n / d + ONE)
 
+/** A rupee in paise, the unit of every price but a currency contract's. */
+const PAISE = 100
+
+/** How many of the units an exchange's prices are counted in make a rupee (grain.per_rupee). */
+export const perRupee = (exchange: string): number => 10 ** priceDecimals(exchange)
+
 /** A level's edges in paise: the first paisa at or above it, the last at or below it. */
-export function levelEdges(level: string): { up: number; down: number } | null {
+export function levelEdges(level: string, per = PAISE): { up: number; down: number } | null {
   const typed = exact(level)
   if (!typed || typed.units === ZERO) return null
-  const scaled = typed.units * HUNDRED
+  const scaled = typed.units * BigInt(per)
   const d = pow10(typed.scale)
   return { up: Number(up(scaled, d)), down: Number(scaled / d) }
 }
@@ -64,7 +81,11 @@ export function levelEdges(level: string): { up: number; down: number } | null {
  * Where a level off the instrument's tick is met, in paise: the first price on the tick at or
  * above it and the last at or below it. Null on the tick, or when either is not a number.
  */
-export function tickEdges(level: string, tick: string | null): [number, number] | null {
+export function tickEdges(
+  level: string,
+  tick: string | null,
+  per = PAISE
+): [number, number] | null {
   const typed = exact(level)
   const step = exact(tick ?? '0.01')
   if (!typed || !step || step.units === ZERO) return null
@@ -73,7 +94,7 @@ export function tickEdges(level: string, tick: string | null): [number, number] 
   const above = up(n, d)
   const below = n / d
   if (above === below) return null
-  const paise = (k: bigint) => Number(up(k * step.units * HUNDRED, pow10(step.scale)))
+  const paise = (k: bigint) => Number(up(k * step.units * BigInt(per), pow10(step.scale)))
   return [paise(above), paise(below)]
 }
 
@@ -87,27 +108,48 @@ function roundHalfEven(x: number): number {
 }
 
 /** A feed price in paise, as the engine reads it; null unless a finite price of a paisa or more. */
-export function paiseOf(price: unknown): number | null {
+export function paiseOf(price: unknown, per = PAISE): number | null {
   if (typeof price !== 'number' || !(price > 0) || !Number.isFinite(price)) return null
-  const count = roundHalfEven(price * 100)
+  const count = roundHalfEven(price * per)
   return count > 0 ? count : null
 }
 
+/** A count of units as the price's text: 10005 paise is "100.05", 842575 ten-thousandths "84.2575". */
+export function unitsText(count: number, per: number): string {
+  const whole = Math.trunc(count / per)
+  return `${whole}.${String(count % per).padStart(String(per).length - 1, '0')}`
+}
+
 /** Paise as the price's text with two decimals: 10005 is "100.05". */
-export function paiseText(paise: number): string {
-  const whole = Math.trunc(paise / 100)
-  return `${whole}.${String(paise % 100).padStart(2, '0')}`
+export const paiseText = (paise: number): string => unitsText(paise, PAISE)
+
+/** A live price as the form's level: on the paisa, "812.40"; a currency contract's "84.2575". */
+export function levelFrom(price: unknown, exchange = ''): string {
+  const per = perRupee(exchange)
+  const paise = paiseOf(price, per)
+  return paise === null ? '' : unitsText(paise, per)
 }
 
-/** A live price as the form's level: on the paisa, "812.40". */
-export function levelFrom(price: unknown): string {
-  const paise = paiseOf(price)
-  return paise === null ? '' : paiseText(paise)
+/** The currency pairs with no rupee in them, by the name before the expiry date (evening.py). */
+export const FOREIGN_PAIRS: ReadonlySet<string> = new Set(['EURUSD', 'GBPUSD', 'USDJPY'])
+
+/** Whether an instrument is quoted in rupees: not an index's points, nor a euro's dollars. */
+function inRupees(symbol: string, exchange: string): boolean {
+  if (isIndex(exchange)) return false
+  return !FOREIGN_PAIRS.has(contractParts(symbol, exchange)?.base ?? '')
 }
 
-/** Paise as the instrument is quoted: ₹1,428.25, or 25,903.15 points for an index. */
-export function priced(exchange: string, paise: number): string {
-  return isIndex(exchange) ? formatPrice(paise / 100) : formatRupees(paise / 100)
+/** A price as the instrument is quoted: ₹1,428.25, ₹84.2575, or 25,903.15 points for an index. */
+export function quoted(symbol: string, exchange: string, value: number): string {
+  const decimals = priceDecimals(exchange)
+  return inRupees(symbol, exchange)
+    ? formatRupees(value, { decimals })
+    : formatPrice(value, decimals)
+}
+
+/** The same from paise (ten-thousandths for a currency contract). */
+export function priced(exchange: string, paise: number, symbol = ''): string {
+  return quoted(symbol, exchange, paise / perRupee(exchange))
 }
 
 type Way = 'up' | 'down' | 'either'
@@ -126,14 +168,17 @@ export function checksAtWords(
   exchange: string,
   op: PriceOp,
   level: string,
-  tick: string | null
+  tick: string | null,
+  symbol = ''
 ): string | null {
-  const edges = levelEdges(level)
+  const per = perRupee(exchange)
+  const edges = levelEdges(level, per)
   if (!edges) return null
-  const snapped = tick === null ? null : tickEdges(level, tick)
+  const snapped = tick === null ? null : tickEdges(level, tick, per)
   const way = wayOfOp(op)
-  if (!snapped) return `Checks at ${priced(exchange, way === 'down' ? edges.down : edges.up)}`
-  const [above, below] = snapped.map((paise) => priced(exchange, paise))
+  const said = (paise: number) => priced(exchange, paise, symbol)
+  if (!snapped) return `Checks at ${said(way === 'down' ? edges.down : edges.up)}`
+  const [above, below] = snapped.map(said)
   if (way === 'up') return `Checks at ${above} (nearest tick)`
   if (way === 'down') return `Checks at ${below} (nearest tick)`
   return `Checks at ${above} going up and ${below} going down (nearest ticks)`
@@ -156,13 +201,15 @@ export function priceNote(
   exchange: string,
   op: PriceOp,
   level: string,
-  price: number | null
+  price: number | null,
+  symbol = ''
 ): { warn: boolean; text: string } | null {
-  const edges = levelEdges(level)
-  const now = paiseOf(price)
+  const per = perRupee(exchange)
+  const edges = levelEdges(level, per)
+  const now = paiseOf(price, per)
   if (!edges || now === null) return null
-  const above = priced(exchange, edges.up)
-  const below = priced(exchange, edges.down)
+  const above = priced(exchange, edges.up, symbol)
+  const below = priced(exchange, edges.down, symbol)
   if (op === 'crosses_above' && now >= edges.up) {
     return {
       warn: true,
@@ -246,21 +293,66 @@ export function timePreview(
 /** The note a new expiry-day alert starts with: alerts read no positions (owner's decision A5). */
 export const EXPIRY_NOTE = 'Check positions that expire today'
 
+/** The exchanges with days and hours of their own: MCX, and the currency of NSE and BSE. */
+const OTHERS: readonly OtherExchange[] = ['MCX', 'CDS', 'BCD']
+
 /** The exchanges market alerts cover (contract 1.2). */
-export const COVERED = new Set<string>(['NSE', 'BSE', 'NFO', 'BFO', 'NSE_INDEX', 'BSE_INDEX'])
+export const COVERED: ReadonlySet<string> = new Set<AlertExchange>([
+  'NSE',
+  'BSE',
+  'NFO',
+  'BFO',
+  'NSE_INDEX',
+  'BSE_INDEX',
+  ...OTHERS,
+])
 
 /** The line under the form's instrument search. */
 export const ALERT_VENUES =
-  'NSE and BSE shares, indices, futures and options. No alert is set on a commodity or a currency yet.'
+  'NSE and BSE shares, indices, futures and options, and MCX and currency contracts.'
 
 export function isCovered(exchange: string): exchange is AlertExchange {
   return COVERED.has(exchange.toUpperCase())
 }
 
+export function isOther(exchange: string): exchange is OtherExchange {
+  return (OTHERS as readonly string[]).includes(exchange.toUpperCase())
+}
+
 /** A derivative runs to its expiry unless told otherwise; cash and indices for 60 days. */
 export function isDerivative(exchange: string): boolean {
   const venue = exchange.toUpperCase()
-  return venue === 'NFO' || venue === 'BFO'
+  return venue === 'NFO' || venue === 'BFO' || isOther(venue)
+}
+
+/**
+ * When MCX or a currency market trades, for one contract there, in the service's words: "MCX trades
+ * until 23:55.", or its own hours where it keeps other ones than the exchange. Null for NSE and BSE,
+ * whose day every screen knows, and while the service has not said.
+ */
+export function marketDayOf(
+  markets: MarketAlertsState['markets'],
+  symbol: string,
+  exchange: string
+): (MarketDay & { calendar: string }) | null {
+  const market = markets?.[exchange.toUpperCase() as OtherExchange]
+  if (!market) return null
+  const name = contractParts(symbol, exchange)?.base ?? symbol
+  const { words, open } = market.own.find(({ names }) => names.includes(name)) ?? market
+  return { words, open, calendar: market.calendar }
+}
+
+/**
+ * A result of the form's instrument search in words: "GOLDM 131000 CE" over "MCX · 5 Feb 2027", or
+ * a share's symbol over its company, so a contract is told by its expiry and nothing of it is cut.
+ */
+export function foundWords(row: { symbol: string; exchange: string; name?: string }): {
+  title: string
+  detail: string
+} {
+  const { title, detail, underlying } = describe(row.symbol, row.exchange)
+  const company = underlying === row.symbol && row.name !== row.symbol ? row.name : ''
+  return { title, detail: company ? `${detail} · ${company}` : detail }
 }
 
 /** Why a choice is off for this instrument, in the server's own sentences (spec.py). */
@@ -271,21 +363,16 @@ export const NOT_FOR = {
     "A day high or low alert checks every trade, so 'At candle close' is not available for it.",
   quoteAtClose:
     "'At candle close' judges the last trade price. For the bid or ask, pick another frequency.",
-  exchange: 'Market alerts work on NSE, BSE, NFO and BFO instruments and their indices for now.',
-  mcx: 'MCX trades to 23:30, and to 23:55 from November to March, but the price feed closes at 15:55: an alert would go quiet while its market still moves. So none is set on MCX yet. Until then, an alert set on the chart in Trading works while that chart is open.',
-  currency:
-    'Currency contracts trade to 17:00, but the price feed closes at 15:55, and their prices move in steps finer than a paisa, which alerts do not count in. So none is set on them yet. Until then, an alert set on the chart in Trading works while that chart is open.',
+  exchange:
+    'Market alerts work on NSE and BSE shares, indices, futures and options, and on MCX and currency contracts.',
 } as const
 
 /**
- * Why no market alert is set on an exchange, in the service's own sentences (evening.py, held to
- * it by tests/vectors/not_covered.json); null where they are set.
+ * Why no market alert is set on an exchange, in the service's own sentence (evening.py, held to
+ * it by tests/vectors/evening.json); null where they are set.
  */
 export function whyNotOn(exchange: string): string | null {
-  if (isCovered(exchange)) return null
-  const venue = exchange.toUpperCase()
-  if (venue === 'MCX') return NOT_FOR.mcx
-  return venue === 'CDS' || venue === 'BCD' ? NOT_FOR.currency : NOT_FOR.exchange
+  return isCovered(exchange) ? null : NOT_FOR.exchange
 }
 
 /** The form's own sentences for text that is not a plain number (`plainNumber`). */

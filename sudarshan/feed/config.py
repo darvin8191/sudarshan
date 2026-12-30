@@ -59,6 +59,8 @@ class Settings:
     record: bool
     record_max_mb: int
     record_keep_days: int
+    #: M10.2: MCX and currency are recorded only while at most this many of their keys are followed.
+    record_others: int = 0
     #: M18.1: where the deploy tool records the installed release (shown in /health)
     deployed_tag_file: Path = DEPLOYED_TAG_FILE
     #: FL1: one token file per client (SUDARSHAN_FEED_CLIENTS_DIR); no file at all keeps writes open
@@ -92,6 +94,7 @@ class Settings:
             record=_flag(get("SUDARSHAN_FEED_RECORD", "1")),
             record_max_mb=int(get("SUDARSHAN_FEED_RECORD_MAX_MB", "1024")),
             record_keep_days=int(get("SUDARSHAN_FEED_RECORD_KEEP_DAYS", "7")),
+            record_others=int(get("SUDARSHAN_FEED_RECORD_OTHERS", "0")),  # M10.2
             # M18.1
             deployed_tag_file=Path(get("SUDARSHAN_DEPLOYED_TAG_FILE") or DEPLOYED_TAG_FILE),
             clients_dir=Path(get(ENV_DIR) or CLIENTS_DIR),  # FL1

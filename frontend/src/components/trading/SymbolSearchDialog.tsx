@@ -8,6 +8,7 @@ import { ChromeIcon } from '@/lib/trading/glyphs'
 import { SEARCH_INPUT_ATTR } from '@/lib/trading/quickEntry'
 import type { SearchRow } from '@/lib/trading/terminal'
 import { cn } from '@/lib/utils'
+import { FoundRows } from '@/sudarshan/alerts/FoundRows' // SUDARSHAN D10
 import { CloseButton } from './dialogs/DialogParts'
 
 /**
@@ -263,7 +264,12 @@ interface Props {
    * list, for a form that can take nothing else (a market alert). Give a constant: it is a
    * dependency of the list.
    */
-  only?: { offers: (exchange: string) => boolean; words: string }
+  only?: {
+    offers: (exchange: string) => boolean
+    words: string
+    /** SUDARSHAN D10: each result in words over two lines, uncut, instead of the three columns. */
+    says?: (row: SearchRow) => { title: string; detail: string }
+  }
   title?: string
   container?: HTMLElement | null
 }
@@ -580,10 +586,11 @@ export function SymbolSearchDialog({
           ))}
         </div>
 
-        {/* Column headers */}
+        {/* Column headers; SUDARSHAN D10: none over results in words */}
         <div
           className={cn(
             'grid h-7 shrink-0 grid-cols-[1fr_1fr_auto] items-center gap-3 border-b px-5',
+            only?.says && 'hidden',
             RULE,
             MICRO
           )}
@@ -603,6 +610,15 @@ export function SymbolSearchDialog({
                   ? 'Type to search symbols'
                   : 'No matching symbols'}
             </div>
+          ) : only?.says ? (
+            // SUDARSHAN D10
+            <FoundRows
+              rows={filtered}
+              says={only.says}
+              selected={sel}
+              onSelect={setSel}
+              onChoose={chooseRow}
+            />
           ) : (
             filtered.map((r, i) => (
               <button

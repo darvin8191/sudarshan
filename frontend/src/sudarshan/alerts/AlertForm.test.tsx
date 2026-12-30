@@ -45,8 +45,20 @@ vi.mock('@/components/trading/SymbolSearchDialog', () => ({
           ),
           createElement(
             'button',
-            { type: 'button', onClick: () => props.onPick({ symbol: 'GOLDM', exchange: 'MCX' }) },
+            {
+              type: 'button',
+              onClick: () =>
+                props.onPick({ symbol: 'GOLDM05FEB27FUT', exchange: 'MCX', tick_size: 1 }),
+            },
             'GOLDM on MCX'
+          ),
+          createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: () => props.onPick({ symbol: 'JEERAUNJHA', exchange: 'NCDEX' }),
+            },
+            'JEERA on NCDEX'
           ),
           createElement(
             'button',
@@ -360,10 +372,10 @@ describe('a new alert', () => {
     const { sheet } = renderForm()
 
     await user.click(within(sheet).getByRole('button', { name: /Pick an instrument/ }))
-    await user.click(screen.getByRole('button', { name: 'GOLDM on MCX' }))
+    await user.click(screen.getByRole('button', { name: 'JEERA on NCDEX' }))
     expect(
       within(sheet).getByText(
-        /^MCX trades to 23:30, and to 23:55 from November to March, but the price feed closes at 15:55/
+        'Market alerts work on NSE and BSE shares, indices, futures and options, and on MCX and currency contracts.'
       )
     ).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Save' })).toBeDisabled()

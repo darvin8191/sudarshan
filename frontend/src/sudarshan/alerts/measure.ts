@@ -13,10 +13,10 @@ import type {
   Segment,
 } from '@/api/marketAlerts'
 import type { MarketData } from '@/lib/MarketDataManager'
-import { formatPercent, formatPrice, formatRupees } from '@/sudarshan/dashboard/format'
-import { isIndex } from '@/sudarshan/watchlist/rows'
+import { formatPercent } from '@/sudarshan/dashboard/format'
 import { figureNow } from './figures'
 import { isOwnKind } from './kinds'
+import { perRupee, quoted } from './words'
 
 export interface Measure {
   /** The figure the alert watches: 'LTP', 'Bid' or 'Ask'. */
@@ -45,13 +45,14 @@ const SHUT = new Set<LineCode>([
 
 /**
  * Whether an alert's market is open, from its segment's line on the server (keyed by the
- * instrument key's prefix): the page never works out a session itself. Null when not known.
+ * instrument key's prefix), or from that of its own session where it keeps other hours: the page
+ * never works out a session itself. Null when not known.
  */
 export function segmentOpen(
   segments: MarketAlertsState['segments'] | undefined,
-  row: Pick<AlertRow, 'instrument_key'>
+  row: Pick<AlertRow, 'instrument_key' | 'session'>
 ): boolean | null {
-  const code = segments?.[row.instrument_key.split('|')[0] as Segment]?.code
+  const code = segments?.[row.session ?? (row.instrument_key.split('|')[0] as Segment)]?.code
   if (code === undefined) return null
   return OPEN.has(code) ? true : SHUT.has(code) ? false : null
 }
@@ -65,8 +66,8 @@ function typed(level: string): number | null {
 }
 
 /** A price as the instrument is quoted: rupees, or index points. */
-export function money(row: Pick<AlertRow, 'exchange'>, value: number): string {
-  return isIndex(row.exchange) ? formatPrice(value) : formatRupees(value)
+export function money(row: Pick<AlertRow, 'symbol' | 'exchange'>, value: number): string {
+  return quoted(row.symbol, row.exchange, value)
 }
 
 export function measure(
@@ -76,8 +77,9 @@ export function measure(
 ): Measure {
   const ltp = price(data?.ltp)
   // To the paisa, so float noise never reads as a gap: 25,903.15 against 25,900 is 3.15.
+  const per = perRupee(row.exchange)
   const apart = (value: number, mark: number, what: string) => {
-    const gap = Math.round((value - mark) * 100) / 100
+    const gap = Math.round((value - mark) * per) / per
     if (gap === 0) return `at ${what}`
     return `${money(row, Math.abs(gap))} ${gap > 0 ? 'above' : 'below'} ${what}`
   }

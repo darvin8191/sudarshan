@@ -28,6 +28,7 @@ class ClaimsMixin:
         async with self._send_lock:
             change = self.subs.put_claims(client, keys, self.clock())  # CapError: no change
             live = await self._apply_change(change)
+        self._claims_changed()  # M10.2: MCX or currency may be followed from now, or no more
         log.info("claims of %s: %d keys (%s; live: %s)", client, len(keys), _said(change), live)
         return {"ok": True, "claimed": len(keys), "subscribed": self.subs.counts(),
                 "applied_live": live}  # fmt: skip
@@ -37,6 +38,7 @@ class ClaimsMixin:
         async with self._send_lock:
             change = self.subs.drop_claims(client)
             live = await self._apply_change(change)
+        self._claims_changed()
         log.info("claims of %s dropped (%s; live: %s)", client, _said(change), live)
         return {"ok": True, "subscribed": self.subs.counts(), "applied_live": live}
 
@@ -50,6 +52,14 @@ class ClaimsMixin:
                                "by_mode": modes}  # fmt: skip
         return {"clients": clients, "subscribed": self.subs.counts()}
 
+    def _carried(self, change: Change) -> tuple[Change, bool]:
+        """(the part of a change the open socket takes now, whether that is all of it); the service
+        narrows it while its socket carries MCX and currency alone (M10.2)."""
+        return change, True
+
+    def _claims_changed(self) -> None:
+        """Told after every change of the claims (M10.2: the service looks for MCX and currency)."""
+
     async def _apply_change(self, change: Change) -> bool:
         """Tell the live socket what changed (caller holds _send_lock); False: at next connect."""
         for key in change.moved:
@@ -59,12 +69,13 @@ class ClaimsMixin:
         ws = self._ws
         if ws is None or not self._live:
             return False
+        change, whole = self._carried(change)  # M10.2: after NSE's window, MCX and currency only
         try:
             for method, keys, mode in change.batches():
                 await self._send(ws, method, keys, mode)
         except ConnectionClosed:
             return False
-        return True
+        return whole
 
 
 def _said(change: Change) -> str:

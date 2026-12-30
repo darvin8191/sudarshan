@@ -55,15 +55,19 @@ import { BusyIcon, HELD } from './lines'
 import { ALERTS_PATH } from './marketAlerts'
 import { needsQuote, segmentOpen } from './measure'
 import { dropRow, PREFS_KEY, putRow, STATE_KEY } from './stateCache'
-import { NO_VOLUME, WAY_DEFAULTS } from './volume'
+import { useMarketAlertsState } from './useMarketAlertsState'
+import { NO_VOLUME, WAY_DEFAULTS, windowsFor } from './volume'
 import {
   ALERT_VENUES,
   aheadToday,
   checksAtWords,
   EXPIRY_NOTE,
+  foundWords,
   isCovered,
   isDerivative,
+  isOther,
   levelFrom,
+  marketDayOf,
   NOT_FOR,
   NOT_PLAIN,
   OP_WORDS,
@@ -77,8 +81,11 @@ import {
 export type { AlertPrefill } from './form'
 
 const OPS = Object.entries(OP_WORDS).map(([value, label]) => ({ value: value as PriceOp, label }))
-/** What the instrument search offers: what an alert can be set on, and no expression (v0.29.3). */
-const OFFERED = { offers: isCovered, words: ALERT_VENUES }
+/**
+ * What the instrument search offers: what an alert can be set on, and no expression (v0.29.3); each
+ * result in words, a contract by its expiry (M10.2, D10).
+ */
+const OFFERED = { offers: isCovered, words: ALERT_VENUES, says: foundWords }
 
 /** N16.3: the choices folded under "More choices", which a refusal of one opens. */
 const MORE_FIELDS: ReadonlySet<string> = new Set([
@@ -115,8 +122,10 @@ export function AlertFormSheet({
   const access = usePriceAccess()
   const apiKey = access.apiKey
   const ready = access.state === 'ready'
-  const state = client.getQueryData<MarketAlertsState>(STATE_KEY)
   const [form, setForm] = useState(() => initialForm(row, prefill))
+  // As the page around the form holds it. For MCX and currency it is read here too (from the
+  // watchlist or the chart, where nothing holds it): only the service knows when those trade.
+  const state = useMarketAlertsState(isOther(form.instrument?.exchange ?? '')).data
   // The version the form opened on: an edit made elsewhere meanwhile meets the server's conflict.
   const [version] = useState(() => row?.version ?? 0)
   const [problem, setProblem] = useState<{ field: string | null; text: string } | null>(() => {
@@ -180,6 +189,7 @@ export function AlertFormSheet({
       ({
         kind: form.kind,
         params: paramsOf(form),
+        symbol: instrument?.symbol ?? '',
         exchange: instrument?.exchange ?? 'NSE',
         auction: known?.auction ?? null,
         check: known?.check?.code === 'closing_auction' ? known.check : null,
@@ -215,7 +225,7 @@ export function AlertFormSheet({
   // N16.3 (decision O12): the level is not filled from the live price; that price is its hint, so
   // the form never opens on a caution that the price is already there. A form opened from a
   // symbol starts empty too, the price it opened with as the hint until the first tick.
-  const levelHint = ltp !== null ? levelFrom(ltp) : undefined
+  const levelHint = ltp !== null ? levelFrom(ltp, instrument?.exchange) : undefined
 
   const change = (next: (now: Form) => Form, field?: string) => {
     setForm(next)
@@ -280,12 +290,15 @@ export function AlertFormSheet({
   const name = instrument ? describe(instrument.symbol, instrument.exchange).title : ''
   const checksAt =
     instrument && form.kind === 'price'
-      ? checksAtWords(instrument.exchange, form.op, form.level, instrument.tick)
+      ? checksAtWords(instrument.exchange, form.op, form.level, instrument.tick, instrument.symbol)
       : null
   const hint =
     instrument && form.kind === 'price'
-      ? priceNote(name, instrument.exchange, form.op, form.level, watched)
+      ? priceNote(name, instrument.exchange, form.op, form.level, watched, instrument.symbol)
       : null
+  const marketDay = instrument
+    ? marketDayOf(state?.markets, instrument.symbol, instrument.exchange)
+    : null
   // Where alerts go by default, read from the server each time the form opens: the switches
   // take a tap only once that read has answered (/state's copy only fills in meanwhile).
   const settings = useQuery<Prefs, AlertsError>({
@@ -344,6 +357,10 @@ export function AlertFormSheet({
           : {}),
         ...(lost ? kindDefaults('price') : {}),
         ...(quoted ? { source: 'ltp' as const } : {}),
+        // An hour's window fits a day of MCX or currency, and none of NSE or BSE.
+        ...(windowsFor(exchange).some(({ value, off }) => off && value === form.volWindow)
+          ? { volWindow: 5 as const }
+          : {}),
       },
       'instrument'
     )
@@ -456,11 +473,22 @@ export function AlertFormSheet({
               row={draftRow}
               line={line}
               feed={feed}
-              marketOpen={segmentOpen(state?.segments, {
-                instrument_key: `${SEGMENT[instrument.exchange]}|`,
-              })}
+              marketOpen={
+                marketDay?.open ??
+                segmentOpen(state?.segments, {
+                  instrument_key: `${SEGMENT[instrument.exchange]}|`,
+                })
+              }
               ivUnit={state?.iv?.unit ?? null}
             />
+          )}
+          {marketDay && (
+            <p className="text-sm font-medium text-[color:var(--text-secondary)]">
+              {marketDay.words}
+            </p>
+          )}
+          {marketDay?.calendar && (
+            <p className="text-xs font-medium text-muted-foreground">{marketDay.calendar}</p>
           )}
           {errorOf('instrument')}
         </section>
@@ -917,4 +945,7 @@ const SEGMENT: Record<AlertExchange, string> = {
   BFO: 'BSE_FO',
   NSE_INDEX: 'NSE_INDEX',
   BSE_INDEX: 'BSE_INDEX',
+  MCX: 'MCX_FO',
+  CDS: 'NCD_FO',
+  BCD: 'BCD_FO',
 }

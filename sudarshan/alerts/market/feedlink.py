@@ -60,6 +60,9 @@ class Health:
     status: dict[str, str] = field(default_factory=dict)
     #: Seconds since the socket's last message of any kind (the whole socket, review A7.e).
     message_age_s: float | None = None
+    #: The same counting pings too, while a client follows MCX or currency (M10.2): there a silence of
+    #: prices is usual, and only a socket on which nothing at all comes is one that is down.
+    frame_age_s: float | None = None
 
 
 def parse_health(payload: bytes, heard_at: int) -> Health | None:
@@ -73,8 +76,8 @@ def parse_health(payload: bytes, heard_at: int) -> Health | None:
     status = (
         {k: v for k, v in status.items() if isinstance(v, str)} if isinstance(status, dict) else {}
     )
-    age = doc.get("last_message_age_s")
-    age = float(age) if isinstance(age, int | float) and not isinstance(age, bool) else None
+    others = doc.get("other_markets")
+    age, frame = _seconds(doc, "last_message_age_s"), _seconds(others, "last_frame_age_s")
     started = doc.get("started_at")
     return Health(
         state=str(doc.get("state") or "unknown"),
@@ -83,7 +86,13 @@ def parse_health(payload: bytes, heard_at: int) -> Health | None:
         started_at=started if isinstance(started, str) else None,
         status=status,
         message_age_s=age,
+        frame_age_s=frame,
     )
+
+
+def _seconds(doc, name: str) -> float | None:
+    value = doc.get(name) if isinstance(doc, dict) else None
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 class FeedLink:

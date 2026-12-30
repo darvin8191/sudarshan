@@ -19,7 +19,16 @@ from decimal import Decimal
 from typing import Any
 
 from sudarshan.alerts.market import evening, figures, sessions, volume
-from sudarshan.alerts.market.grain import INDEX_TICK, PAISA, Grain, edge_down, edge_up, to_decimal
+from sudarshan.alerts.market.grain import (
+    INDEX_TICK,
+    PAISA,
+    PER_RUPEE,
+    Grain,
+    edge_down,
+    edge_up,
+    per_rupee,
+    to_decimal,
+)
 from sudarshan.alerts.market.kindbase import (  # noqa: F401  read from here too
     AT_CLOSE,
     BREAK,
@@ -53,7 +62,10 @@ EXCHANGES = {
     "BFO": "BSE_FO",
     "NSE_INDEX": "NSE_INDEX",
     "BSE_INDEX": "BSE_INDEX",
-}
+} | evening.EXCHANGES
+#: Every segment an alert is set on, and those whose instruments are futures and options.
+COVERED = frozenset(EXCHANGES.values())
+CONTRACTS = sessions.FO_SEGMENTS | evening.SEGMENTS
 PRICE_OPS = {
     "crosses_above": (CROSS, UP),
     "crosses_below": (CROSS, DOWN),
@@ -103,6 +115,11 @@ class Alert:
     since: int | None = None
     #: The list alert it belongs to (groups.py), or None: how its lines go to Telegram (lane.py).
     group_id: int | None = None
+    #: The key of its session (clock.Market.sessions): its segment, or that of an MCX or currency
+    #: contract with hours of its own (evening.grid_of).
+    grid: str = ""
+    #: How many of the units its prices are counted in make a rupee (grain.per_rupee).
+    per: int = PER_RUPEE
 
     @property
     def at_close(self) -> bool:
@@ -113,9 +130,9 @@ class Alert:
     def of(cls, row: Mapping[str, Any]) -> Alert:
         """A stored row (``check``'s fields plus id, version and status) ready for the engine."""
         segment = sessions.segment_of(row["instrument_key"])
+        grid = evening.grid_of(segment, row["symbol"])
         grain = _grain(segment, row.get("tick_size"))
         expiry = _date(row.get("expiry"))
-        index = sessions.index_derivative(row["symbol"])
         return cls(
             id=int(row["id"]),
             version=int(row["version"]),
@@ -133,10 +150,12 @@ class Alert:
             cooldown_ms=int(row.get("cooldown_s") or 0) * 1000,
             ends_at=row.get("ends_at"),
             note=row.get("note") or "",
-            cond=KINDS[row["kind"]].compile(row["params"], grain, segment),
-            expires_at=sessions.expiry_close(segment, expiry, index=index) if expiry else None,
+            cond=KINDS[row["kind"]].compile(row["params"], grain, grid),
+            expires_at=_expires(grid, expiry, row["symbol"]) if expiry else None,
             since=row.get("updated_at"),
             group_id=row.get("group_id"),
+            grid=grid,
+            per=per_rupee(segment),
         )
 
 
@@ -147,15 +166,15 @@ def check(fields: Mapping[str, Any], now: int, *, iv_unit: str | None = None) ->
     key = fields.get("instrument_key")
     segment = sessions.segment_of(key) if isinstance(key, str) else ""
     exchange = fields.get("exchange")
-    if segment not in sessions.SEGMENTS or EXCHANGES.get(exchange) != segment:
-        raise SpecError("instrument", evening.refusal(exchange))
+    if segment not in COVERED or EXCHANGES.get(exchange) != segment:
+        raise SpecError("instrument", evening.REFUSAL)
     symbol = fields.get("symbol")
     if not isinstance(symbol, str) or not 0 < len(symbol.strip()) <= 60:
         raise SpecError("instrument", "Pick the instrument again from the search.")
+    grid = evening.grid_of(segment, symbol.strip())
     grain = _grain(segment, fields.get("tick_size"))
     expiry = _date(fields.get("expiry"))
-    index = sessions.index_derivative(str(symbol))
-    closes = sessions.expiry_close(segment, expiry, index=index) if expiry else None
+    closes = _expires(grid, expiry, symbol) if expiry else None
     if closes is not None and closes <= now:
         raise SpecError(
             "instrument",
@@ -168,7 +187,7 @@ def check(fields: Mapping[str, Any], now: int, *, iv_unit: str | None = None) ->
     if kind.refuses is not None and (why := kind.refuses(symbol.strip(), segment)) is not None:
         raise SpecError("instrument", why)
     contract = _contract(fields.get("kind", "price"), segment, symbol.strip(), iv_unit)
-    params = kind.check(fields.get("params"), segment, grain, today)
+    params = kind.check(fields.get("params"), grid, grain, today)
     if kind is KINDS["volume"] and params["way"] == volume.DAY:
         kind = VOLUME_DAY  # its own defaults: once a day
     if contract is not None and fields.get("kind") == "oi":
@@ -193,7 +212,7 @@ def check(fields: Mapping[str, Any], now: int, *, iv_unit: str | None = None) ->
     ):
         raise SpecError("frequency", kind.frequency_words)
     wait = _wait(fields.get("cooldown_s", kind.wait_s))
-    if frequency == EVERY_TIME and kind.compile(params, grain, segment).mode in (LEVEL, BREAK):
+    if frequency == EVERY_TIME and kind.compile(params, grain, grid).mode in (LEVEL, BREAK):
         if wait < MIN_LEVEL_WAIT_S:  # each uptick of a trending day is a new high
             raise SpecError(
                 "cooldown_s",
@@ -234,6 +253,22 @@ def status_after_edit(status: str, condition_changed: bool) -> str:
     return "active" if condition_changed and status == "stopped" else status
 
 
+def _expires(grid: str, expiry: date, symbol: str) -> int | None:
+    """Epoch ms a contract's alerts stop at: the close of its session on its expiry day."""
+    if grid.partition("+")[0] in evening.SEGMENTS:
+        span = evening.own_hours(grid, expiry)
+        return None if span is None else sessions.epoch_ms(expiry, span[1])
+    return sessions.expiry_close(grid, expiry, index=sessions.index_derivative(symbol))
+
+
+def _hours(grid: str, day: date | None) -> tuple[int, int]:
+    """The session the form's times are held to, on the day the alert is set. MCX's and currency's is
+    an ordinary day's; a day of another length is the card's to say."""
+    if grid.partition("+")[0] in evening.SEGMENTS:
+        return evening.own_hours(grid, day or date.max)
+    return sessions.hours(grid, day=day) if day else sessions.SEGMENTS[grid]
+
+
 def _check_price(params, segment: str, grain: Grain, day: date | None = None) -> dict[str, Any]:
     params = params if isinstance(params, Mapping) else {}
     op = params.get("op")
@@ -262,7 +297,8 @@ def _compile_price(params: Mapping[str, Any], grain: Grain, segment: str) -> Com
     level = to_decimal(params["level"])
     source = params.get("source", "ltp")
     feed = "ltpc" if source == "ltp" else "full"  # the bid and ask come in full mode only
-    return Compiled(mode, direction, source, edge_up(level), edge_down(level), feed)
+    per = per_rupee(segment)
+    return Compiled(mode, direction, source, edge_up(level, per), edge_down(level, per), feed)
 
 
 MOVE_DIRECTIONS = {"up": UP, "down": DOWN, "either": EITHER}
@@ -302,7 +338,7 @@ def _check_break(params, segment: str, grain: Grain, day: date | None = None) ->
         raise SpecError("side", "Pick the break: the day's high or the day's low.")
     after = params.get("after", "09:30")
     # The session of the day it is set: F&O to 15:40, and to 15:45 from 7 Dec 2026.
-    start, end = sessions.hours(segment, day=day) if day else sessions.SEGMENTS[segment]
+    start, end = _hours(segment, day)
     minute = _minute(after)
     if minute is None or not start <= minute < end:
         raise SpecError("after", f"Pick a start time between {_hhmm(start)} and {_hhmm(end)}.")
@@ -311,7 +347,7 @@ def _check_break(params, segment: str, grain: Grain, day: date | None = None) ->
 
 def _compile_break(params: Mapping[str, Any], grain: Grain, segment: str) -> Compiled:
     direction = UP if params["side"] == "high" else DOWN
-    offset = _minute(params["after"]) - sessions.SEGMENTS[segment][0]
+    offset = _minute(params["after"]) - _hours(segment, None)[0]
     return Compiled(BREAK, direction, feed="full", extra=(offset,))
 
 
@@ -333,7 +369,7 @@ def _check_time(params, segment: str, grain: Grain, day: date | None = None) -> 
     params = params if isinstance(params, Mapping) else {}
     # Strictly inside the session of the day it is set, so a trade can come before it: cash to
     # 15:29, F&O to 15:39 (15:44 from 7 Dec 2026). A special day's own session is the card's.
-    start, end = sessions.hours(segment, day=day) if day else sessions.SEGMENTS[segment]
+    start, end = _hours(segment, day)
     minute = _minute(params.get("at"))
     if minute is None or not start < minute < end:
         raise SpecError("at", f"Pick a time between {_hhmm(start + 1)} and {_hhmm(end - 1)}.")
@@ -369,8 +405,8 @@ def _contract(kind: str, segment: str, symbol: str, iv_unit: str | None) -> str 
     if kind not in FIGURE_KINDS:
         return None
     name = symbol.upper()
-    option = segment in sessions.FO_SEGMENTS and name.endswith(("CE", "PE"))
-    future = segment in sessions.FO_SEGMENTS and name.endswith("FUT")
+    option = segment in CONTRACTS and name.endswith(("CE", "PE"))
+    future = segment in CONTRACTS and name.endswith("FUT")
     if kind == "oi":
         if not (option or future):
             raise SpecError("instrument", NOT_A_CONTRACT)
@@ -487,7 +523,7 @@ def _check_volume(params, segment: str, grain: Grain, day: date | None = None) -
     window = params.get("window", 5)
     if isinstance(window, bool) or window not in volume.WINDOWS:
         raise SpecError("window", "Pick a window of 1, 5, 15, 30 or 60 minutes.")
-    start, end = sessions.hours(segment, day=day) if day else sessions.SEGMENTS[segment]
+    start, end = _hours(segment, day)
     need = (volume.EARLIER + 1) * window
     if need > end - start:  # it would warm up past the close every day, and never be judged
         raise SpecError(
@@ -610,11 +646,11 @@ def _hhmm(minute: int) -> str:
 def _lowest(segment: str, grain: Grain) -> Decimal:
     """The lowest price the instrument can trade at: one tick for a derivative (an option never
     trades under 0.05), one paisa in cash and indices (their tick moves with the price band)."""
-    return grain.step if segment in sessions.FO_SEGMENTS else PAISA
+    return grain.step if segment.partition("+")[0] in CONTRACTS else PAISA
 
 
 def _too_low(segment: str, lowest: Decimal) -> str:
-    if segment in sessions.FO_SEGMENTS:
+    if segment.partition("+")[0] in CONTRACTS:
         return (
             f"Enter a price level of at least ₹{lowest}, the lowest price this contract trades at."
         )
@@ -625,7 +661,7 @@ def _grain(segment: str, tick_size) -> Grain:
     grain = Grain.of(tick_size)
     if grain is None and segment in sessions.INDEX_SEGMENTS:
         grain = Grain.of(INDEX_TICK)
-    if grain is not None and not grain.whole_paise:  # currency derivatives (0.0025): see grain.py
+    if grain is not None and not grain.whole(per_rupee(segment)):  # see grain.py
         raise SpecError(
             "instrument",
             "This instrument's prices move in steps smaller than a paisa, which market alerts do "
@@ -675,7 +711,7 @@ def _wait(value) -> int:
 def _ends(fields: Mapping[str, Any], now: int, segment: str, expiry: date | None) -> int | None:
     """Epoch ms the alert stops at, or None: no end of its own (a contract still expires)."""
     if "ends" not in fields:
-        if segment in sessions.FO_SEGMENTS and expiry is not None:
+        if segment in CONTRACTS and expiry is not None:
             return None
         today = datetime.fromtimestamp(now / 1000, IST).date()
         return sessions.epoch_ms(today + timedelta(days=DEFAULT_DAYS + 1), 0)

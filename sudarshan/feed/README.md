@@ -79,7 +79,7 @@ header get 403). JSON in and out; use `127.0.0.1`, not `localhost` (which may re
 
 | request | answer |
 |---|---|
-| `GET /health` | service, release (the installed release tag, `v0.3.3`, from the deploy tool's record; `null` when that cannot be read), version (this service's own code version, not the release), state, detail, connected_since, socket_age_s, last_message_age_s, next_retry_in_s, token_file_readable, subscribed (counts by mode), claims (keys per client), keys_without_data (`count`; `GET /subscriptions` names them), reconnects, last_error (+ hint), last_disconnect, market_window (below), market_status, cas_status (below), stats, recorder, rest (the governor, below) |
+| `GET /health` | service, release (the installed release tag, `v0.3.3`, from the deploy tool's record; `null` when that cannot be read), version (this service's own code version, not the release), state, detail, connected_since, socket_age_s, last_message_age_s, next_retry_in_s, token_file_readable, subscribed (counts by mode), claims (keys per client), keys_without_data (`count`; `GET /subscriptions` names them), reconnects, last_error (+ hint), last_disconnect, market_window (below), market_status, cas_status (below), stats, recorder, rest (the governor, below), and `other_markets` while a client follows an MCX or a currency contract (below) |
 | `GET /snapshot?keys=K1,K2` | with a client's key: `{"ticks": {key: tick or null}}`; URL-encode the keys (`|` is `%7C`, space `%20`). Each tick says `current` (v0.31.0): true when the open socket follows the key and has sent it since it was subscribed there; false for a tick kept from before, which is a price of then |
 | `GET /snapshot/all` | with a client's key: every key the service has a tick for (survives restarts and after-hours) |
 | `GET /subscriptions` | with a client's key: the desired set by mode, and the first ten that sent nothing on the open socket (`keys_without_data`) |
@@ -178,6 +178,53 @@ curl -s 127.0.0.1:5580/health | python3 -m json.tool
 sudo sed 's/^/Authorization: Bearer /' /etc/sudarshan/feed-clients/sudarshan-app \
   | curl -s -H @- '127.0.0.1:5580/snapshot?keys=NSE_INDEX%7CNifty%2050,NSE_EQ%7CINE002A01018'
 ```
+
+## MCX and currency (M10.2): the evening
+
+NSE's window is what the feed is held for. While at least one client claims a key of `MCX_FO`,
+`NCD_FO` or `BCD_FO` (`PUT /claims/<client>`), the socket is also held through that market's session
+(`markets.py`). While nobody claims one, nothing here happens: no socket after NSE's window, no
+question to Upstox, no word in `/health`, and `window.py` is what it was.
+
+- **Hours.** MCX 09:00-23:30, and to 23:55 while New York is on winter time; currency 09:00-17:00, held
+  to 19:30 for the cross-currency pairs (`alerts/market/evening.py`). The margins are the feed's own: 2
+  minutes before and 10 after, never past midnight: 08:58-24:00 for MCX in winter.
+- **Their own days.** Upstox's calendar: `GET /v2/market/holidays` (the year's list) and
+  `GET /v2/market/timings/<day>`, with the Analytics Token. On an NSE holiday on which MCX opens for the
+  evening the socket is held 16:58-24:00. Both are read when a client first claims such a key, and each
+  morning from 08:00 while one does; a read that failed is tried again after ten minutes, but never on
+  a timer inside NSE's window. They are kept in `$STATE_DIR/market_days.json`, which the alerts read
+  too. Until the list is read, NSE's trading days stand in, and `/health` says so.
+- **Which keys.** In NSE's window the socket carries every key, as ever. When that window ends (15:55) the
+  same socket is told to let go of all the others and carries on with these keys alone: no gap for an
+  evening alert, and NSE's keys are followed no longer than they were. A key of NSE's claimed in the
+  evening waits for 08:58, as it always did. A first claim in the evening opens the socket at once.
+- **The watchdog.** A silence says little there: a thin contract may not trade for minutes. The socket is
+  opened again when, with a market of a claimed key trading, (1) no frame of any kind came for 120
+  seconds (a price, Upstox's word on a market's status, a ping); (2) no price came for four times the
+  longest silence of the last ten to twenty minutes, and at least 120 seconds: a busy contract gone
+  mute; (3) no price came for 15 minutes: a new socket brings each contract's price at once, so a
+  socket that still answers but went deaf is never trusted for longer. A thin contract costs at most
+  four such one-second changes an hour. In NSE's continuous trading NSE's rule stands alone.
+- **Not recorded.** The recorder's size cap is made for a day that ends at 15:55, so ticks of these
+  segments are not written. `SUDARSHAN_FEED_RECORD_OTHERS=5` records them while at most 5 of their keys
+  are followed.
+- **An install or a backup in the evening** restarts the feed: its claims are on disk, so it connects for
+  the evening at its start.
+
+`other_markets` in `/health`: `segments` (per segment followed: `keys`, today's `hours` or `null` when it
+is closed, `trading`), `calendar` (which one, and when it was read), `alone` (the socket carries them
+alone now), `last_frame_age_s` (a frame of any kind, for the alerts' own check) and `recorded`.
+`market_window` stays NSE's.
+
+```json
+{"segments": {"MCX_FO": {"keys": 2, "hours": "09:00-23:55", "trading": true}},
+ "calendar": "Upstox's calendar, read 2026-12-30 08:00", "alone": true, "last_frame_age_s": 0.4,
+ "recorded": false}
+```
+
+To confirm on the first live read: that both calls answer the Analytics Token, that a holiday's row names
+MCX with its evening's hours, and that Upstox sends prices of these segments in every mode.
 
 ## REST governor (M18.9): `GET /upstox/<path>`
 
@@ -421,7 +468,8 @@ about 300 full keys, with or without the candle.
 | `snapshot.json` | last tick per key; written atomically every 30 s and at shutdown, loaded at start |
 | `subscriptions.json` | the API overlay on top of the keys file, and each client's claims (version 2; a version 1 file still loads) |
 | `rest_counts.json` | the REST governor's counters, each API's sends of the last 30 minutes per service and any stop or half rate (epoch ms), saved within 1 s of a change and at every stop; deleting it (feed stopped) counts afresh and forgets the windows, so do it at least 30 minutes after SUDARSHAN's last Upstox call |
-| `ticks/YYYY-MM-DD.jsonl.gz` | every published tick (IST date), one gzip member per 3 s flush; a day stops at the size cap; old days are deleted |
+| `ticks/YYYY-MM-DD.jsonl.gz` | every published tick (IST date), one gzip member per 3 s flush; a day stops at the size cap; old days are deleted; not those of MCX and currency (above) |
+| `market_days.json` | MCX's and currency's days and hours, as Upstox's calendar gave them (above); only once one of their keys was claimed. The alerts read it |
 
 Replay a recording to test a consumer offline (binds its own port; use another one while the
 live service holds 5581):
@@ -442,6 +490,7 @@ live service holds 5581):
 | `SUDARSHAN_FEED_HTTP_PORT` / `SUDARSHAN_FEED_ZMQ_PORT` | `5580` / `5581` (always 127.0.0.1) |
 | `SUDARSHAN_FEED_RECORD` | `1` |
 | `SUDARSHAN_FEED_RECORD_MAX_MB` / `SUDARSHAN_FEED_RECORD_KEEP_DAYS` | `1024` / `7` |
+| `SUDARSHAN_FEED_RECORD_OTHERS` | `0`: MCX's and currency's ticks are recorded only while at most this many of their keys are followed |
 | `SUDARSHAN_FEED_LOG_LEVEL` | `INFO` |
 | `SUDARSHAN_FEED_CLIENTS_DIR` | `/etc/sudarshan/feed-clients`: one token file per client (FL1); no file at all keeps writes and reads open |
 | `SUDARSHAN_DEPLOYED_TAG_FILE` | `/var/lib/sudarshan/deployed_tag` (where the deploy tool records the installed release; `/health` shows it as `release`) |

@@ -78,12 +78,12 @@ class Warmup:
 
     def _now(self, key: tuple[str, int], want: Want, market: Market, now: int, paused: bool) -> bool:
         alert, minutes, count = want
-        grid = market.sessions.get(alert.segment)
+        grid = market.sessions.get(alert.grid)
         if grid is None or now >= (grid.close_until or grid.end) + ARRIVAL_GRACE_MS:
             return False  # nothing more is judged on it today
         read = self.past.read(*key)
         if read is not None and read.count >= count:
-            if self.past.stamp(*key, alert.segment, market) is not None:
+            if self.past.stamp(*key, alert.grid, market) is not None:
                 return False
         failed = self._failed.get(key)
         if failed is not None and failed[0] == market.today and self._monotonic() < failed[2]:

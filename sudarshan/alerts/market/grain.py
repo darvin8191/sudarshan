@@ -15,9 +15,12 @@ fires at the first price at or above 100.03 whatever the tick is that day. Every
 that is between integers, which avoids the float traps (0.15 / 0.05 is 2.9999999999999996, 100 *
 1.02 is 102.00000000000001).
 
-The instrument's tick size is kept only for the "Checks at ₹100.05 (nearest tick)" hint. Currency
-derivatives (CDS, BCD: ticks of 0.0025) trade below a paisa: spec refuses a tick that is not a
-whole number of paise, and a finer unit is needed before such a segment is accepted.
+The instrument's tick size is kept only for the "Checks at ₹100.05 (nearest tick)" hint.
+
+Currency derivatives (NCD_FO, BCD_FO) move in 0.0025, below a paisa: their prices and levels are
+counted in ten-thousandths (``per_rupee``), the same way and with the same functions, which take how
+many units make a rupee. Everything else is counted in paise, as it always was: a stored state, a
+record of a fire and every figure of an NSE, BSE or MCX alert are in paise.
 """
 
 from __future__ import annotations
@@ -30,6 +33,9 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
 #: One paisa (or 0.01 of an index point): the unit every price and level is counted in.
 PAISA = Decimal("0.01")
 PER_RUPEE = 100
+#: How finely currency derivatives are counted, and their segments.
+FINE = 10_000
+FINE_SEGMENTS = ("NCD_FO", "BCD_FO")
 #: Indices have no tick size in the master; their values move in hundredths.
 INDEX_TICK = Decimal("0.01")
 
@@ -60,29 +66,36 @@ def to_decimal(value) -> Decimal | None:
     return number if number.is_finite() else None
 
 
-def paise(value) -> int | None:
+def per_rupee(segment: str) -> int:
+    """How many of the units a segment's prices are counted in make a rupee: 100 (paise), and
+    10,000 for currency derivatives. ``segment`` may be a session key (``NCD_FO+cross``)."""
+    return FINE if segment.startswith(FINE_SEGMENTS) else PER_RUPEE
+
+
+def paise(value, per: int = PER_RUPEE) -> int | None:
     """A feed price in paise; None unless it is a finite number of at least one paisa (a value
-    under half a paisa, 0.004, is no price)."""
+    under half a paisa, 0.004, is no price). ``per``: in the segment's own unit (``per_rupee``)."""
     kind = value.__class__  # exact: a bool is not a price
     if (kind is float or kind is int) and 0 < value < math.inf:
-        count = round(value * PER_RUPEE)
+        count = round(value * per)
         return count if count else None
     return None
 
 
-def edge_up(level: Decimal) -> int:
+def edge_up(level: Decimal, per: int = PER_RUPEE) -> int:
     """An upward edge in paise: the first paisa at or above ``level``."""
-    return int((level * PER_RUPEE).to_integral_value(ROUND_CEILING))
+    return int((level * per).to_integral_value(ROUND_CEILING))
 
 
-def edge_down(level: Decimal) -> int:
+def edge_down(level: Decimal, per: int = PER_RUPEE) -> int:
     """A downward edge in paise: the last paisa at or below ``level``."""
-    return int((level * PER_RUPEE).to_integral_value(ROUND_FLOOR))
+    return int((level * per).to_integral_value(ROUND_FLOOR))
 
 
-def rupees(amount: int) -> Decimal:
-    """Paise back to the exact price with two decimals: 25003 -> 250.03."""
-    return (Decimal(amount) / PER_RUPEE).quantize(PAISA)
+def rupees(amount: int, per: int = PER_RUPEE) -> Decimal:
+    """Paise back to the exact price with two decimals: 25003 -> 250.03; ten-thousandths with four:
+    842575 -> 84.2575."""
+    return (Decimal(amount) / per).quantize(PAISA if per == PER_RUPEE else Decimal(1) / per)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +116,11 @@ class Grain:
     @property
     def whole_paise(self) -> bool:
         """True when every price on this tick is a whole number of paise (0.05, 0.10, 1)."""
-        return (self.step * PER_RUPEE) % 1 == 0
+        return self.whole(PER_RUPEE)
+
+    def whole(self, per: int) -> bool:
+        """The same in the segment's own unit (0.0025 is 25 ten-thousandths)."""
+        return (self.step * per) % 1 == 0
 
     def up(self, level: Decimal) -> Decimal:
         """The first price on this tick at or above ``level``."""

@@ -1,0 +1,48 @@
+{
+  "about": "MCX and currency (market/evening.py, M10.2). 'refused' is what the owner reads for an instrument of any other exchange, the same from the alert service and on the phone's form (frontend words.ts). 'hours' is the segment's session that day in IST; 'group' names contracts with hours of their own; null: no session. 'own' is one contract's session on a day its exchange trades 'span' (null: its usual hours), by its session key. 'position' is why a profit or a loss is not followed there. 'foreign' are the pairs with no rupee in them. 'snap' is a typed level and a feed price in the segment's own unit (grain.per_rupee): 'up' and 'down' are the level's edges, 'units' the price in that unit, 'shown' how it is told, 'checks' the words under the level in the form for 'Crosses' (null: it is on the tick).",
+  "refused": {
+    "exchanges": ["NCDEX", "NCO", "GLOBAL_INDEX", "NSECUR"],
+    "words": "Market alerts work on NSE and BSE shares, indices, futures and options, and on MCX and currency contracts."
+  },
+  "position": {
+    "exchanges": ["MCX", "CDS", "BCD"],
+    "words": "A profit or a loss is followed on NSE and BSE positions only for now. Set a price alert on this contract instead."
+  },
+  "foreign": ["EURUSD", "GBPUSD", "USDJPY"],
+  "snap": [
+    {"why": "a rupee pair on its tick", "exchange": "CDS", "symbol": "USDINR27JAN27FUT", "tick": "0.0025", "level": "84.2575", "up": "84.2575", "down": "84.2575", "price": 84.2575, "units": 842575, "shown": "₹84.2575", "checks": null},
+    {"why": "off its tick", "exchange": "BCD", "symbol": "USDINR27JAN27FUT", "tick": "0.0025", "level": "84.256", "up": "84.2560", "down": "84.2560", "price": 84.26, "units": 842600, "shown": "₹84.2600", "checks": "Checks at ₹84.2575 going up and ₹84.2550 going down (nearest ticks)"},
+    {"why": "a level finer than the unit", "exchange": "CDS", "symbol": "USDINR27JAN2784.5CE", "tick": "0.0025", "level": "0.12345", "up": "0.1235", "down": "0.1234", "price": 0.0025, "units": 25, "shown": "₹0.0025", "checks": "Checks at ₹0.1250 going up and ₹0.1225 going down (nearest ticks)"},
+    {"why": "dollars for a euro: no rupee sign", "exchange": "CDS", "symbol": "EURUSD27JAN27FUT", "tick": "0.0001", "level": "1.08455", "up": "1.0846", "down": "1.0845", "price": 1.0845, "units": 10845, "shown": "1.0845", "checks": "Checks at 1.0846 going up and 1.0845 going down (nearest ticks)"},
+    {"why": "MCX is counted in paise", "exchange": "MCX", "symbol": "GOLD05FEB27FUT", "tick": "1", "level": "131000.5", "up": "131000.50", "down": "131000.50", "price": 131005, "units": 13100500, "shown": "₹1,31,005.00", "checks": "Checks at ₹1,31,001.00 going up and ₹1,31,000.00 going down (nearest ticks)"}
+  ],
+  "hours": [
+    {"why": "winter time in New York", "segment": "MCX_FO", "day": "2026-12-23", "hours": ["09:00", "23:55"]},
+    {"why": "its last trading day before New York changed to winter time on Sunday 1 Nov 2026", "segment": "MCX_FO", "day": "2026-10-30", "hours": ["09:00", "23:30"]},
+    {"why": "MCX's revision of 2 Nov 2026", "segment": "MCX_FO", "day": "2026-11-02", "hours": ["09:00", "23:55"]},
+    {"why": "MCX's revision of 9 Mar 2026", "segment": "MCX_FO", "day": "2026-03-09", "hours": ["09:00", "23:30"]},
+    {"why": "the Friday before it", "segment": "MCX_FO", "day": "2026-03-06", "hours": ["09:00", "23:55"]},
+    {"why": "MCX's revision of 3 Nov 2025", "segment": "MCX_FO", "day": "2025-11-03", "hours": ["09:00", "23:55"]},
+    {"why": "a farm contract", "segment": "MCX_FO", "group": "farm", "day": "2026-12-23", "hours": ["09:00", "17:00"]},
+    {"why": "one tied to a world price", "segment": "MCX_FO", "group": "linked_farm", "day": "2026-12-23", "hours": ["09:00", "21:00"]},
+    {"why": "the evening alone, on an NSE holiday", "segment": "MCX_FO", "evening_only": true, "day": "2026-12-25", "hours": ["17:00", "23:55"]},
+    {"why": "a farm contract does not trade that evening", "segment": "MCX_FO", "group": "farm", "evening_only": true, "day": "2026-12-25", "hours": null},
+    {"why": "a rupee pair", "segment": "NCD_FO", "day": "2026-12-23", "hours": ["09:00", "17:00"]},
+    {"why": "a cross-currency pair", "segment": "NCD_FO", "group": "cross", "day": "2026-12-23", "hours": ["09:00", "19:30"]},
+    {"why": "not one of these segments", "segment": "NSE_EQ", "day": "2026-12-23", "hours": null}
+  ],
+  "own": [
+    {"symbol": "GOLD05FEB27FUT", "segment": "MCX_FO", "grid": "MCX_FO", "span": null, "hours": ["09:00", "23:55"]},
+    {"symbol": "GOLDM05FEB27131000CE", "segment": "MCX_FO", "grid": "MCX_FO", "span": ["17:00", "23:55"], "hours": ["17:00", "23:55"]},
+    {"symbol": "CRUDEOIL19JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO", "span": ["09:00", "17:00"], "hours": ["09:00", "17:00"], "why": "New Year's Day: the morning alone"},
+    {"symbol": "MENTHAOIL29JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO+farm", "span": null, "hours": ["09:00", "17:00"]},
+    {"symbol": "MENTHAOIL29JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO+farm", "span": ["17:00", "23:55"], "hours": null, "why": "no evening for it"},
+    {"symbol": "COTTONCNDY29JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO+linked_farm", "span": ["09:00", "23:55"], "hours": ["09:00", "21:00"]},
+    {"symbol": "COTTONCNDY29JAN27FUT", "segment": "MCX_FO", "grid": "MCX_FO+linked_farm", "span": ["09:00", "17:00"], "hours": ["09:00", "17:00"], "why": "never after an exchange that shut early"},
+    {"symbol": "USDINR27JAN27FUT", "segment": "NCD_FO", "grid": "NCD_FO", "span": ["09:00", "17:00"], "hours": ["09:00", "17:00"]},
+    {"symbol": "EURUSD27JAN27FUT", "segment": "NCD_FO", "grid": "NCD_FO+cross", "span": ["09:00", "17:00"], "hours": ["09:00", "19:30"], "why": "it trades on after the rupee's pairs"},
+    {"symbol": "EURUSD27JAN27FUT", "segment": "NCD_FO", "grid": "NCD_FO+cross", "span": ["09:00", "13:00"], "hours": ["09:00", "13:00"]},
+    {"symbol": "USDINR27JAN2784.5CE", "segment": "BCD_FO", "grid": "BCD_FO", "span": null, "hours": ["09:00", "17:00"]},
+    {"symbol": "NIFTY26JAN27FUT", "segment": "NSE_FO", "grid": "NSE_FO", "span": null, "hours": null, "why": "NSE's own table has it"}
+  ]
+}

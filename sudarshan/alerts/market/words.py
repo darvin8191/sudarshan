@@ -44,7 +44,7 @@ from sudarshan.alerts.market import (
     unjudged,
     volume,
 )
-from sudarshan.alerts.market.grain import edge_up, rupees, to_decimal
+from sudarshan.alerts.market.grain import PER_RUPEE, edge_up, rupees, to_decimal
 from sudarshan.alerts.market.kinds import MODULES, position
 from sudarshan.alerts.market.sessions import INDEX_SEGMENTS
 from sudarshan.alerts.market.spec import (
@@ -67,6 +67,7 @@ from sudarshan.alerts.market.wording import hm as _hm
 from sudarshan.alerts.market.wording import hms as _hms
 from sudarshan.alerts.market.wording import lower as _lower
 from sudarshan.alerts.market.wording import number as _number
+from sudarshan.alerts.market.wording import sign as _sign
 from sudarshan.alerts.messages import SAME_MOMENT, clean, instrument, quantity
 from sudarshan.autologin.messages import BRAND
 from sudarshan.autologin.schedule import IST
@@ -607,6 +608,33 @@ def _when(at: int, now: int) -> str:
     return f"{moment.day} {moment:%b %H:%M}"
 
 
+#: What an exchange of its own calendar is called in a sentence.
+MARKETS = {"MCX": "MCX", "CDS": "NSE's currency market", "BCD": "BSE's currency market"}
+
+
+def market_day(name: str, session, after, now: int) -> str:
+    """When MCX, a currency market or one contract of theirs trades, for the form: 'MCX trades until
+    23:55.', 'MCX opens at 17:00 today and trades until 23:55.', 'MCX is closed now. It opens Fri
+    09:00 and trades until 23:55.' (``session``: today's, ``after``: the next one)."""
+    if session is not None and now < session.end:
+        until = f"trades until {_hm(session.end)}."
+        if now >= session.start:
+            return f"{name} {until}"
+        return f"{name} opens at {_hm(session.start)} today and {until}"
+    if after is None:
+        return f"{name} is closed now."
+    return f"{name} is closed now. It opens {_when(after.start, now)} and trades until {_hm(after.end)}."
+
+
+def market_calendar(known: bool, followed: bool) -> str:
+    """What the form adds while that market's own calendar is not read."""
+    if known:
+        return ""
+    if followed:
+        return "Upstox's calendar could not be read yet, so NSE's trading days are taken for it."
+    return "Its own holidays are read from Upstox once an alert is set there."
+
+
 def checks_at(alert: Alert) -> str | None:
     """'Checks at ₹100.05 (nearest tick)' when a fixed level is off the tick the master gave
     when the alert was set; None on it. A hint only: the engine checks the level itself."""
@@ -617,7 +645,7 @@ def checks_at(alert: Alert) -> str | None:
     up, down = alert.grain.up(level), alert.grain.down(level)
     if up == down:
         return None
-    up, down = amount(alert, edge_up(up)), amount(alert, edge_up(down))
+    up, down = amount(alert, edge_up(up, alert.per)), amount(alert, edge_up(down, alert.per))
     if cond.direction == UP:
         return f"Checks at {up} (nearest tick)"
     if cond.direction == DOWN:
@@ -669,10 +697,10 @@ def condition(alert: Alert) -> str:
 def level(alert: Alert) -> str:
     """The level as the owner set it, grouped: '₹25,900.00', or '25,900.00' points for an index
     (a level finer than a paisa keeps its digits; the "Checks at" hint says where it checks)."""
-    value = to_decimal(alert.params["level"])
-    if value.as_tuple().exponent >= -2:
-        value = value.quantize(Decimal("0.01"))
-    return _number(value, "" if alert.segment in INDEX_SEGMENTS else "₹")
+    value, places = to_decimal(alert.params["level"]), 2 if alert.per == PER_RUPEE else 4
+    if value.as_tuple().exponent >= -places:
+        value = value.quantize(Decimal(1).scaleb(-places))
+    return _number(value, _sign(alert))
 
 
 def meta(alert: Alert, today: date) -> str:

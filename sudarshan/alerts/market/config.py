@@ -12,6 +12,7 @@ A value here the service cannot use keeps market alerts off and never stops orde
 | ``SUDARSHAN_ALERTS_HTTP_PORT`` | ``5582`` (the sealed local API, 127.0.0.1 only) |
 | ``SUDARSHAN_ALERTS_FEED_URL`` | ``http://127.0.0.1:5580`` (loopback only) |
 | ``SUDARSHAN_ALERTS_FEED_ZMQ`` | ``tcp://127.0.0.1:5581`` (loopback only) |
+| ``SUDARSHAN_ALERTS_MARKET_DAYS_FILE`` | ``/var/lib/sudarshan-feed/market_days.json``: MCX's and currency's days, as the price feed keeps them (feed/markets.py); read only |
 | ``SUDARSHAN_MARKET_ALERTS_MAX_INSTRUMENTS`` | ``200`` (at most 300, the feed's quota) |
 | ``SUDARSHAN_MARKET_ALERTS_MAX_ACTIVE`` | ``500`` |
 | ``SUDARSHAN_MARKET_ALERTS_KEEP_DAYS`` | ``100`` (never under 90) |
@@ -25,10 +26,13 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from sudarshan.alerts.config import ConfigError, _switch, is_loopback_url
 from sudarshan.alerts.market.figures import IV_UNITS
+from sudarshan.feed.config import STATE_DIR as FEED_STATE_DIR
+from sudarshan.feed.markets import FILE as MARKET_DAYS
 
 FEED_URL = "http://127.0.0.1:5580"
 FEED_ZMQ = "tcp://127.0.0.1:5581"
@@ -94,6 +98,8 @@ class MarketSettings:
     #: The feed's IV unit ("fraction" or "percent"); None: not set, IV alerts are refused.
     iv_unit: str | None = None
     portfolio_url: str = PORTFOLIO_URL
+    #: MCX's and currency's days, in the price feed's state folder.
+    market_days_file: Path = Path(FEED_STATE_DIR) / MARKET_DAYS
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> MarketSettings:
@@ -125,4 +131,7 @@ class MarketSettings:
             replay=_switch(env, "SUDARSHAN_MARKET_ALERTS_REPLAY", False),
             iv_unit=iv_unit_of(env),
             portfolio_url=portfolio_url,
+            market_days_file=Path(
+                env.get("SUDARSHAN_ALERTS_MARKET_DAYS_FILE") or cls.market_days_file
+            ),
         )

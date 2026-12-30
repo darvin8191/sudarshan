@@ -128,6 +128,14 @@ class Market(NamedTuple):
     #: Index symbol (NIFTY) -> its option chain's reading (chain.Reading), or the code of why there
     #: is none, for the indices with an alert on it (chains.ChainWatch.table).
     chains: Mapping[str, Any] = NOTHING_HELD
+    #: MCX's and currency's session keys (evening.py) -> the day of their session before today's
+    #: (YYYYMMDD; 0: unknown) and when it ended (epoch ms): their calendars are not NSE's.
+    befores: Mapping[str, tuple[int, int]] = NOTHING_HELD
+
+    def before(self, grid: str) -> int:
+        """The trading day before today of a session key: ``previous``, or its own calendar's."""
+        own = self.befores.get(grid)
+        return self.previous if own is None else own[0]
 
 
 def gate(market: Market, segment: str, at: int, recv: int, now: int, *, trade: bool) -> str:

@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from sudarshan.alerts.market.evening import CURRENCY, MCX
+from sudarshan.alerts.market.evening import SEGMENTS as OTHER_SEGMENTS
 from sudarshan.alerts.market.sessions import FO_SEGMENTS, INDEX_SEGMENTS, SEGMENTS, segment_of
 from sudarshan.alerts.messages import quantity
 
@@ -49,9 +49,6 @@ LEFT_OUT_OTHER = "Rows without a contract to follow are left out: {n}."
 LEFT_OUT_INDEX = "Indices have no traded volume and are left out: {n}."
 LEFT_OUT_NO_OI = "Only futures and options have open interest; the other rows are left out: {n}."
 LEFT_OUT_NOT_OPTION = "Only options have IV and delta; the other rows are left out: {n}."
-LEFT_OUT_EVENING = (
-    "MCX and currency contracts trade after the price feed closes and are left out: {n}."
-)
 NOTHING = "This list has no symbols that alerts can follow yet. Add some, then set the alert."
 ONLY_INDICES = (
     "This list holds only indices, which have no traded volume. Pick another alert or another list."
@@ -68,7 +65,9 @@ SWITCHED_OFF = "The watchlist feature is switched off, so this alert keeps its l
 LIST_DELETED = "The list {name} was deleted, so this alert stopped."
 OK, OFF, GONE = "ok", "off", "gone"
 #: Why a row the list holds cannot carry the group's alert (``why_left``).
-INDEX, NO_OI, NOT_OPTION, EVENING, OTHER = "index", "no_oi", "not_option", "evening", "other"
+INDEX, NO_OI, NOT_OPTION, OTHER = "index", "no_oi", "not_option", "other"
+#: The segments whose instruments are futures and options.
+CONTRACTS = FO_SEGMENTS | OTHER_SEGMENTS
 
 
 class Row(NamedTuple):
@@ -123,18 +122,17 @@ def kind_refusal(kind: Any) -> str | None:
 
 
 def why_left(kind: str, instrument_key: str, symbol: str = "") -> str:
-    """Why a row cannot carry an alert of ``kind``: a segment alerts do not follow yet
-    (evening.py), an index without volume, a share without open interest, a share, an index or a
-    future without IV and delta; anything else is a contract that has ended, or a row that cannot be
-    read."""
+    """Why a row cannot carry an alert of ``kind``: an index without volume, a share without open
+    interest, a share, an index or a future without IV and delta; anything else is a segment alerts
+    do not follow, a contract that has ended, or a row that cannot be read."""
     segment = segment_of(instrument_key)
-    if segment not in SEGMENTS:
-        return EVENING if segment == MCX or segment in CURRENCY else OTHER
+    if segment not in SEGMENTS and segment not in OTHER_SEGMENTS:
+        return OTHER
     if kind in ("volume", "vwap") and segment in INDEX_SEGMENTS:
         return INDEX
-    if kind == "oi" and segment not in FO_SEGMENTS:
+    if kind == "oi" and segment not in CONTRACTS:
         return NO_OI
-    option = segment in FO_SEGMENTS and symbol.upper().endswith(("CE", "PE"))
+    option = segment in CONTRACTS and symbol.upper().endswith(("CE", "PE"))
     if kind in ("iv", "greek") and not option:
         return NOT_OPTION
     return OTHER
@@ -168,7 +166,6 @@ def left_out_words(
         (LEFT_OUT_INDEX, sum(1 for each in why if each == INDEX)),
         (LEFT_OUT_NO_OI, sum(1 for each in why if each == NO_OI)),
         (LEFT_OUT_NOT_OPTION, sum(1 for each in why if each == NOT_OPTION)),
-        (LEFT_OUT_EVENING, sum(1 for each in why if each == EVENING)),
         (LEFT_OUT_OTHER, len(route) - sum(route) + sum(1 for each in why if each == OTHER)),
     )
     return tuple(words.format(n=quantity(n)) for words, n in counts if n)

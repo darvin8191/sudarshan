@@ -1879,8 +1879,13 @@ describe('a market alert from the phone chart (M10.2)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Order ticket' })).toBeNull())
   })
 
-  it('offers no bell where market alerts do not reach', async () => {
+  it('offers the bell on a contract of MCX as on NSE (D10)', async () => {
     await opened('/chart/MCX/GOLDM')
+    expect(screen.getByRole('button', { name: 'Set alert' })).toBeInTheDocument()
+  })
+
+  it('offers no bell where market alerts do not reach', async () => {
+    await opened('/chart/NCDEX/JEERAUNJHA')
     expect(screen.queryByRole('button', { name: 'Set alert' })).toBeNull()
   })
 })

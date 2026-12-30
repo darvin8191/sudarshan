@@ -15,9 +15,9 @@ import {
   timesInRange,
   VOLUME_NOT_PLAIN,
   VOLUME_WAYS,
-  VOLUME_WINDOWS,
   WAY_DEFAULTS,
   warmUpWords,
+  windowsFor,
 } from './volume'
 
 export function VolumeKind({
@@ -59,7 +59,7 @@ export function VolumeKind({
         <Choices
           legend="Window"
           value={form.volWindow}
-          options={VOLUME_WINDOWS}
+          options={windowsFor(form.instrument?.exchange)}
           onPick={(volWindow) => set({ volWindow }, 'window')}
           error={errorOf('window')}
         />

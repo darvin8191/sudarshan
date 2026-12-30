@@ -1569,7 +1569,7 @@ describe('Watchlist market alerts (M10.2)', () => {
     expect(within(form).getByText('Checks at ₹812.45 (nearest tick)')).toBeInTheDocument()
   })
 
-  it('offers no alert on an exchange market alerts do not cover, and says why', async () => {
+  it('sets one on a currency contract as on any other', async () => {
     server.state.lists.push({
       id: 3,
       name: 'FX',
@@ -1580,6 +1580,24 @@ describe('Watchlist market alerts (M10.2)', () => {
     const user = userEvent.setup()
     renderPage()
     await user.click(await screen.findByRole('button', { name: /^USDINR FUT/ }))
+
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Set alert' }))
+    const form = await screen.findByRole('dialog', { name: 'New alert' })
+    expect(within(form).getByText('USDINR FUT')).toBeInTheDocument()
+    expect(within(form).queryByRole('alert')).toBeNull()
+  })
+
+  it('offers no alert on an exchange market alerts do not cover, and says why', async () => {
+    server.state.lists.push({
+      id: 3,
+      name: 'Spices',
+      position: 2,
+      items: [{ id: 31, symbol: 'JEERAUNJHA20OCT36FUT', exchange: 'NCDEX', position: 0 }],
+    })
+    localStorage.setItem(OPEN_LIST_KEY, '3')
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /^JEERAUNJHA FUT/ }))
     const sheet = screen.getByRole('dialog')
 
     const set = within(sheet).getByRole('button', { name: 'Set alert' })
@@ -1588,7 +1606,7 @@ describe('Watchlist market alerts (M10.2)', () => {
     expect(screen.queryByRole('dialog', { name: 'New alert' })).toBeNull()
     expect(
       within(sheet).getByText(
-        /^Currency contracts trade to 17:00, but the price feed closes at 15:55/
+        'Market alerts work on NSE and BSE shares, indices, futures and options, and on MCX and currency contracts.'
       )
     ).toBeVisible()
   })

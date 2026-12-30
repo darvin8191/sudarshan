@@ -40,7 +40,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from sudarshan.alerts.market import chain, clock, groups, sessions, spec, timed, words
+from sudarshan.alerts.market import chain, clock, evening, groups, sessions, spec, timed, words
 from sudarshan.alerts.market.api import OWNER, SERVICE, ApiError
 from sudarshan.alerts.market.book import BASE_CHANGED, says_why
 from sudarshan.alerts.market.engine import NOT_CHECKED, NOT_JUDGED, Reason, stop_reason
@@ -193,10 +193,12 @@ class OwnerDesk:
 
     def health(self) -> dict[str, Any]:
         rt = self.rt
+        others = rt.others_health()  # M10.2: only while an alert on MCX or currency is held
         return {"service": SERVICE, "market_alerts": "on", "market_state": rt.state,
                 "alerts_active": len(rt.book.alerts()), "instruments": len(self._followed()),
                 "feed_iv_unit": rt.config.iv_unit or "not set",
-                "chain_unjudged_minutes": rt.chains.unjudged_minutes()}  # fmt: skip
+                "chain_unjudged_minutes": rt.chains.unjudged_minutes(),
+                **({} if others is None else {"other_markets": others})}  # fmt: skip
 
     async def call(self, op: str, message: Mapping[str, Any]) -> Any:
         return await getattr(self, f"_{op}")(message)
@@ -628,9 +630,34 @@ class OwnerDesk:
         state["groups_by_ref"] = {}  # which watchlist refs carry a group: the page syncs those
         for group in found:
             state["groups_by_ref"].setdefault(group["ref"], []).append(group["id"])
-        for segment in sorted({view["instrument_key"].partition("|")[0] for view in views}):
-            state["segments"][segment] = self.line(segment, now)
+        for cls in sorted({v.get("session") or v["instrument_key"].partition("|")[0] for v in views}):
+            state["segments"][cls] = self.line(cls, now)
+        state["markets"] = self._markets(now)
         return state
+
+    def _markets(self, now: int) -> dict[str, Any]:
+        """MCX and currency for the form, by exchange: until when it trades, in words, whether it
+        is open now, and the contracts with hours of their own, by the name before their expiry
+        date."""
+        rt, today = self.rt, _day(now)
+        held = {alert.segment for alert in rt.book.alerts()}
+
+        def said(name: str, grid: str) -> dict[str, Any]:
+            session = rt.days.other(grid, today)
+            return {"words": words.market_day(name, session, rt.days.next_other(grid, now), now),
+                    "open": session is not None and session.start <= now < session.end}  # fmt: skip
+
+        found = {}
+        for exchange, segment in evening.EXCHANGES.items():
+            known = rt.days.others.known(today)
+            found[exchange] = {
+                **said(words.MARKETS[exchange], segment),
+                "calendar": words.market_calendar(known, segment in held),
+                "own": [{"names": list(evening.GROUPS[group]),
+                         **said("This contract", f"{segment}+{group}")}
+                        for of, group in evening.OTHER_CLOSE if of == segment],
+            }  # fmt: skip
+        return found
 
     async def _events(self, message) -> dict[str, Any]:
         rt = self._running()
@@ -993,7 +1020,7 @@ class OwnerDesk:
         market, classes = rt.market, {}
         for alert in rt.book.alerts():
             cas = alert.key in market.auction
-            classes.setdefault(alert.segment + AUCTION if cas else alert.segment, []).append(alert)
+            classes.setdefault(alert.segment + AUCTION if cas else alert.grid, []).append(alert)
         lines = [
             self.line(cls, now, printed=all(rt.book.printed(a.key, market.today) for a in held))
             for cls, held in classes.items()
@@ -1035,7 +1062,7 @@ class OwnerDesk:
         cas = alert.key in rt.market.auction
         quotes = alert.cond.source in ("bid", "ask")  # a line of their own in a closing auction
         printed = cas and rt.book.printed(alert.key, rt.market.today)
-        line = self.line(alert.segment + AUCTION if cas else alert.segment, now, quotes=quotes,
+        line = self.line(alert.segment + AUCTION if cas else alert.grid, now, quotes=quotes,
                          printed=printed)  # fmt: skip
         if line["code"] != clock.OK:
             return line
@@ -1055,7 +1082,7 @@ class OwnerDesk:
         market = rt.market
         noted = rt.note_of(alert.id)
         if noted is not None and noted[0].code in timed.NOTES and _day(noted[1]) == _day(now):
-            session = market.sessions.get(alert.segment)
+            session = market.sessions.get(alert.grid)
             return _line("note", words.time_note(noted[0], session))
         if alert.params.get("days") == "expiry" and alert.expiry is None:
             if not rt.expiry_known:
@@ -1077,8 +1104,7 @@ class OwnerDesk:
             keys = self.rt.market.expiry_days.get(alert.symbol, ())
             candidates = sorted(day for day in map(sessions.key_day, keys) if day >= first)
         for day in candidates:
-            found = sessions.session(alert.segment, day, window=days.window(day),
-                                     trading_day=days.calendar.is_trading_day(day))  # fmt: skip
+            found = days.session_on(alert.grid, day)
             at = sessions.epoch_ms(day, alert.cond.extra[0])
             if stop_reason(alert, at) is not None:  # it ends, or its contract expires, first
                 return None
@@ -1099,6 +1125,9 @@ class OwnerDesk:
     def _opens(self, cls: str, now: int) -> int | None:
         segment, _, cas = cls.partition("+")
         days = self.rt.days
+        if segment in evening.SEGMENTS:
+            found = days.next_other(cls, now)
+            return found.start if found is not None else None
         found = next_session(segment, now, is_trading_day=days.calendar.is_trading_day,
                              window_of=days.window, auction=bool(cas))  # fmt: skip
         return found.start if found is not None else None
@@ -1135,6 +1164,8 @@ class OwnerDesk:
             "check": self.check(alert, now) if alert.status == "active" else None,
             "fired_today": _fired_today(state, today),
             "auction": auction,
+            # an MCX or currency contract with hours of its own: whose line in ``segments`` is its
+            **({} if alert.grid == alert.segment else {"session": alert.grid}),
         }  # fmt: skip
 
     def _checks_at(self, alert: spec.Alert, now: int) -> str | None:
