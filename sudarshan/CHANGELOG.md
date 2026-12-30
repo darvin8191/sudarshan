@@ -25,8 +25,8 @@ Close is no longer offered on shares you sold out of your holdings.
 - **An index's chart says "Closing value" when that value has come.** NSE goes on sending the last value after
   15:30, and the closing value only once its auction is over: on 30 December NIFTY's chart said "Closing value
   · 15:31" over 25,148.00, and it closed at 25,078.65. Until then it says "Market closed".
-- **The daily chart has no candle of today before the market opens.** Between midnight and 09:15 it drew a flat
-  one, at the last price of the day before.
+- **The daily chart has no candle of today before the market opens.** On the morning of 30 December it drew a
+  flat one, at the last price of the day before.
 - **Exit all in Live says that the exits were sent, not that the positions are closed.** Telegram said "Position
   Closed. All positions closed successfully" while the orders were still on their way. With nothing open it
   now says "No open positions"; it said that it had closed everything.
