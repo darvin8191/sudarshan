@@ -290,7 +290,7 @@ describe('a sale of shares for delivery', () => {
       const { unmount } = render(<MarginLine apiKey="k" order={SALE} sandbox={sandbox} />)
       await wait(MARGIN_SETTLE_MS)
       expect(screen.getByTestId('margin-line')).toHaveTextContent(
-        `No margin needed: a delivery sale is of shares you own · available ${sandbox ? 'in the sandbox ' : ''}₹2,50,000.00`
+        `No margin needed for a delivery sale · available ${sandbox ? 'in the sandbox ' : ''}₹2,50,000.00`
       )
       unmount()
     }

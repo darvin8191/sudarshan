@@ -43,6 +43,7 @@ from sudarshan.portfolio.core.model import BadEntry, Entry, Refusal
 from sudarshan.portfolio.imports import exports, generic, xlsx, zerodha
 from sudarshan.portfolio.imports.csvutil import BadFile
 from sudarshan.portfolio.imports.preview import Context, Preview, RowProblem
+from sudarshan.portfolio.joins import alike
 from sudarshan.portfolio.store import (
     Invalid,
     NotFound,
@@ -52,6 +53,7 @@ from sudarshan.portfolio.store import (
     Tx,
     VersionConflict,
 )
+from sudarshan.tax.classify import is_equity_share
 
 PREVIEW_TTL_MS = 24 * 3600 * 1000
 FORMATS = {
@@ -77,6 +79,10 @@ NAME_AND_SYMBOL = (
 NAME_TWICE = (
     "{name} is the name of more than one of your holdings. Rename one of them, then choose the "
     "file again."
+)
+OTHER_COMPANY = (
+    "{name} is another company's symbol today: the ISIN in this row, {isin}, is not its own and is "
+    "not in today's instrument list. Enter this trade by hand."
 )
 assert set(FORMATS) == set(IMPORT_FORMATS)
 
@@ -279,6 +285,17 @@ def _workbook(text: str) -> xlsx.Sheet:
         raise Invalid(str(bad)) from None
 
 
+def _other_company(row: str, known: Any) -> bool:
+    """Whether a row's ISIN says that the share its symbol finds is another company's: a symbol can
+    pass to one. A split or a new face value gives a company's share a new ISIN, which ``alike``
+    knows. A fund's changes with its fund house while the symbol stays, so two funds are not told
+    apart here."""
+    row, known = row.strip().upper(), str(known or "").upper()
+    if not row or not known or row == known or alike(row, known):
+        return False
+    return is_equity_share(row) or is_equity_share(known)
+
+
 def _stopped(line: str) -> str:
     return line if line.endswith(".") else f"{line}."
 
@@ -301,10 +318,16 @@ def _read(
     holding_names = dict(names.assets)
     names = dataclasses.replace(names, assets=holding_names)
     holdings = {a["id"] for a in tx.rows("asset") if a["kind"] in HOLDING_KINDS}
+    isins = {a["id"]: a["isin"] for a in tx.rows("asset")}
 
     def book_asset(kind: str, value: str) -> int | None:
         alias = tx.find_alias(kind, value.strip().upper()) if value.strip() else None
         return alias["asset_id"] if alias and alias["asset_id"] in holdings else None
+
+    def by_symbol(symbol: str, isin: str) -> int | None:
+        """The holding the book keeps under a symbol, unless the row's ISIN is another company's."""
+        found = book_asset("symbol", symbol)
+        return None if _other_company(isin, isins.get(found)) else found
 
     # A holding with no symbol of its own (gold, a plot, a deposit the owner typed; a fund kept
     # without an ISIN) is written to an export by its name, so it is read back by its name.
@@ -332,13 +355,14 @@ def _read(
 
     def listing_of(symbol: str, exchange: str, isin: str) -> Any:
         """The listed share a row names, or None: by its ISIN, which stays with a company whose
-        symbol has changed since the trade, then by its symbol."""
+        symbol has changed since the trade, then by its symbol, unless another company has it now."""
         if resolver is None:
             return None
         places = (exchange.strip().upper(),) if exchange.strip() else ("NSE", "BSE")
         for kind, cell in (("isin", isin), ("symbol", symbol)):
             for place in places if cell.strip() else ():
-                if (found := ask(kind, cell.strip().upper(), place)) is not None:
+                found = ask(kind, cell.strip().upper(), place)
+                if found is not None and (kind == "isin" or not _other_company(isin, found.isin)):
                     return found
         return None
 
@@ -361,10 +385,11 @@ def _read(
                 tx.add_alias(row["id"], kind, value, now)
         holdings.add(row["id"])
         holding_names[row["id"]] = row["name"]
+        isins[row["id"]] = listing.isin
         return row["id"]
 
     def resolve(symbol: str, exchange: str, isin: str) -> int | None:
-        found = book_asset("symbol", symbol) or book_asset("isin", isin)
+        found = by_symbol(symbol, isin) or book_asset("isin", isin)
         # A name is tried only for a row that says nothing else: an exchange or an ISIN means a
         # listed share, whatever the owner has called a holding of his own.
         bare = bool(symbol.strip()) and not exchange.strip() and not isin.strip()
@@ -382,10 +407,19 @@ def _read(
                 raise RowProblem(NAME_TWICE.format(name=words.shown(symbol)))
             return own[0]
         if listing is None:
+            if isin.strip() and (
+                book_asset("symbol", symbol) is not None
+                or listing_of(symbol, exchange, "") is not None
+            ):
+                raise RowProblem(
+                    OTHER_COMPANY.format(name=words.shown(symbol), isin=words.shown(isin))
+                )
             return None
         # Not in the book by name: the book may hold the listing's ISIN (an old one kept as an
-        # alias) under another symbol.
+        # alias) under another symbol, or the listing's symbol under an ISIN from before a split.
         kept = book_asset("isin", listing.isin) if listing.isin else None
+        if kept is None:
+            kept = by_symbol(listing.symbol, listing.isin or "")
         return kept if kept is not None else join(listing)
 
     rows = tx.entries(tab_id)

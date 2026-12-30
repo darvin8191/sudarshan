@@ -269,6 +269,81 @@ async def test_a_first_file_brings_its_shares_into_the_list_and_comes_in_once(ri
     assert (again["rows_new"], again["rows_dup"]) == (0, 3)
 
 
+HEAD = "date,action,symbol,exchange,isin,quantity,price,account\n"
+
+
+def _listed(rig, symbol: str, isin: str, name: str) -> None:
+    from sudarshan.portfolio.resolver import Listing
+
+    rig.svc.resolver.listings[(symbol, "NSE")] = Listing(
+        symbol, "NSE", f"NSE_EQ|{isin}", name, isin, 1000
+    )
+
+
+@scenario_of
+async def test_a_symbol_another_company_has_today_is_not_taken_for_the_row_s_share(rig):
+    """The row names a company that is listed no more; its symbol is another one's now. It came in
+    as "new" under the other company, without a word (review of v0.30.0, M1)."""
+    _listed(rig, "ACME", "INE999Z01019", "Acme New Company")
+    text = HEAD + "2026-10-01,BUY,ACME,NSE,INE111A01011,2,3000,Zerodha\n"
+    trendlyne = (
+        "NSE Code,ISIN,Transaction Type,Date,Quantity,Price\n"
+        "ACME,INE111A01011,Buy,2026-10-01,2,3000\n"
+    )
+
+    async def refused() -> None:
+        for name, file in (("generic", text), ("trendlyne", trendlyne)):
+            shown = await rig.call(
+                "import_preview", id=rig.tab["id"], format=name, filename="t.csv", text=file,
+                account_id=rig.account["id"],
+            )  # fmt: skip
+            [row] = shown["data"]["rows"]
+            assert row["status"] not in ("new", "duplicate"), row
+            assert "ACME is another company's symbol today" in row["words"], row
+            assert "INE111A01011" in row["words"]
+
+    await refused()
+    assert not [a for a in rig.book.assets(OWNER) if a["symbol"] == "ACME"]
+    # The same symbol kept in the book already is no reason to book it there either.
+    kept = rig.book.asset_create(
+        OWNER, "s-2", "listed", now=NOW, exchange="NSE", symbol="ACME", isin="INE999Z01019",
+        name="Acme New Company",
+    )  # fmt: skip
+    await refused()
+    # And with its own ISIN, or none, the row is that company's.
+    for isin in ("INE999Z01019", ""):
+        row = HEAD + f"2026-10-01,BUY,ACME,NSE,{isin},2,3000,Zerodha\n"
+        [found] = (await rig.preview(row))["data"]["rows"]
+        assert (found["status"], found["entry"]["asset_id"]) == ("new", kept["id"])
+
+
+@scenario_of
+async def test_an_isin_from_before_a_split_or_a_new_fund_house_is_the_same_holding(rig):
+    """An old tradebook has the old ISIN, today's list the new one. A company's share keeps its
+    first nine characters; an ETF's ISIN goes with its fund house, and the symbol stays."""
+    _listed(rig, "INFY", "INE009A01021", "Infosys")
+    _listed(rig, "NIFTYBEES", "INF204KB14I2", "Nippon India ETF Nifty 50 BeES")
+    text = HEAD + (
+        "2016-10-03,BUY,INFY,NSE,INE009A01013,2,3000,Zerodha\n"
+        "2016-10-03,BUY,NIFTYBEES,NSE,INF732E01011,2,900,Zerodha\n"
+    )
+    for _again in range(2):  # as they join the book, and with them in it
+        shown = (await rig.preview(text))["data"]
+        assert (shown["rows_new"], shown["rows_bad"]) == (2, 0), shown
+    assert len([a for a in rig.book.assets(OWNER) if a["symbol"] in ("INFY", "NIFTYBEES")]) == 2
+
+
+@scenario_of
+async def test_a_share_kept_under_its_isin_from_before_a_split_does_not_join_twice(rig):
+    """The book has RELIANCE by its old ISIN, today's list the new one, and the file names it by the
+    new one and a symbol the book does not know (review of v0.30.0, L6)."""
+    _listed(rig, "RELIANCE", "INE002A01026", "Reliance Industries")
+    text = HEAD + "2026-10-01,BUY,RIL,NSE,INE002A01026,2,3000,Zerodha\n"
+    [row] = (await rig.preview(text))["data"]["rows"]
+    assert (row["status"], row["entry"]["asset_id"]) == ("new", rig.share["id"])
+    assert len([a for a in rig.book.assets(OWNER) if a["symbol"] == "RELIANCE"]) == 1
+
+
 @scenario_of
 async def test_a_symbol_the_book_does_not_know_matches_through_the_master_contract_isin(rig):
     """The book holds RELIANCE under its ISIN; the file uses another symbol the contract maps to

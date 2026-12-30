@@ -261,7 +261,7 @@ export function MarginLine({
     why === 'uncovers'
       ? `You have also sold ${from?.beside?.sold}: without this leg Upstox may ask more margin for it`
       : why === 'delivery'
-        ? 'No margin needed: a delivery sale is of shares you own'
+        ? 'No margin needed for a delivery sale'
         : nothing
           ? `No new margin: this closes what you hold${why === 'alone' ? ', unless another exit of it still waits' : ''}`
           : why === 'beside'

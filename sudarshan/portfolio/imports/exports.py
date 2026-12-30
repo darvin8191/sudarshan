@@ -276,7 +276,7 @@ def _share(cells: Mapping[str, str], ctx: Context) -> int:
         return found
     if symbol:
         for way in dict.fromkeys((symbol, symbol.replace("_", "&"), symbol.replace("_", "-"))):
-            if (found := ctx.resolve(way, exchange, "")) is not None:
+            if (found := ctx.resolve(way, exchange, isin)) is not None:
                 return found
     if not (symbol or isin):
         raise RowProblem(words.ROW_NO_ASSET)

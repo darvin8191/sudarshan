@@ -91,7 +91,8 @@ from Analyze to Live asks first,** and nothing of the sandbox's stays on the scr
   sheet. A mutual fund can be chosen from the search and has its NAV at once: every one was refused with
   "Enter a name". "Import a file" stands at the foot of each portfolio, for the next file of a broker that
   gives a year at a time; only an empty portfolio had it. And a file may name shares you have never entered:
-  each such row was "not in today's instrument list", so a first tradebook could not come in.
+  each such row was "not in today's instrument list", so a first tradebook could not come in. When a symbol in
+  the file belongs to another company today, the row is refused and says so.
 - **After an exit, an order, a cancel or a change in Live, the page reads your book once more** about three
   seconds later, also when Upstox's own message about the fill does not come. With that line silent, a
   position you had closed stood on the Positions page as open for up to 45 seconds.
@@ -103,6 +104,9 @@ from Analyze to Live asks first,** and nothing of the sandbox's stays on the scr
   They stood there as a short position without a stop, were counted as open, and Exit offered to buy them
   back at the market price. Exit all's question promised that too, though in Live it never does it. In
   Analyze mode Exit all did buy them back; it leaves them alone now.
+- **In Analyze mode the same delivery (CNC) shares are sold once.** With a stop and a target for them, both
+  could fill, and you were then short of shares you never had. The second is now rejected as it comes to
+  fill, and says why.
 - **"Modify stop" and "Modify target"** on a position's card have their words inside the button.
 - **Quick order:** the Exit of what you hold is in sight as the page opens and as a buy fills. With the
   browser's bars in sight it was under the Buy buttons until you scrolled.

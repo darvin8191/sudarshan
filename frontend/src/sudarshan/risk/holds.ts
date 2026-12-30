@@ -1,4 +1,5 @@
 import type { KillSwitchStep, RiskStage, SwitchAnswer } from '@/api/risk'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
 import { exitAllEach } from '@/sudarshan/books/sendOutcome'
 import {
@@ -36,10 +37,13 @@ export function positionKey(position: Pick<Position, 'exchange' | 'symbol' | 'pr
 
 export { actsOn }
 
-/** The open positions Exit all closes, and the working orders the cancel takes. */
+/**
+ * The open positions Exit all closes, and the working orders the cancel takes. Shares sold out of
+ * the holdings are no position (E58): Exit all sends nothing for them, so nothing holds them.
+ */
 export function targetsOf(book: Book): { exits: SendTarget[]; cancels: SendTarget[] } {
   const exits = book.positions
-    .filter((position) => (Number(position.quantity) || 0) !== 0)
+    .filter((position) => (Number(position.quantity) || 0) !== 0 && !soldFromHoldings(position))
     .map((position) => ({
       id: positionKey(position),
       was: Number(position.quantity) || 0,

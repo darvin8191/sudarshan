@@ -85,6 +85,13 @@ describe('what the switch holds', () => {
     expect(cancels.map((target) => target.id)).toEqual(['A1', 'A2'])
   })
 
+  it('holds nothing for shares sold out of the holdings: Exit all sends nothing for them (E58)', () => {
+    const sold = { ...POSITIONS[1], quantity: -40 }
+    expect(targetsOf({ positions: [sold], orders: [] }).exits).toEqual([])
+    const short = { ...sold, product: 'MIS' }
+    expect(targetsOf({ positions: [sold, short], orders: [] }).exits).toHaveLength(1)
+  })
+
   it('acts on the sandbox only while the guard is at sandbox, on both when it is on', () => {
     expect([actsOn('on', false), actsOn('on', true)]).toEqual([true, true])
     expect([actsOn('sandbox', false), actsOn('sandbox', true)]).toEqual([false, true])

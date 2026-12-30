@@ -37,6 +37,7 @@ from database.token_db import get_symbol_info
 from sandbox.charges import CHARGE_COLUMNS, NO_CHARGES
 from sandbox.fund_manager import FundManager, reconcile_margin, validate_margin_consistency
 from services.quotes_service import get_multiquotes, get_quotes
+from sudarshan.books import sandbox_delivery  # SUDARSHAN M6.9 (E58)
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -654,6 +655,7 @@ class ExecutionEngine:
         except Exception as e:
             logger.exception(f"Error processing trigger-pending order {order.orderid}: {e}")
 
+    @sandbox_delivery.one_sale_at_a_time  # SUDARSHAN M6.9 (E58)
     def _execute_order(self, order, execution_price):
         """
         Execute an order - create trade, update positions, release/adjust margin
@@ -693,6 +695,10 @@ class ExecutionEngine:
                     f"Order {order.orderid} was modified while its fill was being "
                     "decided; re-evaluating on the next price"
                 )
+                return
+
+            # SUDARSHAN M6.9 (E58): a delivery sale fills only out of the shares there are.
+            if sandbox_delivery.refused(self, order):
                 return
 
             # Brokerage and statutory charges for this fill, under the plan
