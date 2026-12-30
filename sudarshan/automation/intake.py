@@ -329,8 +329,9 @@ def plan(
     if alert.delayed and analyze is False:
         return _refuse("mode_refused", words.delayed_chart(name), target, **common)
     if not api_key:  # E59: no order alert tells of it, so the notice does
-        said = words.order_refused(name, _NO_KEY)
-        said = words.by_hand(name, said, target, state.held_symbol, state.held_side, True)
+        held = (state.held_symbol, state.held_side)
+        bare = words.order_refused(name, "")
+        said = words.by_hand(name, bare, target, *held, True, read=False, said=_NO_KEY)
         tell = m.UNPLACED[target == 0, True][0]
         return _refuse("order_refused", said, target, tell=tell, **common)
     held = desk.semi_auto(api_key)
@@ -771,6 +772,9 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
     first_verdict = None  # what the first of two orders answered
     body: dict[str, Any] = {}
     cut = stopped = False  # stopped: the exit of a two-step did not go, so its entry was not sent
+    # E59: the sentence without its reason, the reason, whether it is certain that nothing went,
+    # and whether the position was read first.
+    bare, said, refused, read = words.order_refused(name, ""), _NO_KEY, True, False
     for index, step in enumerate(chosen.steps if api_key else ()):
         done = step
         try:
@@ -783,6 +787,9 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
         first_verdict = verdict if index == 0 else first_verdict
         body = response if isinstance(response, dict) else {}
         said = body.get("risk_note") or body.get("message") or ""
+        refused = verdict == rules.ORDER_REFUSED or _HELD_BACK in said
+        read = status not in (401, 403) and _HELD_BACK not in said
+        bare = words.order_refused(name, "") if refused else words.not_confirmed(name)
         # A reversal the risk gate cut to its exit left the position flat: the state says flat.
         reached = 0 if cut else step.target
         moved = rules.state_after(
@@ -802,32 +809,32 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
             if lost:
                 sentence = lost
                 tells.append(("exit_in_holdings", lost))
-        elif verdict == rules.ORDER_REFUSED:
+        elif refused:
             sentence = words.order_refused(name, said)
         else:
             sentence = words.not_confirmed(name, said)
         if index < len(chosen.steps) - 1 and verdict not in (rules.SENT, rules.NO_ACTION):
             wanted = chosen.steps[-1].symbol
-            two = (name, step.symbol, wanted, verdict == rules.ORDER_REFUSED)
-            sentence, stopped = words.exit_first_refused(*two), True
-            why = "" if _heard(body) else said  # E59: no order alert has said it
-            tells.append(("two_step", words.exit_first_refused(*two, why)))
+            bare = words.exit_first_refused(name, step.symbol, wanted, refused)
+            sentence, stopped = bare, True
+            if _heard(body):  # its order alert has said why; only this says what was not entered
+                tells.append(("two_step", bare))
             break
         if index and first_verdict == rules.SENT and verdict not in _WENT:  # E59
-            sentence = words.entry_after_exit(
-                name, chosen.steps[0].symbol, step.symbol, said, verdict == rules.ORDER_REFUSED
-            )
+            two = (name, chosen.steps[0].symbol, step.symbol)
+            sentence = words.entry_after_exit(*two, said, refused)
+            bare = words.entry_after_exit(*two, "", refused)
     if len(chosen.steps) > 1 and done is chosen.steps[-1] and verdict == rules.SENT:
         # Two orders went, and the row names only the second: say what the first did, and that
         # an order placed is not an order filled.
         first = chosen.steps[0]
         if first_verdict == rules.SENT:
             sentence = f"{sentence} {words.two_step_sent(name, first.symbol)}"
-    if verdict not in _WENT and not stopped and not _heard(body):  # E59
-        refused = verdict == rules.ORDER_REFUSED
+    if verdict not in _WENT and not _heard(body):  # E59
+        target = 0 if stopped else chosen.target
         held = (now_state.held_symbol, now_state.held_side)
-        by_hand = words.by_hand(name, sentence, chosen.target, *held, refused)
-        tells.append((m.UNPLACED[chosen.target == 0, refused][0], by_hand))
+        by_hand = words.by_hand(name, bare, target, *held, refused, read=read, said=said)
+        tells.append((m.UNPLACED[target == 0, refused][0], by_hand))
     notes, tells = _gap_said(name, chosen, verdict, cut, tells)
     sentence = " ".join([sentence, *notes])
     columns = {}
@@ -860,6 +867,9 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
 
 #: An order's answers after which the strategy is where the alert wanted it.
 _WENT = (rules.SENT, rules.NO_ACTION)
+#: OpenAlgo's words when the position could not be read (utils/position_read.py). It answers them as
+#: any failure, but nothing went, for certain: E59 says so. The verdict stays as it was.
+_HELD_BACK = "so no order was sent"
 
 
 def _heard(body: dict[str, Any]) -> bool:

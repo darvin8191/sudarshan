@@ -246,7 +246,7 @@ SAMPLES = {
     "days": 2, "yesterday": True, "at_ms": 1794804302000, "now_ms": 1794890702000, "points": 1,
     "intraday": False, "scaled": False, "session": None, "exits": 2, "count": 1, "guarded": True,
     "lot": 5, "refusals": {"late": 2, "market_closed": 1},
-    "shares": [(10, "SBIN", "sandbox"), (4, "M&M", "live")], "went": True, "refused": True,
+    "shares": [(10, "SBIN", "sandbox"), (4, "M&M", "live")], "went": True, "refused": True, "read": True,
     "sentence": "ORB: the order was not sent.",
 }  # fmt: skip
 #: Each kind of strategy the step before Live words (words.live_orders).
@@ -317,7 +317,7 @@ def _sentences():
             variants += [{**v, "symbol": None, "side_": None} for v in variants]
         if "went" in params:
             variants = [{**v, "went": how} for v in variants for how in (True, False, None)]
-        for flag_ in ("intraday", "scaled", "guarded", "option", "refused"):
+        for flag_ in ("intraday", "scaled", "guarded", "option", "refused", "read"):
             if flag_ in params:
                 variants = [{**v, flag_: on} for v in variants for on in (True, False)]
         for kwargs in variants:
@@ -392,6 +392,22 @@ def test_sentences_as_the_design_words_them():
 def test_a_service_sentence_is_passed_on_without_braces_or_length():
     said = words.order_refused("ORB", "x {a} " + "y" * 900)
     assert "{" not in said and len(said) < 360
+
+
+@pytest.mark.parametrize(
+    ("reason", "passed_on"),
+    [
+        ("UDAPI100050: You need Rs. 1,96,000 more margin", "You need Rs. 1,96,000 more margin."),
+        ("RMS: the contract is stopped!", "RMS: the contract is stopped!"),
+        ("NIFTY27OCT2625900CE is not open for trading.", None),
+        ("", ""),
+    ],
+)
+def test_a_brokers_reason_has_no_error_code_and_ends_its_sentence(reason, passed_on):
+    passed_on = reason if passed_on is None else passed_on
+    assert (
+        words.order_refused("ORB", reason) == f"ORB: the order was not sent. {passed_on}".rstrip()
+    )
 
 
 @pytest.mark.parametrize("ahead", [1, 2, 3, 4, 5])

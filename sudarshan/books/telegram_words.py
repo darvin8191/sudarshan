@@ -86,6 +86,8 @@ NOT_CONFIRMED_TITLES = {
 }
 #: E59: one the sandbox took and rejected: Orders lists it so, with its number.
 ORDER_REJECTED = "Order rejected"
+#: Upstox answered an order with success and no number (E59): it may have gone.
+NO_ORDER_NUMBER = "Upstox gave no order number. Check Orders."
 
 EXIT_ALL_NO_ANSWER = (
     "No answer came for Exit all: its exits may still be going through. Check Positions and "
@@ -258,7 +260,21 @@ def alert_template(
     title = _unplaced(order_type, response)
     if title:  # M5.13, E59: refused, or not confirmed: never "Placed"
         return f"*{title}*\n{{details}}"
+    if _numberless(order_type, response):
+        return f"*{NOT_CONFIRMED_TITLES[order_type]}*\n{{details}}"
     return template
+
+
+def _numberless(order_type: str, response: dict[str, Any]) -> bool:
+    """E59: whether Upstox answered an order with success and gave it no number. It may have gone:
+    the alert said "Placed" and "Order ID: None". An answer without the key sent no order."""
+    return (
+        order_type in ("placeorder", "placesmartorder")
+        and response.get("status") == "success"
+        and response.get("mode") != "analyze"
+        and "orderid" in response
+        and response["orderid"] in (None, "", "None")
+    )
 
 
 def _unplaced(order_type: str, response: dict[str, Any]) -> str | None:
@@ -286,22 +302,26 @@ def not_sent_lines(
     since E59 the sandbox) or that the sandbox did not confirm: what was asked, then why in the
     answer's own sentence, which names any exit the guard left unsent. None for an alert that keeps
     its own lines."""
-    if not _unplaced(order_type, response) or is_app_exit(order_type, order_data):
+    numberless = _numberless(order_type, response)
+    if not (numberless or _unplaced(order_type, response)) or is_app_exit(order_type, order_data):
         return None
-    if order_type == "placesmartorder" and _position_size(order_data) == 0:
+    closes = order_type == "placesmartorder" and _position_size(order_data) == 0
+    if closes and not numberless:
         return None  # its own lines (smart_order_action_lines)
     lines = []
     if order_data.get("symbol"):
         lines.append(placed_symbol_line(order_data))
-    if order_data.get("action") and order_data.get("quantity"):
+    if closes:
+        lines.append(f"Asked: {TO_CLOSE}")
+    elif order_data.get("action") and order_data.get("quantity"):
         lines.append(f"Asked: {order_data['action']} {order_data['quantity']}")
     if order_data.get("exchange"):
         lines.append(f"Exchange: {order_data['exchange']}")
     orders = order_data.get("orders") or order_data.get("legs")
     if isinstance(orders, list) and orders:
         lines.append(f"Orders in it: {len(orders)}")
-    message = str(response.get("message") or "").strip() or EXIT_NOT_SENT_REASON
-    lines.append(markdown_safe(message))
+    message = str(response.get("message") or "").strip()
+    lines.append(markdown_safe(NO_ORDER_NUMBER if numberless else message or EXIT_NOT_SENT_REASON))
     return lines
 
 

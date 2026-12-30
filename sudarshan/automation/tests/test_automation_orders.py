@@ -724,8 +724,9 @@ def test_the_entry_is_never_sent_when_the_exit_did_not_answer_clearly(store, des
     confirmed = answer is not NOT_CONFIRMED
     assert got.verdict == ("order_refused" if confirmed else "not_confirmed")
     how = "was not sent" if confirmed else "is not confirmed"
+    look = "" if confirmed else " Check Orders."
     assert got.sentence == (
-        f"ORB: the exit of NIFTY 24 Nov FUT {how}, so NIFTY 29 Dec FUT was not entered. Check Orders."
+        f"ORB: the exit of NIFTY 24 Nov FUT {how}, so NIFTY 29 Dec FUT was not entered.{look}"
     )
     assert [t[1] for t in desk.told] == ["two_step"]
     assert store.state(strategy.id).held_symbol == NOV  # still held, still managed

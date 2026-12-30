@@ -574,12 +574,13 @@ def not_confirmed(name: str, said: str = "") -> str:
     return f"{name}: the order is not confirmed. Check Orders. {_service(said)}".rstrip()
 
 
-def exit_first_refused(name: str, held: str, wanted: str, confirmed: bool, said: str = "") -> str:
-    how = "was not sent" if confirmed else "is not confirmed"
+def exit_first_refused(name: str, held: str, wanted: str, refused: bool) -> str:
+    """A two-step whose exit did not go, or may not have: its entry was then not sent."""
+    how, look = ("was not sent", "") if refused else ("is not confirmed", " Check Orders.")
     return (
         f"{name}: the exit of {contract_name(held)} {how}, so {contract_name(wanted)} was not "
-        f"entered. Check Orders. {_service(said)}"
-    ).rstrip()
+        f"entered.{look}"
+    )
 
 
 def entry_after_exit(name: str, held: str, wanted: str, said: str, refused: bool) -> str:
@@ -591,27 +592,42 @@ def entry_after_exit(name: str, held: str, wanted: str, said: str, refused: bool
     ).rstrip()
 
 
-def by_hand(name: str, sentence: str, target: int, symbol: str | None, side_: str | None,
-            refused: bool) -> str:  # fmt: skip
+def by_hand(
+    name: str, sentence: str, target: int, symbol: str | None, side_: str | None, refused: bool,
+    *, read: bool = True, said: str = "",
+) -> str:  # fmt: skip
     """The alert's own sentence, and what the owner has to do now that its order was refused or is
     not confirmed (E59): for his Telegram, when nobody else tells him. ``symbol`` and ``side_`` are
-    what the strategy holds after it (none: nothing). An alert's order is never sent again."""
-    if not refused:
-        if target != 0 or symbol is None:
-            return sentence  # it says to check Orders
-        return f"{sentence} If {contract_name(symbol)} is still open in Positions, close it there."
-    if symbol is None:
-        return f"{sentence} Enter by hand if you still want it." if target != 0 else sentence
-    held = f"{name} still holds {side_} {contract_name(symbol)}."
-    if target == 0:
-        return (
-            f"{sentence} {held} Close it yourself in Positions: SUDARSHAN does not send this exit "
-            "again."
+    what the strategy holds after it (none: nothing). An alert's order is never sent again.
+
+    ``read``: whether the position was read before the refusal. When it was not (no login to Upstox,
+    say), what is held is only the strategy's own note, and the owner may have closed it himself.
+    ``said`` is the reason, kept out of ``sentence``: a phone shows some 200 characters, so it comes
+    last where something may still be held."""
+    reason = _service(said)
+    if symbol is None or (target != 0 and not refused):
+        do = "Enter by hand if you still want it." if target != 0 and refused else ""
+        return " ".join(part for part in (sentence, reason, do) if part)
+    contract = contract_name(symbol)
+    if target == 0 and refused and read:
+        do = (
+            f"{name} still holds {side_} {contract}. Close it yourself in Positions: SUDARSHAN "
+            "does not send this exit again."
         )
-    return (
-        f"{sentence} The chart says {side(target)}, and {held} Set the position by hand: SUDARSHAN "
-        "does not send this alert again."
-    )
+    elif target == 0:
+        again = ": SUDARSHAN does not send this exit again." if refused else "."
+        do = f"If {contract} is still open in Positions, close it there{again}"
+    elif read:
+        do = (
+            f"The chart says {side(target)}, and {name} still holds {side_} {contract}. Set the "
+            "position by hand: SUDARSHAN does not send this alert again."
+        )
+    else:
+        do = (
+            f"The chart says {side(target)}. Look in Positions and set it by hand: SUDARSHAN does "
+            "not send this alert again."
+        )
+    return " ".join(part for part in (sentence, do, reason) if part)
 
 
 def interrupted(name: str) -> str:
@@ -837,12 +853,18 @@ def live_next(name: str, state: str) -> str:
 _NO_REASON = re.compile(
     r"failed to place (smart )?order( due to internal error)?\.?", re.IGNORECASE
 )
+#: Upstox's error code before its words ("UDAPI100050: "): nothing a trader can act on.
+_ERROR_CODE = re.compile(r"\b[A-Z]{3,}\d{3,}\s*:\s*")
 
 
 def _service(said: str) -> str:
     """The order service's own sentence, passed on; never a code or a brace."""
-    text = " ".join(str(said or "").split())[:300]
-    return "" if _NO_REASON.fullmatch(text) else re.sub(r"[{}]", "", text)
+    text = " ".join(re.sub(r"[{}]", "", _ERROR_CODE.sub("", str(said or ""))).split())
+    if not text or _NO_REASON.fullmatch(text):
+        return ""
+    if len(text) > 300:
+        return f"{text[:297].rstrip()}..."
+    return text if text.endswith((".", "!", "?")) else f"{text}."
 
 
 # ---- the switch, for Telegram and the log -------------------------------------------------------

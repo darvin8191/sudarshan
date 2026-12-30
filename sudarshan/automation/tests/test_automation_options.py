@@ -181,9 +181,10 @@ def test_the_put_is_never_bought_when_the_calls_exit_did_not_answer_clearly(stor
     confirmed = answer is not NOT_CONFIRMED
     assert got.verdict == ("order_refused" if confirmed else "not_confirmed")
     how = "was not sent" if confirmed else "is not confirmed"
+    look = "" if confirmed else " Check Orders."
     assert got.sentence == (
         f"OPT: the exit of NIFTY 17 Nov 25000 CE {how}, so NIFTY 17 Nov 25000 PE was not "
-        "entered. Check Orders."
+        f"entered.{look}"
     )
     assert [t[1] for t in desk.told] == ["two_step"]
     state = store.state(strategy.id)

@@ -544,3 +544,42 @@ def test_positions_never_calls_sold_shares_a_short(monkeypatch, rows, summary):
     said = update.message.reply_text.call_args.args[0]
     assert said.endswith(summary)
     assert ("[SOLD]" in said, "[SHORT]" in said) == ("Sold" in summary, "Sold" not in summary)
+
+
+def test_the_bot_s_menu_never_calls_sold_shares_a_short():
+    import services.telegram_bot_service as bot
+
+    rows = [
+        {"symbol": "GOLDBEES", "exchange": "NSE", "product": "CNC", "quantity": -40},
+        {"symbol": "SBIN", "exchange": "NSE", "product": "MIS", "quantity": -10},
+    ]
+    said = bot.TelegramBotService()._format_positions({"status": "success", "data": rows})
+    assert "[SOLD] *GOLDBEES* (NSE)\n├ SOLD, from your holdings\n└ Qty: 40" in said
+    assert "[SHORT] *SBIN* (NSE)\n├ SHORT\n└ Qty: 10" in said
+
+
+@pytest.mark.parametrize(
+    ("order_type", "position_size", "title", "asked"),
+    [
+        ("placeorder", None, "Order not confirmed", "Asked: BUY 65"),
+        ("placesmartorder", 65, "Smart order not confirmed", "Asked: BUY 65"),
+        ("placesmartorder", 0, "Smart order not confirmed", "Asked: to close the position"),
+    ],
+)
+def test_an_order_upstox_gave_no_number_is_not_said_to_be_placed(
+    alerts, order_type, position_size, title, asked
+):
+    """E59: it said "Smart Order Placed" and "Order ID: None", and of an exit "nothing sent"."""
+    order = {
+        "symbol": "SBIN",
+        "exchange": "NSE",
+        "action": "BUY",
+        "quantity": 65,
+        "strategy": "ORB",
+    }
+    if position_size is not None:
+        order["position_size"] = position_size
+    text = alerts(order_type, {"status": "success", "orderid": None}, order_data=order)
+    assert text.startswith(f"*{title}*") and asked in text
+    assert "Upstox gave no order number. Check Orders." in text
+    assert "Placed" not in text and "None" not in text and "nothing sent" not in text
