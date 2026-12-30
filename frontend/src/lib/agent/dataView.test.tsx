@@ -405,7 +405,7 @@ describe("the view is written by the dashboard library's own rules", () => {
     expect(container.textContent).toContain('1 part not drawn, zero or below: Hedge')
   })
 
-  const year = new Date().getFullYear()
+  const year = istYear() // SUDARSHAN: not the year in UTC, which is the old one until 05:30 IST
   it.each([
     ['a month', ['2025-10', '2025-11'], ['Oct 2025', 'Nov 2025']],
     ['a day', [`${year}-12-07`, `${year}-12-08`], ['Dec 7', 'Dec 8']],
@@ -475,7 +475,7 @@ describe('the dashboard library shows dates and times in IST in every zone', () 
     expect(istDates('day.getHours()', '/x/node_modules/other/format.mjs')).toBeNull()
   })
 
-  const year = new Date().getFullYear()
+  const year = istYear() // SUDARSHAN: not the year in UTC, which is the old one until 05:30 IST
   it.each([
     'UTC',
     'America/Los_Angeles',
@@ -499,6 +499,12 @@ describe('the dashboard library shows dates and times in IST in every zone', () 
     expect(axisTicks(['2025-10', '2025-11'])).toContain('Nov 2025')
   })
 })
+
+/** SUDARSHAN: this year in India, where the library reads its "now" from. */
+function istYear(): number {
+  const inIndia = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric' })
+  return Number(inIndia.format(new Date()))
+}
 
 function inZone(zone: string) {
   const before = process.env.TZ
