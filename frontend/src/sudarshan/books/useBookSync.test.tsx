@@ -1,8 +1,8 @@
 /**
  * When the books are read again (M6.1 to M6.4): after every order event
  * including the broker's own fills (`order_update`), one read per burst, once
- * more when the broker may have trailed its own push (shared by fills close
- * together), on a Socket.IO reconnect but not the first connect, on coming
+ * more when the broker's book may have trailed its own push or this app's own
+ * send (shared by all that come close together), on a Socket.IO reconnect but not the first connect, on coming
  * back after 15 seconds, and every 45 seconds only while a market is open.
  * Nothing while the page is hidden; one read when it is seen again. And a late
  * answer never replaces a newer one, nor does a hung read hold up the next.
@@ -98,6 +98,40 @@ describe('useBookSync', () => {
     expect(read).toHaveBeenCalledTimes(11)
     await pass(60_000)
     expect(read).toHaveBeenCalledTimes(11)
+  })
+
+  it.each([
+    'order_event',
+    'close_position_event',
+    'cancel_order_event',
+    'modify_order_event',
+  ])('reads once more after an own send (%s) whose push never comes: the page is not left on the old book', async (event) => {
+    const read = vi.fn()
+    renderHook(() => useBookSync(read, { resyncMs: null }))
+    act(() => socket.fire(event, {}))
+    await pass(SETTLE_MS)
+    expect(read).toHaveBeenCalledTimes(1)
+    await pass(CONFIRM_MS + CONFIRM_SLACK_MS - SETTLE_MS)
+    expect(read).toHaveBeenCalledTimes(2)
+    await pass(60_000)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it("lets the broker's push take that read over: an exit and its fill cost no read more than before", async () => {
+    const read = vi.fn()
+    renderHook(() => useBookSync(read, { resyncMs: null }))
+    act(() => socket.fire('close_position_event', {}))
+    await pass(200)
+    act(() => socket.fire('order_update', { orderid: '1', order_status: 'complete' }))
+    await pass(SETTLE_MS)
+    expect(read).toHaveBeenCalledTimes(1)
+    // The one confirm read waits for the push's own time, not the send's.
+    await pass(CONFIRM_MS + CONFIRM_SLACK_MS - SETTLE_MS - 1)
+    expect(read).toHaveBeenCalledTimes(1)
+    await pass(1)
+    expect(read).toHaveBeenCalledTimes(2)
+    await pass(60_000)
+    expect(read).toHaveBeenCalledTimes(2)
   })
 
   it('reads after the events the page already listened to', async () => {

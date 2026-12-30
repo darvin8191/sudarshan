@@ -26,7 +26,12 @@ import { AWAY_MS } from './useReturn'
  *   made for it. Fills a few seconds apart are thus confirmed by each other's
  *   reads, and a stream of them costs one confirm read at its end, not one
  *   per fill. A page opened, or come back to, just after a push asks once
- *   more the same way, so it never shows the book from before a fill.
+ *   more the same way, so it never shows the book from before a fill. This
+ *   app's own sends (an order, an exit, a cancel, a change) owe the same read
+ *   from the moment they went (v0.30.0): with the broker's push silent or lost,
+ *   the read a moment after an exit saw the book from before its fill, and the
+ *   page showed the position open until the 45 s re-sync. A push that does come
+ *   moves the one read on; it adds none.
  * - **When the Socket.IO connection comes back**, since anything pushed while
  *   it was down went to nobody. Not on the first connect: the page has just
  *   read its book.
@@ -58,6 +63,15 @@ export const BOOK_EVENTS: readonly OrderEventType[] = [
   'order_update',
 ]
 
+/** Events whose change the broker's REST books may still trail: its own push, and what this app sent. */
+const TRAILED: ReadonlySet<OrderEventType> = new Set<OrderEventType>([
+  'order_update',
+  'order_event',
+  'close_position_event',
+  'cancel_order_event',
+  'modify_order_event',
+])
+
 export { AWAY_MS }
 
 /** An event is answered after this much quiet... */
@@ -66,7 +80,7 @@ export const SETTLE_MS = 400
 /** ...and never later than this after the first event of a burst. */
 export const MAX_WAIT_MS = 1_000
 
-/** A read this long after the broker's last order update sees its book caught up. */
+/** A read this long after the last push, or the last own send, sees the broker's book caught up. */
 export const CONFIRM_MS = 2_500
 
 /** How much longer a confirm read waits for another read to do its job. */
@@ -186,7 +200,7 @@ export function useBookSync(
     onReturnReadRef.current = onReturnRead
   }, [read, marketOpen, accept, onReturnRead])
 
-  /** A read must start at or after this to confirm the last order update; null when none is owed. */
+  /** A read must start at or after this to confirm the last change told of; null when none is owed. */
   const confirmAfter = useRef<number | null>(null)
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Something asked for a read while the page was hidden. */
@@ -231,7 +245,7 @@ export function useBookSync(
     void sync()
   }, [sync])
 
-  /** Owe a confirm read for an order update that arrived at `at`. */
+  /** Owe a confirm read for a push that arrived, or an order that went, at `at`. */
   const oweConfirm = useCallback(
     (at: number, slack: number) => {
       const after = at + CONFIRM_MS
@@ -289,7 +303,7 @@ export function useBookSync(
           return
         }
         onEvent()
-        if (event === 'order_update') oweConfirm(Date.now(), CONFIRM_SLACK_MS)
+        if (TRAILED.has(event)) oweConfirm(Date.now(), CONFIRM_SLACK_MS)
       }
       socket.on(event, listener)
       return [event, listener] as const
