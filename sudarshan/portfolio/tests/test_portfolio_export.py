@@ -505,7 +505,8 @@ async def test_the_entries_on_paper_carry_the_note(rig):
 @scenario_of
 async def test_a_row_for_a_listed_share_never_lands_on_a_typed_holding_of_its_name(rig):
     """Re-check N1: with a typed holding named "TCS" and the listed TCS not yet in the list, a
-    row BUY,TCS was booked to the typed holding, even when it carried the exchange or an ISIN."""
+    row BUY,TCS was booked to the typed holding, even when it carried the exchange or an ISIN.
+    Such a row is the listed share's, which joins the list with it."""
     on(rig)
     typed = rig.book.asset_create(OWNER, "g-1", "manual", now=NOW, name="TCS", asset_class="other")
     rig.book.asset_create(OWNER, "g-2", "manual", now=NOW, name="Gold bar", asset_class="gold")
@@ -526,7 +527,7 @@ async def test_a_row_for_a_listed_share_never_lands_on_a_typed_holding_of_its_na
         "Row 2: TCS is both a listed symbol and a holding you named yourself. Add the "
         "exchange (NSE or BSE) to the row for the listed one, or rename your own holding."
     )
-    not_listed = "is not in today's instrument list. Check the symbol."
-    assert said[3] == f"Row 3: TCS {not_listed}" and said[4] == f"Row 4: TCS {not_listed}"
-    assert said[5] == f"Row 5: Gold bar {not_listed}"
-    assert list(landed) == [6] and (shown["rows_new"], shown["rows_bad"]) == (1, 4)
+    assert said[5] == "Row 5: Gold bar is not in today's instrument list. Check the symbol."
+    assert list(landed) == [3, 4, 6] and (shown["rows_new"], shown["rows_bad"]) == (3, 2)
+    listed = rig.book.asset_find(OWNER, isin="INE467B01029")
+    assert landed[3] == landed[4] == listed["id"] and listed["symbol"] == "TCS"

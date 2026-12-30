@@ -86,6 +86,12 @@ from Analyze to Live asks first,** and nothing of the sandbox's stays on the scr
   margin: such an order closes nothing. The Sell of the option chain, of a watchlist row and of the phone's
   chart says it too when you hold the contract. In Live it adds "unless another exit of it still waits": those
   pages do not read your orders.
+- **Your own portfolios** (Portfolio, a tab of your own). A share or a fund that is in one of them can be
+  added to another one: "already in your list" refused it, also after you had chosen it once and closed the
+  sheet. A mutual fund can be chosen from the search and has its NAV at once: every one was refused with
+  "Enter a name". "Import a file" stands at the foot of each portfolio, for the next file of a broker that
+  gives a year at a time; only an empty portfolio had it. And a file may name shares you have never entered:
+  each such row was "not in today's instrument list", so a first tradebook could not come in.
 - **"Modify stop" and "Modify target"** on a position's card have their words inside the button.
 - **Quick order:** the Exit of what you hold is in sight as the page opens and as a buy fills. With the
   browser's bars in sight it was under the Buy buttons until you scrolled.

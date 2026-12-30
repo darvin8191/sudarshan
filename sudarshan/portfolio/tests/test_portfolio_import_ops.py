@@ -241,6 +241,35 @@ def test_the_ops_are_registered():
 
 
 @scenario_of
+async def test_a_first_file_brings_its_shares_into_the_list_and_comes_in_once(rig):
+    """A tradebook names shares the owner has never entered: every row of one was a problem, "not in
+    today's instrument list", though the list had it."""
+    known = rig.svc.resolver
+    asked = []
+    known.find = lambda s, e, find=known.find: (asked.append((s, e)), find(s, e))[1]
+    head = "date,action,symbol,exchange,isin,quantity,price,account\n"
+    text = head + (
+        "2026-10-01,BUY,TATACS,NSE,INE467B01029,2,3000,Zerodha\n"  # its name before a change
+        "2026-10-05,SELL,TCS,,,1,3100,Zerodha\n"
+        "2026-10-06,BUY,tcs,NSE,,1,3050,Zerodha\n"
+        "2026-10-07,BUY,NOSUCH,NSE,,1,10,Zerodha\n"
+        "2026-10-08,BUY,NOSUCH,NSE,,1,11,Zerodha\n"
+    )
+    shown = (await rig.preview(text))["data"]
+    assert (shown["rows_new"], shown["rows_bad"]) == (3, 2), shown
+    tcs = rig.book.asset_find(OWNER, symbol="TCS")
+    assert tcs["name"] == "Tata Consultancy Services" and tcs["isin"] == "INE467B01029"
+    assert {r["entry"]["asset_id"] for r in shown["rows"] if r["status"] == "new"} == {tcs["id"]}
+    assert asked.count(("NOSUCH", "NSE")) == 1  # one question a file, however many rows
+    # Only looked at so far: it is on no portfolio until the rows are added.
+    assert (await rig.call("tab_get", id=rig.tab["id"]))["data"]["assets"] == []
+    done = await rig.call("import_commit", id=shown["batch_id"], version=rig.version())
+    assert done["data"]["added"] == 3
+    again = (await rig.preview(text))["data"]
+    assert (again["rows_new"], again["rows_dup"]) == (0, 3)
+
+
+@scenario_of
 async def test_a_symbol_the_book_does_not_know_matches_through_the_master_contract_isin(rig):
     """The book holds RELIANCE under its ISIN; the file uses another symbol the contract maps to
     the same ISIN. Without a resolver that row is unmatched."""

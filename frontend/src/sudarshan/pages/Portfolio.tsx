@@ -15,6 +15,7 @@ import {
   Settings2,
   SlidersHorizontal,
   TriangleAlert,
+  Upload,
 } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
@@ -302,16 +303,30 @@ export default function Portfolio() {
         </div>
       )}
       {body}
-      {/* SUDARSHAN P7 F9 (M7.40): the export of one of the owner's own tabs; never the Upstox tab. */}
+      {/* The next file of a broker that gives a year at a time: an empty tab's card asks for the
+          first only. SUDARSHAN P7 F9 (M7.40): the export of one of the owner's own tabs. Neither is
+          for the Upstox tab. */}
       {usable && money === null && current !== null && (
-        <button
-          type="button"
-          onClick={() => exportSheet.open('export')}
-          className={`${ACTION} border border-input bg-card hover:bg-accent`}
-        >
-          <Download aria-hidden="true" className="size-4" />
-          Export this tab
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {!current.archived && (
+            <button
+              type="button"
+              onClick={() => open({ kind: 'import' })}
+              className={`${ACTION} flex-1 border border-input bg-card hover:bg-accent`}
+            >
+              <Upload aria-hidden="true" className="size-4" />
+              Import a file
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => exportSheet.open('export')}
+            className={`${ACTION} flex-1 border border-input bg-card hover:bg-accent`}
+          >
+            <Download aria-hidden="true" className="size-4" />
+            Export this tab
+          </button>
+        </div>
       )}
       <ExportSheet
         open={exportSheet.sheet === 'export'}

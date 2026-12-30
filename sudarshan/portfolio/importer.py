@@ -89,8 +89,8 @@ def _plain_name(name: str) -> str:
 class Importer:
     def __init__(self, store: PortfolioStore, resolver: Any = None):
         self.store = store
-        #: The master-contract reader (resolver.py): a symbol the book does not know is asked
-        #: there for its ISIN, which may be an old one the book kept as an alias.
+        #: The master-contract reader (resolver.py): a share the book does not know is asked for
+        #: there. Its ISIN may be an old one the book kept as an alias; else it joins the book.
         self.resolver = resolver
 
     # ---- step 1 and 2: upload, preview --------------------------------------------------------
@@ -298,6 +298,8 @@ def _read(
     if account_id is not None and account_id not in accounts:
         raise Invalid(WORDS["account"])
     names, decimals = _names(tx)
+    holding_names = dict(names.assets)
+    names = dataclasses.replace(names, assets=holding_names)
     holdings = {a["id"] for a in tx.rows("asset") if a["kind"] in HOLDING_KINDS}
 
     def book_asset(kind: str, value: str) -> int | None:
@@ -311,18 +313,55 @@ def _read(
         if asset["id"] in holdings and not asset["symbol"]:
             named.setdefault(_plain_name(asset["name"]), []).append(asset["id"])
 
-    def listing_of(symbol: str, exchange: str):
-        """What the master contract calls the symbol, or None (an unreadable one knows nothing)."""
-        if resolver is None or not symbol.strip():
-            return None
-        for place in (exchange.strip().upper(),) if exchange.strip() else ("NSE", "BSE"):
+    asked: dict[tuple[str, str, str], Any] = {}
+
+    def ask(kind: str, value: str, place: str) -> Any:
+        """One question to the master contract, asked once a file. An unreadable one knows nothing."""
+        if (kind, value, place) not in asked:
             try:
-                listing = resolver.find(symbol, place)
+                by_isin = kind == "isin"
+                found = (
+                    resolver.by_key(f"{place}_EQ|{value}")
+                    if by_isin
+                    else resolver.find(value, place)
+                )
             except Exception:  # an unreadable master contract only means "not found"
-                return None
-            if listing is not None:
-                return listing
+                found = None
+            asked[kind, value, place] = found
+        return asked[kind, value, place]
+
+    def listing_of(symbol: str, exchange: str, isin: str) -> Any:
+        """The listed share a row names, or None: by its ISIN, which stays with a company whose
+        symbol has changed since the trade, then by its symbol."""
+        if resolver is None:
+            return None
+        places = (exchange.strip().upper(),) if exchange.strip() else ("NSE", "BSE")
+        for kind, cell in (("isin", isin), ("symbol", symbol)):
+            for place in places if cell.strip() else ():
+                if (found := ask(kind, cell.strip().upper(), place)) is not None:
+                    return found
         return None
+
+    def join(listing: Any) -> int:
+        """A share the book does not have yet joins it, on no portfolio until a row of it is added,
+        as one that is chosen on the Add sheet does. (Every such row was refused as "not in today's
+        instrument list", so a first tradebook could not come in at all.) It joins before the row's
+        duplicate key is made, which holds the asset's id."""
+        row = tx.insert(
+            "asset",
+            {
+                "kind": "listed", "name": listing.name, "exchange": listing.exchange,
+                "symbol": listing.symbol, "isin": listing.isin, "instrument_key": listing.key,
+                "tick_size_u": listing.tick_size_u, "asset_class": "equity", "resolved_at": now,
+            },
+            now,
+        )  # fmt: skip
+        for kind, value in (("symbol", listing.symbol), ("isin", listing.isin)):
+            if value and not tx.find_alias(kind, value):
+                tx.add_alias(row["id"], kind, value, now)
+        holdings.add(row["id"])
+        holding_names[row["id"]] = row["name"]
+        return row["id"]
 
     def resolve(symbol: str, exchange: str, isin: str) -> int | None:
         found = book_asset("symbol", symbol) or book_asset("isin", isin)
@@ -335,18 +374,19 @@ def _read(
                 # A row that could mean either is not guessed: the ledger would be another one.
                 raise RowProblem(NAME_AND_SYMBOL.format(name=words.shown(symbol)))
             return found
-        listing = listing_of(symbol, exchange)
+        listing = listing_of(symbol, exchange, isin)
         if own:
             if listing is not None:  # the share is not in the book yet, and still it is one
                 raise RowProblem(NAME_AND_SYMBOL.format(name=words.shown(symbol)))
             if len(own) > 1:
                 raise RowProblem(NAME_TWICE.format(name=words.shown(symbol)))
             return own[0]
-        # Not in the book by name: the master contract may know the symbol's ISIN, and the book
-        # may hold that ISIN (an old one kept as an alias) under another symbol.
-        if listing is not None and listing.isin:
-            return book_asset("isin", listing.isin)
-        return None
+        if listing is None:
+            return None
+        # Not in the book by name: the book may hold the listing's ISIN (an old one kept as an
+        # alias) under another symbol.
+        kept = book_asset("isin", listing.isin) if listing.isin else None
+        return kept if kept is not None else join(listing)
 
     rows = tx.entries(tab_id)
     ctx = Context(

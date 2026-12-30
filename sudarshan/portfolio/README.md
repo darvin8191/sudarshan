@@ -169,7 +169,7 @@ two types, and a test holds this table, that map and `kinds.py` to each other.
 | `activity_create` | POST | `/tabs/<id>/activities` | write | | `ActivityCreateArgs` | `ActivitySaved` | `dry_run`, `request_id` |
 | `activity_update` | PATCH | `/activities/<id>` | write | | `ActivityUpdateArgs` | `ActivitySaved` | the entry replaces the old one |
 | `activity_delete` | DELETE | `/activities/<id>` | write | | `ActivityDeleteArgs` | `ActivityDeleted` | |
-| `asset_create` | POST | `/assets` | write | | `AssetCreateArgs` | `Asset` | |
+| `asset_create` | POST | `/assets` | write | | `AssetCreateArgs` | `Asset` | a share or fund the owner has already is answered as it is; a fund's name and class come from AMFI's list |
 | `asset_update` | PATCH | `/assets/<id>` | write | | `AssetUpdateArgs` | `Asset` | |
 | `price_point_set` | POST | `/assets/<id>/prices` | write | | `PricePointSetArgs` | `PricePoint` | a manual value, a fund's NAV or a liability's balance |
 | `loan_move` | POST | `/assets/<id>/tab` | write | | `LoanMoveArgs` | `Asset` | a loan on no tab (made in v0.5.0) joins one |
@@ -749,9 +749,11 @@ or priced for the owner. A column spelt another way is one more word in `exports
 
 What the entries file does not bring back, because it holds entries and nothing else:
 
-- **The holdings themselves.** A row naming a holding the book does not have is refused by name
-  ("... is not in today's instrument list"). Into another portfolio (a new server, say), a holding
-  the owner named himself must first be added to the list under the same name.
+- **The holdings the owner named himself.** A listed share that the book does not have joins it as
+  the file is looked at, by its ISIN and else by its symbol, on no portfolio until a row of it is
+  added. A row naming neither is refused by name ("... is not in today's instrument list"). Into
+  another portfolio (a new server, say), a holding the owner named himself must first be added to
+  the list under the same name.
 - **The values typed for a holding** (its price points) and **loans**. In the same portfolio they
   are still there, since a holding is shared by every tab; they are not in the file.
 - **Drafts**, and the **breakdown of an entry's charges** (the total is written).
