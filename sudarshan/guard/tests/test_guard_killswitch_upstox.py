@@ -128,17 +128,16 @@ def test_the_kill_switch_s_exit_all_takes_the_one_claim_every_exit_all_takes(ups
     answered 409, as against any other Exit all: there is no second exit path."""
     from sudarshan.books import exit_guard
 
-    upstox.broker.hang[CE] = 1.0  # the exit's place call takes a second
+    waiting = upstox.broker.hold(CE)  # its exit is on its way to Upstox
     running, out = upstox.background(
         lambda: killswitch.activate(OWNER, exit_all=True, phrase="STOP")
     )
-    deadline = time.monotonic() + 10
-    while not exit_guard.exit_all_held("live"):
-        assert time.monotonic() < deadline, "Exit all never took its claim"
-        time.sleep(0.01)
+    waiting.wait_for_the_send()
+    assert exit_guard.exit_all_held("live"), "Exit all took no claim"
     code, body = upstox.phone_exit(CE)
+    waiting.let_go()
     assert code == 409, body
-    running.join(15)
+    running.join(30)
     assert upstox.broker.true_qty(CE) == 0
     assert [order["symbol"] for order in upstox.broker.orders] == [CE]  # one exit, not two
     assert _steps(out["result"])["live_exit_all"]["ok"]
@@ -151,18 +150,17 @@ def test_a_new_order_racing_the_activation_is_refused_and_the_exit_still_goes(up
     from services.place_order_service import place_order
 
     monkeypatch.setattr(place_service, "get_analyze_mode", lambda: False)
-    upstox.broker.hang[CE] = 0.5
+    waiting = upstox.broker.hold(CE)
     running, out = upstox.background(
         lambda: killswitch.activate(OWNER, exit_all=True, phrase="STOP")
     )
-    deadline = time.monotonic() + 10
-    while not (gate.GATE.state() and gate.GATE.state().on):
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
+    waiting.wait_for_the_send()  # its Exit all comes after the switch is on
+    assert gate.GATE.state().on
     entry = {"apikey": "KEY", "strategy": "Test", "symbol": "SBIN", "exchange": "NSE",
              "action": "BUY", "quantity": "1", "pricetype": "MARKET", "product": "MIS"}  # fmt: skip
     ok, body, code = place_order(entry, auth_token="token", broker="upstox")
+    waiting.let_go()
     assert (ok, code) == (False, 403) and body["message"].startswith("New orders are refused")
-    running.join(15)
+    running.join(30)
     assert upstox.broker.true_qty(CE) == 0
     assert all(order["symbol"] == CE for order in upstox.broker.orders)

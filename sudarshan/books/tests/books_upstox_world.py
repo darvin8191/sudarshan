@@ -49,6 +49,25 @@ class FakeResponse:
             )
 
 
+class Gate:
+    """A send that waits at Upstox until the test lets it go (``Broker.hold``): what happens while
+    an order is on its way, with no clock to lean on. A stall of a busy machine changes nothing."""
+
+    def __init__(self):
+        self.reached = threading.Event()
+        self._open = threading.Event()
+
+    def wait_for_the_send(self) -> None:
+        assert self.reached.wait(30), "the order never reached Upstox"
+
+    def let_go(self) -> None:
+        self._open.set()
+
+    def pass_through(self) -> None:
+        self.reached.set()
+        assert self._open.wait(30), "the test never let the order go"
+
+
 class Broker:
     """A simulated Upstox account: instant fills, a position book that lags them."""
 
@@ -63,6 +82,7 @@ class Broker:
         self.unreachable: set[str] = set()  # symbols whose order never reaches Upstox
         self.rejected_later: set[str] = set()  # accepted with an id, then rejected: no fill
         self.hang: dict[str, float] = {}  # symbol -> seconds the place call takes
+        self.gates: dict[str, Gate] = {}  # symbol -> the gate its place call waits at
         self.part: dict[str, int] = {}  # symbol -> quantity that fills; the rest stays working
         self.working: list[dict] = []  # orders with quantity still working
         self.read_flip = False  # alternate fresh and lagging reads (two replicas)
@@ -80,6 +100,11 @@ class Broker:
         self.order_book_lag = 0.0
         #: How long ago the exchange filled a fill that has no order of its own (v0.27.0).
         self.filled_ago = 0.0
+
+    def hold(self, symbol: str) -> Gate:
+        """The place call of ``symbol`` waits at Upstox until the gate is let go."""
+        self.gates[symbol] = Gate()
+        return self.gates[symbol]
 
     # -- state ---------------------------------------------------------------
     def true_qty(self, symbol: str) -> int:
@@ -317,6 +342,8 @@ class Broker:
         symbol = BY_TOKEN[payload["instrument_token"]]
         side = payload["transaction_type"]
         qty = int(payload["quantity"])
+        if symbol in self.gates:
+            self.gates[symbol].pass_through()
         if symbol in self.hang:
             time.sleep(self.hang[symbol])
         if symbol in self.unreachable:

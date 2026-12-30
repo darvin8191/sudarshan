@@ -252,14 +252,13 @@ def test_the_hold_after_an_unlisted_exit_refuses_a_second_exit_while_it_works(mo
 def test_two_exit_alls_at_once_send_the_unlisted_exit_once(monkeypatch):
     world = install(monkeypatch, Broker({}, 0.0))
     _bought_not_listed(world, Y, 30)
-    world.broker.hang[Y] = 0.5
-    first, out1 = world.background(world.app_exit_all)
-    time.sleep(0.2)
-    second, out2 = world.background(world.app_exit_all)
-    first.join(10)
-    second.join(10)
-    codes = sorted([out1["result"][0], out2["result"][0]])
-    assert codes == [200, 409], codes
+    gate = world.broker.hold(Y)
+    first, out = world.background(world.app_exit_all)
+    gate.wait_for_the_send()
+    code, _body = world.app_exit_all()  # while the first one's exit is on its way
+    gate.let_go()
+    first.join(30)
+    assert (out["result"][0], code) == (200, 409)
     assert _sent(world.broker, Y) == [("SELL", 30)]
 
 
@@ -411,23 +410,14 @@ def test_a_reversal_in_flight_keeps_exit_all_off_its_position(monkeypatch):
     """The claim: while the reversal's order is on its way to Upstox (not placed yet, so no book
     can show it), Exit all leaves the position to it and says so. On 376dc58 Exit all sent an
     exit beside the reversal and the position ended short."""
-    import threading
-
     broker = Broker({X: 65}, 60.0)
-    broker.hang[X] = 1.0
+    gate = broker.hold(X)
     world = install(monkeypatch, broker)
-    entered = threading.Event()
-    real_post = broker.post
-
-    def post(url, headers=None, content=None, **kwargs):
-        entered.set()
-        return real_post(url, headers=headers, content=content, **kwargs)
-
-    monkeypatch.setattr(broker, "post", post)
     thread, out = world.background(_reversal, world, X, "130", "SELL", "-65")
-    assert entered.wait(5)
+    gate.wait_for_the_send()
     code, body = world.app_exit_all()
-    thread.join(10)
+    gate.let_go()
+    thread.join(30)
     assert out["result"][0] == 200
     assert code == 409
     assert "An exit for NIFTY 25900 CE is already on its way" in body["message"]

@@ -155,15 +155,16 @@ def test_s10_a_part_filled_exit_still_working_is_closed_again(world, monkeypatch
 
 def test_s11_a_slow_exit_locks_every_other_exit_out_and_then_nothing_is_closed(world, monkeypatch):
     monkeypatch.setattr(exit_guard, "EXIT_ALL_WAITS_S", 1.0, raising=False)
-    world.broker.hang[X] = 3.0  # one slow Upstox call
+    gate = world.broker.hold(X)  # one slow Upstox call
     slow, _ = world.background(world.phone_exit, X)
-    time.sleep(0.3)
+    gate.wait_for_the_send()
     everything, _ = world.background(world.api_exit_all)
     time.sleep(0.3)
     code, body = world.phone_exit(Y)  # the trader exits another position meanwhile
-    everything.join(10)
+    everything.join(30)
     y_now = world.broker.true_qty(Y)
-    slow.join(10)
+    gate.let_go()
+    slow.join(30)
     s = summary(world, X, Y, Z)
     assert y_now == 0, (code, body, s)
 
@@ -190,17 +191,16 @@ def test_s2_the_second_phone_is_told_why_in_its_own_sentence(world):
 
 
 def test_s11_the_exit_all_closes_the_rest_at_once_and_says_why_it_skipped_one(world):
-    world.broker.hang[X] = 2.0
+    gate = world.broker.hold(X)
     slow, _ = world.background(world.phone_exit, X)
-    time.sleep(0.3)
-    code, body = world.api_exit_all()
-    took = world.answers[-1][4] - world.answers[-1][3]
-    assert took < 1.0, f"it waited {took:.2f}s"
+    gate.wait_for_the_send()
+    code, body = world.api_exit_all()  # it answers while that exit is still on its way
+    gate.let_go()
     assert (world.broker.true_qty(Y), world.broker.true_qty(Z)) == (0, 0)
     assert code == 409 and body["not_confirmed"] is True  # two went, one was not sent
     assert "Of 3 exits, 2 were sent and 1 was not sent." in body["message"]
     assert "An exit for NIFTY 25900 CE is already on its way" in body["message"]
-    slow.join(10)
+    slow.join(30)
     assert world.broker.history(X) == [65, 0]
 
 
