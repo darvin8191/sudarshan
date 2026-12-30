@@ -698,7 +698,7 @@ class ExecutionEngine:
                 return
 
             # SUDARSHAN M6.9 (E58): a delivery sale fills only out of the shares there are.
-            if sandbox_delivery.refused(self, order):
+            if not sandbox_delivery.can_fill(self, order):
                 return
 
             # Brokerage and statutory charges for this fill, under the plan

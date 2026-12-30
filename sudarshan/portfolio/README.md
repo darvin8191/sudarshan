@@ -702,8 +702,9 @@ A row's share is found by its symbol in the book, by its ISIN there, by its ISIN
 its symbol there, in that order, and one the book does not have joins it (v0.30.0). A symbol whose
 share has another company's ISIN than the row is passed over, in the book and in the list, and the row
 is refused in those words when nothing else finds it: a symbol can pass to another company
-(`_other_company` in `importer.py`; a split's new ISIN is the same company by `joins.alike`, and two
-funds are not told apart, because an ETF's ISIN goes with its fund house).
+(`_other_company` in `importer.py`; a split's new ISIN is the same company by `joins.alike`, two funds
+are not told apart, because an ETF's ISIN goes with its fund house, and a cell that holds no ISIN, a
+dash or a BSE code, says nothing).
 
 **The kinds of file** (`IMPORT_FORMATS`; `imports/`): the generic columns (`generic.py`), the
 Zerodha tradebook (`zerodha.py`), and since v0.26.0 the transactions a TradingView or a Trendlyne
