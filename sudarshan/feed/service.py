@@ -11,6 +11,11 @@ Socket lifecycle (lessons carried over from broker/upstox/streaming/upstox_clien
 - The backoff ladder resets only after a socket stayed up STABLE_AFTER_S, so an "accept, then
   drop" loop can never become a tight reconnect storm.
 - The socket's age is logged on every drop (open question U9: drops near 600 s with 500+ keys).
+
+MCX and currency (M10.2, markets.py). Only while a client claims a key of theirs, the socket is held
+through their session too. NSE's window comes first and is untouched: in it the socket carries every
+key, as ever. When it ends, the same socket lets go of NSE's keys and carries on with these alone
+(``_rephase``), so an NSE key is never followed, sent or changed outside NSE's own window.
 """
 
 from __future__ import annotations
@@ -29,12 +34,13 @@ from urllib.parse import urlsplit
 import httpx
 import websockets
 import zmq
+from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus, InvalidURI
 
 from sudarshan.ops.release import installed_release  # M18.1
 from sudarshan.tasks import cancel_and_wait
 
-from . import __version__, protocol
+from . import __version__, markets, protocol
 from .bus import HEALTH_TOPIC, Publisher
 from .claims import ClaimsMixin  # M18.1: per-client subscription claims
 from .client_auth import ClientTokens  # FL1
@@ -42,7 +48,7 @@ from .config import Settings, is_loopback_url, setup_logging
 from .http_api import start_http
 from .rest import RestGovernor  # M18.9: the REST governor
 from .store import SnapshotStore, TickRecorder
-from .subscriptions import Subscriptions, validate
+from .subscriptions import Change, Subscriptions, diff, validate
 from .window import MarketWindow, iso, ist_date
 
 log = logging.getLogger("sudarshan.feed")
@@ -60,6 +66,15 @@ STALL_S = 120.0  # silence this long in continuous trading, from its open (09:15
 SNAPSHOT_EVERY_S, FLUSH_EVERY_S, HEALTH_EVERY_S = 30.0, 3.0, 5.0
 SNAPSHOT_KEEP_DAYS = 30  # an unsubscribed key's last tick is kept this long
 SUB_BATCH, SUB_PAUSE_S = 100, 0.1
+# MCX and currency (M10.2). Outside NSE's continuous trading a silence says little: a contract may
+# not trade for minutes. STALL_S without a frame of any kind (Upstox's pings count) is a stall. So is a
+# silence of prices this many times the longest of the ten minutes and more before it
+# (markets.Silence), and at the most QUIET_S: a new socket brings each contract's price at once, so
+# one that went deaf while it still answers is found out, and a thin contract costs little.
+QUIET_TIMES, QUIET_S = 4, 900.0
+# Their calendar: looked at this often, asked again this long after a failure, and read once a day
+# from this IST minute, before NSE's window.
+DAYS_CHECK_S, DAYS_RETRY_S, DAYS_READ_AT = 20.0, 600.0, 8 * 60
 AUTHORIZE_PATH = "/v3/feed/market-data-feed/authorize"
 WS_OPTIONS = {
     "open_timeout": 10, "close_timeout": 5, "ping_interval": 20, "ping_timeout": 20,
@@ -78,6 +93,20 @@ HINTS = {  # appended to the error in logs and shown as last_error.hint in /heal
     "no_token": "The token file is missing, unreadable, empty or malformed.",
 }
 _URL_QUERY = re.compile(r"(\w+://[^\s?#'\"]+)\?[^\s'\"]*")
+
+
+#: What the socket is held for: NSE's window (every key), or after it MCX and currency alone.
+NSE, OTHERS = "nse", "others"
+
+
+class Socket(ClientConnection):
+    """The feed's socket. It notes when a frame of any kind last came, a ping or a pong too."""
+
+    heard: float | None = None  # monotonic
+
+    def process_event(self, event) -> None:
+        self.heard = time.monotonic()
+        super().process_event(event)
 
 
 class AuthorizeError(Exception):
@@ -162,6 +191,7 @@ class FeedService(ClaimsMixin):
         self._connected_at: float | None = None  # monotonic
         self._connected_since: float | None = None  # wall clock
         self._last_msg: float | None = None  # monotonic
+        self._last_heard: float | None = None  # monotonic: the last frame of the socket before
         self._last_session_s = 0.0
         self._close_reason: str | None = None
         self._next_retry_at: float | None = None
@@ -173,6 +203,15 @@ class FeedService(ClaimsMixin):
         self._last_error: dict | None = None
         self._last_disconnect: dict | None = None
         self._stats = dict.fromkeys(STATS, 0)
+        # M10.2: MCX and currency, followed only while a client claims a key of theirs (markets.py)
+        self.days = markets.MarketDays(cfg.state_dir / markets.FILE, self.window.calendar)
+        self.others = markets.OtherHours(self.days, cfg.window)
+        self._phase: str | None = None  # NSE or OTHERS: which keys the socket carries
+        self._claimed: tuple[dict | None, dict[str, int]] = (None, {})  # (the claims, their count)
+        self._idle = asyncio.Event()  # set by a stop, or a claim that may open a socket at once
+        self._silence = markets.Silence()  # how long these markets are usually quiet
+        self._days_task: asyncio.Task | None = None
+        self._days_tried: float | None = None  # monotonic: the last time their calendar was asked
         self.client_tokens = ClientTokens(cfg.clients_dir)  # FL1: read at start, then as it changes
         self.rest = RestGovernor(self)  # M18.9: GET /upstox/... on the HTTP port (rest.py)
 
@@ -196,13 +235,15 @@ class FeedService(ClaimsMixin):
             if not self._token_readable():  # say so now, not first at 08:58
                 log.warning("token file %s is missing or not readable", self.cfg.token_file)
             jobs = ((SNAPSHOT_EVERY_S, self.store.save), (FLUSH_EVERY_S, self._flush_recorder),
-                    (HEALTH_EVERY_S, self._publish_health))  # fmt: skip
+                    (HEALTH_EVERY_S, self._publish_health),
+                    (DAYS_CHECK_S, self._check_days))  # fmt: skip
             tasks = [asyncio.create_task(self._every(period, fn)) for period, fn in jobs]
+            self._check_days()  # M10.2: at the start too, when one of their keys is claimed
             try:
                 await self._supervise()
             finally:
                 self.rest.close()  # M18.9: waiting REST calls are answered, never dropped
-                await cancel_and_wait(self._abandon_task, *tasks)
+                await cancel_and_wait(self._abandon_task, self._days_task, *tasks)
                 for fn in (self.store.save, self._flush_recorder):
                     try:
                         fn()
@@ -214,6 +255,7 @@ class FeedService(ClaimsMixin):
         if not self._stop.is_set():
             log.info("stopping: %s", reason)
             self._stop.set()
+            self._idle.set()
         # Mid-authorize or mid-handshake there is no socket to close yet: abandon the attempt.
         # With a socket, the session watchdog sends the close frame.
         # A cancel can be swallowed inside httpx's connect, so it is sent again until the task ends.
@@ -258,13 +300,13 @@ class FeedService(ClaimsMixin):
         failures = 0
         while not self._stop.is_set():
             now = self.clock()
-            is_open, why = self.window.status(now)
-            if not is_open:
+            self._phase, why = self._held_for(now)
+            if self._phase is None:
                 failures = 0
                 if self._state != "closed":  # once per close (normally once a day)
                     self._prune_snapshot()
                 self._set_state("closed", why)
-                await self._sleep(min(CLOSED_POLL_S, max(1.0, self.window.next_open(now) - now)))
+                await self._closed_until(now)
                 continue
             token = self._read_token()
             if token is None:
@@ -291,6 +333,175 @@ class FeedService(ClaimsMixin):
             rejected = outcome == "token_rejected"
             delay = self._retry_delay(outcome, failures)
             await self._wait_retry(delay, "token_rejected" if rejected else "backoff", rejected)
+
+    # ---- MCX and currency beside NSE (M10.2, markets.py) ---------------------------------------
+    def _others_claimed(self) -> dict[str, int]:
+        """{segment: how many of its keys clients claim}, of MCX and the currency segments."""
+        held, counts = self._claimed
+        if held is not self.subs.claims:  # a change replaces the whole set (subscriptions.py)
+            counts = {}
+            for key in set().union(*(claim["keys"] for claim in self.subs.claims.values())):
+                segment = key.partition("|")[0]
+                if segment in markets.SEGMENTS:
+                    counts[segment] = counts.get(segment, 0) + 1
+            self._claimed = self.subs.claims, counts
+        return counts
+
+    def _held_for(self, now: float) -> tuple[str | None, str]:
+        """(what the socket is held for at ``now``, NSE's window's own reason): NSE while its window
+        is open, else OTHERS while a market of a key claimed there is, else None."""
+        is_open, why = self.window.status(now)
+        if is_open:
+            return NSE, why
+        others = self._others_claimed()
+        return (OTHERS if others and self.others.open(others, now) else None), why
+
+    def _wanted(self, phase: str | None) -> dict[str, str]:
+        """The keys (and modes) the socket carries in ``phase``."""
+        desired = self.subs.desired()
+        if phase != OTHERS:
+            return desired
+        return {k: m for k, m in desired.items() if k.partition("|")[0] in markets.SEGMENTS}
+
+    async def _closed_until(self, now: float) -> None:
+        """Wait out a closed market in short steps; a claim that may open one ends the step."""
+        opens = [self.window.next_open(now)]
+        if (others := self.others.next_open(self._others_claimed(), now)) is not None:
+            opens.append(others)
+        self._idle.clear()
+        if self._stop.is_set() or self._held_for(now)[0] is not None:
+            return
+        step = min(CLOSED_POLL_S, max(1.0, min(opens) - now))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._idle.wait(), step)
+
+    async def _rephase(self, ws, phase: str) -> None:
+        """NSE's window ended while MCX or currency is followed, or began again: the socket stays up
+        and is told only which keys it lets go of, or takes on. No gap for the evening's keys."""
+        try:
+            async with self._send_lock:
+                change = diff(self._wanted(self._phase), self._wanted(phase))
+                self._phase, self._silence = phase, markets.Silence()
+                for method, keys, mode in change.batches():
+                    await self._send(ws, method, keys, mode)
+        except ConnectionClosed:
+            return  # the read loop reports the drop; the next socket carries the phase's keys
+        self._seen.difference_update(change.gone)
+        carried = "every key" if phase == NSE else "MCX and currency only"
+        log.info("the socket carries %s from now: %d let go, %d taken on",
+                 carried, len(change.gone), len(change.new))  # fmt: skip
+        self._set_state("connected", carried)
+
+    def _others_stalled(self, now: float) -> bool:
+        """Outside NSE's continuous trading, with a key of a market that trades now: no frame of any
+        kind for STALL_S, or no price for far longer than is usual on this socket."""
+        claimed = self._others_claimed()
+        opened = self.others.core_age(claimed, now) if claimed else None
+        if opened is None:
+            return False
+        mono = time.monotonic()
+        if min(mono - (self._last_frame() or mono), opened) > STALL_S:
+            return True
+        longest = self._silence.longest
+        usual = QUIET_S if longest is None else QUIET_TIMES * longest
+        return min(mono - self._last_msg, opened) > min(max(STALL_S, usual), QUIET_S)
+
+    def _last_frame(self) -> float | None:
+        """When the open socket, or the last one, last brought anything at all (monotonic)."""
+        heard = [at for at in (self._last_msg, self._last_heard) if at is not None]
+        heard += [at for at in (getattr(self._ws, "heard", None),) if at is not None]
+        return max(heard, default=None)
+
+    def _check_days(self) -> None:
+        """Their calendar is read once a day while one of their keys is claimed: as the first claim
+        comes, and from 08:00. One that failed is asked again after ten minutes, but not while NSE's
+        window is open: then a claim or a start asks once, and nothing asks on a timer."""
+        if not self._others_claimed() or (self._days_task and not self._days_task.done()):
+            return
+        now = self.clock()
+        read, today = self.days.read_at, ist_date(now)
+        due = markets.epoch(today, DAYS_READ_AT)
+        if read is not None and read >= (due if now >= due else due - 86400):
+            return
+        if self._days_tried is not None and (
+            self.window.status(now)[0] or time.monotonic() - self._days_tried < DAYS_RETRY_S
+        ):
+            return
+        self._days_tried = time.monotonic()
+        self._days_task = asyncio.create_task(self._read_days(today))
+
+    async def _read_days(self, today) -> None:
+        try:
+            listed = await self._ask_calendar(markets.HOLIDAYS_PATH)
+            try:
+                hours = await self._ask_calendar(markets.TIMINGS_PATH.format(day=today.isoformat()))
+            except markets.Unread as exc:  # the list alone says enough
+                log.info("today's hours could not be read from Upstox: %s", exc)
+                hours = None
+            said = self.days.keep(listed, hours, today, self.clock())
+        except (markets.Unread, OSError) as exc:
+            log.warning("MCX's and currency's calendar could not be read from Upstox: %s. %s",
+                        self._scrub(str(exc)), self.days.note(today))  # fmt: skip
+            return
+        self._days_tried = None
+        log.info("MCX's and currency's calendar read from Upstox: %s", said)
+        self._idle.set()  # a market it opens is not waited for
+        self._publish_health()
+
+    async def _ask_calendar(self, path: str):
+        token = self._read_token()
+        if token is None:
+            raise markets.Unread("there is no usable token")
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        try:
+            resp = await self._client.get(self.cfg.api_base + path, headers=headers)
+            if resp.status_code != 200:
+                raise markets.Unread(f"it answered HTTP {resp.status_code}{_upstox_reason(resp)}")
+            return resp.json()
+        except httpx.HTTPError as exc:
+            raise markets.Unread(f"{type(exc).__name__}: {exc}") from None
+        except ValueError:
+            raise markets.Unread("its answer was not JSON") from None
+
+    def _records(self, key: str) -> bool:
+        """Whether a key's ticks go to the recorder: MCX's and currency's do not, unless the setting
+        allows as many keys as are followed (the size cap is made for a day that ends at 15:55)."""
+        if key.partition("|")[0] not in markets.SEGMENTS:
+            return True
+        return sum(self._others_claimed().values()) <= self.cfg.record_others
+
+    def _others_health(self, now: float) -> dict:
+        """/health's block on MCX and currency; nothing at all while nobody follows one."""
+        claimed = self._others_claimed()
+        if not claimed:
+            return {}
+        frame = self._last_frame()
+        return {"other_markets": self.others.describe(claimed, now) | {
+            "alone": self._phase == OTHERS and self._ws is not None,
+            "last_frame_age_s": _age(frame, time.monotonic()),
+            "recorded": self.recorder is not None and self._records(f"{min(claimed)}|"),
+        }}  # fmt: skip
+
+    def _carried(self, change: Change) -> tuple[Change, bool]:
+        """(the part of a claims change the open socket takes now, whether that is all of it): while it
+        carries MCX and currency alone, a change of NSE's keys waits for NSE's window, as it does with
+        no socket at all."""
+        if self._phase != OTHERS:
+            return change, True
+        ours = self._wanted(OTHERS)
+        new = {k: m for k, m in change.new.items() if k in ours}
+        moved = {k: m for k, m in change.moved.items() if k in ours}
+        gone = tuple(k for k in change.gone if k.partition("|")[0] in markets.SEGMENTS)
+        whole = len(new) == len(change.new) and len(moved) == len(change.moved)
+        return Change(new, moved, gone, change.lowered), whole
+
+    def _claims_changed(self) -> None:
+        """A client's claims changed: MCX or currency may be followed from now, or no more."""
+        if not self._others_claimed():
+            self._days_tried = None  # the next first claim asks for their calendar at once
+            return
+        self._idle.set()
+        self._check_days()
 
     def _retry_delay(self, outcome: str, failures: int) -> float:
         if outcome == "token_rejected":
@@ -373,7 +584,7 @@ class FeedService(ClaimsMixin):
             self._set_state("authorizing")
             uri = await self._authorize(token)
             self._set_state("connecting", urlsplit(uri)._replace(query="", fragment="").geturl())
-            async with websockets.connect(uri, **WS_OPTIONS) as ws:
+            async with websockets.connect(uri, create_connection=Socket, **WS_OPTIONS) as ws:
                 self._ws = ws  # no await since connect returned: stop() sees it atomically
                 return await self._session(ws, urlsplit(uri).hostname or "")
         except AuthorizeError as exc:
@@ -390,6 +601,7 @@ class FeedService(ClaimsMixin):
         except (OSError, TimeoutError, InvalidHandshake, InvalidURI) as exc:
             return self._fail("network", f"{type(exc).__name__}: {exc}")
         finally:
+            self._last_heard = getattr(self._ws, "heard", None) or self._last_heard
             self._ws, self._live = None, False
             self._cas_status = {}  # M18.1: known only from a socket's own market info
             if self._connected_at is not None:
@@ -399,9 +611,10 @@ class FeedService(ClaimsMixin):
     async def _session(self, ws, host: str) -> str:
         self._connected_at, self._connected_since = time.monotonic(), self.clock()
         self._last_msg, self._close_reason = time.monotonic(), None
+        self._silence = markets.Silence()
         self._seen.clear()
         self._stats["connects"] += 1
-        self._set_state("connected", host)
+        self._set_state("connected", host + (", MCX and currency only" * (self._phase == OTHERS)))
         helpers = [asyncio.create_task(c) for c in (self._watchdog(ws), self._resubscribe(ws))]
         try:
             async for message in ws:
@@ -419,11 +632,14 @@ class FeedService(ClaimsMixin):
             now = self.clock()
             if self._stop.is_set():
                 reason = STOPPING
-            elif not self.window.status(now)[0]:
+            elif (phase := self._held_for(now)[0]) is None:
                 reason = WINDOW_CLOSED
             elif self._stalled(now):
-                reason = f"no data for {STALL_S:.0f}s"
+                quiet = STALL_S if phase == NSE else time.monotonic() - self._last_msg
+                reason = f"no data for {quiet:.0f}s"
             else:
+                if phase != self._phase:
+                    await self._rephase(ws, phase)
                 continue
             self._close_reason = reason
             log.info("closing the feed socket: %s", reason)
@@ -433,7 +649,9 @@ class FeedService(ClaimsMixin):
     def _stalled(self, now: float) -> bool:
         opened = self.window.core_age(now)  # M18.1: seconds since continuous trading began
         if not (self._live and self.subs.desired() and opened is not None):
-            return False  # quiet is normal outside continuous trading or with nothing subscribed
+            # quiet is normal outside continuous trading or with nothing subscribed; M10.2: unless
+            # another market trades and one of its keys is claimed
+            return self._live and opened is None and self._others_stalled(now)
         if self.window.waits_for_first_trade(now) and self._traded_on != ist_date(now):
             return False  # a reopened day at the usual hours: until it trades, quiet is normal
         # M18.1: silence counts from the open, never from before it (a quiet pre-open is no stall)
@@ -444,6 +662,10 @@ class FeedService(ClaimsMixin):
         try:
             async with self._send_lock:
                 groups = self.subs.by_mode()
+                if self._phase == OTHERS:  # M10.2: NSE's keys wait for NSE's window
+                    carried = self._wanted(OTHERS)
+                    groups = {m: held for m, keys in groups.items()
+                              if (held := [k for k in keys if k in carried])}  # fmt: skip
                 for mode, keys in groups.items():
                     await self._send(ws, "sub", keys, mode)
                 self._live = True
@@ -464,6 +686,8 @@ class FeedService(ClaimsMixin):
 
     # ---- data path ------------------------------------------------------------------------------
     def _on_message(self, message: bytes | str) -> None:
+        if self._phase == OTHERS:  # M10.2: how long it is usually quiet, for the watchdog
+            self._silence.note(time.monotonic(), time.monotonic() - self._last_msg)
         self._last_msg = time.monotonic()
         self._stats["messages"] += 1
         if isinstance(message, str):  # Upstox answers a bad request with text
@@ -517,13 +741,16 @@ class FeedService(ClaimsMixin):
     def _note_trade(self, ticks: dict, ts_recv: int) -> None:
         """A tick whose last trade time falls on today (IST) shows the exchange trading today."""
         today = ist_date(ts_recv / 1000)
-        if any(ist_date(tick["ltt"] / 1000) == today for tick in ticks.values() if tick.get("ltt")):
+        # M10.2: NSE's exchange, that is; MCX trades on days and at hours NSE does not
+        ltts = [tick.get("ltt") for key, tick in ticks.items()
+                if key.partition("|")[0] not in markets.SEGMENTS]  # fmt: skip
+        if any(ist_date(ltt / 1000) == today for ltt in ltts if ltt):
             self._traded_on = today
 
     def _publish(self, key: str, tick: dict) -> None:
         line = json.dumps(tick, separators=(",", ":"), ensure_ascii=False).encode()
         self.pub.send(key, line)
-        if self.recorder:
+        if self.recorder and self._records(key):
             self.recorder.add(line)
         self._seen.add(key)
         self._stats["ticks"] += 1
@@ -595,7 +822,7 @@ class FeedService(ClaimsMixin):
             "recorder": self.recorder.status() if self.recorder else None,
             "zmq": self.pub.endpoint if self.pub else None,
             "rest": self.rest.health(),  # M18.9: the REST governor, per API and client
-        }
+        } | self._others_health(now)  # M10.2: MCX and currency, only while a client follows one
 
     # ---- local API ------------------------------------------------------------------------------
     def snapshot(self, keys: list[str] | None) -> dict:
@@ -605,7 +832,7 @@ class FeedService(ClaimsMixin):
 
     def _without_data(self) -> list[str]:
         """The keys the open socket follows that have sent nothing on it yet."""
-        return [k for k in self.subs.desired() if k not in self._seen] if self._live else []
+        return [k for k in self._wanted(self._phase) if k not in self._seen] if self._live else []
 
     def subscriptions(self) -> dict:
         return {"by_mode": self.subs.by_mode(), "counts": self.subs.counts(),
