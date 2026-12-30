@@ -143,6 +143,10 @@ def _upstox(tab: Mapping[str, Any], now: int) -> dict[str, Any]:
     notes.append(said)
     if funds:
         figures["funds available to trade"] = fmt.rupees(funds.get("available_paise"))
+    units, _ = _part(book, "mutual_funds")  # D27: at Upstox beside the shares, in no other figure
+    worth = [value_paise(u["qty_u"], u["last_price_u"]) for u in units or () if u["last_price_u"]]
+    if worth:
+        figures["mutual funds held there, at their last NAV"] = fmt.rupees(sum(worth))
     margin, said = _part(book, "mtf")
     if margin:
         figures["held with Upstox's margin (MTF)"] = fmt.count(len(margin), "share")

@@ -5,6 +5,8 @@
 // mask. As on the books (Y24) a field the mask removed is ABSENT and a null is not known yet:
 // absent shows as Hidden, null as a dash, and neither is ever 0. Anything of a shape this reader
 // does not know is left out, never guessed.
+import { valuePaise } from '../portfolio/money'
+import { dayText } from '../portfolio/tab/format'
 import { holdingFigures, type MaskedHolding, paiseToRupees, totalOf } from './books'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -57,11 +59,27 @@ export const isUpstoxTab = (tab: unknown): boolean =>
 
 const NOT_KNOWN: SharedFigures = { value: null, gain: null, today: null, todayPct: undefined }
 
+/** The mutual funds held at Upstox (D27) beside the shares: none when they are not read or hidden. */
+function fundRows(part: Record<string, unknown>): Record<string, unknown>[] {
+  const funds = part.mutual_funds
+  return isObject(funds) && Array.isArray(funds.data) ? funds.data.filter(isObject) : []
+}
+
+/** A fund's worth at its NAV: undefined when its units are hidden, null without a NAV. */
+function fundValue(row: Record<string, unknown>): number | null | undefined {
+  if (!('qty_u' in row)) return undefined
+  const { qty_u: qty, last_price_u: nav } = row
+  return typeof qty === 'number' && typeof nav === 'number'
+    ? paiseToRupees(valuePaise(qty, nav))
+    : null
+}
+
 /**
  * The Upstox tab's figures from its holdings, by the Holdings screen's own rules
  * (`holdingFigures`): a figure the member's mask hides in any row is hidden in the total, one not
  * known yet in any row is not known, and a part that is still being read or could not be read is
- * not known, never 0. As read: this screen is not real-time.
+ * not known, never 0. As read: this screen is not real-time. The mutual funds held there are in the
+ * value and the gain at their NAV; Today is the shares' alone, as a NAV is published once a day.
  */
 export function upstoxFigures(part: unknown): SharedFigures {
   if (!isObject(part) || !Array.isArray(part.holdings)) return NOT_KNOWN
@@ -71,8 +89,11 @@ export function upstoxFigures(part: unknown): SharedFigures {
     .filter(isObject)
     .map((row) => holdingFigures(row as unknown as MaskedHolding, undefined, readAt))
   return {
-    value: totalOf(rows.map((row) => row.value)),
-    gain: totalOf(rows.map((row) => row.pnl)),
+    value: totalOf([...rows.map((row) => row.value), ...fundRows(part).map(fundValue)]),
+    gain: totalOf([
+      ...rows.map((row) => row.pnl),
+      ...fundRows(part).map((row) => rupeesAt(row, 'pnl_paise')),
+    ]),
     today: totalOf(rows.map((row) => row.today)),
     todayPct: undefined, // the Upstox tab shows Today in rupees alone, as the owner's card does
   }
@@ -89,6 +110,11 @@ export function upstoxHoldings(part: unknown): TabHolding[] {
     if (!name) continue
     const key = typeof row.instrument_key === 'string' ? row.instrument_key : name
     out.push({ key, name, symbol, age: null, old: false })
+  }
+  for (const [at, row] of fundRows(part).entries()) {
+    if (typeof row.name !== 'string' || !row.name) continue
+    const age = typeof row.nav_day === 'number' ? `NAV of ${dayText(row.nav_day)}` : null
+    out.push({ key: `fund-${at}`, name: row.name, symbol: null, age, old: false })
   }
   return out
 }

@@ -295,6 +295,9 @@ SETTING_KEYS = (
     # The own tabs that list the Upstox account's shares too, by id (v0.26.0 review): only
     # their shares are counted once with the account's. None until the owner names one.
     "upstox_same_tabs",
+    # The own tabs whose mutual-fund units are in other folios than Upstox's, by id (D27): only
+    # there is a fund held on both sides added; in every other tab it is counted once.
+    "upstox_other_fund_tabs",
 )
 #: The phase's three switches, each off in code; a release turns one on through
 #: ops/deploy/openalgo-env.conf (amendment P2). Off, every op it covers answers "not ready" and the
@@ -354,11 +357,12 @@ HELD_FILTERS = ("over", "under")
 LAYOUT_VERSION = 1
 
 # ---- the Upstox tab ------------------------------------------------------------------------
-#: The parts of the Upstox reader. The first four are the Upstox tab's; ``orders`` and ``trades``
-#: (P3, cross-design Y5) are read for the family and the journal and are not shown on the
-#: portfolio page, so the owner's ``upstox_book`` asks for ``UPSTOX_PAGE_PARTS`` only.
-UPSTOX_PARTS = ("holdings", "positions", "mtf", "funds", "orders", "trades")
-UPSTOX_PAGE_PARTS = ("holdings", "positions", "mtf", "funds")
+#: The parts of the Upstox reader. The first five are the Upstox tab's (``funds`` is the money of
+#: the trading account, ``mutual_funds`` the fund units held there, D27); ``orders`` and
+#: ``trades`` (P3, cross-design Y5) are read for the family and the journal and are not shown on
+#: the portfolio page, so the owner's ``upstox_book`` asks for ``UPSTOX_PAGE_PARTS`` only.
+UPSTOX_PARTS = ("holdings", "positions", "mtf", "funds", "mutual_funds", "orders", "trades")
+UPSTOX_PAGE_PARTS = ("holdings", "positions", "mtf", "funds", "mutual_funds")
 #: The segments Upstox's trade history and trade-wise P&L reports are kept by (M7.6, M7.7); the
 #: P&L report has no MF.
 REPORT_SEGMENTS = ("EQ", "FO", "COM", "CD", "MF")

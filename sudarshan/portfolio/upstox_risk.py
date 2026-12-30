@@ -182,12 +182,14 @@ class Once(NamedTuple):
 
 
 def once(tx: Tx, book: Book, lives: Mapping[int, Any], isins: Iterable[str],
-         same: Collection[int] = ()) -> Once:  # fmt: skip
+         same: Collection[int] = (), *, theirs: Mapping[str, int] | None = None) -> Once:  # fmt: skip
     """Which side counts for each share the account and a tab of ``same`` both list, now or on a
     day of the records (``isins``: every one the account's records and trades name). A tab that
-    is not in ``same`` is another account: nothing of it is left out, and its shares are added."""
-    owned = own_assets(tx)
-    theirs = {isin: owned[isin]["id"] for isin in {*isins, *book.asset_of} if isin in owned}
+    is not in ``same`` is another account: nothing of it is left out, and its shares are added.
+    ``theirs`` names the assets instead of the ISINs (the mutual funds, ``mutual_funds.once``)."""
+    if theirs is None:
+        owned = own_assets(tx)
+        theirs = {isin: owned[isin]["id"] for isin in {*isins, *book.asset_of} if isin in owned}
     accounts = {a["id"] for a in tx.rows("account") if a["member_id"] == book.member_id}
     at_upstox = {row["asset"]["id"]: row["lines"][0]["qty_u"] for row in book.rows}
     pairs: dict[int, dict[int, set[Pair]]] = {}

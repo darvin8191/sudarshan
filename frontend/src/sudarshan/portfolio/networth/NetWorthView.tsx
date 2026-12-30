@@ -363,6 +363,7 @@ function Figures({
           upstox={{
             shared: report.shared,
             same_tabs: report.same_tabs,
+            other_fund_tabs: report.other_fund_tabs,
             settings_version: report.settings_version,
           }}
           onSaved={onSaved}
@@ -370,7 +371,7 @@ function Figures({
       )}
       {!canChoose &&
         report.shared.map((one) => (
-          <p key={one.tab_id} className={NOTE}>
+          <p key={`${one.kind ?? 'share'}-${one.tab_id}`} className={NOTE}>
             {one.words}
           </p>
         ))}

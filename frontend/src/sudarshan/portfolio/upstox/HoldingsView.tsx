@@ -1,5 +1,7 @@
 // SUDARSHAN M7.1, M7.3: the Upstox holdings, read-only. Upstox's own figures at the read, moved
-// only by ticks newer than it (live.ts). Cards open a sheet with the details and the links out.
+// only by ticks newer than it (live.ts). Cards open a sheet with the details and the links out. The
+// mutual funds held there (D27) stand below as a section of their own, and in the total as a line with
+// their NAV's day.
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
@@ -11,28 +13,44 @@ import { clockOfInstant } from '../days'
 import { Signed } from '../Signed'
 import { notLiveWords, TODAY_WORDS } from '../statusWords'
 import { priceText, quantityText, rupeesText } from '../tab/format'
-import type { UpstoxHolding, UpstoxPart } from '../types'
+import type { UpstoxFund, UpstoxHolding, UpstoxPart } from '../types'
 import { HoldingSheet } from './HoldingSheet'
 import { type HoldingNow, holdingNow, holdingsTotals } from './live'
+import { FundsInTotal, MutualFunds } from './MutualFunds'
 import { CARD, CHIP, Figure, LINK, NoFigures, PartNote, ReadStamp } from './parts'
 import { instrumentOf, type UpstoxLive } from './useUpstoxLive'
 
 export function HoldingsView({
   part,
   live,
+  funds,
 }: {
   part: UpstoxPart<UpstoxHolding[]> | undefined
   live: UpstoxLive
+  /** The mutual funds held there; undefined while they are not read. */
+  funds?: UpstoxPart<UpstoxFund[]>
 }) {
   const [open, setOpen] = useState<string | null>(null)
   const rows = part?.data
-  if (!rows) return <NoFigures part={part}>The holdings could not be read yet.</NoFigures>
+  if (!rows) {
+    return (
+      <div className="flex flex-col gap-3">
+        <NoFigures part={part}>The holdings could not be read yet.</NoFigures>
+        <MutualFunds part={funds} />
+      </div>
+    )
+  }
   if (rows.length === 0) {
     return (
       <div className="flex flex-col gap-3">
         <PartNote part={part} />
-        <NoFigures part={part}>No holdings in your Upstox account.</NoFigures>
+        <NoFigures part={part}>
+          {funds?.data?.length
+            ? 'No shares in your Upstox account.'
+            : 'No holdings in your Upstox account.'}
+        </NoFigures>
         <ReadStamp at={part?.read_at ?? null} />
+        <MutualFunds part={funds} />
       </div>
     )
   }
@@ -90,6 +108,7 @@ export function HoldingsView({
             )}
           </Figure>
         </dl>
+        <FundsInTotal part={funds} sharesPaise={totals.valuePaise} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <LiveLine line={live.line} now={live.now} />
           <ReadStamp at={readAt} />
@@ -109,6 +128,7 @@ export function HoldingsView({
           </li>
         ))}
       </ul>
+      <MutualFunds part={funds} />
       <Link to="/portfolio-analyzer" className={LINK}>
         Portfolio Analyzer
         <ChevronRight aria-hidden="true" className="size-4" />

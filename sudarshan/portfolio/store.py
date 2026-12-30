@@ -31,7 +31,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -784,7 +784,7 @@ class Tx:
                 day=day, principal=self.who, created_at=now, updated_at=now,
                 **self._in({k: values.get(k) for k in (
                     "read_at", "holdings_value_paise", "holdings_cost_paise",
-                    "positions_pnl_paise", "funds")}),
+                    "positions_pnl_paise", "funds", "mutual_funds")}),
             )
         )  # fmt: skip
         for line in holdings:
@@ -831,6 +831,19 @@ class Tx:
         t = self._t("mf_scheme")
         row = self.conn.execute(select(t).where(t.c.amfi_code == amfi_code)).mappings().first()
         return None if row is None else dict(row)
+
+    def mf_by_isin(self, isins: Iterable[str]) -> dict[str, dict[str, Any]]:
+        """AMFI's scheme of each ISIN it lists (D27), by that ISIN."""
+        wanted = set(isins)
+        if not wanted:
+            return {}
+        t = self._t("mf_scheme")
+        both = or_(t.c.isin_growth.in_(wanted), t.c.isin_reinvest.in_(wanted))
+        found: dict[str, dict[str, Any]] = {}
+        for row in self.conn.execute(select(t).where(both).order_by(t.c.amfi_code)).mappings():
+            for isin in {row["isin_growth"], row["isin_reinvest"]} & wanted:
+                found.setdefault(isin, dict(row))
+        return found
 
     def mf_count(self) -> int:
         return int(

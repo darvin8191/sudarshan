@@ -27,7 +27,7 @@ import { ProblemLine } from '../sheets/TabFields'
 import { useSend } from '../sheets/useSend'
 import { PORTFOLIO_KEY } from '../tab/ActivityTab'
 import { dayText } from '../tab/format'
-import type { RiskDrawdown, RiskReport, RiskStat, RiskUpstox, TabInfo } from '../types'
+import type { RiskDrawdown, RiskReport, RiskShared, RiskStat, RiskUpstox, TabInfo } from '../types'
 import { Concentration, readWords } from './Concentration'
 import { SettingsSheet } from './SettingsSheet'
 
@@ -38,6 +38,8 @@ export const RISK_OFF =
 export const RISK_ALL = 'All together, Upstox included'
 /** The owner's choice on an own tab, word for word as the service's sentence names it. */
 export const RISK_SAME_TAB = 'This tab lists my Upstox shares too: count them once'
+/** The same for the mutual funds (D27): on until he says that the tab's units are in other folios. */
+export const FUND_SAME_TAB = 'The funds in this tab are the ones at Upstox: count them once'
 /** No tab of his own, and no closing record of the Upstox account: there is nothing to work on. */
 export const RISK_NO_TAB =
   'You have no tab of your own yet. To see risk figures for what you hold elsewhere, go back to Portfolio, tap New tab and enter it there.'
@@ -230,16 +232,21 @@ export function SameShares({
   upstox,
   onSaved,
 }: {
-  upstox: Pick<RiskUpstox, 'shared' | 'same_tabs' | 'settings_version'>
+  upstox: Pick<RiskUpstox, 'shared' | 'same_tabs' | 'other_fund_tabs' | 'settings_version'>
   onSaved: () => void
 }) {
   const send = useSend()
   const id = useId()
   const shared = upstox.shared ?? []
   if (shared.length === 0) return null
-  const choose = async (tab: number, once: boolean) => {
-    const kept = (upstox.same_tabs ?? []).filter((t) => t !== tab)
-    const values = { upstox_same_tabs: once ? [...kept, tab] : kept }
+  const choose = async ({ tab_id: tab, kind }: RiskShared, once: boolean) => {
+    const funds = kind === 'mf'
+    const kept = ((funds ? upstox.other_fund_tabs : upstox.same_tabs) ?? []).filter(
+      (t) => t !== tab
+    )
+    const values = funds
+      ? { upstox_other_fund_tabs: once ? kept : [...kept, tab] }
+      : { upstox_same_tabs: once ? [...kept, tab] : kept }
     if (await send.run(() => saveSettings({ values, version: upstox.settings_version }))) onSaved()
   }
   return (
@@ -250,10 +257,13 @@ export function SameShares({
       <h3 className={LABEL}>In a tab of your own and at Upstox</h3>
       {shared.map((one) => (
         <div
-          key={one.tab_id}
+          key={`${one.kind ?? 'share'}-${one.tab_id}`}
           className="flex flex-col gap-1 border-t border-[color:var(--divider)] py-2 first:border-t-0"
         >
-          <p id={`${id}-${one.tab_id}`} className="text-sm text-[color:var(--text-secondary)]">
+          <p
+            id={`${id}-${one.kind ?? 'share'}-${one.tab_id}`}
+            className="text-sm text-[color:var(--text-secondary)]"
+          >
             {one.words}
           </p>
           <label className="flex min-h-12 items-center gap-3 text-[0.9375rem] font-semibold">
@@ -262,10 +272,10 @@ export function SameShares({
               className="size-5 shrink-0 accent-[color:var(--brand)]"
               checked={one.once}
               disabled={send.pending}
-              aria-describedby={`${id}-${one.tab_id}`}
-              onChange={(e) => void choose(one.tab_id, e.target.checked)}
+              aria-describedby={`${id}-${one.kind ?? 'share'}-${one.tab_id}`}
+              onChange={(e) => void choose(one, e.target.checked)}
             />
-            <span>{RISK_SAME_TAB}</span>
+            <span>{one.kind === 'mf' ? FUND_SAME_TAB : RISK_SAME_TAB}</span>
           </label>
         </div>
       ))}

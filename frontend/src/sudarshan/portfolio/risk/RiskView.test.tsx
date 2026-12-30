@@ -29,6 +29,7 @@ import { PortfolioError } from '../api'
 import type { OwnerSettings, RiskReport, TabInfo } from '../types'
 import {
   FUND_COUNTS,
+  FUND_SAME_TAB,
   fallWords,
   monthsText,
   RISK_ALL,
@@ -344,6 +345,28 @@ describe('what risk covers', () => {
     expect(part.getByRole('checkbox', { name: RISK_SAME_TAB })).toBeChecked()
     await userEvent.click(part.getByRole('checkbox', { name: RISK_SAME_TAB }))
     expect(api.save).toHaveBeenLastCalledWith({ values: { upstox_same_tabs: [9] }, version: 4 })
+  })
+
+  it('counts a fund held on both sides once until he says that the tab is another folio (D27)', async () => {
+    const words = 'Alpha is in your tab Funds and at Upstox, so it is counted once.'
+    const shared = [
+      { tab_id: 4, names: ['TCS'], once: false, words: ADDED },
+      { tab_id: 4, kind: 'mf' as const, names: ['Alpha'], once: true, words },
+    ]
+    const upstox = { ...UPSTOX, shared, other_fund_tabs: [9] }
+    api.risk.mockResolvedValue({ enabled: true, data: { ...REPORT, upstox } })
+    api.save.mockResolvedValue({ enabled: true, data: {} })
+    view([UPSTOX_TAB, ...TABS])
+    const box = await screen.findByRole('checkbox', { name: FUND_SAME_TAB })
+    expect(box).toBeChecked() // on until he turns it off
+    expect(box).toHaveAccessibleDescription(words)
+    await userEvent.click(box)
+    expect(api.save).toHaveBeenCalledWith({
+      values: { upstox_other_fund_tabs: [9, 4] },
+      version: 3,
+    })
+    // the shares of the same tab keep their own choice
+    expect(screen.getByRole('checkbox', { name: RISK_SAME_TAB })).not.toBeChecked()
   })
 
   it('offers no choice where no tab of his own holds an Upstox share, and says why a save failed', async () => {

@@ -27,7 +27,7 @@ import { PerformanceView } from './PerformanceView'
 import { PositionsView } from './PositionsView'
 import { CARD } from './parts'
 import { PnlView, TradesView } from './ReportsView'
-import { type BookView, useUpstoxBook } from './useUpstoxBook'
+import { type BookView, useUpstoxBook, useUpstoxFunds } from './useUpstoxBook'
 import { useUpstoxLive } from './useUpstoxLive'
 
 export const ANALYZE_WORDS = 'Your real Upstox account. Analyze-mode orders are not in it.'
@@ -70,6 +70,7 @@ function BookPart({
   anyOpen: () => boolean | null
 }) {
   const query = useUpstoxBook(view, anyOpen)
+  const funds = useUpstoxFunds(view === 'holdings', anyOpen)
   const book = query.data
   const live = useUpstoxLive({
     holdings: book?.holdings?.data ?? [],
@@ -90,7 +91,7 @@ function BookPart({
           {problemOf(query.error).message}
         </p>
       )}
-      {view === 'holdings' && <HoldingsView part={book.holdings} live={live} />}
+      {view === 'holdings' && <HoldingsView part={book.holdings} live={live} funds={funds} />}
       {view === 'positions' && (
         <PositionsView positions={book.positions} mtf={book.mtf} live={live} />
       )}

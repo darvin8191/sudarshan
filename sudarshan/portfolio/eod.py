@@ -7,7 +7,8 @@ of its own window):
 * ``price_eod`` for every listed asset the price book has a price of today, ``basis = last``;
 * the newest NAV of held funds (amfi.py), ``basis = nav``;
 * ``benchmark_close`` for both indexes;
-* ``upstox_eod`` and its holding lines from the Upstox reader.
+* ``upstox_eod`` and its holding lines from the Upstox reader, with the mutual funds held there
+  (D27: ``mutual_funds``; a day on which only they were not read is still a whole record).
 
 If the service was down then, the record is taken at the next start the same day and marked
 **late**. A day missed entirely gets its record from the next settle (prices from ``cp``, no
@@ -30,7 +31,7 @@ import logging
 from datetime import date
 from typing import Any
 
-from . import fo
+from . import fo, mutual_funds
 from .core.days import day_of_instant, to_date
 from .core.money import value_paise
 from .feedlink import INDEX_KEYS
@@ -109,10 +110,22 @@ async def record_day(service: Any, today: int, now: int, late: bool, sched: Sche
     )
 
 
+async def _fund_units(reader: Any) -> dict[str, Any]:
+    """The mutual funds for the record (D27), apart from the rest: whatever becomes of that read,
+    the record of the shares, the positions and the money is taken as ever."""
+    try:
+        return (await reader.book(["mutual_funds"], 0))["mutual_funds"]
+    except Exception:
+        log.exception("the mutual funds could not be read for the closing record")
+        return {"state": "unavailable", "data": None}
+
+
 async def record_upstox(service: Any, today: int, now: int) -> str:
     """The Upstox account's part of the record: nothing is written when it could not be read."""
     reader = service.ensure_upstox()
-    book = await reader.book(["holdings", "positions", "funds"], 0)
+    book, units = await asyncio.gather(
+        reader.book(["holdings", "positions", "funds"], 0), _fund_units(reader)
+    )
     holdings, positions, funds = (book[p] for p in ("holdings", "positions", "funds"))
     fresh = {name: part for name, part in book.items() if part["state"] == "ok"}
     if not fresh:
@@ -131,6 +144,7 @@ async def record_upstox(service: Any, today: int, now: int) -> str:
             "positions_pnl_paise": sum(r["pnl_paise"] for r in positions["data"])
             if "positions" in fresh else None,
             "funds": json.dumps(funds["data"], sort_keys=True) if "funds" in fresh else None,
+            "mutual_funds": mutual_funds.kept_text(units["data"]) if units["state"] == "ok" else None,
         }  # fmt: skip
         lines = [
             {"instrument_key": r["instrument_key"], "asset_id": by_key.get(r["instrument_key"]),
@@ -141,7 +155,8 @@ async def record_upstox(service: Any, today: int, now: int) -> str:
         tx.upstox_eod_put(today, head, lines, now)
 
     await _write(service, write)
-    return "ok" if len(fresh) == 3 else "partly read"
+    said = "ok" if len(fresh) == 3 else "partly read"
+    return said if units["state"] == "ok" else f"{said}, its mutual funds not read"
 
 
 async def eod_step(service: Any, now: int) -> str | None:

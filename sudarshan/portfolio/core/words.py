@@ -329,14 +329,18 @@ def risk_upstox_trades(since: int) -> str:
 RISK_SAME_TAB = "This tab lists my Upstox shares too: count them once"
 
 
-def risk_both(names: Sequence[str], tab: str, once: bool) -> str:
-    """The shares one own tab and the Upstox account both hold, and which way they are counted:
-    added (an own tab is another account) unless the owner said the tab lists the same shares."""
+def _listed(names: Sequence[str]) -> str:
+    """The first names of a list and how many more there are, as a sentence says them."""
     shown, more = list(names[:RISK_NAMED]), len(names) - RISK_NAMED
     if more > 0:
         shown.append(f"{more} more")
-    listed = " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
-    one = len(names) == 1
+    return " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
+
+
+def risk_both(names: Sequence[str], tab: str, once: bool) -> str:
+    """The shares one own tab and the Upstox account both hold, and which way they are counted:
+    added (an own tab is another account) unless the owner said the tab lists the same shares."""
+    listed, one = _listed(names), len(names) == 1
     are, each = ("is", "it") if one else ("are", "each")
     if once:
         return (
@@ -348,6 +352,37 @@ def risk_both(names: Sequence[str], tab: str, once: bool) -> str:
         f"{listed} {are} in your tab {tab} and at Upstox. Both are added: a tab of your own "
         f"counts as another account. If {tab} only repeats your Upstox shares, turn on "
         f'"{RISK_SAME_TAB}" for it.'
+    )
+
+
+#: The same choice for the mutual funds (D27), word for word on the page: on until he says that
+#: the tab's units are in other folios.
+FUND_SAME_TAB = "The funds in this tab are the ones at Upstox: count them once"
+
+
+def fund_both(names: Sequence[str], tab: str, once: bool) -> str:
+    """The mutual funds one own tab and the Upstox account both hold, and which way they are
+    counted: once, unless the owner said that the tab's units are in other folios."""
+    listed, one = _listed(names), len(names) == 1
+    are, each = ("is", "it") if one else ("are", "each")
+    if once:
+        return (
+            f"{listed} {are} in your tab {tab} and at Upstox, so {each} is counted once, with the "
+            "larger of the two quantities. If the tab's units are in another folio, turn off "
+            f'"{FUND_SAME_TAB}" for it.'
+        )
+    return (
+        f"{listed} {are} in your tab {tab} and at Upstox. You said the tab's units are in another "
+        "folio, so both are added."
+    )
+
+
+def risk_upstox_funds(nav_day: int | None) -> str:
+    """Where the mutual funds held at Upstox stand in the risk figures."""
+    at = f"at their NAV (the oldest is of {date(nav_day)})" if nav_day else "at what they cost"
+    return (
+        f"Your mutual funds at Upstox are in the bars, {at}. They are not in the fall and the "
+        "swings."
     )
 
 

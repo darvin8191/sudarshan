@@ -5,7 +5,7 @@ and the token line fails. A 401 on any other read may only mean this token may n
 that read alone pauses, in its own words that say when it is asked again (review M2), and
 everything else keeps reading. The vectors
 (``vectors/token_refusals.json``, written out in ``make_token_refusals.py``) give each of the
-twelve kinds of read; the scenario below runs the journal's refused day trades through the sealed
+thirteen kinds of read; the scenario below runs the journal's refused day trades through the sealed
 API and checks the Upstox tab, the reports, Performance and the closing record. Upstox is a
 transport in memory or a fake on loopback; nothing here leaves the machine.
 """
@@ -56,6 +56,7 @@ PATHS = {
     "/v2/portfolio/short-term-positions": "positions",
     "/v3/portfolio/mtf-positions": "mtf",
     "/v3/user/get-funds-and-margin": "funds",
+    "/v2/mf/holdings": "mutual_funds",
     "/v2/order/retrieve-all": "orders",
     "/v2/order/trades/get-trades-for-day": "day_trades",
     "/v2/charges/historical-trades": "trades",
@@ -69,10 +70,11 @@ BODIES = {
     "holdings": HOLDINGS, "positions": POSITIONS, "mtf": EMPTY, "funds": FUNDS, "orders": ORDERS,
     "day_trades": DAY_TRADES, "trades": TRADES, "pnl_meta": PNL_META, "pnl": PNL,
     "charges": CHARGES, "order_history": ORDER_HISTORY, "corporate_actions": EMPTY,
+    "mutual_funds": EMPTY,
 }  # fmt: skip
 #: The reader's part of each read on the live book (the day's trades are its part ``trades``).
 PART_OF = {"orders": "orders", "day_trades": "trades"}
-TAB = ("holdings", "positions", "mtf", "funds", "orders", "day_trades")
+TAB = ("holdings", "positions", "mtf", "funds", "mutual_funds", "orders", "day_trades")
 
 
 class World:
@@ -149,11 +151,14 @@ def test_the_vectors_cover_every_read_the_token_makes():
 
 def test_a_read_refused_alone_never_says_the_token_was_refused_or_suggests_another():
     alone = [
-        *(up.WORDS[f"not_allowed_{part}"] for part in ("mtf", "funds", "orders", "trades")),
+        *(
+            up.WORDS[f"not_allowed_{part}"]
+            for part in ("mtf", "funds", "mutual_funds", "orders", "trades")
+        ),
         *(reports.WORDS[key] for key in reports.WORDS if "not_allowed" in key),
         ca.WORDS["not_allowed"],
     ]
-    assert len(alone) == 10
+    assert len(alone) == 11
     alone.append(up.again_words(ist(8, 0, day=27), ist(11)))  # when it is asked again (M2)
     for sentence in alone[:-1]:
         assert sentence.startswith("Upstox did not let SUDARSHAN's read-only token read "), sentence
@@ -265,7 +270,7 @@ async def test_a_refusal_of_the_days_trades_alone_leaves_everything_else_working
 
     tab = await rig.owner("upstox_book")
     assert {part: tab[part]["state"] for part in tab} == dict.fromkeys(
-        ("holdings", "positions", "mtf", "funds"), "ok"
+        ("holdings", "positions", "mtf", "funds", "mutual_funds"), "ok"
     )
     assert tab["funds"]["data"]["available_paise"] == 12_500_050
     again = (await rig.journal("trades_day"))[1]["data"]

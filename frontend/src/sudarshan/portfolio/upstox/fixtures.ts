@@ -1,5 +1,5 @@
 // Typed from the documented field lists of the contract (types.ts), never captured from an account.
-import type { UpstoxHolding, UpstoxPosition } from '../types'
+import type { UpstoxFund, UpstoxHolding, UpstoxPosition } from '../types'
 
 /** 4 Nov 2026, 10:41:05 IST. */
 export const READ_AT = Date.UTC(2026, 10, 4, 5, 11, 5)
@@ -26,6 +26,21 @@ export function holding(extra: Partial<UpstoxHolding> = {}): UpstoxHolding {
     auction_from: null,
     auction_until: null,
     auction_close: null,
+    ...extra,
+  }
+}
+
+export function fund(extra: Partial<UpstoxFund> = {}): UpstoxFund {
+  return {
+    isin: 'INF000A01011',
+    name: 'Alpha Bluechip Fund - Direct Plan - Growth',
+    folio: 'FOLIO-1',
+    qty_u: 100_000_000, // 100 units
+    avg_price_u: 1_000_000, // 100
+    last_price_u: 1_200_000, // 120
+    nav_day: 20261103,
+    pnl_paise: 200_000, // 2,000
+    pledged_qty_u: null,
     ...extra,
   }
 }

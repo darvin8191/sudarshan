@@ -5,6 +5,7 @@
   "positions",
   "mtf",
   "funds",
+  "mutual_funds",
   "orders",
   "day_trades",
   "trades",
@@ -20,6 +21,7 @@
   "corporate_actions_token": "Upstox did not accept SUDARSHAN's read-only token.",
   "mtf": "Upstox did not let SUDARSHAN's read-only token read your MTF positions; the rest of the Upstox tab is not affected. SUDARSHAN asks Upstox again after 11:15 on Mon 26 Oct.",
   "funds": "Upstox did not let SUDARSHAN's read-only token read your funds; the rest of the Upstox tab is not affected. SUDARSHAN asks Upstox again after 11:15 on Mon 26 Oct.",
+  "mutual_funds": "Upstox did not let SUDARSHAN's read-only token read your mutual funds; the rest of the Upstox tab is not affected. SUDARSHAN asks Upstox again after 11:15 on Mon 26 Oct.",
   "orders": "Upstox did not let SUDARSHAN's read-only token read the day's orders; the Upstox tab is not affected. SUDARSHAN asks Upstox again after 11:15 on Mon 26 Oct.",
   "day_trades": "Upstox did not let SUDARSHAN's read-only token read the day's trades; the Upstox tab is not affected. SUDARSHAN asks Upstox again after 11:15 on Mon 26 Oct.",
   "trades": "Upstox did not let SUDARSHAN's read-only token read your trade history; the rest of the Upstox tab is not affected.",
@@ -38,6 +40,7 @@
     "positions": "tab_token",
     "mtf": "tab_token",
     "funds": "tab_token",
+    "mutual_funds": "tab_token",
     "orders": "tab_token",
     "day_trades": "tab_token",
     "trades": "reports_token",
@@ -58,6 +61,7 @@
     "positions": "tab_token",
     "mtf": "tab_token",
     "funds": "tab_token",
+    "mutual_funds": "tab_token",
     "orders": "tab_token",
     "day_trades": "tab_token",
     "trades": "reports_token",
@@ -78,6 +82,7 @@
     "positions": "asks",
     "mtf": "mtf",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "asks",
     "trades": "asks",
@@ -98,6 +103,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "funds",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "asks",
     "trades": "asks",
@@ -109,7 +115,28 @@
    }
   },
   {
-   "id": "R5 orders refused: that read alone pauses, in its own words",
+   "id": "R5 mutual_funds refused: that read alone pauses, in its own words",
+   "refused": "mutual_funds",
+   "first": "mutual_funds",
+   "token_line": "ok",
+   "then": {
+    "holdings": "asks",
+    "positions": "asks",
+    "mtf": "asks",
+    "funds": "asks",
+    "mutual_funds": "mutual_funds",
+    "orders": "asks",
+    "day_trades": "asks",
+    "trades": "asks",
+    "pnl_meta": "asks",
+    "pnl": "asks",
+    "charges": "asks",
+    "order_history": "asks",
+    "corporate_actions": "asks"
+   }
+  },
+  {
+   "id": "R6 orders refused: that read alone pauses, in its own words",
    "refused": "orders",
    "first": "orders",
    "token_line": "ok",
@@ -118,6 +145,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "orders",
     "day_trades": "asks",
     "trades": "asks",
@@ -129,7 +157,7 @@
    }
   },
   {
-   "id": "R6 day_trades refused: that read alone pauses, in its own words",
+   "id": "R7 day_trades refused: that read alone pauses, in its own words",
    "refused": "day_trades",
    "first": "day_trades",
    "token_line": "ok",
@@ -138,6 +166,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "day_trades",
     "trades": "asks",
@@ -149,7 +178,7 @@
    }
   },
   {
-   "id": "R7 trades refused: that read alone pauses, in its own words",
+   "id": "R8 trades refused: that read alone pauses, in its own words",
    "refused": "trades",
    "first": "trades",
    "token_line": "ok",
@@ -158,6 +187,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "asks",
     "trades": "trades",
@@ -169,7 +199,7 @@
    }
   },
   {
-   "id": "R8 pnl_meta refused: that read alone pauses, in its own words",
+   "id": "R9 pnl_meta refused: that read alone pauses, in its own words",
    "refused": "pnl_meta",
    "first": "pnl",
    "token_line": "ok",
@@ -178,6 +208,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "asks",
     "trades": "asks",
@@ -189,7 +220,7 @@
    }
   },
   {
-   "id": "R9 pnl refused: that read alone pauses, in its own words",
+   "id": "R10 pnl refused: that read alone pauses, in its own words",
    "refused": "pnl",
    "first": "pnl",
    "token_line": "ok",
@@ -198,6 +229,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "asks",
     "trades": "asks",
@@ -209,7 +241,7 @@
    }
   },
   {
-   "id": "R10 charges refused: that read alone pauses, in its own words",
+   "id": "R11 charges refused: that read alone pauses, in its own words",
    "refused": "charges",
    "first": "pnl",
    "token_line": "ok",
@@ -218,6 +250,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "asks",
     "trades": "asks",
@@ -229,7 +262,7 @@
    }
   },
   {
-   "id": "R11 order_history refused: that read alone pauses, in its own words",
+   "id": "R12 order_history refused: that read alone pauses, in its own words",
    "refused": "order_history",
    "first": "order_history",
    "token_line": "ok",
@@ -238,6 +271,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "asks",
     "trades": "asks",
@@ -249,7 +283,7 @@
    }
   },
   {
-   "id": "R12 corporate actions refused: the night ends, nothing pauses",
+   "id": "R13 corporate actions refused: the night ends, nothing pauses",
    "refused": "corporate_actions",
    "first": "corporate_actions",
    "token_line": "ok",
@@ -258,6 +292,7 @@
     "positions": "asks",
     "mtf": "asks",
     "funds": "asks",
+    "mutual_funds": "asks",
     "orders": "asks",
     "day_trades": "asks",
     "trades": "asks",

@@ -2,7 +2,8 @@
 
 ``core/networth.py`` has the sums; this module reads the store for them, inside one transaction.
 
-**What is counted.** The Upstox account's shares (each holding as the Holdings view values it) and its
+**What is counted.** The Upstox account's shares (each holding as the Holdings view values it), the
+mutual funds held there at their NAV (D27, ``mutual_funds.py``) and its
 own cash (``core.networth.Cash``: what is free, what is held as margin, profit not settled yet);
 every tab of the owner's that is in use, one part for each member whose accounts it holds; less the
 loans of those tabs.
@@ -13,6 +14,9 @@ loans of those tabs.
   owner said lists his Upstox shares too (the setting ``upstox_same_tabs``, one choice for the Risk
   page and for this one) is it counted once, on the side that holds more units now, for every day
   of the line as well (``upstox_risk.once``).
+* A mutual fund at Upstox and in an own tab of the same member is counted once, on the side that holds
+  more units, unless the owner said that tab's units are in other folios
+  (``upstox_other_fund_tabs``): he could type them in while SUDARSHAN did not read them.
 * The margin that pledged shares give is not money: the shares are counted, the pledge is not.
 * What the Upstox tab counts as held is what is counted here (``upstox.held_qty_u``): shares still
   arriving (T1) stand beside the quantity on the card and are in neither value.
@@ -22,7 +26,9 @@ loans of those tabs.
   With a tab that cannot be worked out its loans are left out too, never subtracted alone.
 
 **What is not counted is said** (``not_counted``): an archived tab, a loan on no tab, futures and
-options, open positions. None of them is dropped in silence.
+options, open positions. None of them is dropped in silence. The mutual funds are a part only while
+there are some: an account without any has no part, and a read of them that Upstox refuses is said
+there, with every other figure as it was.
 
 **The line** is worked out from closing figures already kept: the Upstox closing records (shares and
 funds) and each asset's own closes. A trading day on which any part has none is a gap.
@@ -35,7 +41,7 @@ import logging
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any, NamedTuple
 
-from . import serialize, sharing, upstox_risk
+from . import mutual_funds, serialize, sharing, upstox_risk
 from .core import freshness, history, networth, words
 from .core.days import add_days, day_of_instant, is_weekday
 from .core.filters import Filters
@@ -60,6 +66,11 @@ WORDS = {
     "loose": "{name} ({value}) is on no tab, so it is not subtracted. Open one of your tabs to "
     "move it there.",
     "fo": "Futures and options kept in your own tabs are not counted, as in the tabs themselves.",
+    "funds_unread": "Mutual funds at Upstox are not counted. {why}",
+    "fund_unpriced": "Upstox gave neither a NAV nor a buying price for {names}, so {it} not counted.",
+    "fund_unsure": "SUDARSHAN cannot tell whether {names} in your own tabs {is_} one of the funds at "
+    "Upstox, because {it} typed in by hand. Add {them} to the tab again from the list of funds "
+    "to have {them} counted once.",
     "positions": "Open positions and MTF shares at Upstox are not counted. The cash held as "
     "margin for them is.",
 }
@@ -149,6 +160,44 @@ def _shares_part(tx: Tx, account, found, left: Collection[str], today: int) -> d
     return _part("shares", SHARES, account["member_id"], rows=rows, **said)
 
 
+def _names(names: Collection[str]) -> str:
+    shown = list(names)
+    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+
+
+def _funds_part(home: Household, found) -> dict[str, Any] | None:
+    """The mutual funds at Upstox (D27), or None while there are none to count. A read that failed
+    is a part that is missing only when a closing record says that funds are held there."""
+    if not home.funds:
+        lost = found["data"] is None and home.funds_kept
+        return None if not lost else _part(
+            mutual_funds.KEY, mutual_funds.NAME, home.owner_id, state=networth.MISSING,
+            read_at=found["read_at"], note=found["note"],
+        )  # fmt: skip
+    prices, at = home.views.prices, found["read_at"]
+    session = prices.last_session_day(home.today, home.now)
+    rows = [mutual_funds.holding_row(fund, home.upstox["id"], home.today, session, at,
+                                     prices.holidays())
+            for fund in home.funds if fund.known and fund.key not in home.funds_once.isins]  # fmt: skip
+    note = found["note"]
+    unknown = [fund.name for fund in home.funds if not fund.known]
+    unsure = mutual_funds.unsure(home.funds, {t: v for t, v in home.lives.items() if v})
+    if not note and unknown:
+        note = WORDS["fund_unpriced"].format(
+            names=_names(unknown), it="it is" if len(unknown) == 1 else "they are"
+        )
+    elif not note and unsure:
+        one = len(unsure) == 1
+        note = WORDS["fund_unsure"].format(
+            names=_names(unsure), is_="is" if one else "are", them="it" if one else "them",
+            it="it was" if one else "they were",
+        )  # fmt: skip
+    return _part(
+        mutual_funds.KEY, mutual_funds.NAME, home.owner_id, state=found["state"], read_at=at,
+        note=note, rows=[{**row, "known_class": True} for row in rows],
+    )  # fmt: skip
+
+
 def _cash_part(account, found) -> dict[str, Any]:
     cash = networth.cash_of(found["data"])
     said = {"state": found["state"], "read_at": found["read_at"], "note": found["note"]}
@@ -165,9 +214,11 @@ def _cash_part(account, found) -> dict[str, Any]:
 # ---- the household -------------------------------------------------------------------------------
 class Household:
     """The owner's tabs replayed once and shared out by member, for the figures now and for the
-    line. ``held`` are the units at Upstox a share in a tab may be the same as."""
+    line. ``held`` are the units at Upstox a share in a tab may be the same as, ``units`` the
+    rows of the mutual funds held there (as read, or as the newest record kept them)."""
 
-    def __init__(self, views, tx: Tx, held: Mapping[str, int], now: int):
+    def __init__(self, views, tx: Tx, held: Mapping[str, int], now: int,
+                 units: Iterable[Mapping[str, Any]] = ()):  # fmt: skip
         self.views, self.tx, self.now, self.today = views, tx, now, day_of_instant(now)
         self.accounts = {a["id"]: a for a in tx.rows("account", "id")}
         self.upstox = next(a for a in self.accounts.values() if a["kind"] == "upstox")
@@ -180,6 +231,13 @@ class Household:
         row = tx.setting_get(SAME)
         self.same = set(row["value"] if row else ()) & {t for t, live in self.lives.items() if live}
         self.once = self._once(held)
+        self.other_funds = mutual_funds.others(tx)
+        self.funds = mutual_funds.read(tx, units, self.today)
+        self.funds_kept = bool(mutual_funds.newest(tx)[1])
+        self.funds_once = mutual_funds.once(
+            tx, self.funds, self.owner_id, {t: v for t, v in self.lives.items() if v},
+            self.other_funds,
+        )  # fmt: skip
         self.loans = self._loans()
 
     def _live(self, tab, accounts: Iterable[int] = ()):
@@ -226,7 +284,8 @@ class Household:
         return found
 
     def left_of(self, tab_id: int) -> frozenset[upstox_risk.Pair]:
-        return self.once.tabs.get(tab_id, frozenset())
+        none: frozenset[upstox_risk.Pair] = frozenset()
+        return self.once.tabs.get(tab_id, none) | self.funds_once.tabs.get(tab_id, none)
 
     def tab_parts(self, tab) -> list[dict[str, Any]]:
         """A part for each member the tab carries, with the loans that are theirs. A tab that cannot
@@ -276,6 +335,9 @@ class Household:
             cash[row["day"]] = None if money is None else money.paise
         found = [Close("shares", None, SHARES, self.owner_id, shares, []),
                  Close("cash", None, CASH, self.owner_id, cash, [])]  # fmt: skip
+        units = mutual_funds.close_days(self.tx.rows("upstox_eod", "day"), self.funds_once.isins)
+        if units is not None:
+            found.append(Close(mutual_funds.KEY, None, mutual_funds.NAME, self.owner_id, units, []))
         days = self.days(min(shares, default=None))
         for tab in self.tabs:
             found += self._tab_closes(tab, days)
@@ -363,6 +425,7 @@ def _lines(home: Household) -> tuple[list[Close], list[int], dict[int | None, li
     while no entry, price, record or choice changes, and no tab begins or stops to work out."""
     tx = home.tx
     key = ("networth", home.today, home.views.prices.stamp(tx), tx.upstox_stamp(), home.once.isins,
+           home.funds_once.isins, tuple(sorted(home.funds_once.tabs.items())),
            tuple(sorted(t for t, live in home.lives.items() if live is None)),
            tuple(sorted(home.once.tabs.items())), tuple(sorted(home.accounts[a]["member_id"] * 10**6 + a
                                                                for a in home.accounts)),
@@ -381,9 +444,11 @@ def _lines(home: Household) -> tuple[list[Close], list[int], dict[int | None, li
 
 def report(views, tx: Tx, book: Mapping[str, Any], now: int) -> dict[str, Any]:
     """``NetWorthReport`` (types.ts) from the holdings and the funds the Upstox reader gave."""
-    home = Household(views, tx, held_now(book["holdings"]), now)
+    units = book["mutual_funds"]
+    home = Household(views, tx, held_now(book["holdings"]), now, units["data"] or ())
+    funds = _funds_part(home, units)
     parts = [_shares_part(tx, home.upstox, book["holdings"], home.once.isins, home.today),
-             _cash_part(home.upstox, book["funds"])]  # fmt: skip
+             *([] if funds is None else [funds]), _cash_part(home.upstox, book["funds"])]  # fmt: skip
     for tab in home.tabs:
         parts += home.tab_parts(tab)
     _, _, lines = _lines(home)
@@ -401,9 +466,11 @@ def report(views, tx: Tx, book: Mapping[str, Any], now: int) -> dict[str, Any]:
             {"tab_id": t["id"], "names": home.once.shared[t["id"]], "once": t["id"] in home.same,
              "words": words.risk_both(home.once.shared[t["id"]], t["name"], t["id"] in home.same)}
             for t in home.tabs if t["id"] in home.once.shared
-        ],
+        ] + mutual_funds.shared(home.funds_once, home.tabs, home.other_funds),
         "same_tabs": sorted(setting["value"]) if setting else [],
-        "not_counted": home.not_counted(),
+        "other_fund_tabs": sorted(home.other_funds),
+        "not_counted": home.not_counted() if funds or not units["note"] or units["data"] is not None
+        else [WORDS["funds_unread"].format(why=units["note"]), *home.not_counted()],
     }  # fmt: skip
 
 
@@ -431,7 +498,7 @@ def closing(views, tx: Tx, now: int, member: Any = None) -> dict[str, Any]:
     whether that family member is shown its worth already: what the total would tell them beyond it
     is the owner's to know before he switches it on (M7.41)."""
     seen = None if member is None else seen_by(tx, member, now)
-    home = Household(views, tx, held_at_close(tx), now)
+    home = Household(views, tx, held_at_close(tx), now, mutual_funds.newest(tx)[1])
     closes, _, lines = _lines(home)
     day = next((day for day, paise in reversed(lines[None]) if paise is not None), None)
     if day is None:

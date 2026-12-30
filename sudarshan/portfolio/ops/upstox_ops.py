@@ -30,10 +30,13 @@ CLASSIFY_WORDS = {
     "the page.",
 }
 MAX_AGE_LIMIT_S = 3600
+#: What a family answer never carries, whatever the owner shows: a fund's folio is an account
+#: number (D27).
+FAMILY_NEVER = frozenset({"folio"})
 
 
 def _parts(message, allowed=UPSTOX_PAGE_PARTS, default=...) -> list[str] | None:
-    """The parts asked for, in contract order. The owner's page reads the four of the Upstox tab
+    """The parts asked for, in contract order. The owner's page reads the five of the Upstox tab
     (``UPSTOX_PAGE_PARTS``); orders and trades are read for the family and the journal only."""
     asked = message.get("parts")
     if asked is None:
@@ -66,6 +69,8 @@ async def upstox_book(ctx, message):
         # screen would spend the per-second reads the owner's own tab needs (review M4).
         age = max(age, MAX_AGE_S)
     book = await ctx.ensure_upstox().book(parts, age, **extra)
+    if who.purpose == "family":
+        book = serialize.masked(book, FAMILY_NEVER)
     return serialize.out(who.scope, book)
 
 
