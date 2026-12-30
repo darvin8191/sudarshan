@@ -118,6 +118,24 @@ describe('a reader of the market data context', () => {
     await page('visible')
     expect(fake.calls.resumeConnection).toHaveBeenCalledOnce()
   })
+
+  it('pauses a page that comes up only after it was hidden, and one that is down', async () => {
+    // A tab opened in the background: nobody has asked for prices yet, so nothing can be paused.
+    const fake = fakeManager()
+    fake.set({ connectionState: 'disconnected', isConnected: false, isAuthenticated: false })
+    fake.calls.pauseConnection.mockImplementation(() => undefined)
+    render(
+      <MarketDataProvider manager={fake.manager}>
+        <p>page</p>
+      </MarketDataProvider>
+    )
+    await page('hidden')
+    await seconds(7)
+    expect(fake.calls.pauseConnection).toHaveBeenCalledOnce()
+    act(() => fake.set({ connectionState: 'authenticated', isConnected: true }))
+    await seconds(5)
+    expect(fake.calls.pauseConnection).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('the page visibility hook', () => {

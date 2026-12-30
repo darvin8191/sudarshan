@@ -73,6 +73,8 @@ let requests: Record<string, Answer> = {}
 let late: Array<() => void> = []
 /** Requests that go through the browser's cache and are not answered yet, by address. */
 let open: Record<string, number> = {}
+/** Requests under way, whatever their address. */
+let waiting = 0
 const BODIES: Record<string, unknown> = {
   '/auth/csrf-token': { csrf_token: 'csrf' },
   '/api/websocket/config': { status: 'success', websocket_url: 'ws://proxy.test/' },
@@ -87,8 +89,13 @@ const asked = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
   const cached = init?.cache !== 'no-store'
   const held = cached && (open[url] ?? 0) > 0 ? 20_000 : 0
   if (cached) open[url] = (open[url] ?? 0) + 1
+  waiting += 1
   return new Promise<Response>((resolve, reject) => {
+    let ended = false
     const end = (tell: () => void) => () => {
+      if (ended) return
+      ended = true
+      waiting -= 1
       if (cached) open[url] -= 1
       tell()
     }
@@ -132,6 +139,7 @@ beforeEach(() => {
   requests = {}
   late = []
   open = {}
+  waiting = 0
   asked.mockClear()
 })
 afterEach(() => {
@@ -260,6 +268,39 @@ describe('a try that does not get through', () => {
     requests = { '/api/websocket/config': 'fail' } // OpenAlgo is back, its price proxy is not
     await time(40_000)
     expect(polls()).toBeGreaterThan(0)
+  })
+
+  // The second look of 30 Dec 2026, M1: six requests that nobody answers, and an Exit waits.
+  it('however long nothing is answered, no more than two requests are left open', async () => {
+    const manager = MarketDataManager.getInstance()
+    manager.subscribe('NIFTY', 'NSE_INDEX', 'LTP', () => undefined)
+    for (const url of ['/auth/csrf-token', '/api/websocket/config', '/api/websocket/apikey'])
+      requests[url] = 'hang'
+    void manager.connect()
+    let most = 0
+    for (let second = 0; second < 600; second += 1) {
+      await time(1_000)
+      most = Math.max(most, waiting)
+    }
+    expect(most).toBeGreaterThan(0)
+    expect(most).toBeLessThanOrEqual(2)
+  })
+
+  it('REST quotes for a long list that opens meanwhile are asked for in one read', async () => {
+    const manager = MarketDataManager.getInstance()
+    BODIES['/api/v1/multiquotes'] = { status: 'success', results: [] }
+    manager.subscribe('NIFTY', 'NSE_INDEX', 'LTP', () => undefined)
+    requests = { '/api/websocket/config': 'fail' }
+    await manager.connect()
+    await time(8_000)
+    expect(manager.getState().isFallbackMode).toBe(true)
+    await time(5_000 - ((Date.now() - 0) % 5_000) + 100)
+    const so = polls()
+    for (let n = 0; n < 250; n += 1) manager.subscribe(`S${n}`, 'NSE', 'LTP', () => undefined)
+    await time(60)
+    expect(polls() - so).toBeLessThanOrEqual(2)
+    const body = JSON.parse(String(asked.mock.calls[asked.mock.calls.length - 1][1]?.body))
+    expect(body.symbols).toHaveLength(251)
   })
 
   it('REST quotes stand in after three failures, also when the proxy only closes politely', async () => {
@@ -433,9 +474,9 @@ describe('a page the server will not sign in', () => {
     // One a minute, each open for that minute, in which a login ends it.
     expect(FakeSocket.made.length).toBeGreaterThan(50)
     expect(FakeSocket.made.length).toBeLessThan(62)
-    // REST quotes have no login either: soon they are asked for every 80 s, not every 5 s.
-    expect(polls()).toBeGreaterThan(40)
-    expect(polls()).toBeLessThan(55)
+    // REST quotes have no login either: soon they are asked for every 40 s, not every 5 s.
+    expect(polls()).toBeGreaterThan(80)
+    expect(polls()).toBeLessThan(100)
     FakeSocket.refuses = false
     const made = FakeSocket.made.length
     expect(last().closedWith).toBeNull()

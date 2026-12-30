@@ -280,6 +280,9 @@ export class MarketDataManager {
   /** SUDARSHAN (E49): REST reads in a row that brought no quotes, and polls left out for it. */
   private restMissed: number = 0
   private restSkip: number = 0
+  /** SUDARSHAN (E49): one read for the symbols that joined just now; the key is being asked for. */
+  private restSoon: ReturnType<typeof setTimeout> | null = null
+  private keyAsked: boolean = false
 
   // SUDARSHAN P6 D2: set only on a manager made by `create`.
   private transport: ManagerTransport | null = null
@@ -380,8 +383,7 @@ export class MarketDataManager {
         if (!this.fallbackPollingInterval) {
           this.startFallbackPolling()
         } else {
-          // Fetch immediately for new subscription
-          this.fetchMarketDataViaRest()
+          this.readSoon() // SUDARSHAN (E49)
         }
       }
     }
@@ -1177,7 +1179,7 @@ export class MarketDataManager {
    */
   private async enableFallbackMode(): Promise<void> {
     // SUDARSHAN (E49): asked for again by each try that fails, until its key could be read.
-    if (this.fallbackMode && this.fallbackPollingInterval) return
+    if (this.fallbackMode && (this.fallbackPollingInterval || this.keyAsked)) return
 
     this.fallbackMode = true
     const generation = ++this.fallbackGeneration
@@ -1214,18 +1216,29 @@ export class MarketDataManager {
    * Fetch API key for REST API calls
    */
   private async fetchApiKeyForFallback(): Promise<void> {
+    // SUDARSHAN (E49): one at a time, and never for long. A browser has six requests to a server
+    // under way at most, and those that are never answered would hold back all others, an Exit too.
+    if (this.keyAsked) return
+    this.keyAsked = true
+    const limit = new AbortController()
+    const timer = setTimeout(() => limit.abort(), STEP_MS[0])
     try {
-      const csrfToken = await fetchCSRFToken()
+      const csrfToken = await fetchCSRFToken(limit.signal)
       const response = await fetch('/api/websocket/apikey', {
         headers: { 'X-CSRFToken': csrfToken },
         credentials: 'include',
-        cache: 'no-store', // SUDARSHAN (E49)
+        cache: 'no-store',
+        signal: limit.signal,
       })
       const data = await readJsonReply(response)
       if (data.status === 'success' && data.api_key) {
         this.apiKey = data.api_key
       }
-    } catch (_err) {}
+    } catch (_err) {
+    } finally {
+      clearTimeout(timer)
+      this.keyAsked = false
+    }
   }
 
   /**
@@ -1240,7 +1253,7 @@ export class MarketDataManager {
     this.fetchMarketDataViaRest()
 
     // Then poll at regular intervals. SUDARSHAN (E49): quotes that are refused as well (no broker
-    // login) are asked for every 10, 20, 40 and then 80 s, until they come again.
+    // login) are asked for every 10, 20 and then 40 s, until they come again.
     this.fallbackPollingInterval = setInterval(() => {
       if (this.restSkip > 0) this.restSkip--
       else this.fetchMarketDataViaRest()
@@ -1255,6 +1268,20 @@ export class MarketDataManager {
       clearInterval(this.fallbackPollingInterval)
       this.fallbackPollingInterval = null
     }
+    if (this.restSoon) clearTimeout(this.restSoon) // SUDARSHAN (E49)
+    this.restSoon = null
+  }
+
+  /**
+   * SUDARSHAN (E49): symbols that join while the REST quotes run are read at once, all in one. A
+   * list of 250 asked 250 times in one moment, and the server refused most of them.
+   */
+  private readSoon(): void {
+    if (this.restSoon) return
+    this.restSoon = setTimeout(() => {
+      this.restSoon = null
+      void this.fetchMarketDataViaRest()
+    }, 50)
   }
 
   /**
@@ -1348,7 +1375,7 @@ export class MarketDataManager {
 
   /** SUDARSHAN (E49): whether a REST read brought quotes; the pace of the next ones. */
   private noteRest(came: boolean): void {
-    this.restMissed = came ? 0 : Math.min(this.restMissed + 1, 4)
+    this.restMissed = came ? 0 : Math.min(this.restMissed + 1, 3)
     this.restSkip = came ? 0 : 2 ** this.restMissed - 1
   }
 
