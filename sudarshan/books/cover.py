@@ -99,6 +99,18 @@ def _sign(value: int) -> int:
 CASH_EXCHANGES = frozenset({"NSE", "BSE"})
 
 
+def sold_from_holdings(exchange: Any, product: Any, quantity: Any) -> bool:
+    """Whether a positions row is shares sold out of the holdings (E58): a cash (NSE, BSE) delivery
+    quantity below zero. Delivery cannot be sold short, so it is no position: nothing to exit, no
+    stop to place, and nothing for Exit all to buy back. The phone's ``soldFromHoldings`` is the
+    same."""
+    return (
+        _word(exchange) in CASH_EXCHANGES
+        and _word(product) == "CNC"
+        and (_number(quantity) or 0) < 0
+    )
+
+
 def held_for_rule(exchange: Any, held: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     """What is held, as the rule is asked it (v0.23.0 server review M2). A cash (NSE, BSE)
     delivery quantity below zero is a sale from holdings, not a short position: it counts as 0
@@ -108,7 +120,7 @@ def held_for_rule(exchange: Any, held: Mapping[str, Any] | None) -> Mapping[str,
         return held
     out = dict(held)
     for product, quantity in held.items():
-        if _word(product) == "CNC" and (_number(quantity) or 0) < 0:
+        if sold_from_holdings(exchange, product, quantity):
             out[product] = 0
     return out
 

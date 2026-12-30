@@ -56,6 +56,7 @@ import { PositionsCoverCard } from '@/sudarshan/books/cards/CoverCard'
 import { usePositionCover } from '@/sudarshan/books/cards/PositionActions'
 import { PositionCards, usePositionExits } from '@/sudarshan/books/cards/PositionCards'
 // SUDARSHAN: the book re-read, status line and tick prices (src/sudarshan/books).
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { useBookFeed } from '@/sudarshan/books/feed'
 import { PnlFigure, TickPrice } from '@/sudarshan/books/LiveFigures'
 // SUDARSHAN M4.7: the close-position call, shared with the phone chart's line sheet.
@@ -407,7 +408,10 @@ export default function Positions() {
   // Calculate stats
   const stats = useMemo(() => {
     const long = filteredPositions.filter((p) => (p.quantity || 0) > 0).length
-    const short = filteredPositions.filter((p) => (p.quantity || 0) < 0).length
+    // SUDARSHAN E58: shares sold out of the holdings are no short position.
+    const short = filteredPositions.filter(
+      (p) => (p.quantity || 0) < 0 && !soldFromHoldings(p)
+    ).length
     // Only count positions with non-zero quantity as "open"
     const total = long + short
     const totalPnl = filteredPositions.reduce((sum, p) => sum + (p.pnl || 0), 0)
@@ -819,7 +823,8 @@ export default function Positions() {
                                 {percent(pnlPercent)}
                               </TableCell>
                               <TableCell className={cn('text-right', PIN_END, PIN_BODY)}>
-                                {isOpen && (
+                                {/* SUDARSHAN E58: shares sold out of the holdings are no position. */}
+                                {isOpen && !soldFromHoldings(position) && (
                                   <Button
                                     variant="danger-outline"
                                     size="icon"

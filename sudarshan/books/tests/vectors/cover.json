@@ -177,6 +177,16 @@
       "want": {"checked": true, "held": 0, "stops": [], "targets": [], "covered_stop": 0, "covered_target": 0, "excess_stop": 0, "excess_target": 0, "leftover": [], "effect": null}
     }
   ],
+  "sold_from_holdings": [
+    {"name": "shares sold out of the holdings", "exchange": "NSE", "product": "CNC", "quantity": -40, "want": true},
+    {"name": "on BSE, lower case, the quantity as text", "exchange": "bse", "product": "cnc", "quantity": "-40", "want": true},
+    {"name": "a delivery position bought today", "exchange": "NSE", "product": "CNC", "quantity": 40, "want": false},
+    {"name": "closed", "exchange": "NSE", "product": "CNC", "quantity": 0, "want": false},
+    {"name": "an intraday short of shares", "exchange": "NSE", "product": "MIS", "quantity": -40, "want": false},
+    {"name": "a short contract, carried", "exchange": "NFO", "product": "NRML", "quantity": -65, "want": false},
+    {"name": "a short contract whose carried product reads as delivery", "exchange": "NFO", "product": "CNC", "quantity": -65, "want": false},
+    {"name": "no quantity", "exchange": "NSE", "product": "CNC", "quantity": null, "want": false}
+  ],
   "cash_held": [
     {"name": "a cash delivery sale below zero counts as 0 held", "exchange": "NSE", "held": {"CNC": -10}, "want": {"CNC": 0}},
     {"name": "on BSE too, and lower case, beside an intraday short that stays", "exchange": "bse", "held": {"cnc": -10, "MIS": -5}, "want": {"cnc": 0, "MIS": -5}},

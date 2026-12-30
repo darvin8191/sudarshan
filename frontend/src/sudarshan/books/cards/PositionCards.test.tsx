@@ -137,7 +137,7 @@ import {
 import { fakeClock, frames } from '@/test/frames'
 import { feed } from '@/test/marketDataHarness'
 import { fakeScreen } from '@/test/screenWidth'
-import { NOTHING_TO_EXIT } from './PositionCards'
+import { NOTHING_TO_EXIT, SOLD_NOT_SHORT, SOLD_TODAY } from './PositionCards'
 import { STALE } from './parts'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -228,6 +228,25 @@ const CLOSED_CARRIED = {
   pnlpercent: 0,
   realised: 300,
   unrealised: 0,
+} as Position
+
+/** 40 shares sold out of the holdings, as Upstox's positions show them: delivery, below zero (E58). */
+const SOLD = {
+  symbol: 'GOLDBEES',
+  exchange: 'NSE',
+  product: 'CNC',
+  quantity: -40,
+  average_price: 102.61,
+  ltp: 102.71,
+  pnl: -4,
+  pnlpercent: -0.1,
+  realised: 0,
+  unrealised: -4,
+  day_buy_quantity: 0,
+  day_buy_value: 0,
+  day_sell_quantity: 40,
+  day_sell_value: 4104.4,
+  overnight_quantity: 0,
 } as Position
 
 function book(...positions: Position[]) {
@@ -853,6 +872,60 @@ describe('Positions on a phone: the sheet and its actions', () => {
     expect(confirm).toHaveTextContent('closes all 2 open positions at market price')
     await tap.click(within(confirm).getByRole('button', { name: 'Exit all' }))
     expect(api.closeAllPositions).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows shares sold out of the holdings as sold, never as a short to exit (E58)', async () => {
+    const tap = user()
+    await renderPhone(SOLD)
+    // Not counted, so Exit all has nothing to send, and says so.
+    expect(screen.getByRole('region', { name: 'Total P&L' })).toHaveTextContent('No open positions')
+    const all = screen.getByRole('button', { name: 'Exit all' })
+    expectUnavailable(all)
+    expect(all).toHaveAccessibleDescription(NOTHING_TO_EXIT)
+    const list = screen.getByRole('list', { name: 'Sold from holdings' })
+    expect(list).toHaveTextContent(SOLD_TODAY)
+    expect(list).toHaveTextContent('SOLD')
+    expect(list).not.toHaveTextContent('SHORT')
+    expect(list).not.toHaveTextContent('No stop')
+    // The day's total keeps the figure the book gives it.
+    expect(screen.getByRole('region', { name: 'Total P&L' })).toHaveTextContent('₹4.00')
+
+    await tap.click(within(list).getByRole('button', { name: /GOLDBEES/ }))
+    const sheet = screen.getByRole('dialog', { name: 'GOLDBEES' })
+    expect(sheet).toHaveTextContent(SOLD_NOT_SHORT)
+    for (const name of [/^Exit/, /^Add/, /^Stop/, /^Target/]) {
+      expect(within(sheet).queryByRole('button', { name })).toBeNull()
+    }
+    expect(sheet).toHaveTextContent('Sold today')
+    expect(api.closePosition).not.toHaveBeenCalled()
+  })
+
+  it('leaves the sold shares out of Exit all beside a position that is open (E58)', async () => {
+    const tap = user()
+    await renderPhone(LONG, SOLD)
+    expect(screen.getByRole('region', { name: 'Total P&L' })).toHaveTextContent('1 open position')
+    await tap.click(screen.getByRole('button', { name: 'Exit all' }))
+    const confirm = screen.getByRole('dialog', { name: 'Exit all positions?' })
+    expect(confirm).toHaveTextContent('This closes your open position at market price: sell 65')
+    expect(confirm).not.toHaveTextContent('GOLDBEES')
+    await tap.click(within(confirm).getByRole('button', { name: 'Exit all' }))
+    expect(api.closeAllPositions).toHaveBeenCalledTimes(1)
+    await settle()
+    // Nothing went for them, so nothing says that an exit did.
+    expect(screen.getByRole('list', { name: 'Open positions' })).toHaveTextContent('Exit sent')
+    expect(screen.getByRole('list', { name: 'Sold from holdings' })).not.toHaveTextContent(
+      'Exit sent'
+    )
+  })
+
+  it('still exits a delivery position bought today, and an intraday short of shares', async () => {
+    await renderPhone(
+      { ...SOLD, quantity: 40, symbol: 'SBIN' } as Position,
+      { ...SOLD, product: 'MIS', symbol: 'INFY' } as Position
+    )
+    expect(screen.getByRole('region', { name: 'Total P&L' })).toHaveTextContent('2 open positions')
+    expect(screen.queryByRole('list', { name: 'Sold from holdings' })).toBeNull()
+    expect(screen.getByRole('list', { name: 'Open positions' })).toHaveTextContent('SHORT')
   })
 
   it('offers no Exit all and no Exit when every position is closed', async () => {

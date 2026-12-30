@@ -4,7 +4,14 @@
  */
 import { describe, expect, it } from 'vitest'
 import vectors from '../../../../sudarshan/books/tests/vectors/cover.json'
-import { type CoverFill, type CoverOrder, cover, heldForRule, uncovered } from './cover'
+import {
+  type CoverFill,
+  type CoverOrder,
+  cover,
+  heldForRule,
+  soldFromHoldings,
+  uncovered,
+} from './cover'
 
 interface Case {
   name: string
@@ -44,6 +51,19 @@ describe('heldForRule: a sale from holdings is nothing held (v0.23.0 server revi
     const wrong = cover(vector.held_before, vector.orders, vector.last_fill)
     expect(wrong.targets).toEqual(['B1'])
     expect(wrong.excess_target).toBe(40)
+  })
+})
+
+describe('soldFromHoldings: shares sold out of the holdings are no position (E58)', () => {
+  const rows = vectors.sold_from_holdings as unknown as Array<{
+    name: string
+    exchange: string
+    product: string
+    quantity: unknown
+    want: boolean
+  }>
+  it.each(rows)('$name: $want', ({ exchange, product, quantity, want }) => {
+    expect(soldFromHoldings({ exchange, product, quantity })).toBe(want)
   })
 })
 

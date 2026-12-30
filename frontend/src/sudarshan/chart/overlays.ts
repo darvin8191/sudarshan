@@ -23,6 +23,7 @@
  */
 import type { AlertRow, PriceOp, PriceParams } from '@/api/marketAlerts'
 import { figure, units } from '@/sudarshan/books/cards/format'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
 import { formatPrice } from '@/sudarshan/dashboard/format'
 import type { Order, Position } from '@/types/trading'
@@ -188,8 +189,9 @@ export function linesOf({
 }): ChartLines {
   const here = (row: { symbol: string; exchange: string }) =>
     row.symbol === symbol && row.exchange === exchange
+  // E58: shares sold out of the holdings are no position: no line, and no Exit under it.
   const open = positions.filter(
-    (p) => here(p) && quantityOf(p) !== 0 && Number(p.average_price) > 0
+    (p) => here(p) && quantityOf(p) !== 0 && Number(p.average_price) > 0 && !soldFromHoldings(p)
   )
   const held: ChartLine[] = open.map((position) => ({
     id: `position:${position.product}`,

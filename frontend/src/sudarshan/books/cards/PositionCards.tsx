@@ -10,6 +10,7 @@ import { usePriceAccess, useReadWhenReady } from '@/sudarshan/access'
 import { PositionAlertLink } from '@/sudarshan/alerts/PositionAlertLink' // SUDARSHAN M10.2
 // SUDARSHAN M6.9 (v0.27.0): convert MIS to NRML or Delivery, where the setting offers it.
 import { ConvertEntry } from '@/sudarshan/books/convert/ConvertEntry'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { useExitOrderReads } from '@/sudarshan/books/exitOrders'
 import { type FeedRow, useBookFeed } from '@/sudarshan/books/feed'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
@@ -368,6 +369,16 @@ const exportPositions = () => exportBook('/positions/export', 'positions')
 /** Why Exit all sends nothing with no position open. */
 export const NOTHING_TO_EXIT = 'Nothing is open to exit.'
 
+/**
+ * E58: shares sold out of the holdings stand in Upstox's positions as a quantity below zero. They
+ * read "−40 SHORT · No stop", counted as an open position, and Exit all's question promised to buy
+ * them back, which the server never does: on the card in place of its stop, and in the sheet in
+ * place of Exit, Stop and Target.
+ */
+export const SOLD_TODAY = 'Sold out of your holdings today'
+export const SOLD_NOT_SHORT =
+  'You sold these shares out of your holdings today. That is no open position: there is nothing to exit, and Exit all leaves it alone.'
+
 function openCount(count: number): string {
   if (count === 0) return 'No open positions'
   return count === 1 ? '1 open position' : `${count} open positions`
@@ -395,15 +406,19 @@ const PositionBoard = memo(function PositionBoard({
   // Only what is held is priced tick by tick, and so subscribed: a closed
   // position's figures are the book's own and never move.
   const book = positions as BookPosition[]
-  const { rows: held, feed } = useFramePrices({
+  const { rows: moving, feed } = useFramePrices({
     items: book.filter((position) => quantityOf(position) !== 0),
     bookAt,
     marketOpen,
   })
+  // E58: shares sold out of the holdings keep the figures the book gives them, in the day's total
+  // too, and are no open position: not counted, and nothing of Exit all's.
+  const sold = moving.filter((row) => soldFromHoldings(row.item))
+  const held = sold.length === 0 ? moving : moving.filter((row) => !soldFromHoldings(row.item))
   const closed = book
     .filter((position) => quantityOf(position) === 0)
     .map((position) => bookRow(position, bookAt))
-  const rows = [...held, ...closed]
+  const rows = [...moving, ...closed]
   const { line, now, stale } = useBookFeed(rows.map(feedRowOf), feed, marketOpen)
   const { overlay, open, swap, close } = useBookOverlay()
   const openSheet = useCallback((id: string) => open({ act: 'sheet', row: id }), [open])
@@ -439,6 +454,34 @@ const PositionBoard = memo(function PositionBoard({
   const figuresStale = (line.kind === 'delayed' || line.kind === 'connecting') && line.stale
   const target =
     overlay?.row != null ? (rows.find((row) => positionId(row.item) === overlay.row) ?? null) : null
+
+  const card = (row: PricedRow<BookPosition>) => {
+    const words = exitWords(exitMark(marks, sandbox, positionId(row.item)))
+    const notSent = words ? null : toldOf(told, sandbox, positionId(row.item))
+    const covered = coverWords(coverFor(cover, row.item), row.item)
+    return (
+      <PositionCard
+        key={positionId(row.item)}
+        id={positionId(row.item)}
+        symbol={row.item.symbol}
+        exchange={row.item.exchange}
+        product={row.item.product}
+        quantity={quantityOf(row.item)}
+        average={figure(row.item.average_price)}
+        ltp={row.ltp}
+        tick={row.tick}
+        pnl={row.pnl}
+        pnlPercent={row.pnlPercent}
+        stale={stale(feedRowOf(row))}
+        sentChip={words?.chip ?? null}
+        sentNote={words?.note ?? null}
+        notSent={notSent}
+        coverText={covered?.text ?? null}
+        coverState={covered?.state ?? null}
+        onOpen={openSheet}
+      />
+    )
+  }
 
   let content: ReactNode
   if (access.state !== 'ready') {
@@ -481,38 +524,30 @@ const PositionBoard = memo(function PositionBoard({
         {held.length > 0 ? (
           <ul aria-label="Open positions" className="flex flex-col gap-2">
             {/* N11.5: positions of one underlying under a header with their subtotal and Payoff */}
-            <PositionGroups rows={held}>
-              {(row) => {
-                const words = exitWords(exitMark(marks, sandbox, positionId(row.item)))
-                const notSent = words ? null : toldOf(told, sandbox, positionId(row.item))
-                const covered = coverWords(coverFor(cover, row.item), row.item)
-                return (
-                  <PositionCard
-                    key={positionId(row.item)}
-                    id={positionId(row.item)}
-                    symbol={row.item.symbol}
-                    exchange={row.item.exchange}
-                    product={row.item.product}
-                    quantity={quantityOf(row.item)}
-                    average={figure(row.item.average_price)}
-                    ltp={row.ltp}
-                    tick={row.tick}
-                    pnl={row.pnl}
-                    pnlPercent={row.pnlPercent}
-                    stale={stale(feedRowOf(row))}
-                    sentChip={words?.chip ?? null}
-                    sentNote={words?.note ?? null}
-                    notSent={notSent}
-                    coverText={covered?.text ?? null}
-                    coverState={covered?.state ?? null}
-                    onOpen={openSheet}
-                  />
-                )
-              }}
-            </PositionGroups>
+            <PositionGroups rows={held}>{card}</PositionGroups>
           </ul>
         ) : (
-          <EmptyCard title="No open positions" hint="Everything taken today is closed." />
+          <EmptyCard
+            title="No open positions"
+            hint={
+              sold.length > 0
+                ? 'What you sold out of your holdings today is below.'
+                : 'Everything taken today is closed.'
+            }
+          />
+        )}
+        {sold.length > 0 && (
+          <section aria-labelledby="sd-sold-holdings" className="flex flex-col gap-2 pt-1">
+            <h2
+              id="sd-sold-holdings"
+              className="px-1 text-sm font-bold text-[color:var(--text-secondary)]"
+            >
+              Sold from holdings ({sold.length})
+            </h2>
+            <ul aria-label="Sold from holdings" className="flex flex-col gap-2">
+              {sold.map(card)}
+            </ul>
+          </section>
         )}
         {closed.length > 0 && (
           <section aria-labelledby="sd-closed-positions" className="flex flex-col gap-2 pt-1">
@@ -681,7 +716,8 @@ export function PositionSheets({
 }) {
   const sandbox = useSandbox()
   const marks = useSentMarks()
-  const targetOpen = target !== null && quantityOf(target.item) !== 0
+  const targetOpen =
+    target !== null && quantityOf(target.item) !== 0 && !soldFromHoldings(target.item)
   const orphan =
     overlay !== null &&
     !loading &&
@@ -945,13 +981,14 @@ const PositionCard = memo(function PositionCard({
   onOpen: (id: string) => void
 }) {
   const named = describe(symbol, exchange)
+  const sold = soldFromHoldings({ exchange, product, quantity })
   return (
     <li data-stale={stale || undefined} data-position={id}>
       <button type="button" aria-haspopup="dialog" onClick={() => onOpen(id)} className={CARD}>
         <span className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 flex-wrap items-center gap-2">
             <ProductChip product={product} />
-            <PositionSide quantity={quantity} />
+            <PositionSide quantity={quantity} sold={sold} />
             {sentChip && <SentChip label={sentChip} />}
           </span>
           <Last value={ltp} tick={tick} stale={stale} exchange={exchange} className="text-sm" />
@@ -976,11 +1013,19 @@ const PositionCard = memo(function PositionCard({
         </span>
         {sentNote && <SentNote text={sentNote} />}
         {!sentNote && notSent && <SentNote text={notSent} state="not-sent" />}
-        {coverText && coverState && <CoverLine text={coverText} state={coverState} />}
+        {sold ? (
+          <span className="text-xs font-semibold text-[color:var(--text-secondary)]">
+            {SOLD_TODAY}
+          </span>
+        ) : (
+          coverText && coverState && <CoverLine text={coverText} state={coverState} />
+        )}
         {/* SUDARSHAN B7 (M5.21): an open stock contract in its expiry week. */}
         {quantity !== 0 && <SettlementLine symbol={symbol} exchange={exchange} />}
         {/* SUDARSHAN M5.20: what the server keeps for it, or that it is not watching. */}
-        {quantity !== 0 && <WatchLine symbol={symbol} exchange={exchange} product={product} />}
+        {quantity !== 0 && !sold && (
+          <WatchLine symbol={symbol} exchange={exchange} product={product} />
+        )}
       </button>
     </li>
   )
@@ -1068,8 +1113,9 @@ function PositionSheet({
   const named = describe(symbol, exchange)
   const quantity = quantityOf(position)
   const side = sideOf(quantity)
+  const sold = soldFromHoldings(position)
   const phone = usePhoneLayout()
-  const contract = useContract(side ? apiKey : null, symbol, exchange)
+  const contract = useContract(side && !sold ? apiKey : null, symbol, exchange)
   // Booked and open apart only when they add up to the P&L at the top (see splitAddsUp).
   const split = splitAddsUp(position)
   const realised = split ? realisedOf(position) : null
@@ -1108,12 +1154,14 @@ function PositionSheet({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-2">
             <ProductChip product={product} />
-            <PositionSide quantity={quantity} />
+            <PositionSide quantity={quantity} sold={sold} />
           </span>
           {side && <LiveLine line={line} now={now} />}
         </div>
 
-        {side ? (
+        {sold ? (
+          <p className="text-sm font-medium text-[color:var(--text-secondary)]">{SOLD_NOT_SHORT}</p>
+        ) : side ? (
           <div className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -1468,7 +1516,10 @@ export function usePositionExits({
   const refuse = (mark: SentMark) => showToast.warning(heldWhy(mark), 'positions')
   const send = (position: Position) =>
     void sendHeld('exit', sandbox, [exitTarget(position)], () => onClose(position))
-  const open = positions.filter((position) => quantityOf(position) !== 0)
+  // E58: shares sold out of the holdings are not open, and Close All leaves them alone.
+  const open = positions.filter(
+    (position) => quantityOf(position) !== 0 && !soldFromHoldings(position)
+  )
   const allWarning = exitWarning(
     marksOf(marks, 'exit', sandbox)
       .filter((mark) => mark.expired && open.some((position) => positionId(position) === mark.id))

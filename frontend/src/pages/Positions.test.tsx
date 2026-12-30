@@ -226,6 +226,22 @@ describe('Positions close button', () => {
 
     expect(screen.getByRole('button', { name: /Close All/ })).toBeDisabled()
   })
+
+  // SUDARSHAN E58: Upstox lists shares sold out of the holdings as a delivery quantity below zero.
+  // Close bought them back, and Close All promised to, which the server never does.
+  it('offers no Close and no Close All on shares sold out of the holdings', async () => {
+    const SOLD = { ...OPEN_POSITION, symbol: 'GOLDBEES', exchange: 'NSE', product: 'CNC' }
+    await renderPositions([{ ...SOLD, quantity: -40 } as Position])
+    expect(screen.queryByRole('button', { name: 'Close GOLDBEES position' })).toBeNull()
+    expect(screen.getByRole('button', { name: /Close All/ })).toBeDisabled()
+  })
+
+  it('still offers Close on a delivery position bought today', async () => {
+    const SOLD = { ...OPEN_POSITION, symbol: 'GOLDBEES', exchange: 'NSE', product: 'CNC' }
+    await renderPositions([{ ...SOLD, quantity: 40 } as Position])
+    expect(screen.getByRole('button', { name: 'Close GOLDBEES position' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Close All/ })).toBeEnabled()
+  })
 })
 
 // SUDARSHAN M4.15, M6.9: on a phone a position is a card whose sheet opens the

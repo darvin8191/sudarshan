@@ -20,6 +20,7 @@ from sandbox.order_manager import OrderManager
 from sandbox.position_locks import position_busy_response, position_lock
 from sandbox.position_manager import PositionManager
 from sudarshan.books import sandbox_words  # SUDARSHAN v0.25.0
+from sudarshan.books.cover import sold_from_holdings  # SUDARSHAN M6.9 (E58)
 from sudarshan.books.single_exit import EXIT_NOT_CONFIRMED  # SUDARSHAN M6.9
 from utils.keyed_locks import LockBusy
 from utils.logging import get_logger
@@ -385,7 +386,15 @@ def sandbox_close_position(
                 # exception's words).
                 return _not_sent(_POSITIONS_NOT_READ)
 
-            positions = positions_response.get("data", [])
+            # SUDARSHAN M6.9 (E58): shares sold out of the holdings are no position, and are not
+            # bought back: Exit all in Live leaves them alone too (order_api.close_all_positions).
+            positions = [
+                pos
+                for pos in positions_response.get("data", [])
+                if not sold_from_holdings(
+                    pos.get("exchange"), pos.get("product"), pos.get("quantity")
+                )
+            ]
 
             if not positions:
                 return (

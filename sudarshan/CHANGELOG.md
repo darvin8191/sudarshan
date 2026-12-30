@@ -99,6 +99,10 @@ from Analyze to Live asks first,** and nothing of the sandbox's stays on the scr
   said "All Open Positions Squared Off" as the orders went, before any of them had filled.
 - **Selling shares you own** (Holdings, Sell) needs no margin, and the ticket says so. It showed their whole
   value as "Margin needed".
+- **Shares you sold out of your holdings** stand on the Positions page as "SOLD", under "Sold from holdings".
+  They stood there as a short position without a stop, were counted as open, and Exit offered to buy them
+  back at the market price. Exit all's question promised that too, though in Live it never does it. In
+  Analyze mode Exit all did buy them back; it leaves them alone now.
 - **"Modify stop" and "Modify target"** on a position's card have their words inside the button.
 - **Quick order:** the Exit of what you hold is in sight as the page opens and as a buy fills. With the
   browser's bars in sight it was under the Buy buttons until you scrolled.

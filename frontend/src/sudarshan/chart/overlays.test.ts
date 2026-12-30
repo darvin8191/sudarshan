@@ -99,6 +99,16 @@ describe('the lines of the charted instrument', () => {
     expect(lines).toEqual([])
   })
 
+  it('draws no line, and so no Exit, for shares sold out of the holdings (E58)', () => {
+    const shares = { symbol: 'GOLDBEES', exchange: 'NSE' }
+    const sold = position({ ...shares, product: 'CNC', quantity: -40 })
+    expect(books({ ...shares, positions: [sold] }).lines).toEqual([])
+    // Bought today, or sold short for the day, they are a position and have theirs.
+    for (const over of [{ quantity: 40 }, { product: 'MIS' }]) {
+      expect(books({ ...shares, positions: [{ ...sold, ...over }] }).lines).toHaveLength(1)
+    }
+  })
+
   it('writes an order with the word of its side, its size, type and price', () => {
     expect(orderLines(order(), 2).map((line) => [line.label, line.price, line.side])).toEqual([
       ['SELL 65 SL-M 120.00', 120, 'SELL'],

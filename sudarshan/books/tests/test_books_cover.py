@@ -16,6 +16,7 @@ from sudarshan.books import fills
 FILE = json.loads((Path(__file__).parent / "vectors" / "cover.json").read_text())
 VECTORS = FILE["cases"]
 CASH_HELD = FILE["cash_held"]
+SOLD = FILE["sold_from_holdings"]
 BY_NAME = {case["name"]: case for case in VECTORS}
 
 
@@ -32,6 +33,13 @@ def test_a_sale_from_holdings_counts_as_nothing_held(case):
     before = copy.deepcopy(case)
     assert rule.held_for_rule(case["exchange"], case["held"]) == case["want"]
     assert case == before
+
+
+@pytest.mark.parametrize("case", SOLD, ids=[case["name"] for case in SOLD])
+def test_what_is_shares_sold_out_of_the_holdings(case):
+    """E58: such a row is no position, for Exit all in both modes and for the phone's cards."""
+    sold = rule.sold_from_holdings(case["exchange"], case["product"], case["quantity"])
+    assert sold is case["want"]
 
 
 def test_the_sale_from_holdings_vector_is_what_the_rule_is_asked():

@@ -239,8 +239,15 @@ export function SideChip({ side }: { side: string }) {
 }
 
 /** +65 LONG or −30 SHORT: a position's quantity with its sign and its side in words. */
-export function PositionSide({ quantity }: { quantity: number }) {
-  const side = sideOf(quantity)
+export function PositionSide({
+  quantity,
+  sold = false,
+}: {
+  quantity: number
+  /** Shares sold out of the holdings (E58): "−40 SOLD", never a short. */
+  sold?: boolean
+}) {
+  const side = sold ? 'SOLD' : sideOf(quantity)
   if (side === null) {
     return <span className="text-[0.8125rem] font-semibold text-muted-foreground">Closed</span>
   }
@@ -249,7 +256,11 @@ export function PositionSide({ quantity }: { quantity: number }) {
       data-side={side}
       className={cn(
         'inline-flex items-center gap-1 text-[0.8125rem] font-bold whitespace-nowrap',
-        side === 'LONG' ? 'text-[color:var(--buy-solid)]' : 'text-[color:var(--sell-solid)]'
+        side === 'LONG'
+          ? 'text-[color:var(--buy-solid)]'
+          : side === 'SOLD'
+            ? 'text-[color:var(--text-secondary)]'
+            : 'text-[color:var(--sell-solid)]'
       )}
     >
       {signedUnits(quantity)}

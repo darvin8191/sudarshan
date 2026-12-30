@@ -111,6 +111,24 @@ const word = (value: unknown): string =>
 const CASH_EXCHANGES = new Set(['NSE', 'BSE'])
 
 /**
+ * Whether a positions row is shares sold out of the holdings (E58): a cash (NSE, BSE) delivery
+ * quantity below zero. Delivery cannot be sold short, so it is no position: nothing to exit, no
+ * stop to place, and nothing for Exit all to buy back. The server's `sold_from_holdings` is the
+ * same, and Exit all leaves such a row alone in both modes.
+ */
+export function soldFromHoldings(row: {
+  exchange: unknown
+  product: unknown
+  quantity: unknown
+}): boolean {
+  return (
+    CASH_EXCHANGES.has(word(row.exchange)) &&
+    word(row.product) === 'CNC' &&
+    (numberOf(row.quantity) ?? 0) < 0
+  )
+}
+
+/**
  * What is held, as the rule is asked it (v0.23.0 server review M2). A cash (NSE, BSE) delivery
  * quantity below zero is a sale from holdings, not a short position: it counts as 0 held, so a
  * resting BUY limit is never read as "more than you hold" against it. The server's
@@ -123,7 +141,7 @@ export function heldForRule<T extends Readonly<Record<string, unknown>> | null>(
   if (held === null || !CASH_EXCHANGES.has(word(exchange))) return held
   const out: Record<string, unknown> = { ...held }
   for (const [product, quantity] of Object.entries(held)) {
-    if (word(product) === 'CNC' && (numberOf(quantity) ?? 0) < 0) out[product] = 0
+    if (soldFromHoldings({ exchange, product, quantity })) out[product] = 0
   }
   return out as T
 }

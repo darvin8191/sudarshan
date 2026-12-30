@@ -445,6 +445,35 @@ def _sandbox_holding(monkeypatch, *rows):
 RELIANCE_LONG_1 = {"symbol": "RELIANCE", "exchange": "NSE", "product": "CNC", "quantity": 1}
 
 
+def test_the_sandbox_s_exit_all_leaves_shares_sold_out_of_the_holdings_alone(monkeypatch):
+    """E58: it bought them back, which Exit all in Live never does. A delivery position bought
+    today, an intraday short of shares and a short contract are closed as before."""
+    sold = {"symbol": "GOLDBEES", "exchange": "NSE", "product": "CNC", "quantity": -40}
+    others = [
+        RELIANCE_LONG_1,
+        {"symbol": "SBIN", "exchange": "NSE", "product": "MIS", "quantity": -10},
+        {"symbol": "NIFTY28OCT2525000CE", "exchange": "NFO", "product": "NRML", "quantity": -65},
+    ]
+    closed = []
+
+    def held(*rows):
+        service = _sandbox_holding(monkeypatch, *rows)
+        monkeypatch.setattr(
+            service.PositionManager,
+            "close_position",
+            lambda self, *what: (closed.append(what), (True, {}, 200))[1],
+        )
+        return service.sandbox_close_position({}, "key", {})
+
+    ok, answer, code = held(sold, *others)
+    assert (ok, code, answer["closed_positions"]) == (True, 200, 3)
+    assert closed == [(row["symbol"], row["exchange"], row["product"]) for row in others]
+    closed.clear()
+    ok, answer, code = held(sold)
+    assert (ok, code, answer["message"]) == (True, 200, "No open positions to close")
+    assert closed == []
+
+
 def test_an_exit_the_sandbox_s_order_manager_broke_on_is_not_confirmed(alert, monkeypatch):
     """Its catch answered "Error placing order: (sqlite3...)", and the order may have been saved
     before it broke, so an Exit not sent was the wrong title as well as the wrong words."""
