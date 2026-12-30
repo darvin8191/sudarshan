@@ -359,7 +359,7 @@ describe('a switch made on another device or in Telegram', () => {
     let now = 5_000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     useThemeStore.getState().setAppMode('analyzer')
-    expect(heardSwitch({ analyze_mode: false })).toBe(true)
+    heardSwitch({ analyze_mode: false })
     expect(mode()).toBe('live')
     const send = vi.fn(async () => ({ data: { status: 'success' } }))
     await expect(inThisMode(send)).rejects.toThrow(LIVE_NOW)
@@ -389,15 +389,15 @@ describe('a switch made on another device or in Telegram', () => {
 
   it('and back to Analyze the same way', () => {
     useThemeStore.getState().setAppMode('live')
-    expect(heardSwitch({ analyze_mode: true })).toBe(true)
+    heardSwitch({ analyze_mode: true })
     expect(mode()).toBe('analyzer')
   })
 
-  it('says nothing to the page that is in that mode already, or is just switching itself', () => {
+  it('leaves the page alone that is in that mode already, or is just switching itself', () => {
     useThemeStore.getState().setAppMode('live')
-    expect(heardSwitch({ analyze_mode: false })).toBe(false)
+    heardSwitch({ analyze_mode: false })
     useThemeStore.setState({ isTogglingMode: true })
-    expect(heardSwitch({ analyze_mode: true })).toBe(false)
+    heardSwitch({ analyze_mode: true })
     expect(mode()).toBe('live')
   })
 
@@ -410,7 +410,7 @@ describe('a switch made on another device or in Telegram', () => {
     'live',
   ])('takes nothing from %j', (said) => {
     useThemeStore.getState().setAppMode('analyzer')
-    expect(heardSwitch(said)).toBe(false)
+    heardSwitch(said)
     expect(mode()).toBe('analyzer')
   })
 })

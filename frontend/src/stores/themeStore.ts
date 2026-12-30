@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { askGoLive } from '@/sudarshan/mode/goLive' // SUDARSHAN E50
-import { forgetTurn, switchesHeard, turnWhenFree } from '@/sudarshan/mode/turn' // SUDARSHAN E53
+import { forgetTurn, hearMode, switchesHeard } from '@/sudarshan/mode/turn' // SUDARSHAN E53
 
 /**
  * SUDARSHAN is light only. `mode` stays in the store because upstream readers
@@ -44,6 +44,9 @@ export function migrateThemeState(persisted: unknown, _version: number): unknown
 
 /** SUDARSHAN E50: how long the switch between Live and Analyze waits for the server. */
 const SWITCH_MS = 10_000
+
+/** SUDARSHAN E53: how often `syncAppMode` has asked. */
+let looks = 0
 
 /** The mode the server is in; null when it does not say (no answer, or logged out). */
 const serverMode = async (): Promise<AppMode | null> => {
@@ -108,7 +111,8 @@ interface ThemeStore {
   toggleMode: () => void
   /** SUDARSHAN E50: `cancelled` when the trader stayed in Analyze, which is no error. */
   toggleAppMode: () => Promise<{ success: boolean; message?: string; cancelled?: boolean }>
-  syncAppMode: () => Promise<void>
+  /** SUDARSHAN E53: `quiet` as a page loads or a login ends: nothing was on the screen before. */
+  syncAppMode: (options?: { quiet?: boolean }) => Promise<void>
 }
 
 export const useThemeStore = create<ThemeStore>()(
@@ -232,13 +236,16 @@ export const useThemeStore = create<ThemeStore>()(
       },
 
       // Sync app mode from backend
-      syncAppMode: async () => {
-        const before = switchesHeard().count // SUDARSHAN E53: one heard since is newer
+      syncAppMode: async ({ quiet = false } = {}) => {
+        // SUDARSHAN E53: of two looks the one asked last counts, and a switch heard since is newer.
+        const look = ++looks
+        const before = switchesHeard().count
         const backendMode = await serverMode()
         // No answer, or logged out: the mode stays, for visual continuity across logout.
-        if (backendMode === null || switchesHeard().count !== before) return
+        if (backendMode === null || look !== looks || switchesHeard().count !== before) return
         if (get().appMode === backendMode) forgetTurn()
-        else turnWhenFree(() => get().setAppMode(backendMode))
+        else if (quiet) get().setAppMode(backendMode)
+        else hearMode(backendMode, () => get().setAppMode(backendMode))
       },
     }),
     {

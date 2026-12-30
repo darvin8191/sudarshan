@@ -17,7 +17,14 @@
  * same refusal, without a request. One clock, here, for every order button of the app.
  */
 import { type AppMode, useThemeStore } from '@/stores/themeStore'
-import { forgetTurn, noteSwitch, turnWhenFree } from '@/sudarshan/mode/turn'
+import {
+  forgetTurn,
+  hearMode,
+  noteSwitch,
+  resting,
+  restOrders,
+  SWITCHED,
+} from '@/sudarshan/mode/turn'
 import { answerBody, asThrown, fromSandbox } from './sendOutcome'
 
 /** The two words the server knows. */
@@ -36,11 +43,11 @@ export function named<T extends object>(
   return { ...body, expected_mode: mode }
 }
 
-/** How long nothing goes after a press that was refused for the mode turned this screen. */
-export const TURNED_HOLD_MS = 1_500
+/** One clock with a turn heard of (mode/turn.ts). */
+export { forgetTurnForTests, TURNED_HOLD_MS } from '@/sudarshan/mode/turn'
 
-/** The refusal that last turned this screen, and until when it answers every other press. */
-let turned: { until: number; said: string; mode: ModeWord } | null = null
+/** The store's word for a mode, and back. */
+const appModeOf = (mode: ModeWord): AppMode => (mode === 'analyze' ? 'analyzer' : 'live')
 
 /**
  * Turn this screen to the server's mode because of a press decided in the other one; `said` is why
@@ -54,8 +61,8 @@ export function turnScreen(
   pressedIn: ModeWord = modeOnScreen()
 ): void {
   if (pressedIn === mode) return
-  useThemeStore.getState().setAppMode(mode === 'analyze' ? 'analyzer' : 'live')
-  turned = { until: performance.now() + TURNED_HOLD_MS, said, mode }
+  useThemeStore.getState().setAppMode(appModeOf(mode))
+  restOrders(appModeOf(mode), said)
 }
 
 /** The server's refusal of an order decided in the other mode, as its send would have thrown it. */
@@ -66,14 +73,8 @@ function refusal(mode: ModeWord, said: string): Error {
 
 /** The refusal a press meets while the screen has just been turned; null when it may go. */
 function justTurned(): Error | null {
-  if (turned === null || performance.now() >= turned.until) return null
-  return refusal(turned.mode, turned.said)
-}
-
-/** What the server says then (`sudarshan/books/expected_mode.py`), for a form that asks itself. */
-const SWITCHED: Readonly<Record<ModeWord, string>> = {
-  live: 'The app was switched to Live meanwhile. Nothing was sent.',
-  analyze: 'The app was switched to Analyze mode meanwhile. Nothing was sent.',
+  const rest = resting()
+  return rest && refusal(rest.mode === 'live' ? 'live' : 'analyze', rest.said)
 }
 
 /**
@@ -84,35 +85,25 @@ const SWITCHED: Readonly<Record<ModeWord, string>> = {
  */
 export function stillIn(openedIn: ModeWord, now: ModeWord = modeOnScreen()): void {
   if (now === openedIn) return
-  turnScreen(now, SWITCHED[now], openedIn)
-  throw refusal(now, SWITCHED[now])
+  const said = SWITCHED[appModeOf(now)]
+  turnScreen(now, said, openedIn)
+  throw refusal(now, said)
 }
 
 /**
  * E53: the server says which mode the app is in now (`app_mode_changed`), after every switch, also
- * one made on another device or in Telegram. This screen turns at once, or when what is open on it
- * has closed (`turnWhenFree`), and a press that was on its way meant the other book, so it goes
- * nowhere (`turnScreen`). The page whose own switch it is takes the answer to its request instead.
- * True when the app is in another mode than this screen.
+ * one made on another device or in Telegram: this screen says so and turns (`hearMode`). The page
+ * whose own switch it is takes the answer to its request instead.
  */
-export function heardSwitch(body: unknown): boolean {
+export function heardSwitch(body: unknown): void {
   const analyze = (body as { analyze_mode?: unknown } | null | undefined)?.analyze_mode
-  if (typeof analyze !== 'boolean') return false
-  const now: ModeWord = analyze ? 'analyze' : 'live'
-  noteSwitch(analyze ? 'analyzer' : 'live')
-  if (useThemeStore.getState().isTogglingMode) return false
-  if (modeOnScreen() === now) {
-    forgetTurn()
-    return false
-  }
-  turnWhenFree(() => turnScreen(now, SWITCHED[now]))
-  return true
-}
-
-/** A test starts with no screen turned a moment ago. */
-export function forgetTurnForTests(): void {
-  turned = null
-  forgetTurn()
+  if (typeof analyze !== 'boolean') return
+  const { appMode, isTogglingMode, setAppMode } = useThemeStore.getState()
+  const now: AppMode = analyze ? 'analyzer' : 'live'
+  noteSwitch(now)
+  if (isTogglingMode) return
+  if (appMode === now) forgetTurn()
+  else hearMode(now, () => setAppMode(now))
 }
 
 /** Take the server's mode when `body` is its refusal of an order decided in the other one. */

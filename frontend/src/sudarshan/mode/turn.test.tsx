@@ -4,6 +4,15 @@
  * real store, the real dialog and the real senders; the server is made here.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn(),
+}))
+vi.mock('sonner', () => ({ toast, Toaster: () => null }))
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +22,7 @@ import {
 import { useThemeStore } from '@/stores/themeStore'
 import { forgetTurnForTests, heardSwitch, inThisMode, named } from '@/sudarshan/books/namedMode'
 import { act, cleanup, fireEvent, render, screen } from '@/test/test-utils'
-import { LOOK_MS, turnWhenFree } from './turn'
+import { LOOK_MS, SWITCHED, TURNED_HOLD_MS, turnWhenFree } from './turn'
 
 /** The mode the server is in; null: it does not answer. */
 let server: 'analyze' | 'live' | null = 'live'
@@ -24,15 +33,12 @@ const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 2
 const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
 const switched = (to: 'analyze' | 'live') => {
   server = to
-  let heard = false
-  act(() => {
-    heard = heardSwitch({ analyze_mode: to === 'analyze' })
-  })
-  return heard
+  act(() => heardSwitch({ analyze_mode: to === 'analyze' }))
 }
 
 beforeEach(() => {
   vi.useFakeTimers()
+  for (const each of Object.values(toast)) each.mockClear()
   forgetTurnForTests()
   server = 'analyze'
   answers = []
@@ -78,7 +84,8 @@ describe('a turn under a question', () => {
       data: { status: 'error', message: 'Switched.', mode_changed: true, platform_mode: 'live' },
     }))
     render(<Question sent={sent} />)
-    expect(switched('live')).toBe(true)
+    switched('live')
+    expect(toast.warning).toHaveBeenCalledOnce() // said at once, though the screen waits
     await settle(5_000)
     expect(mode()).toBe('analyzer')
     fireEvent.click(screen.getByRole('button', { name: 'Close all' }))
@@ -123,6 +130,20 @@ describe('a turn under a question', () => {
     expect(turn).toHaveBeenCalledOnce()
   })
 
+  it('is not held back by one that is in the page but not shown', () => {
+    const turn = vi.fn()
+    const box = document.createElement('div')
+    box.setAttribute('role', 'dialog')
+    let shown = true
+    box.checkVisibility = () => shown
+    document.body.append(box)
+    turnWhenFree(turn)
+    expect(turn).not.toHaveBeenCalled()
+    shown = false
+    turnWhenFree(turn)
+    expect(turn).toHaveBeenCalledOnce()
+  })
+
   it('waits the same when the page finds out by asking, as when the phone wakes', async () => {
     const view = render(<Question sent={vi.fn()} />)
     server = 'live'
@@ -131,6 +152,48 @@ describe('a turn under a question', () => {
     expect(mode()).toBe('analyzer')
     view.unmount()
     await settle(LOOK_MS)
+    expect(mode()).toBe('live')
+  })
+})
+
+describe('a turn found out by asking, as the connection comes back or the phone wakes', () => {
+  it('is said, and a press on its way goes nowhere (review of 30 Dec 2026, H3)', async () => {
+    server = 'live'
+    await act(() => useThemeStore.getState().syncAppMode())
+    expect(mode()).toBe('live')
+    expect(toast.warning).toHaveBeenCalledWith(
+      'The app is in Live mode now',
+      expect.objectContaining({
+        description: 'Switched on another device or in Telegram. Orders go to your broker.',
+      })
+    )
+    const send = vi.fn(async () => ({ data: { status: 'success' } }))
+    await expect(inThisMode(send)).rejects.toThrow(SWITCHED.live)
+    expect(send).not.toHaveBeenCalled()
+    await settle(TURNED_HOLD_MS)
+    await inThisMode(send)
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('is quiet as the page loads or a login ends: nothing stood on the screen before', async () => {
+    server = 'live'
+    await act(() => useThemeStore.getState().syncAppMode({ quiet: true }))
+    expect(mode()).toBe('live')
+    expect(toast.warning).not.toHaveBeenCalled()
+    await expect(inThisMode(async () => ({ data: null }))).resolves.toBeDefined()
+  })
+
+  it('goes by the look that was asked last, whichever answers first', async () => {
+    slow = true
+    const first = useThemeStore.getState().syncAppMode() // the server says Analyze
+    await settle()
+    server = 'live'
+    const second = useThemeStore.getState().syncAppMode()
+    await settle()
+    for (const go of answers.reverse()) go()
+    await act(async () => {
+      await Promise.all([first, second])
+    })
     expect(mode()).toBe('live')
   })
 })

@@ -39,6 +39,8 @@ export interface SyncOptions {
    * server restarting for a deploy must not log anyone out.
    */
   keepOnFailure?: boolean
+  /** SUDARSHAN E53: take the app's mode without a word: the page has only just come. */
+  quiet?: boolean
 }
 
 /** The last check sent, and the last whose answer reached the stores. */
@@ -55,7 +57,10 @@ let applied = 0
  * the API key unset until a reload. An answer that a later check's answer has
  * already overtaken is dropped. Never throws.
  */
-export async function syncSession({ keepOnFailure = false }: SyncOptions = {}): Promise<void> {
+export async function syncSession({
+  keepOnFailure = false,
+  quiet = false,
+}: SyncOptions = {}): Promise<void> {
   const ticket = ++sent
   // A logout while this check is in flight outdates its answer.
   const startedAt = useAuthStore.getState().logoutEpoch
@@ -94,7 +99,7 @@ export async function syncSession({ keepOnFailure = false }: SyncOptions = {}): 
         return
       }
       // Also sync app mode from backend
-      await useThemeStore.getState().syncAppMode()
+      await useThemeStore.getState().syncAppMode({ quiet })
       // Sync active session count
       if (data.active_sessions !== undefined) {
         useSessionStore.getState().setActiveSessionCount(data.active_sessions)
@@ -134,7 +139,7 @@ export function AuthSync({ children }: AuthSyncProps) {
   // react-doctor-disable-next-line react-doctor/no-fetch-in-effect -- runs once when the app mounts (no dependencies, so no stale reply can land) and syncs the session into the stores rather than caching server data
   useEffect(() => {
     if (onFamily) return // SUDARSHAN P6 D2
-    void syncSession().finally(() => {
+    void syncSession({ quiet: true }).finally(() => {
       keepPageForLogin() // SUDARSHAN D25: a link opened signed out opens after the login
       setIsChecking(false)
     })

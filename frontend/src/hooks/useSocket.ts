@@ -384,15 +384,7 @@ export function useSocket() {
     // SUDARSHAN E53: one made while this page was not connected is not told again, so it asks.
     socket.on('connect', () => void useThemeStore.getState().syncAppMode())
     // SUDARSHAN E53: the app was switched on another device, in Telegram or by a script.
-    socket.on('app_mode_changed', (data: { analyze_mode?: boolean }) => {
-      if (!heardSwitch(data)) return
-      const live = data.analyze_mode === false
-      toast[live ? 'warning' : 'info'](`The app is in ${live ? 'Live' : 'Analyze'} mode now`, {
-        id: 'sd-mode-heard',
-        description: `Switched on another device or in Telegram.${live ? ' Orders go to your broker.' : ''}`,
-        duration: 15_000,
-      })
-    })
+    socket.on('app_mode_changed', heardSwitch)
 
     // Active sessions update (event-driven, no polling)
     socket.on('active_sessions_update', (data: { count: number }) => {
