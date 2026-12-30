@@ -31,8 +31,8 @@ and of the stops are in the order path and have no switch.
   then: asked as a stop anew, Upstox may refuse it, since the price is past the trigger. The kill switch's
   counts and the family's card read it as a stop, too.
 - **After your own Exit in the app** with a stop still waiting, Telegram said that "a strategy, an alert or a
-  script" had closed the position. It counts as yours now. After an Exit all it says that who closed the
-  position could not be told.
+  script" had closed the position. It counts as yours now. When no record names who closed a position, after
+  the kill switch for one, Telegram says that it could not be told.
 - **A GTT on Telegram says what it is:** the contract, the side and the quantity, at which trigger, and whether
   it was placed, changed, cancelled, fired or has expired. It was "Order Update" and the time. A Protect that
   you change or remove on the page is told in Live, too.

@@ -228,7 +228,7 @@ def _whole_reason(exchange: str, closing: Order, last_at: float, now: float) -> 
     if closing.source == OTHER:
         return CLOSED_BY_OTHER
     if closing.source not in (*HIS_OWN, WATCH):
-        return CLOSED_BY_UNKNOWN  # Exit all's, among others: no record names its orders
+        return CLOSED_BY_UNKNOWN  # the kill switch's exit, for one: no record names its orders
     if closing.kind == MARKET and closing.source != WATCH:
         return BY_HAND
     if now - last_at > FRESH_S:
