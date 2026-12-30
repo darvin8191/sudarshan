@@ -116,7 +116,7 @@ def never_sent(answer: Answer, api_type: str, order: dict[str, Any], api_key: st
         if not tell or get_analyze_mode() or not verify_api_key(api_key):
             return answer
         words = str(answer[1].get("message") or "")
-        if words == _NO_LOGIN:
+        if _NO_LOGIN in words:  # an options order's is "Failed to fetch LTP for NIFTY. ..."
             words = NOT_LOGGED_IN.format(what=_what(api_type, order))
         said = marked({"status": "error", "message": words}, tell)
         if "nothing_sent" not in said:

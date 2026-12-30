@@ -320,10 +320,21 @@ def test_defect_a_close_of_one_position_names_it(no_login):
 # ---- an instrument that cannot be found ------------------------------------------------------------
 
 
-def test_defect_an_option_that_cannot_be_found_is_told(desk, monkeypatch):
+@pytest.mark.parametrize(
+    ("why", "told"),
+    [
+        ("No strikes found for NIFTY expiring 31DEC26.", None),
+        (
+            "Failed to fetch LTP for NIFTY. Invalid openalgo apikey",
+            outside_orders.NOT_LOGGED_IN.format(what="the order"),
+        ),
+    ],
+    ids=["no such expiry", "no login"],
+)
+def test_defect_an_option_that_cannot_be_found_is_told(desk, monkeypatch, why, told):
     import services.place_options_order_service as options
 
-    found = {"status": "error", "message": "No strikes found for NIFTY expiring 31DEC26."}
+    found = {"status": "error", "message": why}
     monkeypatch.setattr(options, "get_option_symbol", lambda **_: (False, dict(found), 404))
     order = {"strategy": "TV", "underlying": "NIFTY", "exchange": "NSE_INDEX", "offset": "ATM",
              "option_type": "CE", "action": "BUY", "quantity": "65"}  # fmt: skip
@@ -331,7 +342,7 @@ def test_defect_an_option_that_cannot_be_found_is_told(desk, monkeypatch):
     [said] = desk.said()
     assert said == (
         "Options order not sent | Option of: NIFTY ATM CE | Asked: BUY 65 | Exchange: NSE_INDEX | "
-        "No strikes found for NIFTY expiring 31DEC26."
+        f"{told or why}"
     )
     options.place_options_order(dict(order), api_key=KEY, auth_token="t", broker="upstox")
     assert len(desk.events) == 1  # sent with the login: its sender tells it
