@@ -93,6 +93,7 @@ def alerts(env, folder):
         book=SimpleNamespace(alerts=list, modes=dict),
         chains=SimpleNamespace(unjudged_minutes=dict),
         config=SimpleNamespace(iv_unit=None),
+        others_health=lambda: None,  # M10.2: no alert on MCX or currency
     )
     return OwnerDesk(runtime).health()
 
