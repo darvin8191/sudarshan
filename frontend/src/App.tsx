@@ -110,6 +110,7 @@ const ChartTest = lazy(() => import('@/pages/ChartTest'))
 const Playground = lazy(() => import('@/pages/Playground'))
 const Trading = lazy(() => import('@/pages/Trading'))
 const PhoneChart = lazy(() => import('@/sudarshan/chart/ChartPage')) // SUDARSHAN M4.15
+const OrderFlow = lazy(() => import('@/sudarshan/pages/OrderFlow')) // SUDARSHAN M4.19
 const OptionsPage = lazy(() => import('@/sudarshan/options/OptionsPage')) // SUDARSHAN M11.1
 const QuickOrderPage = lazy(() => import('@/sudarshan/scalp/QuickOrderPage')) // SUDARSHAN M5.22
 const MarketPage = lazy(() => import('@/sudarshan/market/MarketPage')) // SUDARSHAN D24
@@ -444,6 +445,8 @@ function App() {
                 {/* SUDARSHAN M4.15: the phone chart; a bare /chart opens the last instrument. */}
                 <Route path="/chart" element={<PhoneChart />} />
                 <Route path="/chart/:exchange/:symbol" element={<PhoneChart />} />
+                {/* SUDARSHAN M4.19: who bought and who sold, a phone's height like the chart */}
+                <Route path="/order-flow" element={<OrderFlow />} />
                 {/* The agent is an application surface, not a document: the
                     thread scrolls inside a fixed viewport with the composer
                     pinned under it, and a conversation sidebar sits beside it.

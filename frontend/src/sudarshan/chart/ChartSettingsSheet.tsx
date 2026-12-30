@@ -3,8 +3,9 @@
  * the tools row, so the chart takes the height the rows under it used to take (about 100 px at
  * 360 x 800). What the rows did, each as it was: keep the screen on (with why when the phone
  * refuses), move orders by dragging (off until turned on, kept on this phone), the at-the-money
- * options under an index chart (on until turned off, kept on this phone) and the same instrument
- * in the full terminal. A row that does not apply here is left out, as it was under the chart.
+ * options under an index chart (on until turned off, kept on this phone), the instrument's order
+ * flow (M4.19) and the same instrument in the full terminal. A row that does not apply here is left
+ * out, as it was under the chart.
  */
 import { ChevronRight, GripVertical, SunMedium } from 'lucide-react'
 import { Link } from 'react-router'
@@ -27,6 +28,7 @@ export function ChartSettingsSheet({
   wake,
   drag,
   strip,
+  flow = null,
   terminal,
 }: {
   open: boolean
@@ -36,6 +38,8 @@ export function ChartSettingsSheet({
   drag: Setting | null
   /** The index's at-the-money call and put under its chart; null where the chart has none. */
   strip: Setting | null
+  /** Who bought and who sold in this instrument (M4.19); null where order flow does not follow it. */
+  flow?: string | null
   /** The same instrument in the full terminal. */
   terminal: string
 }) {
@@ -100,6 +104,15 @@ export function ChartSettingsSheet({
             </span>
             <Switch checked={strip.on} onCheckedChange={strip.onChange} />
           </label>
+        )}
+        {flow && (
+          <Link
+            to={flow}
+            className="flex min-h-12 items-center justify-between gap-3 text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Order flow
+            <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+          </Link>
         )}
         <Link
           to={terminal}

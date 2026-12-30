@@ -30,6 +30,8 @@ const CANNOT_READ: ReadonlyArray<readonly [path: string, words: string]> = [
   ['/tradebook', 'Upstox is not logged in today, so your trades cannot be read.'],
   ['/holdings', 'Upstox is not logged in today, so your holdings cannot be read.'],
   ['/watchlist', 'Upstox is not logged in today, so your watchlist has no prices.'],
+  // SUDARSHAN M4.19: its prices come through the price feed, which needs no daily login.
+  ['/order-flow', 'Upstox is not logged in today, so nothing can be added. Counting goes on.'],
 ]
 
 /** The logged-out sentence for the screen at `pathname`. */

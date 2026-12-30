@@ -60,6 +60,7 @@ import { LiveLine, stoppedWords } from '@/sudarshan/dashboard/LiveLine'
 import { keyOf } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { CLOSED_BOOK } from '@/sudarshan/depth/book'
+import { flowPath } from '@/sudarshan/flow/link' // SUDARSHAN M4.19
 import { TripSnapshot } from '@/sudarshan/journal/TripSnapshot' // SUDARSHAN M14.4
 import { RegimeChip, regimeInstrument } from '@/sudarshan/signals' // SUDARSHAN M13.4
 import {
@@ -1443,6 +1444,7 @@ const ChartScreen = memo(function ChartScreen({
               }
             : null
         }
+        flow={flowPath(symbol, exchange)} // SUDARSHAN M4.19
         terminal={chartHref(symbol, exchange)}
       />
       <TimeframeSheet

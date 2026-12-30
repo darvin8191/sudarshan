@@ -45,6 +45,7 @@ describe('menu groups', () => {
     expect(groups[1].items.map((item) => item.label)).toEqual([
       'Market alerts',
       'Market today', // SUDARSHAN D24
+      'Order flow', // SUDARSHAN M4.19
       'Screener',
       'Portfolio',
       'Journal',

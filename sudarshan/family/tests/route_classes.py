@@ -144,6 +144,7 @@ public_shell  /oitracker                             react.react_oitracker
 public_shell  /optionchain                           react.react_optionchain
 public_shell  /options                              react.react_options
 public_shell  /options/<exchange>/<underlying>      react.react_options_chain
+public_shell  /order-flow                            react.react_order_flow
 public_shell  /orderbook                             react.react_orderbook
 public_shell  /phone-notifications                   react.react_phone_notifications
 public_shell  /platforms                             react.react_platforms
