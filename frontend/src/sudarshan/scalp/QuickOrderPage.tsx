@@ -48,6 +48,7 @@ import {
   unproven,
   useBuys,
 } from './buys'
+import { useExitInSight } from './exitInSight' // E51
 import { useLotCap } from './freeze'
 import { type Block, screenBlock, sideBlock } from './gate'
 import { type ExitWhat, HeldList } from './HeldList'
@@ -433,6 +434,10 @@ function Screen({ settings }: { settings: QuickSettings }) {
   )
   const openRows = shownRows.filter(({ row }) => isOpenRow(row.item))
   const freeRows = openRows.filter(({ mark }) => !isHeld(mark))
+  useExitInSight(
+    openRows.map(({ row }) => positionId(row.item)),
+    drawn.ladder.length
+  )
   const others = books.positions.rows.filter(isOpenRow).length - openRows.length
   const waiting = waitingBuys(books.cover.orders.rows)
   /** How current the price an exit goes at is, for what it says first. */

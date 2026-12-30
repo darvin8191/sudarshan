@@ -358,6 +358,8 @@ async function settled(page: Page, opened: Locator) {
 const PHONES = [
   { label: '360 x 740, Live', width: 360, height: 740, scene: {} },
   { label: '360 x 740, Analyze', width: 360, height: 740, scene: { analyze: true } },
+  // His phone's page with the browser's own bars in sight (E51).
+  { label: '384 x 636, Analyze', width: 384, height: 636, scene: { analyze: true } },
   { label: '320 x 640, Live', width: 320, height: 640, scene: {} },
   { label: '320 x 640, Analyze, Larger text', width: 320, height: 640, scene: { analyze: true, larger: true } },
 ] satisfies Array<{ label: string; width: number; height: number; scene: Scene }>
@@ -381,14 +383,16 @@ for (const phone of PHONES) {
       )
       await expect(page.locator('[data-held]')).toHaveCount(2)
       await expect(page.locator('[data-exit="half"]').first()).toContainText('Exit half 65')
-      // The first position's Exit is on the screen without a scroll, on a phone of this height.
-      if (phone.height > 700 && !('analyze' in phone.scene)) {
-        const [bar, exit] = [
-          await page.getByTestId('quick-buy-bar').boundingBox(),
-          await page.locator('[data-exit="all"]').first().boundingBox(),
-        ]
-        if (bar && exit) expect(exit.y + exit.height).toBeLessThanOrEqual(bar.y + 0.5)
-      }
+      // E51: the first position's Exit is clear of the bar without a scroll of the trader's own.
+      await expect
+        .poll(async () => {
+          const [bar, exit] = [
+            await page.getByTestId('quick-buy-bar').boundingBox(),
+            await page.locator('[data-exit="all"]').first().boundingBox(),
+          ]
+          return bar && exit ? Math.round(exit.y + exit.height - bar.y) : null
+        })
+        .toBeLessThanOrEqual(0)
       await buyInReach(page)
       await page.screenshot({ path: info.outputPath(shot('open')) })
       await sound(page)
@@ -432,7 +436,9 @@ for (const phone of PHONES) {
       await buy(page, 'ce').tap()
       await expect(page.getByTestId('quick-news')).toContainText('Sending the buy')
       await expect(page.getByTestId('quick-news')).toContainText('Not sure if it was placed', { timeout: 15_000 })
-      expect(await buy(page, 'ce').boundingBox(), 'a message never moves Buy').toEqual(before)
+      // By the half pixel between the page's own end and the bar's, at most (E51 scrolls to the end).
+      const after = await buy(page, 'ce').boundingBox()
+      expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0)), 'a message never moves Buy').toBeLessThan(1)
       // Shut, as it says it is; pressed all the same.
       await buy(page, 'ce').tap({ force: true })
       await buy(page, 'pe').tap({ force: true })
