@@ -10,6 +10,7 @@ const post = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', () => ({ apiClient: { post: (...args: unknown[]) => post(...args) } }))
 
 import type { PositionTicket } from '@/sudarshan/books/positionOrders'
+import { HeldContext, type HeldUnread, heldMarks } from './held'
 import { MARGIN_SETTLE_MS, MarginLine, type MarginOrder, newMargin } from './MarginLine'
 
 const ORDER: MarginOrder = {
@@ -261,5 +262,64 @@ describe('an order opened from a position (E45)', () => {
     expect(newMargin(sale, buy, false)).toEqual({ units: 10, why: 'opens' })
     const sold = { ...held(-65), beside: { resting: 0, sold: 'NIFTY' } }
     expect(newMargin(sold, { action: 'BUY', quantity: 65 }, false).why).toBe('closes')
+  })
+})
+
+/** E52: the option chain's own Sell of what is held said the margin of a new short. */
+describe('an order opened elsewhere, over a screen that reads the positions (E52)', () => {
+  const line = () => screen.getByTestId('margin-line')
+  const show = async (
+    rows: Array<[string, string, number]>,
+    order: Partial<MarginOrder> = {},
+    { sandbox = false, unread = false as HeldUnread } = {}
+  ) => {
+    const marks = heldMarks(
+      rows.map(([symbol, product, quantity]) => ({ symbol, exchange: 'NFO', product, quantity }))
+    )
+    render(
+      <HeldContext.Provider value={{ marks, unread }}>
+        <MarginLine apiKey="k" order={{ ...ORDER, ...order }} sandbox={sandbox} />
+      </HeldContext.Provider>
+    )
+    await wait(MARGIN_SETTLE_MS)
+  }
+  const mine = (quantity: number): [string, string, number] => [
+    ORDER.symbol,
+    ORDER.product,
+    quantity,
+  ]
+
+  it('needs none in the sandbox where it closes what is held', async () => {
+    await show([mine(130)], {}, { sandbox: true })
+    expect(line()).toHaveTextContent(
+      'No new margin: this closes what you hold · available in the sandbox ₹2,50,000.00'
+    )
+    expect(marginReads()).toHaveLength(0)
+  })
+
+  it('says in Live that another exit which waits may change that: the orders are not read here', async () => {
+    await show([mine(130)])
+    expect(line()).toHaveTextContent(
+      'No new margin: this closes what you hold, unless another exit of it still waits · available ₹2,50,000.00'
+    )
+    expect(marginReads()).toHaveLength(0)
+  })
+
+  it('prices only what is more than is held', async () => {
+    await show([mine(65)])
+    expect(marginReads()[0][1]).toMatchObject({ positions: [{ quantity: '65' }] })
+    expect(line()).toHaveTextContent('Margin needed ₹6,200.25')
+  })
+
+  it.each([
+    ['nothing of it is held', [['NIFTY05JAN2726000CE', 'MIS', 130]], {}, false],
+    ['it is held in another product', [[ORDER.symbol, 'CNC', 130]], {}, false],
+    ['it adds to what is held', [mine(-130)], {}, false],
+    ['the positions could not be read', [mine(130)], {}, true],
+    ['the positions are still being read', [mine(130)], {}, 'reading'],
+  ] as const)('prices the whole order when %s', async (_name, rows, order, unread) => {
+    await show(rows as never, order, { unread })
+    expect(marginReads()[0][1]).toMatchObject({ positions: [{ quantity: '130' }] })
+    expect(line()).toHaveTextContent('Margin needed ₹12,345.50')
   })
 })

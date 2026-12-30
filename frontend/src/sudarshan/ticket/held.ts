@@ -6,6 +6,7 @@
  * anything: it decides which product a ticket starts on and what the sheet says of it.
  */
 import { createContext, useContext } from 'react'
+import type { PositionTicket } from '@/sudarshan/books/positionOrders'
 import { CONFIRM_MS } from '@/sudarshan/books/useBookSync'
 import { formatAmount } from '@/sudarshan/dashboard/format'
 import { keyOf } from '@/sudarshan/dashboard/live'
@@ -17,6 +18,7 @@ import {
   segmentOf,
   ticketProduct,
 } from '@/sudarshan/ticket/productPref'
+import { describe, isDerivative } from '@/sudarshan/watchlist/rows'
 import type { Position } from '@/types/trading'
 
 /** One product's open quantity of a contract, signed: + held long, − held short (N15.4). */
@@ -204,6 +206,66 @@ export interface HeldBook {
  * did.
  */
 export const HeldContext = createContext<HeldBook | null>(null)
+
+/**
+ * The underlying of an F&O contract when another contract of it is sold too (a spread's other leg):
+ * the one may be what covers the other. Null when none is, and for a share.
+ */
+export function soldAmong(
+  others: Iterable<{
+    symbol: string
+    exchange: string
+    held?: Readonly<Record<string, number>> | null
+  }>,
+  exchange: string,
+  symbol: string
+): string | null {
+  if (!isDerivative(exchange)) return null
+  const mine = describe(symbol, exchange).underlying
+  for (const other of others) {
+    if (other.symbol === symbol || other.exchange !== exchange.toUpperCase()) continue
+    if (describe(other.symbol, other.exchange).underlying !== mine) continue
+    if (Object.values(other.held ?? {}).some((quantity) => quantity < 0)) return mine
+  }
+  return null
+}
+
+/** What a ticket's order may close: a position of its own contract, in its own product. */
+export type Holding = Pick<PositionTicket, 'held' | 'product' | 'exchange'> & {
+  /** `resting` is null where the screen reads the positions and not the orders. */
+  beside?: { resting: number | null; sold: string | null } | null
+}
+
+/**
+ * E52: the same for a ticket that was not opened from a position (the option chain's own Buy and
+ * Sell, a watchlist row's, the phone chart's), from the positions the screen under it has read.
+ * Undefined when the contract is not held in the order's product, or that is not known.
+ */
+export function holdingOf(
+  book: HeldBook | null,
+  order: { symbol: string; exchange: string; product: string }
+): Holding | undefined {
+  if (book === null || book.unread !== false) return undefined
+  const product = order.product.toUpperCase()
+  const mark = book.marks
+    .get(keyOf(order.symbol, order.exchange))
+    ?.find((each) => each.product === product)
+  if (!mark) return undefined
+  const others = Array.from(book.marks, ([key, marks]) => {
+    const at = key.indexOf(':')
+    return {
+      exchange: key.slice(0, at),
+      symbol: key.slice(at + 1),
+      held: Object.fromEntries(marks.map((each) => [each.product, each.quantity])),
+    }
+  })
+  return {
+    held: mark.quantity,
+    product,
+    exchange: order.exchange,
+    beside: { resting: null, sold: soldAmong(others, order.exchange, order.symbol) },
+  }
+}
 
 /** What is held of one contract, as the sheet over it reads it; null under no provider. */
 export function useHeldOf(

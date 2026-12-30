@@ -59,8 +59,8 @@ import {
 } from '@/sudarshan/books/sent'
 import { READ_TIMEOUT_MS } from '@/sudarshan/books/useBookSync'
 import { type SideBook, useOrdersBook } from '@/sudarshan/books/useSideBook'
+import { soldAmong } from '@/sudarshan/ticket/held'
 import { contractOf } from '@/sudarshan/watchlist/api'
-import { describe, isDerivative } from '@/sudarshan/watchlist/rows'
 import type { Order, Position } from '@/types/trading'
 import { figure, units } from './format'
 import {
@@ -228,23 +228,13 @@ export function coverFor(
   return cover.byInstrument.get(instrumentKey(position.exchange, position.symbol))
 }
 
-/**
- * The underlying of an F&O contract when another contract of it is sold too (a spread's other leg):
- * the one may be what covers the other. Null when none is, and for a share.
- */
+/** `soldAmong`, asked of a position's own books. */
 export function soldBeside(
   cover: Pick<PositionCover, 'byInstrument'>,
   exchange: string,
   symbol: string
 ): string | null {
-  if (!isDerivative(exchange)) return null
-  const mine = describe(symbol, exchange).underlying
-  for (const other of cover.byInstrument.values()) {
-    if (other.symbol === symbol || other.exchange !== exchange.toUpperCase()) continue
-    if (describe(other.symbol, other.exchange).underlying !== mine) continue
-    if (Object.values(other.held ?? {}).some((quantity) => quantity < 0)) return mine
-  }
-  return null
+  return soldAmong(cover.byInstrument.values(), exchange, symbol)
 }
 
 // ---------------------------------------------------------------------------

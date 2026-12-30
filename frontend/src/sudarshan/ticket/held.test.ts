@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Position } from '@/types/trading'
-import { type HeldBook, heldMarks, heldTicket } from './held'
+import { type HeldBook, heldMarks, heldTicket, holdingOf } from './held'
 import { rememberProduct } from './productPref'
 
 const CE = 'NIFTY22DEC2625900CE'
@@ -73,5 +73,42 @@ describe('heldTicket', () => {
     expect(heldTicket(null, CE, 'NFO')).toEqual({ product: 'MIS', note: undefined })
     // An exchange that takes no orders here: the ticket keeps its own default.
     expect(heldTicket(null, 'NIFTY', 'NSE_INDEX')).toEqual({ product: undefined, note: undefined })
+  })
+})
+
+/** E52: what an order from the option chain's own ticket closes, for the margin line. */
+describe('holdingOf', () => {
+  const order = (over: Partial<Record<'symbol' | 'exchange' | 'product', string>> = {}) => ({
+    symbol: CE,
+    exchange: 'NFO',
+    product: 'NRML',
+    ...over,
+  })
+
+  it('is the position in the order’s own product, and never one in another', () => {
+    const both = book([row(CE, 'NRML', 65), row(CE, 'MIS', -130)])
+    expect(holdingOf(both, order())).toMatchObject({ held: 65, product: 'NRML', exchange: 'NFO' })
+    expect(holdingOf(both, order({ product: 'mis' }))).toMatchObject({ held: -130 })
+    expect(holdingOf(book([row(CE, 'NRML', 65)]), order({ product: 'MIS' }))).toBeUndefined()
+    expect(holdingOf(both, order({ exchange: 'BFO' }))).toBeUndefined()
+  })
+
+  it('is not known without the positions, or while they are read or could not be', () => {
+    const held = [row(CE, 'NRML', 65)]
+    expect(holdingOf(null, order())).toBeUndefined()
+    expect(holdingOf(book(held, 'reading'), order())).toBeUndefined()
+    expect(holdingOf(book(held, true), order())).toBeUndefined()
+    expect(holdingOf(book([]), order())).toBeUndefined()
+  })
+
+  it('names a sold leg of the same underlying, and says that waiting exits are not known', () => {
+    const PE = 'NIFTY22DEC2625900PE'
+    const alone = holdingOf(book([row(CE, 'NRML', 65), row(PE, 'NRML', 65)]), order())
+    expect(alone?.beside).toEqual({ resting: null, sold: null })
+    const spread = holdingOf(book([row(CE, 'NRML', 65), row(PE, 'NRML', -65)]), order())
+    expect(spread?.beside).toEqual({ resting: null, sold: 'NIFTY' })
+    const bank = 'BANKNIFTY29DEC2654000CE'
+    const other = holdingOf(book([row(CE, 'NRML', 65), row(bank, 'NRML', -30)]), order())
+    expect(other?.beside?.sold).toBeNull()
   })
 })

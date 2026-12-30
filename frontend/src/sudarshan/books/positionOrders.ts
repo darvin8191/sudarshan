@@ -258,7 +258,7 @@ export interface BesidePosition {
 
 /** Whether an order in this product, on this exchange, can close the position it was opened from. */
 export function sameHolding(
-  from: PositionTicket,
+  from: Pick<PositionTicket, 'product' | 'exchange'>,
   order: { product?: string; exchange?: string }
 ): boolean {
   const same = (held?: string, asked?: string) =>

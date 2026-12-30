@@ -1,8 +1,9 @@
 import { Wallet } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { apiClient } from '@/api/client'
 import { type PositionTicket, sameHolding } from '@/sudarshan/books/positionOrders'
 import { formatRupees } from '@/sudarshan/dashboard/format'
+import { HeldContext, type Holding, holdingOf } from '@/sudarshan/ticket/held'
 
 /**
  * The order ticket's margin line (B5: M5.9): "Margin needed ₹x · available ₹y". The margin is
@@ -18,7 +19,8 @@ import { formatRupees } from '@/sudarshan/dashboard/format'
  *
  * The calculator is not told what is held, so it prices a stop or a target like a new short. An
  * order opened from a position is therefore weighed against it first (E45): what it closes needs
- * no margin of its own, and only the rest is priced.
+ * no margin of its own, and only the rest is priced. One opened elsewhere is weighed against what
+ * the screen under it holds of the contract (E52, `holdingOf`).
  */
 
 /** How long after the last change the margin is read again. */
@@ -53,9 +55,10 @@ export interface NewMargin {
   units: number
   /**
    * `opens` a position or adds to one; `beside` another exit still waiting; `closes` only, or
-   * closes what may cover a leg that is sold (`uncovers`).
+   * closes where it is not known whether another exit waits (`alone`), or closes what may cover a
+   * leg that is sold (`uncovers`).
    */
-  why: 'opens' | 'beside' | 'closes' | 'uncovers'
+  why: 'opens' | 'beside' | 'closes' | 'alone' | 'uncovers'
 }
 
 /**
@@ -67,7 +70,7 @@ export interface NewMargin {
  * order is priced.
  */
 export function newMargin(
-  from: PositionTicket | undefined,
+  from: Holding | undefined,
   order: Pick<MarginOrder, 'action' | 'quantity'> &
     Partial<Pick<MarginOrder, 'product' | 'exchange'>>,
   sandbox: boolean
@@ -78,8 +81,11 @@ export function newMargin(
   const held = Math.abs(from.held)
   const beside = sandbox ? { resting: 0, sold: null } : from.beside
   if (!beside) return whole
-  const units = Math.max(0, order.quantity - Math.max(0, held - beside.resting))
-  if (units === 0) return { units, why: from.held > 0 && beside.sold ? 'uncovers' : 'closes' }
+  const units = Math.max(0, order.quantity - Math.max(0, held - (beside.resting ?? 0)))
+  if (units === 0) {
+    if (from.held > 0 && beside.sold) return { units, why: 'uncovers' }
+    return { units, why: beside.resting === null ? 'alone' : 'closes' }
+  }
   return { units, why: order.quantity > held ? 'opens' : 'beside' }
 }
 
@@ -161,7 +167,7 @@ export function MarginLine({
   apiKey,
   order: ticketOrder,
   sandbox,
-  from,
+  from: position,
 }: {
   apiKey: string | null
   order: MarginOrder
@@ -170,6 +176,8 @@ export function MarginLine({
   /** The position the ticket was opened from, if it was. */
   from?: PositionTicket
 }) {
+  const book = useContext(HeldContext)
+  const from = position ?? holdingOf(book, ticketOrder)
   const { units, why } = newMargin(from, ticketOrder, sandbox)
   // The calculator is asked only for what needs margin of its own; for nothing, it is not asked.
   const order = { ...ticketOrder, quantity: units }
@@ -237,7 +245,7 @@ export function MarginLine({
     why === 'uncovers'
       ? `You have also sold ${from?.beside?.sold}: without this leg Upstox may ask more margin for it`
       : nothing
-        ? 'No new margin: this closes what you hold'
+        ? `No new margin: this closes what you hold${why === 'alone' ? ', unless another exit of it still waits' : ''}`
         : why === 'beside'
           ? 'Your other exit still waits, so Upstox may ask margin for this one: '
           : 'Margin needed '
