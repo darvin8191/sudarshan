@@ -20,7 +20,8 @@ import { HeldContext, type Holding, holdingOf } from '@/sudarshan/ticket/held'
  * The calculator is not told what is held, so it prices a stop or a target like a new short. An
  * order opened from a position is therefore weighed against it first (E45): what it closes needs
  * no margin of its own, and only the rest is priced. One opened elsewhere is weighed against what
- * the screen under it holds of the contract (E52, `holdingOf`).
+ * the screen under it holds of the contract (E52, `holdingOf`). Shares sold for delivery are not
+ * priced at all (v0.30.0): such a sale is only taken of shares that are owned.
  */
 
 /** How long after the last change the margin is read again. */
@@ -56,10 +57,20 @@ export interface NewMargin {
   /**
    * `opens` a position or adds to one; `beside` another exit still waiting; `closes` only, or
    * closes where it is not known whether another exit waits (`alone`), or closes what may cover a
-   * leg that is sold (`uncovers`).
+   * leg that is sold (`uncovers`); `delivery` sells shares that are owned.
    */
-  why: 'opens' | 'beside' | 'closes' | 'alone' | 'uncovers'
+  why: 'opens' | 'beside' | 'closes' | 'alone' | 'uncovers' | 'delivery'
 }
+
+/**
+ * Whether an order is a sale of shares for delivery. Upstox and the sandbox take one only of shares
+ * in the holdings or bought today, never as a short, so it opens nothing: Holdings' own Sell read
+ * "Margin needed ₹4,108.80" of shares already owned.
+ */
+const sellsShares = (order: Partial<Pick<MarginOrder, 'action' | 'product' | 'exchange'>>) =>
+  order.action === 'SELL' &&
+  order.product === 'CNC' &&
+  (order.exchange === 'NSE' || order.exchange === 'BSE')
 
 /**
  * What of the order needs margin of its own. The sandbox asks none for a closing order. In Live,
@@ -75,7 +86,9 @@ export function newMargin(
     Partial<Pick<MarginOrder, 'product' | 'exchange'>>,
   sandbox: boolean
 ): NewMargin {
-  const whole: NewMargin = { units: order.quantity, why: 'opens' }
+  const whole: NewMargin = sellsShares(order)
+    ? { units: 0, why: 'delivery' }
+    : { units: order.quantity, why: 'opens' }
   if (!from || from.held === 0 || order.action !== (from.held > 0 ? 'SELL' : 'BUY')) return whole
   if (!sameHolding(from, order) || (order.product === 'CNC' && from.held < 0)) return whole
   const held = Math.abs(from.held)
@@ -86,7 +99,8 @@ export function newMargin(
     if (from.held > 0 && beside.sold) return { units, why: 'uncovers' }
     return { units, why: beside.resting === null ? 'alone' : 'closes' }
   }
-  return { units, why: order.quantity > held ? 'opens' : 'beside' }
+  if (order.quantity > held) return sellsShares(order) ? whole : { units, why: 'opens' }
+  return { units, why: 'beside' }
 }
 
 /** A rupee figure from an answer, or null when it gives none. */
@@ -246,11 +260,13 @@ export function MarginLine({
   const lead =
     why === 'uncovers'
       ? `You have also sold ${from?.beside?.sold}: without this leg Upstox may ask more margin for it`
-      : nothing
-        ? `No new margin: this closes what you hold${why === 'alone' ? ', unless another exit of it still waits' : ''}`
-        : why === 'beside'
-          ? 'Your other exit still waits, so Upstox may ask margin for this one: '
-          : 'Margin needed '
+      : why === 'delivery'
+        ? 'No margin needed: a delivery sale is of shares you own'
+        : nothing
+          ? `No new margin: this closes what you hold${why === 'alone' ? ', unless another exit of it still waits' : ''}`
+          : why === 'beside'
+            ? 'Your other exit still waits, so Upstox may ask margin for this one: '
+            : 'Margin needed '
   const fresh = margin !== null && margin.key === key
   let needed: string
   let updating = false

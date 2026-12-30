@@ -274,6 +274,53 @@ describe('an order opened from a position (E45)', () => {
   })
 })
 
+/** v0.30.0: Holdings' own Sell read "Margin needed ₹4,108.80" of shares already owned. */
+describe('a sale of shares for delivery', () => {
+  const SALE = {
+    ...ORDER,
+    symbol: 'GOLDBEES',
+    exchange: 'NSE',
+    action: 'SELL',
+    quantity: 40,
+    product: 'CNC',
+  } as const
+
+  it('needs no margin and asks for none, in Live and in Analyze mode', async () => {
+    for (const sandbox of [false, true]) {
+      const { unmount } = render(<MarginLine apiKey="k" order={SALE} sandbox={sandbox} />)
+      await wait(MARGIN_SETTLE_MS)
+      expect(screen.getByTestId('margin-line')).toHaveTextContent(
+        `No margin needed: a delivery sale is of shares you own · available ${sandbox ? 'in the sandbox ' : ''}₹2,50,000.00`
+      )
+      unmount()
+    }
+    expect(marginReads()).toHaveLength(0)
+  })
+
+  it('is told from a buy, an intraday sale and a contract, which are priced as before', () => {
+    expect(newMargin(undefined, SALE, false)).toEqual({ units: 0, why: 'delivery' })
+    expect(newMargin(undefined, { ...SALE, exchange: 'BSE' }, false).why).toBe('delivery')
+    const priced = { units: 40, why: 'opens' }
+    expect(newMargin(undefined, { ...SALE, action: 'BUY' }, false)).toEqual(priced)
+    expect(newMargin(undefined, { ...SALE, product: 'MIS' }, false)).toEqual(priced)
+    expect(newMargin(undefined, { ...SALE, exchange: 'NFO' }, false)).toEqual(priced)
+  })
+
+  it('closes what was bought today as every close does, and the rest is of the holdings', () => {
+    const today = {
+      held: 10,
+      product: 'CNC',
+      exchange: 'NSE',
+      beside: { resting: 0, sold: null },
+    }
+    expect(newMargin(today, { ...SALE, quantity: 10 }, false).why).toBe('closes')
+    expect(newMargin(today, { ...SALE, quantity: 50 }, false)).toEqual({
+      units: 0,
+      why: 'delivery',
+    })
+  })
+})
+
 /** E52: the option chain's own Sell of what is held said the margin of a new short. */
 describe('an order opened elsewhere, over a screen that reads the positions (E52)', () => {
   const line = () => screen.getByTestId('margin-line')

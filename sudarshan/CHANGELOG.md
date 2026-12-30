@@ -92,6 +92,13 @@ from Analyze to Live asks first,** and nothing of the sandbox's stays on the scr
   "Enter a name". "Import a file" stands at the foot of each portfolio, for the next file of a broker that
   gives a year at a time; only an empty portfolio had it. And a file may name shares you have never entered:
   each such row was "not in today's instrument list", so a first tradebook could not come in.
+- **After an exit, an order, a cancel or a change in Live, the page reads your book once more** about three
+  seconds later, also when Upstox's own message about the fill does not come. With that line silent, a
+  position you had closed stood on the Positions page as open for up to 45 seconds.
+- **Exit all in Live says "Exit all sent",** and that each position shows as closed once its exit has filled. It
+  said "All Open Positions Squared Off" as the orders went, before any of them had filled.
+- **Selling shares you own** (Holdings, Sell) needs no margin, and the ticket says so. It showed their whole
+  value as "Margin needed".
 - **"Modify stop" and "Modify target"** on a position's card have their words inside the button.
 - **Quick order:** the Exit of what you hold is in sight as the page opens and as a buy fills. With the
   browser's bars in sight it was under the Buy buttons until you scrolled.
