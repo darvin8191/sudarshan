@@ -70,24 +70,31 @@ export function turnWhenFree(turn: () => void): void {
   }, LOOK_MS)
 }
 
-const WORDS = 'sd-mode-heard'
-/** The mode the words on the screen name. */
-let told: AppMode | null = null
+/**
+ * The mode the words on the screen name, and their id. Each telling has an id of its own: the toast
+ * library takes words away a frame or two later, and on a page in the background not before it is
+ * looked at again, so newer words under the same id would go with the old ones.
+ */
+let told: { mode: AppMode; id: string } | null = null
+let tellings = 0
 
 /** The screen is in `mode`, and so is the app: no turn waits, and words on the other mode go. */
 export function agreed(mode: AppMode): void {
   forgetTurn()
-  if (told === null || told === mode) return
+  if (told === null || told.mode === mode) return
+  toast.dismiss(told.id)
   told = null
-  toast.dismiss(WORDS)
 }
 
 /** The app is in `mode` and this screen is not, by no doing of its own; `set` puts it there. */
 export function hearMode(mode: AppMode, set: () => void): void {
   const live = mode === 'live'
-  told = mode
+  if (told?.mode !== mode) {
+    if (told) toast.dismiss(told.id)
+    told = { mode, id: `sd-mode-heard-${++tellings}` }
+  }
   toast[live ? 'warning' : 'info'](`The app is in ${live ? 'Live' : 'Analyze'} mode now`, {
-    id: WORDS,
+    id: told.id,
     description: `Switched on another device or in Telegram.${live ? ' Orders go to your broker.' : ''}`,
     duration: 15_000,
   })

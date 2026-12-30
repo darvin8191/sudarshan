@@ -32,6 +32,7 @@ const world = vi.hoisted(() => {
     error: vi.fn(say('error')),
     warning: vi.fn(say('warning')),
     info: vi.fn(say('info')),
+    dismiss: vi.fn((id: string) => shown.delete(id)),
   }
   return { handlers, socket, shown, toast, api: { closePosition: vi.fn() } }
 })

@@ -197,10 +197,14 @@ describe('a turn found out by asking, as the connection comes back or the phone 
     await act(() => useThemeStore.getState().syncAppMode({ opening: true })) // Live still
     expect(toast.dismiss).not.toHaveBeenCalled()
     switched('analyze') // back before the question was closed: the screen never left Analyze
-    expect(toast.dismiss.mock.calls).toEqual([['sd-mode-heard']])
-    cleanup()
+    const ids = () => [...new Set(toast.warning.mock.calls.map(([, options]) => options.id))]
+    expect(ids()).toHaveLength(1)
+    expect(toast.dismiss.mock.calls).toEqual([ids()])
 
+    // Under an id of its own: the library takes the old words away only a frame or two later.
     switched('live')
+    expect(ids()).toHaveLength(2)
+    cleanup()
     await settle(LOOK_MS)
     expect(mode()).toBe('live')
     expect(toast.dismiss).toHaveBeenCalledOnce() // still true
