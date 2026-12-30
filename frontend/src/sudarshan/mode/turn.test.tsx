@@ -10,6 +10,7 @@ const toast = vi.hoisted(() => ({
   error: vi.fn(),
   warning: vi.fn(),
   info: vi.fn(),
+  dismiss: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast, Toaster: () => null }))
 
@@ -175,12 +176,48 @@ describe('a turn found out by asking, as the connection comes back or the phone 
     expect(send).toHaveBeenCalledOnce()
   })
 
-  it('is quiet as the page loads or a login ends: nothing stood on the screen before', async () => {
-    server = 'live'
-    await act(() => useThemeStore.getState().syncAppMode({ quiet: true }))
+  it('as a page loads or a login ends, the way to Live is said, and to Analyze it is not', async () => {
+    const opens = () => act(() => useThemeStore.getState().syncAppMode({ opening: true }))
+    server = 'live' // the phone was left in practice, and the app went Live on the laptop
+    await opens()
     expect(mode()).toBe('live')
-    expect(toast.warning).not.toHaveBeenCalled()
-    await expect(inThisMode(async () => ({ data: null }))).resolves.toBeDefined()
+    expect(toast.warning).toHaveBeenCalledOnce()
+    await opens()
+    expect(toast.warning).toHaveBeenCalledOnce()
+    server = 'analyze' // a browser that never showed the app holds Live: no switch to tell of
+    await opens()
+    expect(mode()).toBe('analyzer')
+    expect(toast.info).not.toHaveBeenCalled()
+  })
+
+  it('its words go as soon as they are no longer true', async () => {
+    render(<Question sent={vi.fn()} />)
+    switched('live')
+    expect(toast.warning).toHaveBeenCalledOnce()
+    await act(() => useThemeStore.getState().syncAppMode({ opening: true })) // Live still
+    expect(toast.dismiss).not.toHaveBeenCalled()
+    switched('analyze') // back before the question was closed: the screen never left Analyze
+    expect(toast.dismiss.mock.calls).toEqual([['sd-mode-heard']])
+    cleanup()
+
+    switched('live')
+    await settle(LOOK_MS)
+    expect(mode()).toBe('live')
+    expect(toast.dismiss).toHaveBeenCalledOnce() // still true
+    act(() => useThemeStore.getState().setAppMode('analyzer')) // this page's own switch back
+    expect(toast.dismiss).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes the answer of an earlier look when the later one gets none', async () => {
+    slow = true
+    server = 'live'
+    const first = useThemeStore.getState().syncAppMode()
+    await settle()
+    server = null // the network is gone again
+    await act(() => useThemeStore.getState().syncAppMode())
+    for (const go of answers) go()
+    await act(() => first)
+    expect(mode()).toBe('live')
   })
 
   it('goes by the look that was asked last, whichever answers first', async () => {

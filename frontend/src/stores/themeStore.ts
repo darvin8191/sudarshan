@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { askGoLive } from '@/sudarshan/mode/goLive' // SUDARSHAN E50
-import { forgetTurn, hearMode, switchesHeard } from '@/sudarshan/mode/turn' // SUDARSHAN E53
+import { agreed, hearMode, switchesHeard } from '@/sudarshan/mode/turn' // SUDARSHAN E53
 
 /**
  * SUDARSHAN is light only. `mode` stays in the store because upstream readers
@@ -45,8 +45,9 @@ export function migrateThemeState(persisted: unknown, _version: number): unknown
 /** SUDARSHAN E50: how long the switch between Live and Analyze waits for the server. */
 const SWITCH_MS = 10_000
 
-/** SUDARSHAN E53: how often `syncAppMode` has asked. */
+/** SUDARSHAN E53: how often `syncAppMode` has asked, and its newest look that was answered. */
 let looks = 0
+let answered = 0
 
 /** The mode the server is in; null when it does not say (no answer, or logged out). */
 const serverMode = async (): Promise<AppMode | null> => {
@@ -111,8 +112,8 @@ interface ThemeStore {
   toggleMode: () => void
   /** SUDARSHAN E50: `cancelled` when the trader stayed in Analyze, which is no error. */
   toggleAppMode: () => Promise<{ success: boolean; message?: string; cancelled?: boolean }>
-  /** SUDARSHAN E53: `quiet` as a page loads or a login ends: nothing was on the screen before. */
-  syncAppMode: (options?: { quiet?: boolean }) => Promise<void>
+  /** SUDARSHAN E53: `opening` as a page loads or a login ends: only a turn to Live is said. */
+  syncAppMode: (options?: { opening?: boolean }) => Promise<void>
 }
 
 export const useThemeStore = create<ThemeStore>()(
@@ -145,7 +146,7 @@ export const useThemeStore = create<ThemeStore>()(
       setRailExpanded: (railExpanded) => set({ railExpanded }),
 
       setAppMode: (appMode) => {
-        forgetTurn() // SUDARSHAN E53
+        agreed(appMode) // SUDARSHAN E53
         const previousMode = get().appMode
         set({ appMode })
         // SUDARSHAN: Analyze mode is the light page with a violet accent and a banner, all
@@ -236,15 +237,17 @@ export const useThemeStore = create<ThemeStore>()(
       },
 
       // Sync app mode from backend
-      syncAppMode: async ({ quiet = false } = {}) => {
-        // SUDARSHAN E53: of two looks the one asked last counts, and a switch heard since is newer.
+      syncAppMode: async ({ opening = false } = {}) => {
+        // SUDARSHAN E53: an answer counts unless a later look's came first, or a switch was heard.
         const look = ++looks
         const before = switchesHeard().count
         const backendMode = await serverMode()
         // No answer, or logged out: the mode stays, for visual continuity across logout.
-        if (backendMode === null || look !== looks || switchesHeard().count !== before) return
-        if (get().appMode === backendMode) forgetTurn()
-        else if (quiet) get().setAppMode(backendMode)
+        if (backendMode === null || look < answered || switchesHeard().count !== before) return
+        answered = look
+        if (get().appMode === backendMode) agreed(backendMode)
+        // A browser new to the app holds Live, so the way to Analyze is no news from it.
+        else if (opening && backendMode === 'analyzer') get().setAppMode(backendMode)
         else hearMode(backendMode, () => get().setAppMode(backendMode))
       },
     }),

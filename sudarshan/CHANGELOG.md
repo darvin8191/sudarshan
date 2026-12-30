@@ -67,11 +67,12 @@ from Analyze to Live asks first,** and nothing of the sandbox's stays on the scr
 - **Every phone and computer with the app open hears of a switch,** also of one made in Telegram: at once, or
   as it connects again. It says so and turns to the new mode. A page kept its old look until it was loaded
   again. When a question, a ticket or a sheet is open on it, it turns after that has closed: an order pressed
-  in it was meant for the other mode, so nothing is sent and the page says why, as before.
+  in it was meant for the other mode, so nothing is sent and the page says why, as before. Opened or signed
+  in to later, a device you left in Analyze mode says that the app is Live now.
 - **One-Click goes off as the app goes Live,** on the charting terminal and on the scalping page. It stayed
   on from practice, so the first press or arrow key after the switch was a real order, days later too. Turn
-  it on in Live when you want it there. It is then kept, as before, until the app has been in Analyze mode.
-  In Analyze mode it is as it was.
+  it on in Live when you want it there: it is then kept, until you have had it on in Analyze mode again. Once
+  off, it stays off until you turn it on, in either mode. After this install it is off once in Live.
 - **The order ticket on the phone** shows its price without scrolling, with the browser's bars in sight too.
   The Price box of a target, and a stop's trigger, stood below the edge, so a target could go at the price
   the ticket opened with. For a stop, the trigger now comes first and the limit price after it. Where a

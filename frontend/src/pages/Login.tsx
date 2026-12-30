@@ -199,7 +199,7 @@ export default function Login() {
         // SUDARSHAN: and what the page load would have brought: the API key,
         // today's broker login, capabilities and mode. A resumed broker session
         // goes straight to the dashboard, with no reload to run AuthSync.
-        await syncSession({ keepOnFailure: true, quiet: true })
+        await syncSession({ keepOnFailure: true, opening: true })
         showToast.success('Login successful', 'system')
         // Back to the device approval page when a signed-out visit sent us
         // here; otherwise the redirect from the response, else broker login.
@@ -254,7 +254,7 @@ export default function Login() {
 
       setLogin(username, data.broker || '')
       // SUDARSHAN: as after the password step (handleSubmit).
-      await syncSession({ keepOnFailure: true, quiet: true })
+      await syncSession({ keepOnFailure: true, opening: true })
       showToast.success('Login successful', 'system')
       navigate(takeDeviceReturn() || data.redirect || '/broker')
     } catch (_err) {

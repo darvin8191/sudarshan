@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { useEffect, useState } from 'react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useThemeStore } from '@/stores/themeStore'
 import { act } from '@/test/test-utils'
 import { oneClickHolds, useOneClickInMode } from './oneClick'
@@ -30,6 +30,8 @@ beforeEach(() => {
   drawn = []
   useThemeStore.setState({ appMode: 'analyzer' })
 })
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('One-Click and the mode it was turned on in', () => {
   it('goes off as the app goes Live, with no frame of both, and stays on the way back', () => {
@@ -74,6 +76,24 @@ describe('One-Click and the mode it was turned on in', () => {
     go('analyzer')
     page.unmount()
     go('live')
+    expect(open().result.current.on).toBe(false)
+  })
+
+  it('is off there also when the browser has no room for another word', () => {
+    go('live')
+    const page = open()
+    act(() => page.result.current.setOn(true))
+    const setItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.startsWith(KEY) && value.length > (this.getItem(key) ?? '').length) {
+        throw new DOMException('full')
+      }
+      setItem.call(this, key, value)
+    })
+    go('analyzer')
+    page.unmount()
+    go('live')
+    expect(localStorage.getItem(KEY)).toBe('1')
     expect(open().result.current.on).toBe(false)
   })
 

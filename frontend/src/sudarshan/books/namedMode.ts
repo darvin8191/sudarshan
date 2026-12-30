@@ -17,14 +17,7 @@
  * same refusal, without a request. One clock, here, for every order button of the app.
  */
 import { type AppMode, useThemeStore } from '@/stores/themeStore'
-import {
-  forgetTurn,
-  hearMode,
-  noteSwitch,
-  resting,
-  restOrders,
-  SWITCHED,
-} from '@/sudarshan/mode/turn'
+import { agreed, hearMode, noteSwitch, resting, restOrders, SWITCHED } from '@/sudarshan/mode/turn'
 import { answerBody, asThrown, fromSandbox } from './sendOutcome'
 
 /** The two words the server knows. */
@@ -102,7 +95,7 @@ export function heardSwitch(body: unknown): void {
   const now: AppMode = analyze ? 'analyzer' : 'live'
   noteSwitch(now)
   if (isTogglingMode) return
-  if (appMode === now) forgetTurn()
+  if (appMode === now) agreed(now)
   else hearMode(now, () => setAppMode(now))
 }
 

@@ -3,7 +3,8 @@
  * Telegram or by a script, and this page hears of it (`heardSwitch`, books/namedMode.ts), or asks as
  * the phone wakes and as its socket comes back (`syncAppMode`, stores/themeStore.ts).
  *
- * - It says so (`hearMode`): the banner and the colours alone are easily missed.
+ * - It says so (`hearMode`): the banner and the colours alone are easily missed. The words go when
+ *   they are no longer true (`agreed`).
  * - It turns when nothing that asks is open. A question, a ticket or a sheet was opened in the mode
  *   before, and its button means that mode's book; so what is pressed in it still names the mode it
  *   was asked in, and the server, which is in the other one, sends nothing and says so (D22). Turned
@@ -47,8 +48,7 @@ export const LOOK_MS = 200
 
 let waiting: ReturnType<typeof setInterval> | undefined
 
-/** The turn that waits is out of date: the screen has a newer word on the mode. */
-export function forgetTurn(): void {
+function forgetTurn(): void {
   clearInterval(waiting)
   waiting = undefined
 }
@@ -70,11 +70,24 @@ export function turnWhenFree(turn: () => void): void {
   }, LOOK_MS)
 }
 
+const WORDS = 'sd-mode-heard'
+/** The mode the words on the screen name. */
+let told: AppMode | null = null
+
+/** The screen is in `mode`, and so is the app: no turn waits, and words on the other mode go. */
+export function agreed(mode: AppMode): void {
+  forgetTurn()
+  if (told === null || told === mode) return
+  told = null
+  toast.dismiss(WORDS)
+}
+
 /** The app is in `mode` and this screen is not, by no doing of its own; `set` puts it there. */
 export function hearMode(mode: AppMode, set: () => void): void {
   const live = mode === 'live'
+  told = mode
   toast[live ? 'warning' : 'info'](`The app is in ${live ? 'Live' : 'Analyze'} mode now`, {
-    id: 'sd-mode-heard',
+    id: WORDS,
     description: `Switched on another device or in Telegram.${live ? ' Orders go to your broker.' : ''}`,
     duration: 15_000,
   })
@@ -100,4 +113,5 @@ export const switchesHeard = (): Readonly<typeof heard> => heard
 export function forgetTurnForTests(): void {
   forgetTurn()
   rest = null
+  told = null
 }
