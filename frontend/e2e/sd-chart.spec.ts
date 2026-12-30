@@ -2586,12 +2586,18 @@ test.describe("the index's options under its chart, 360 x 800 (N13.2)", () => {
     )
     await open(page, '/chart/NSE_INDEX/NIFTY')
     await expect(page.locator('[data-atm-leg]')).toHaveCount(2)
-    // NSE's closing value, a few seconds apart, as it came on 14 Dec.
-    for (const second of [0, 20, 40]) {
+    const send = async (value: number, second: number) => {
       const pageNow = await page.evaluate(() => Date.now())
       await page.clock.runFor(Math.max(ist(15, 44, second) - pageNow, 0))
-      strip.index(25_931.5, ist(15, 44, second))
+      strip.index(value, ist(15, 44, second))
     }
+    // Until the auction is over NSE sends the day's last value again, as on 30 Dec (v0.30.1).
+    for (const second of [0, 5, 10]) await send(25_928.25, second)
+    await expect(page.getByText('25,928.25').first()).toBeVisible()
+    await expect(page.locator('[data-feed="closing"]')).toHaveCount(0)
+    await expect(page.locator('[data-feed="closed"]').first()).toHaveText(/^Market closed/)
+    // NSE's closing value, a few seconds apart, as it came on 14 Dec.
+    for (const second of [20, 40]) await send(25_931.5, second)
     await expect(page.locator('[data-feed="closing"]').first()).toHaveText('Closing value · 15:44')
     await expect(page.getByText('Real-time', { exact: true })).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('index-closing-value.png') })
