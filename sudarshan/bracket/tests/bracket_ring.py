@@ -124,8 +124,9 @@ class FakeFeed:
         self.calls.append((method, path))
         if self.key and headers.get("authorization") != f"Bearer {self.key}":
             return 401, {"error": "no valid client key"}  # a price is refused too (v0.26.0)
-        if path.startswith("/snapshot"):
-            return 200, {"ticks": self.stands}
+        if path.startswith("/snapshot"):  # E71: each a price that stands now, unless it says not
+            return 200, {"ticks": {key: {"current": True} | tick if isinstance(tick, dict) else tick
+                                   for key, tick in self.stands.items()}}  # fmt: skip
         if self.refuses is not None:
             return self.refuses
         name = path.removeprefix("/claims/")

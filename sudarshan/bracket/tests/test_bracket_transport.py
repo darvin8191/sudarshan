@@ -27,6 +27,7 @@ from sudarshan.bracket.record import Claim, Record
 from sudarshan.bracket.telling import Teller
 from sudarshan.bracket.tests.bracket_ring import KEYS, FakeFeed, FakeProxy, LocalHttp, until
 from sudarshan.bracket.words import REFUSALS
+from sudarshan.tasks import cancel_and_wait
 
 RECORD = Record("live", "NFO", "NIFTY29DEC2625900CE", "NRML", "long", "NSE_FO|1001", 65, 0.05, 65,
                 110.0, stop=90.0)  # fmt: skip
@@ -200,9 +201,7 @@ def test_the_claim_is_put_read_back_and_put_again_after_the_feed_restarted(monke
             ear.keys_changed.set()
             await until(lambda: not feed.claims)
         finally:
-            for job in jobs:
-                job.cancel()
-            await asyncio.gather(*jobs, return_exceptions=True)
+            await cancel_and_wait(*jobs)  # a plain cancel can be lost (sudarshan/tasks.py)
 
     def _beats(feed, ear):
         asyncio.ensure_future(feed.health())
@@ -249,8 +248,7 @@ def test_w7_a_claim_the_feed_refuses_is_said_and_asked_again(monkeypatch):
             feed.refuses = None
             await until(lambda: ear.claims and ear.claims[-1] == (ear.keys(), False))
         finally:
-            job.cancel()
-            await asyncio.gather(job, return_exceptions=True)
+            await cancel_and_wait(job)
 
     linked(case)
 
@@ -312,8 +310,7 @@ def streamed(case):
         try:
             await case(proxy, desk)
         finally:
-            job.cancel()
-            await asyncio.gather(job, return_exceptions=True)
+            await cancel_and_wait(job)
             await proxy.close()
 
     run(whole())
@@ -374,8 +371,7 @@ def test_messages_go_in_order_wait_out_a_fault_and_are_never_sent_twice(monkeypa
         for text in ("one", "two", "three", "four"):
             teller.tell(text)
         await until(lambda: not teller.waiting)
-        job.cancel()
-        await asyncio.gather(job, return_exceptions=True)
+        await cancel_and_wait(job)
         assert tried == ["one", "one", "one", "two", "three", "four"]
 
     run(case())
@@ -396,8 +392,7 @@ def test_a_message_that_could_not_go_for_long_is_dropped_not_told_late(monkeypat
         job = asyncio.create_task(teller.run())
         await until(lambda: not teller.waiting)
         await teller.flush(0.1)
-        job.cancel()
-        await asyncio.gather(job, return_exceptions=True)
+        await cancel_and_wait(job)
         assert teller.stats == {"sent": 0, "dropped": telling.KEPT_AT_MOST + 5}
 
     run(case())

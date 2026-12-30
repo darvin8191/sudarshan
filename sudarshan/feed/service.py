@@ -601,7 +601,17 @@ class FeedService(ClaimsMixin):
     def snapshot(self, keys: list[str] | None) -> dict:
         if keys is None:
             return self.store.ticks
-        return {key: self.store.ticks.get(key) for key in keys}
+        followed = self.subs.desired()
+        return {key: self._stored(key, followed) for key in keys}
+
+    def _stored(self, key: str, followed: dict[str, str]) -> dict | None:
+        """A key's last tick. ``current`` says whether it is the price that stands now: the open
+        socket follows the key and has sent it since it was subscribed there (E71). A key nobody
+        followed for a while keeps its last tick, and that one is a price of then, not of now."""
+        tick = self.store.ticks.get(key)
+        if tick is None:
+            return None
+        return tick | {"current": self._live and key in followed and key in self._seen}
 
     def _without_data(self) -> list[str]:
         """The keys the open socket follows that have sent nothing on it yet."""

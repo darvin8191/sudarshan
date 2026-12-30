@@ -151,6 +151,41 @@ def test_w2_the_price_that_stands_at_the_real_feed_is_read_when_the_watch_is_set
     run(case())
 
 
+def test_e71_a_price_the_feed_kept_from_before_never_fires_a_new_watch(ring):
+    """The same contract traded twice a day: the first watch's target went at 121, nobody followed
+    the contract for a while, and the second trade's watch is set with the market at 100. The feed
+    still keeps the 121, a price of today's session: the second watch waits for a price of its own.
+    """
+
+    async def case():
+        async with ring:
+            await ring.start()
+            await ring.set(target=120)
+            await until(lambda: KEY in ring.feed.subscribed(), 10)
+            await ring.feed.price(KEY, 121)
+            await until(lambda: ring.books.exits, 10)
+            await until(lambda: c.FEED_CLIENT not in ring.feed.service.subs.claims, 10)
+            assert ring.feed.service.store.ticks[KEY]["ltp"] == 121, "kept, as it has to be"
+            ring.books.held, ring.books.price = 65, 100  # bought again
+            asked = len(ring.feed.upstox.requests[-1])
+            await ring.set(target=120)
+            await until(lambda: len(ring.feed.upstox.requests[-1]) > asked, 10)
+            engine = ring.service.engine
+            await until(lambda: engine.keys() and not engine.keys_changed.is_set(), 10)
+            await asyncio.sleep(0.5)
+            assert len(ring.books.exits) == 1, "fired on the price of the trade before"
+            assert [w.price for w in engine.open.values()] == [None]
+            await ring.feed.price(KEY, 100)  # Upstox says the price that stands on a subscribe
+            await until(lambda: [w.price for w in engine.open.values()] == [100], 10)
+            await asyncio.sleep(0.2)
+            assert len(ring.books.exits) == 1
+            await ring.feed.price(KEY, 120.5)
+            await until(lambda: len(ring.books.exits) == 2, 10)
+            assert (ring.books.exits[1]["leg"], ring.books.exits[1]["price"]) == ("target", 120.5)
+
+    run(case())
+
+
 def test_w1_the_real_feed_restarting_is_said_and_the_claim_comes_back(ring):
     async def case():
         async with ring:

@@ -295,6 +295,62 @@ def test_claims_reach_the_socket_and_a_reconnect_resubscribes_them(feed_env, fas
     asyncio.run(scenario())
 
 
+def test_e71_a_kept_tick_is_never_said_to_be_the_price_that_stands(feed_env, fast):
+    """``current`` in the snapshot. A key that left the socket keeps its last tick for 30 days:
+    whoever claims it again hears a price of then, until the socket has sent one of now."""
+
+    async def scenario():
+        async with ff.FakeUpstox() as fake:
+            svc = FeedService(Settings.from_env(feed_env(fake)))
+            run = asyncio.create_task(svc.run())
+            await ff.wait_until(lambda: svc.http is not None)
+            base = f"http://127.0.0.1:{svc.http_port}"
+            async with httpx.AsyncClient(base_url=base) as http:
+
+                async def stands(key: str = INFY):
+                    tick = (await http.get("/snapshot", params={"keys": key})).json()["ticks"][key]
+                    return None if tick is None else (tick["ltp"], tick["current"])
+
+                async def says(price: float, socket: int = -1):
+                    await fake.sockets[socket].send(ff.response({INFY: ff.ltpc(price)}))
+                    await ff.wait_until(lambda: svc.store.ticks.get(INFY, {}).get("ltp") == price)
+
+                async def claim(client: str, *keys: str):
+                    body = {"keys": dict.fromkeys(keys, "ltpc")}
+                    assert (await http.put(f"/claims/{client}", json=body)).status_code == 200
+
+                await ff.wait_until(lambda: svc.health()["subscriptions_live"])
+                await claim(A, INFY)
+                assert await stands() is None
+                await says(179.65)
+                assert await stands() == (179.65, True)
+                await claim(S, INFY)  # it stands for a second client too, sent once only
+                assert await stands() == (179.65, True)
+                await claim(A)
+                assert await stands() == (179.65, True)  # the second client follows it still
+                await claim(S)
+                assert await stands() == (179.65, False)  # kept, and nobody's price now
+                await says(180.0)  # one that was on its way when the key left the socket
+                assert await stands() == (180.0, False)
+                await claim(A, INFY)
+                assert await stands() == (180.0, False)  # claimed again; nothing sent since
+                await says(164.65)
+                assert await stands() == (164.65, True)
+                await fake.sockets[0].close()  # Upstox drops the socket: nothing stands
+                await ff.wait_until(
+                    lambda: len(fake.sockets) == 2 and svc.health()["subscriptions_live"]
+                )
+                assert await stands() == (164.65, False)
+                await says(150.0)
+                assert await stands() == (150.0, True)
+                every = (await http.get("/snapshot/all")).json()["ticks"]
+                assert "current" not in every[INFY], "the stored tick itself is not touched"
+            svc.stop("test")
+            await asyncio.wait_for(run, 10)
+
+    asyncio.run(scenario())
+
+
 def test_a_market_status_change_is_published_at_once(feed_env, fast, monkeypatch):
     """The gate of every consumer reads the exchange's status from __health__; waiting for the
     5 s cycle left the first seconds of a session (14:20 on a special day) reading pre-open."""
@@ -400,6 +456,7 @@ class Host(ClaimsMixin):
         self.store, self.socket = Store(), socket or Socket()
         self._send_lock = asyncio.Lock()
         self._ws, self._live = object(), live
+        self._seen: set[str] = set()
         self.clock = lambda: NOW
 
     async def _send(self, ws, method, keys, mode=None):

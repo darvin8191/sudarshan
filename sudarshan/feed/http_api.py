@@ -2,6 +2,7 @@
 
 GET  /health                        service state (also published on ZMQ topic __health__)
 GET  /snapshot?keys=K1,K2           last tick per key (null when none yet); keys URL-encoded
+                                    ``current``: false for a tick kept from before (E71)
 GET  /snapshot/all                  every key the service has a tick for
 GET  /subscriptions                 desired subscription set by mode
 GET  /upstox/<path>                 Upstox market-data GETs through the REST governor (rest.py)

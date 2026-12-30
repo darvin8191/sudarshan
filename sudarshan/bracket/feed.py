@@ -147,7 +147,10 @@ class FeedLink:
             return False
         self.engine.on_claims(keys)
         for key, tick in (await self.snapshot(keys)).items():
-            if isinstance(tick, dict):
+            # E71: only a price that stands now. The feed keeps a key's last tick after nobody
+            # follows it any more, and a watch started an hour later was judged on it: the
+            # target of the second trade of the day fired at once, on the first one's price.
+            if isinstance(tick, dict) and tick.get("current") is True:
                 self.engine.on_price(key, tick.get("ltp"), tick.get("ltt"))
         return True
 

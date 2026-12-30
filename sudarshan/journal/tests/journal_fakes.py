@@ -123,7 +123,9 @@ class FakeFeed(_Server):
                     )  # fmt: skip
                 if url.path == "/snapshot":
                     keys = [k for k in query.get("keys", "").split(",") if k]
-                    return self._send(200, {"ticks": {k: feed.ticks.get(k) for k in keys}})
+                    ticks = {k: feed.ticks.get(k) for k in keys}  # E71: each one stands now,
+                    said = {k: t and {"current": True} | t for k, t in ticks.items()}  # or says not
+                    return self._send(200, {"ticks": said})
                 if url.path.startswith("/claims/"):
                     client = url.path.rpartition("/")[2]
                     if self.command == "DELETE":

@@ -28,7 +28,10 @@ are ``core/daywatch.py``; this module only gathers what the rule is given.
   last session's price is not the price (review H1), and after the close a price the feed last
   sent on an earlier day is not either (review L1).
 * **A key with no price** (a restart, a trade opened a second ago) is asked of the feed's
-  snapshot once: a first snapshot, never a poll.
+  snapshot once: a first snapshot, never a poll. While its market is open the tick counts as
+  today's price only when the feed says that it stands now (``current``): a contract traded a
+  second time today has a tick kept from the first trade. What was heard of it then is let go
+  too when the second trade is seen (E71).
 * **Rows.** A minute is written only when its figure, its count of open trades or its complete
   mark changed, or a fresh figure was seen in it: at most one small row a minute while a
   position is open in market hours, none overnight. ``KEEP_DAYS`` days are kept, and the levels'
@@ -96,6 +99,7 @@ class DayWatch:
         self.state: dict[str, Any] = rule.new_day(0)
         self.trades: list[dict[str, Any]] = []
         self.keys: frozenset[str] = frozenset()
+        self.held: frozenset[str] = frozenset()  # of these, the ones with a trade still open
         #: key -> (price_u, the instant it was received)
         self.prices: dict[str, tuple[int, int]] = {}
         self.bases: dict[str, int] = {}
@@ -349,6 +353,12 @@ class DayWatch:
             self.trades, settings = await _thread(lambda: store.read(OWNER, read))
             self.levels = {name: settings.get(key) for name, key in LEVEL_KEYS.items()}
             self.keys = frozenset(t["instrument_key"] for t in self.trades if t["instrument_key"])
+            held = frozenset(t["instrument_key"] for t in self.trades
+                             if t["instrument_key"] and t["status"] == "open")  # fmt: skip
+            for key in held - self.held:  # E71: opened, or opened again, since the last look
+                self.prices.pop(key, None)
+                self._asked.discard(key)
+            self.held = held
             for key in [k for k in self.prices if k not in self.keys]:
                 del self.prices[key]
             missing = [k for k in self.keys if k not in self.prices and k not in self._asked]
@@ -359,8 +369,10 @@ class DayWatch:
                     tick = ticks.get(key)
                     if key not in self.prices and isinstance(tick, dict):
                         at = tick.get("ts_recv")
-                        # a kept tick of an earlier session gives a price only (review H2)
-                        heard = at if isinstance(at, int) and 0 < at <= now else 0
+                        # a kept tick of an earlier session gives a price only (review H2), and
+                        # so does one of today kept from before the feed followed the key again
+                        stands = tick.get("current") is True or not self._open(key, now)  # E71
+                        heard = at if isinstance(at, int) and 0 < at <= now and stands else 0
                         self._take(key, tick, heard, now)
             return True
 

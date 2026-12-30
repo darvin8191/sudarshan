@@ -247,6 +247,46 @@ def test_a_key_with_no_price_is_asked_of_the_feeds_snapshot_once(rig):  # noqa: 
     assert len(asked) == 1 and asked[0][2]["keys"] == KEY
 
 
+def test_e71_a_contract_traded_again_is_not_measured_from_the_first_trades_last_price(rig):  # noqa: F811
+    """Bought at 100.00, sold at 130.00; an hour later bought again at 100.00. The feed did not
+    follow the contract in between and keeps the 130.00: a second trade 1,950 up that never was,
+    in the day's best and at the owner's profit level."""
+    first = [("entry", 65, 1_000_000, DAY, "10:01:00"), ("exit", 65, 1_300_000, DAY, "10:30:00")]
+    rig.feed.down = False
+
+    async def go():
+        opened = seed(rig.svc.store, first[:1])
+        at(rig, "10:29:50")
+        watch = await made(rig)
+        alive = {"started_at": "one", "subscriptions_live": True, "last_message_age_s": 2.5}
+        excursions_for(rig.svc).claimed = (KEY,)  # followed while a trade of it is open
+        try:
+            watch.on_health(alive)
+            watch.on_tick(KEY, tick(130.0))
+            assert watch.figure["pnl_paise"] == 195_000
+            rig.svc.store.write(OWNER, lambda tx: tx.trip_forget(opened))
+            seed(rig.svc.store, first, status="closed")  # paired again, as the exit's fill came
+            at(rig, "10:30:05")
+            await watch.sync()
+            assert (watch.figure["pnl_paise"], watch.figure["open_trades"]) == (195_000, 0)
+            seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "11:30:00")])
+            kept = {"ltp": 130.0, "cp": 99.0, "ts_recv": ist_ms(DAY, "10:29:59"), "current": False}
+            rig.feed.ticks[KEY] = kept
+            at(rig, "11:30:02")
+            watch.on_health(alive)
+            await watch.sync()
+            waits = dict(watch.figure)
+            watch.on_tick(KEY, tick(99.0))
+            return waits, dict(watch.figure), watch.state["best"]
+        finally:
+            await closed(rig)
+
+    waits, figure, best = scenario(rig, go)
+    assert waits["fresh"] is False and waits["waiting"] == 1
+    assert figure["pnl_paise"] == 195_000 - 6_500 and figure["fresh"] is True
+    assert best[0] == 195_000, "the day's best is the first trade's, never the two together"
+
+
 def test_sandbox_trades_and_trades_closed_before_today_are_not_read(rig):  # noqa: F811
     seed(rig.svc.store, [("entry", 65, 1_000_000, DAY, "10:01:00")], mode="sandbox")
     seed(rig.svc.store, [("entry", 65, 900_000, BEFORE, "10:00:00"),

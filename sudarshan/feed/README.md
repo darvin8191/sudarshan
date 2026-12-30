@@ -80,7 +80,7 @@ header get 403). JSON in and out; use `127.0.0.1`, not `localhost` (which may re
 | request | answer |
 |---|---|
 | `GET /health` | service, release (the installed release tag, `v0.3.3`, from the deploy tool's record; `null` when that cannot be read), version (this service's own code version, not the release), state, detail, connected_since, socket_age_s, last_message_age_s, next_retry_in_s, token_file_readable, subscribed (counts by mode), claims (keys per client), keys_without_data (`count`; `GET /subscriptions` names them), reconnects, last_error (+ hint), last_disconnect, market_window (below), market_status, cas_status (below), stats, recorder, rest (the governor, below) |
-| `GET /snapshot?keys=K1,K2` | with a client's key: `{"ticks": {key: tick or null}}`; URL-encode the keys (`|` is `%7C`, space `%20`) |
+| `GET /snapshot?keys=K1,K2` | with a client's key: `{"ticks": {key: tick or null}}`; URL-encode the keys (`|` is `%7C`, space `%20`). Each tick says `current` (v0.31.0): true when the open socket follows the key and has sent it since it was subscribed there; false for a tick kept from before, which is a price of then |
 | `GET /snapshot/all` | with a client's key: every key the service has a tick for (survives restarts and after-hours) |
 | `GET /subscriptions` | with a client's key: the desired set by mode, and the first ten that sent nothing on the open socket (`keys_without_data`) |
 | `GET /upstox/<Upstox path>` | the REST governor (M18.9, below): Upstox's market-data reads for the other SUDARSHAN services |

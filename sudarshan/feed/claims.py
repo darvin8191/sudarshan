@@ -54,6 +54,8 @@ class ClaimsMixin:
         """Tell the live socket what changed (caller holds _send_lock); False: at next connect."""
         for key in change.moved:
             self.store.reset(key)  # do not carry the old mode's fields into the new one
+        # E71: what a key sent before it left the socket says nothing of it now
+        self._seen.difference_update(change.new)
         ws = self._ws
         if ws is None or not self._live:
             return False
