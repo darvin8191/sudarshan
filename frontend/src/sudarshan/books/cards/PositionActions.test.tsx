@@ -542,6 +542,67 @@ describe('the cover line', () => {
     expect(two?.text).toBe('2 stops cover 130 of 195')
   })
 
+  // E68: a stop is a limit order once its trigger is reached. Jumped over, it closes nothing, and
+  // the card went on saying "Stop ₹88.00 for 65".
+  describe('once the price is past a stop that still works', () => {
+    const at = (last: number | null, held: Position, ...orders: Order[]) =>
+      coverWords(coverOfBooks([held], orders).get(`NFO:${held.symbol}`), held, last)
+    const sell = stopOrder({ trigger_price: 88, price: 87.1 })
+
+    it('says that it was reached, where it waits and what to do', () => {
+      const says = {
+        text: 'Stop ₹88.00 reached, not filled: it waits at ₹87.10. Exit, or change the order.',
+        state: 'reached',
+      }
+      expect(at(86.4, position, sell)).toEqual(says)
+      const target = stopOrder({ orderid: 'T1', pricetype: 'LIMIT', price: 132 })
+      expect(at(86.4, position, sell, target)).toEqual(says)
+    })
+
+    it('keeps the plain line at the trigger, above it, and while no price is live', () => {
+      for (const last of [88, 88.05, 118, null, 0]) {
+        expect(at(last, position, sell)).toEqual({ text: 'Stop ₹88.00 for 65', state: 'ok' })
+      }
+    })
+
+    it('reads a short position the other way round, and one of two stops', () => {
+      const short = { ...position, quantity: -65 }
+      const buy = stopOrder({ action: 'BUY', trigger_price: 140, price: 0, pricetype: 'SL-M' })
+      expect(at(139, short, buy)?.state).toBe('ok')
+      expect(at(141, short, buy)?.text).toBe(
+        'Stop ₹140.00 reached, not filled. Exit, or change the order.'
+      )
+      const two = { ...position, quantity: 130 }
+      const lower = stopOrder({ orderid: 'S2', trigger_price: 80, price: 79 })
+      expect(at(86.4, two, sell, lower)?.text).toBe(
+        '1 of 2 stops reached, not filled. Exit, or change the order.'
+      )
+    })
+
+    it('is said in the sheet beside the order, only of a price that is live', async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const sheet = (live: boolean) => (
+        <QueryClientProvider client={client}>
+          <PositionActions
+            position={position}
+            ltp={86.4}
+            live={live}
+            apiKey="test-api-key"
+            sandbox={false}
+            cover={coverOf(position, [sell])}
+            exitHeld={false}
+            modifyHere
+          />
+        </QueryClientProvider>
+      )
+      const { rerender } = render(sheet(false))
+      expect(await screen.findByRole('button', { name: 'Modify stop' })).toBeInTheDocument()
+      expect(screen.queryByText(/reached, not filled/)).toBeNull()
+      rerender(sheet(true))
+      expect(screen.getByText(/^Stop ₹88\.00 reached, not filled/)).toBeInTheDocument()
+    })
+  })
+
   it('says nothing when the books cannot say, or nothing is held', () => {
     expect(coverWords(undefined, position)).toBeNull()
     expect(words({ ...position, quantity: 0 })).toBeNull()

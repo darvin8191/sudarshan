@@ -83,12 +83,30 @@ GOLDEN = [
     ),
     pytest.param(
         [
-            update("1007", "trigger pending", action="SELL", pricetype="SL", trigger_price=120),
-            update("1007", "open", action="SELL", pricetype="SL", trigger_price=120),
+            update(
+                "1007",
+                "trigger pending",
+                action="SELL",
+                pricetype="SL",
+                trigger_price=120,
+                price=118.8,
+            ),
+            update("1007", "open", action="SELL", pricetype="SL", trigger_price=120, price=118.8),
         ],
         "Triggered: SELL 65 NIFTY 21 OCT 25900 CE at trigger ₹120.00, not filled yet "
-        "(SL, MIS, NFO)",
+        "(SL, MIS, NFO). It waits at its limit ₹118.80. If the price has gone past it, change the "
+        "order in Orders or exit in Positions.",
         id="trigger",
+    ),
+    pytest.param(
+        [
+            update("1010", "trigger pending", action="SELL", pricetype="SL-M", trigger_price=120),
+            update("1010", "open", action="SELL", pricetype="SL-M", trigger_price=120),
+        ],
+        "Triggered: SELL 65 NIFTY 21 OCT 25900 CE at trigger ₹120.00, not filled yet "
+        "(SL-M, MIS, NFO). If the price has gone past it, change the order in Orders or exit in "
+        "Positions.",
+        id="trigger-with-no-limit",
     ),
     pytest.param(
         [

@@ -83,6 +83,7 @@ class OrderUpdate:
     pricetype: str
     product: str
     reason: str
+    price: float = 0.0  # its limit; 0 when it has none
 
     @property
     def key(self) -> str:
@@ -147,6 +148,7 @@ def parse(message: dict) -> OrderUpdate | None:
         pricetype=str(message.get("pricetype") or ""),
         product=str(message.get("product") or ""),
         reason=_reason(message.get("rejection_reason")),
+        price=_float(message.get("price")),
     )
 
 

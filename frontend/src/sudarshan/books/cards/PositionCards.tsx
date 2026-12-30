@@ -62,6 +62,7 @@ import { describe, figure, sideOf, signedUnits, units } from './format'
 import {
   type AskedCover,
   CoverLine,
+  type CoverWords,
   coverFor,
   coverWords,
   PositionActions,
@@ -458,7 +459,8 @@ const PositionBoard = memo(function PositionBoard({
   const card = (row: PricedRow<BookPosition>) => {
     const words = exitWords(exitMark(marks, sandbox, positionId(row.item)))
     const notSent = words ? null : toldOf(told, sandbox, positionId(row.item))
-    const covered = coverWords(coverFor(cover, row.item), row.item)
+    const old = stale(feedRowOf(row))
+    const covered = coverWords(coverFor(cover, row.item), row.item, old ? null : row.ltp)
     return (
       <PositionCard
         key={positionId(row.item)}
@@ -472,7 +474,7 @@ const PositionBoard = memo(function PositionBoard({
         tick={row.tick}
         pnl={row.pnl}
         pnlPercent={row.pnlPercent}
-        stale={stale(feedRowOf(row))}
+        stale={old}
         sentChip={words?.chip ?? null}
         sentNote={words?.note ?? null}
         notSent={notSent}
@@ -977,7 +979,7 @@ const PositionCard = memo(function PositionCard({
   notSent: string | null
   /** M5.20: what protects it, "Stop ₹88.00 for 65" or "No stop"; null while the books cannot say. */
   coverText?: string | null
-  coverState?: 'none' | 'ok' | 'over' | null
+  coverState?: CoverWords['state'] | null
   onOpen: (id: string) => void
 }) {
   const named = describe(symbol, exchange)
@@ -1208,6 +1210,7 @@ function PositionSheet({
             <PositionActions
               position={position}
               ltp={row.ltp}
+              live={!stale}
               apiKey={apiKey}
               sandbox={sandbox}
               cover={cover}

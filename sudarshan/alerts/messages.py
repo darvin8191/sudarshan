@@ -154,7 +154,14 @@ def line(kind: str, update, today: date, *, found_later: bool = False) -> str:
     elif kind == "triggered":
         price = update.trigger_price
         trigger = f" at trigger {money(price, places)}" if price > 0 else ""
-        body = f"{action}{total} {name}{trigger}, not filled yet{meta}"
+        # E68: said only of a stop that rests on (orders.TRIGGER_SETTLE_S): the price went past
+        # its limit, and nothing closes the position until he does.
+        limit = getattr(update, "price", 0.0)
+        waits = f"It waits at its limit {money(limit, places)}. " if limit > 0 else ""
+        body = (
+            f"{action}{total} {name}{trigger}, not filled yet{meta}. {waits}"
+            "If the price has gone past it, change the order in Orders or exit in Positions."
+        )
     else:
         raise ValueError(f"unknown alert kind {kind!r}")
     label = LABELS[kind]

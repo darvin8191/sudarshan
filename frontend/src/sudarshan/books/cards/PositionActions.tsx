@@ -254,17 +254,36 @@ export function closingWords(order: BookOrder, remaining: number): string {
 
 export interface CoverWords {
   text: string
-  /** `none`: no stop at all. `over`: closing orders for more than is held. */
-  state: 'none' | 'ok' | 'over'
+  /**
+   * `none`: no stop at all. `over`: closing orders for more than is held. `reached`: the price
+   * is past a stop that still works, so it is not filled.
+   */
+  state: 'none' | 'ok' | 'over' | 'reached'
+}
+
+/** What a stop reached and not filled needs of the trader (E68). */
+const REACHED_NEXT = 'Exit, or change the order.'
+
+/**
+ * Whether the price is past a stop's trigger (E68). The stop still works, so it has triggered and
+ * its limit was jumped over: it protects nothing until it fills. Asked only of a price that is
+ * live: at the trigger itself it may be about to fill.
+ */
+function reached(order: BookOrder, last: number | null): boolean {
+  const trigger = Number(order.trigger_price)
+  if (last === null || !(last > 0) || !(trigger > 0)) return false
+  return order.action === 'SELL' ? last < trigger : last > trigger
 }
 
 /**
  * The card's line: "Stop ₹88.00 for 65 · Target ₹132.00 for 65", "Stop ₹88.00
- * covers 65 of 130", "No stop". Null while the books cannot say.
+ * covers 65 of 130", "No stop", "Stop ₹88.00 reached, not filled: it waits at ₹87.10". Null while
+ * the books cannot say. `last`: the last price while it is live, else null.
  */
 export function coverWords(
   entry: InstrumentCover | undefined,
-  position: Pick<Position, 'product' | 'quantity' | 'exchange'>
+  position: Pick<Position, 'product' | 'quantity' | 'exchange'>,
+  last: number | null = null
 ): CoverWords | null {
   const held = Math.abs(Number(position.quantity) || 0)
   if (!entry?.answer.checked || held === 0) return null
@@ -296,19 +315,32 @@ export function coverWords(
   }
   const stop = part('stop')
   const target = part('target')
+  const stops = entry.answer.stops.flatMap((id) => entry.working.get(id) ?? [])
+  const past = stop ? stops.filter((order) => reached(order, last)) : []
+  if (past.length > 0) {
+    const limit = Number(past[0].price)
+    const lead =
+      stops.length > 1
+        ? `${past.length} of ${stops.length} stops reached, not filled`
+        : `Stop ${rupee(past[0].trigger_price, position.exchange)} reached, not filled${
+            limit > 0 ? `: it waits at ${rupee(limit, position.exchange)}` : ''
+          }`
+    return { text: `${lead}. ${REACHED_NEXT}`, state: 'reached' }
+  }
   const text = [stop?.text ?? 'No stop', target?.text].filter(Boolean).join(' · ')
   return { text, state: stop?.over || target?.over ? 'over' : stop ? 'ok' : 'none' }
 }
 
 /** The card's cover line: plain ink with a sign, never colour alone. */
 export function CoverLine({ text, state }: { text: string; state: CoverWords['state'] }) {
-  const Icon = state === 'over' ? TriangleAlert : state === 'ok' ? ShieldCheck : ShieldOff
+  const warns = state === 'over' || state === 'reached'
+  const Icon = warns ? TriangleAlert : state === 'ok' ? ShieldCheck : ShieldOff
   return (
     <span
       data-cover={state}
       className={cn(
         'flex items-start gap-1.5 text-xs leading-snug font-medium',
-        state === 'over'
+        warns
           ? 'font-semibold text-[color:var(--warning-text)]'
           : state === 'ok'
             ? 'text-[color:var(--text-secondary)]'
@@ -371,6 +403,7 @@ const LINK =
 export function PositionActions({
   position,
   ltp,
+  live = false,
   apiKey,
   sandbox,
   cover,
@@ -380,6 +413,8 @@ export function PositionActions({
   position: Position
   /** The last price the card shows, moving with ticks; null when there is none. */
   ltp: number | null
+  /** Whether that price is live: only then may it say that a stop was reached (E68). */
+  live?: boolean
   apiKey: string | null
   sandbox: boolean
   cover: PositionCover
@@ -483,7 +518,7 @@ export function PositionActions({
       : null
   const stops = checked && entry ? entry.answer.stops.filter((id) => entry.working.has(id)) : []
   const targets = checked && entry ? entry.answer.targets.filter((id) => entry.working.has(id)) : []
-  const words = coverWords(entry, position)
+  const words = coverWords(entry, position, live ? ltp : null)
 
   const action = (
     label: string,
@@ -607,7 +642,7 @@ export function PositionActions({
         </p>
       )}
       {/* The lines below say each working order in full; the short line is for when there is no stop, or too much. */}
-      {words && (stops.length === 0 || words.state === 'over') && (
+      {words && (stops.length === 0 || words.state === 'over' || words.state === 'reached') && (
         <CoverLine text={words.text} state={words.state} />
       )}
       {checked && entry && (stops.length > 0 || targets.length > 0) && (
