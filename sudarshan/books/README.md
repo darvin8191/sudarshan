@@ -97,7 +97,7 @@ seconds and not at the 45 second (Portfolio: 5 minute) re-sync.
   costs what it did (`readBudget.test.tsx`). The portfolio service answers these reads with figures at most
   2 s old.
 - **What is no change.** A message that differs from the last one of its row only in prices, P&L or time.
-  More than 10 changes of one book in a row are passed on once in 10 s.
+  More than 10 changes of one book in a row are passed on once a minute.
 - **The orders come first.** When Upstox refuses the longer list (any 4xx but a 401 or a 429), or a stream
   opened with it does not live for a minute, or is refused at the door, the adapter asks for `order` alone
   until the next login. An ask with no answer is given up after three. A dead token is still found out on

@@ -80,13 +80,15 @@ class UpstoxOrderUpdateAdapter(BaseOrderUpdateAdapter):
         self.access_token = access_token
         self._wide_tries = _WIDE_TRIES  # SUDARSHAN D27
         self._wide_at: float | None = None  # SUDARSHAN D27: when the last wide URL was handed out
+        self._wide_lived = 0.0  # SUDARSHAN D27: how long the socket opened with it lived
 
     def _wide_url(self) -> str | None:
         """SUDARSHAN D27: the URL of the stream that also tells of the holdings, the positions and the
         GTT orders; None to ask for the orders alone, exactly as before."""
         now = time.monotonic()
         if self._wide_at is not None:  # called again: the socket opened with the last one is gone
-            lasted = now - self._wide_at >= _WIDE_LASTS_S
+            # its own life, not the wait before this call, which is a minute after a few reconnects
+            lasted = self._wide_lived >= _WIDE_LASTS_S
             self._wide_tries, self._wide_at = _WIDE_TRIES if lasted else 0, None
             if not lasted:
                 self.logger.warning(
@@ -133,6 +135,9 @@ class UpstoxOrderUpdateAdapter(BaseOrderUpdateAdapter):
         except Exception as e:
             if self._wide_at is None or getattr(e, "status_code", None) not in (401, 403):
                 raise
+        finally:
+            if self._wide_at is not None:
+                self._wide_lived = time.monotonic() - self._wide_at
         if self._wide_at is not None:
             self._auth_rejected = False
 

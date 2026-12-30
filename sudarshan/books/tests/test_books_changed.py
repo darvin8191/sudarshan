@@ -84,10 +84,10 @@ def test_a_flood_is_slowed_down_and_never_stops_the_other_books():
     assert first == ["positions"] * bc.BURST + [None] * 5
     assert told.changed(HOLDING) == "holdings"
     passed = 0
-    for _ in range(100):  # one a second for 100 seconds
+    for _ in range(600):  # one a second for ten minutes
         now[0] += 1.0
         passed += told.changed(next(frames)) is not None
-    assert passed in (9, 10)  # one in REFILL_S, whatever the clock rounds
+    assert passed in (9, 10)  # one a minute (REFILL_S), whatever the clock rounds
 
 
 def test_what_is_remembered_is_bounded():
@@ -174,13 +174,50 @@ def test_the_list_names_the_four_kinds_and_orders_first():
     assert up.UPSTOX_PORTFOLIO_DIRECT_WS_URL.endswith("?update_types=order")
 
 
+def sockets(monkeypatch, clock, many: int, lives) -> list[str]:
+    """The stream's own loop over ``many`` sockets, on one clock: ``lives(n)`` is how long the n-th
+    lives, and the waits between them pass on the same clock. The addresses it opened."""
+    opened: list[str] = []
+    stream = adapter()
+
+    class App:
+        def __init__(self, url, **_):
+            self.url = url
+
+        def run_forever(self, **_):
+            opened.append(self.url)
+            clock.at += lives(len(opened))
+            if len(opened) == many:
+                stream._generation += 1  # as disconnect() ends the loop
+
+        def close(self):
+            pass
+
+    def sleep(seconds):
+        clock.at += seconds
+
+    monkeypatch.setattr(base.websocket, "WebSocketApp", App)
+    monkeypatch.setattr(base, "time", SimpleNamespace(sleep=sleep))
+    stream._running = True
+    stream._run_forever()
+    return opened
+
+
 def test_the_longer_list_is_asked_for_first_and_again_after_a_socket_that_lasted(
     monkeypatch, clock
 ):
-    client, stream = serve(monkeypatch, 200), adapter()
-    assert stream.get_ws_url() == WIDE and client.asked == [up._WIDE_TYPES]
-    clock.at += up._WIDE_LASTS_S
-    assert stream.get_ws_url() == WIDE
+    client = serve(monkeypatch, 200)
+    assert sockets(monkeypatch, clock, 9, lambda n: up._WIDE_LASTS_S) == [WIDE] * 9
+    assert client.asked == [up._WIDE_TYPES] * 9
+
+
+def test_the_wait_before_a_reconnect_is_not_the_life_of_the_socket(monkeypatch, clock):
+    """After a few reconnects the base class waits a minute before the next. Counted as the
+    socket's life, a longer list that Upstox closed at once was asked for again each minute, and
+    no order update came in between."""
+    serve(monkeypatch, 200)
+    opened = sockets(monkeypatch, clock, 12, lambda n: 600.0 if n <= 7 else 0.5)
+    assert opened == [WIDE] * 8 + [NARROW] * 4
 
 
 @pytest.mark.parametrize("status", [400, 403, 404, 422])
@@ -207,12 +244,9 @@ def test_a_dead_token_ends_as_it_did(monkeypatch, clock):
 
 
 def test_a_socket_that_did_not_last_goes_back_to_orders_alone(monkeypatch, clock):
-    client, stream = serve(monkeypatch, 200), adapter()
-    assert stream.get_ws_url() == WIDE
-    clock.at += 1.5
-    assert stream.get_ws_url() == NARROW
-    clock.at += 3600
-    assert stream.get_ws_url() == NARROW and client.asked.count(up._WIDE_TYPES) == 1
+    client = serve(monkeypatch, 200)
+    assert sockets(monkeypatch, clock, 9, lambda n: 1.5) == [WIDE] + [NARROW] * 8
+    assert client.asked.count(up._WIDE_TYPES) == 1
 
 
 class Door:

@@ -13,7 +13,9 @@ conversion made in Upstox's own app shows within seconds and not at the next slo
   prices and times left out, is not passed on: a position re-valued with every tick would otherwise have
   each open page read Upstox without end.
 * **A flood is slowed down.** Past ``BURST`` changes of one book in a row it is passed on once in
-  ``REFILL_S``; what is left out shows at the page's own re-sync.
+  ``REFILL_S``; what is left out shows at the page's own re-sync. A field that moves with the
+  price and is not in ``_MOVES`` would be such a flood: every ten seconds of it cost one open
+  Dashboard 1,616 of the 1,900 calls Upstox gives in half an hour, once a minute a sixth of that.
 * It runs on the stream's thread between two order messages, so it does no input or output but the
   emit, waits for nothing and never raises.
 """
@@ -32,7 +34,7 @@ EVENT = "book_changed"
 #: The stream's ``update_type`` and the book it is about.
 BOOKS = {"holding": "holdings", "position": "positions", "gtt_order": "gtt"}
 #: Changes of one book passed on at once, and the seconds in which one more is allowed after them.
-BURST, REFILL_S = 10, 10.0
+BURST, REFILL_S = 10, 60.0
 #: Which row of the book a message is about, as far as it says.
 _ROW = ("instrument_token", "instrument_key", "isin", "product", "gtt_order_id")
 #: What moves with the price or the clock: a message that differs only here is a repeat.
