@@ -1576,7 +1576,7 @@ export class PhoneChart {
     const at = Date.now()
     if (this.closing.note(tick.ltp, tick.time ?? this.frames.clock.nowSec(), tick))
       this.closeLastCandle()
-    this.status.noteTick(tick.time ?? undefined, !tick.polled, tick.tradeTime)
+    this.status.noteTick(tick.time ?? undefined, !tick.polled, tick.tradeTime, tick.ltp)
     this.cb.onTick({
       ltp: tick.ltp,
       time: tick.time,

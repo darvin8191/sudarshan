@@ -21,6 +21,9 @@ Small mends found while v0.30.0 was tried in full on 30 December, most of them i
 - **When an earlier alert of a strategy did not arrive,** the note says what became of this one: it said "This
   one was applied: now short" of an order that had been refused.
 - **When a strategy turns from one option to the other** and only the exit went, the message says so.
+- **An index's chart says "Closing value" when that value has come.** NSE goes on sending the last value after
+  15:30, and the closing value only once its auction is over: on 30 December NIFTY's chart said "Closing value
+  · 15:31" over 25,148.00, and it closed at 25,078.65. Until then it says "Market closed".
 
 ## v0.30.0 (30 Dec 2026)
 

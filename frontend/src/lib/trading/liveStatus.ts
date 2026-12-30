@@ -79,6 +79,17 @@ export function staleAfterMs(exchange: string): number {
 const PRE_OPEN_SEC = 15 * 60
 const PRE_OPEN_EXCHANGES = new Set(['NSE', 'BSE', 'NSE_INDEX', 'BSE_INDEX'])
 
+/**
+ * SUDARSHAN (v0.30.1): after the cash close NSE goes on sending an index's last value, and the
+ * closing value only once its auction is over: on Wed 30 Dec 2026 a chart named 25,148.00 "Closing
+ * value" at 15:31 and at 15:38, and the closing value, 25,078.65, came after that. So a value is
+ * the closing value when it came as another one than the last, this long after the close or later
+ * (the last second's trades still reach the index before), or when it stands this long after its
+ * window is over: it can then only be that.
+ */
+const LAST_TRADES_SEC = 2 * 60
+const LATE_VALUE_SEC = 5 * 60
+
 /** Whether a line is worth a marker on a chart that is otherwise quiet about its feed. */
 export function needsMarker(line: FeedLine): boolean {
   switch (line.kind) {
@@ -239,6 +250,9 @@ export class LiveStatusTracker {
   private closingAt: number | null = null
   /** The exchange's time of the last price the stream sent, UTC seconds. */
   private lastStreamTime: number | null = null
+  /** SUDARSHAN (v0.30.1): the last price, and when it came as another one than that before it. */
+  private price: number | null = null
+  private changedAt: number | null = null
   /** A price has come since this instrument was loaded, from the stream or a quote. */
   private priced = false
 
@@ -259,6 +273,8 @@ export class LiveStatusTracker {
     this.earlier = null
     this.closingAt = null
     this.lastStreamTime = null
+    this.price = null
+    this.changedAt = null
     this.priced = false
     this.lastTickAt = null
     this.lastTickTime = null
@@ -295,7 +311,7 @@ export class LiveStatusTracker {
     this.earlier = earlier
     if (this.closingAt === null || this.windowOf(this.closingAt) === null) {
       const last = this.lastStreamTime
-      this.closingAt = last !== null && this.windowOf(last) !== null ? last : null
+      this.closingAt = last !== null && this.closes(last) ? last : null
     }
     this.update()
   }
@@ -305,6 +321,20 @@ export class LiveStatusTracker {
     for (const window of [this.closing, this.earlier])
       if (window !== null && at >= window.from && at <= window.until) return window
     return null
+  }
+
+  /** SUDARSHAN (v0.30.1): whether the closing value of a window has come, as the price tells it. */
+  private valueCame(window: ClosingWindow): boolean {
+    return (
+      (this.changedAt !== null && this.changedAt >= window.from + LAST_TRADES_SEC) ||
+      this.now() / 1000 > window.until + LATE_VALUE_SEC
+    )
+  }
+
+  /** SUDARSHAN (v0.30.1): whether a price of that time is a closing value, not the last repeated. */
+  private closes(at: number): boolean {
+    const window = this.windowOf(at)
+    return window !== null && this.valueCame(window)
   }
 
   /** On a closing window's own day, from the cash close on: the index's market has closed. */
@@ -337,18 +367,23 @@ export class LiveStatusTracker {
    * when known; `fromStream` is false for a quote request standing in for the
    * stream, which updates the figures but is never real-time. `tradeTime` is
    * the time of the last trade where the frame carried one: a newer trade
-   * within a minute of the one before is the market trading.
+   * within a minute of the one before is the market trading. `price` tells an
+   * index's closing value from its last value sent again after the close; without
+   * it every price counts as another one.
    */
-  noteTick(time?: number, fromStream = true, tradeTime?: number | null): void {
+  noteTick(time?: number, fromStream = true, tradeTime?: number | null, price?: number): void {
     const now = this.now()
     this.lastUpdateAt = now
     this.priced = true
+    if (price === undefined || (this.price !== null && price !== this.price))
+      this.changedAt = typeof time === 'number' && Number.isFinite(time) ? time : now / 1000
+    if (price !== undefined) this.price = price
     if (fromStream) this.lastTickAt = now
     if (typeof time === 'number' && Number.isFinite(time)) {
       this.lastTickTime = time
       if (fromStream) {
         this.lastStreamTime = time
-        if (this.windowOf(time) !== null) this.closingAt = time
+        if (this.closes(time)) this.closingAt = time
       }
     }
     if (fromStream && typeof tradeTime === 'number' && Number.isFinite(tradeTime)) {
@@ -407,7 +442,7 @@ export class LiveStatusTracker {
         line = { kind: 'closed', closingAt: valueAt * 1000 }
       // SUDARSHAN (v0.29.3): once the window is over, any price is that value. A chart opened then
       // is sent it in a frame stamped later (NSE's last of a day says 16:00), not by its own time.
-      else if (this.priced && now / 1000 > window.until)
+      else if (this.priced && now / 1000 > window.until && this.valueCame(window))
         line = { kind: 'closed', closingOf: window.from * 1000 }
     }
     let opensAt: number | null = null
@@ -484,7 +519,9 @@ export class LiveStatusTracker {
     if (this.stopsAt !== null) waits.push(this.stopsAt * 1000 - now + 1)
     // SUDARSHAN (v0.26.0): the last session's closing value stands until the next pre-open.
     if (this.earlier?.holdsUntil) waits.push(this.earlier.holdsUntil * 1000 - now + 1)
-    if (this.closing) waits.push(this.closing.until * 1000 - now + 1000)
+    if (this.closing)
+      for (const late of [0, LATE_VALUE_SEC])
+        waits.push((this.closing.until + late) * 1000 - now + 1000)
     // The pre-open starts on its own clock (phone review L2), not at a calendar edge.
     const preOpen = this.preOpenFrom(status.opensAt)
     if (preOpen !== null) waits.push(preOpen * 1000 - now + 1)

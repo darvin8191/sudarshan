@@ -607,8 +607,11 @@ describe('a chart opened after the closing window is over (v0.29.3)', () => {
     tracker.setClosing(closing)
     tracker.noteTick(at(15, 29, 59) / 1000, true, at(15, 29, 59) / 1000)
     expect(tracker.status().line).toEqual({ kind: 'closed' })
-    // The window ends by itself: the price that stands then is the closing value.
+    // The window ends by itself, and the value is given five more minutes to come (v0.30.1): the
+    // price that stands then is the closing value.
     vi.advanceTimersByTime(at(15, 45, 2) - Date.now())
+    expect(tracker.status().line).toEqual({ kind: 'closed' })
+    vi.advanceTimersByTime(at(15, 50, 2) - Date.now())
     expect(seen.at(-1)?.line).toEqual({ kind: 'closed', closingOf: at(15, 30) })
     tracker.destroy()
   })
@@ -662,6 +665,82 @@ describe('the cash market’s pre-open (v0.25.0 phone review L2)', () => {
   it('an evening before a trading day is closed, not the pre-open', () => {
     const { tracker } = open('NSE_INDEX', at(18, 0))
     expect(tracker.status().line).toEqual({ kind: 'closed' })
+    tracker.destroy()
+  })
+})
+
+/**
+ * SUDARSHAN (v0.30.1): NSE goes on sending an index's last value after the cash close, and the
+ * closing value comes out of the auction, a quarter of an hour later. On Wed 30 Dec 2026 a chart
+ * said "Closing value · 15:31" over 25,148.00, and NIFTY closed at 25,078.65.
+ */
+describe('the last value sent again after the close is not the closing value (v0.30.1)', () => {
+  const at = (h: number, mi: number, s = 0) => ist(2026, 12, 30, h, mi, s)
+  const closing = { from: at(15, 30) / 1000, until: at(15, 45) / 1000 }
+
+  function open(from: number) {
+    vi.useFakeTimers()
+    vi.setSystemTime(from)
+    const seen: LiveStatus[] = []
+    const tracker = new LiveStatusTracker({ exchange: 'NSE_INDEX', onChange: (s) => seen.push(s) })
+    tracker.reset('NSE_INDEX')
+    tracker.setCalendar(nse())
+    tracker.setTransport('live')
+    tracker.setClosing(closing)
+    const value = (price: number, h: number, mi: number, s = 0, polled = false) => {
+      vi.advanceTimersByTime(Math.max(0, at(h, mi, s) - Date.now()))
+      const time = polled ? undefined : at(h, mi, s) / 1000
+      tracker.noteTick(time, !polled, time, price)
+      return tracker.status().line
+    }
+    return { tracker, seen, value }
+  }
+  const CLOSED = { kind: 'closed' }
+
+  it('says Market closed until another value comes, and then names it with its time', () => {
+    const { tracker, seen, value } = open(at(15, 29, 40))
+    value(25_147.6, 15, 29, 50)
+    value(25_148.4, 15, 29, 59)
+    // The trades of the last second reach the index a moment after the close.
+    expect(value(25_148, 15, 30, 4)).toEqual(CLOSED)
+    expect(value(25_148, 15, 31, 0)).toEqual(CLOSED)
+    expect(value(25_148, 15, 38, 0)).toEqual(CLOSED)
+    expect(value(25_078.65, 15, 43, 20)).toEqual({ kind: 'closed', closingAt: at(15, 43, 20) })
+    expect(value(25_078.65, 15, 44, 49)).toEqual({ kind: 'closed', closingAt: at(15, 44, 49) })
+    expect(seen.map(({ line }) => line.kind).slice(-3)).toEqual(['closed', 'closed', 'closed'])
+    tracker.destroy()
+  })
+
+  it('a chart opened between the two values waits for the second', () => {
+    const { tracker, value } = open(at(15, 38))
+    expect(value(25_148, 15, 38, 5)).toEqual(CLOSED)
+    expect(value(25_078.65, 15, 44, 0)).toEqual({ kind: 'closed', closingAt: at(15, 44) })
+    tracker.destroy()
+  })
+
+  it('a value that comes a little after its window is named without a time', () => {
+    const { tracker, value } = open(at(15, 38))
+    value(25_148, 15, 38, 5)
+    vi.advanceTimersByTime(at(15, 45, 20) - Date.now())
+    expect(tracker.status().line).toEqual(CLOSED) // the old value still stands
+    expect(value(25_078.65, 15, 45, 40)).toEqual({ kind: 'closed', closingOf: at(15, 30) })
+    tracker.destroy()
+  })
+
+  it('a day that closes at its last value, and a chart opened on the value, say it at 15:50', () => {
+    const { tracker, seen, value } = open(at(15, 44, 55))
+    expect(value(25_078.65, 15, 44, 58)).toEqual(CLOSED) // one value cannot tell which it is
+    vi.advanceTimersByTime(at(15, 50, 2) - Date.now())
+    expect(seen.at(-1)?.line).toEqual({ kind: 'closed', closingOf: at(15, 30) })
+    tracker.destroy()
+  })
+
+  it('with the stream down, the quotes that stand in for it tell the change as well', () => {
+    const { tracker, value } = open(at(15, 44))
+    tracker.setTransport('polling')
+    value(25_148, 15, 44, 10, true)
+    expect(value(25_148, 15, 45, 10, true)).toEqual(CLOSED)
+    expect(value(25_078.65, 15, 45, 30, true)).toEqual({ kind: 'closed', closingOf: at(15, 30) })
     tracker.destroy()
   })
 })

@@ -908,12 +908,12 @@ describe('the closing print after the cash close (review M1, M2)', () => {
     expect(lastLine(heard)).toEqual({ kind: 'live' })
     const before = heard.statuses.length
     // NSE's closing value, sent a few seconds apart: once read as trading, flipping the marker.
-    await value(25931, dec10(15, 30, 40))
-    await value(25931.2, dec10(15, 31, 0))
-    await value(25931.5, dec10(15, 31, 20))
+    await value(25931, dec10(15, 43, 40))
+    await value(25931.2, dec10(15, 44, 0))
+    await value(25931.5, dec10(15, 44, 20))
     const after = heard.statuses.slice(before).map((status) => status.line)
     expect(after.map((line) => line.kind)).not.toContain('live')
-    expect(lastLine(heard)).toEqual({ kind: 'closed', closingAt: dec10(15, 31, 20) * 1000 })
+    expect(lastLine(heard)).toEqual({ kind: 'closed', closingAt: dec10(15, 44, 20) * 1000 })
   })
 
   it('leaves a stock without the window as it was: its trade after 15:30 moves no candle', async () => {

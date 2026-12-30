@@ -34,6 +34,8 @@ interface Case {
   symbol: string
   exchange: string
   facts: { closing: WindowText | null; last_closing: WindowText | null }
+  /** A price an open chart had from the stream before (v0.30.1). */
+  seen?: { value: number; time: string }
   price: { value: number; time?: string; previous_close?: number }
   closes: { day: string; value: number } | null
   marker: string | null
@@ -120,7 +122,11 @@ describe("a session's closing value (vectors shared with the server)", () => {
     const { bars, closing, status, apply } = chartAt(now, factsOf(each.facts), each.exchange)
     const before = bars.map((bar) => ({ ...bar }))
     const own = each.price.time === undefined ? null : sec(each.price.time)
-    status.noteTick(own ?? now, own !== null, own)
+    if (each.seen) {
+      const seen = sec(each.seen.time)
+      status.noteTick(seen, true, seen, each.seen.value)
+    }
+    status.noteTick(own ?? now, own !== null, own, each.price.value)
     closing.note(
       each.price.value,
       own ?? now,

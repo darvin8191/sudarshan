@@ -15,6 +15,7 @@
       "name": "Thu 15:44:50, the value comes off the stream inside the window",
       "at": "2026-12-10T15:44:50", "symbol": "NIFTY", "exchange": "NSE_INDEX",
       "facts": { "closing": { "from": "2026-12-10T15:30", "until": "2026-12-10T15:45" }, "last_closing": null },
+      "seen": { "value": 25885.85, "time": "2026-12-10T15:29:59" },
       "price": { "value": 25931.5, "time": "2026-12-10T15:44:49", "previous_close": 25840 },
       "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Closing value · 15:44"
     },
@@ -93,14 +94,14 @@
       "closes": { "day": "2026-12-10", "value": 25931.5 }, "marker": "Real-time"
     },
     {
-      "name": "Fri 15:31, after the close, facts asked that morning: the previous close has moved to today's and closes nothing of Thursday's",
+      "name": "Fri 15:31, after the close, facts asked that morning: the previous close has moved to today's and closes nothing of Thursday's; the closing value is still to come",
       "at": "2026-12-11T15:31:00", "symbol": "NIFTY", "exchange": "NSE_INDEX", "asked": "2026-12-11T09:20:00",
       "facts": {
         "closing": { "from": "2026-12-11T15:30", "until": "2026-12-11T15:45" },
         "last_closing": { "day": "2026-12-10", "from": "2026-12-10T15:30", "until": "2026-12-10T15:45", "holds_until": "2026-12-11T09:00" }
       },
       "price": { "value": 26050, "time": "2026-12-11T15:30:59", "previous_close": 26050 },
-      "closes": { "day": "2026-12-11", "value": 26050 }, "marker": "Closing value · 15:30"
+      "closes": { "day": "2026-12-11", "value": 26050 }, "marker": "Market closed"
     },
     {
       "name": "Sat 11:00: Friday's closing value stands until Monday's pre-open",

@@ -6865,7 +6865,7 @@ export class TradingTerminal {
     this.lastLtp = e.ltp
     this.cb.onLtp(e.ltp)
     // SUDARSHAN M4.1: the feed marker hears every price; a quote is never real-time.
-    this.liveStatus.noteTick(e.timeSec, !e.polled, e.tradeTime)
+    this.liveStatus.noteTick(e.timeSec, !e.polled, e.tradeTime, e.ltp)
     // SUDARSHAN M4.1 (v0.26.0): from the next pre-open, its previous close is the closing value.
     if (this.closingValue.note(e.ltp, e.timeSec || this.frames.clock.nowSec(), e))
       this.closeLastCandle()
