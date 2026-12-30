@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -80,6 +81,40 @@ def test_the_table_in_the_sandbox(monkeypatch, case):
     changed = {each for each in after if after[each] != before[each]}
     assert changed == set(case.cancel)
     assert {after[each] for each in changed} <= {"cancelled"}
+
+
+@pytest.mark.parametrize("renamed", ["LIMIT", "MARKET"])
+@pytest.mark.parametrize("filled", ["the stop", "the target"])
+def test_e67_a_stop_listed_as_another_kind_once_triggered_is_a_stop_still(
+    monkeypatch, renamed, filled
+):
+    """Whether Upstox names a stop anew once it has triggered is not known. Read as a second
+    target it made the two orders "for more than you held", and the one left was not cancelled."""
+    case = PAIR if filled == "the target" else BY_NAME[
+        "the stop fills and closes the position: the target is cancelled"
+    ]  # fmt: skip
+    upstox = world.live(monkeypatch, case)
+    upstox.renames = renamed
+    answer = ask(case)
+    assert upstox.cancelled == list(case.cancel)
+    assert answer["closed_by"] == ("target" if filled == "the target" else "stop")
+    (row,) = answer["results"]
+    assert row["kind"] == ("stop" if filled == "the target" else "target")
+
+
+@pytest.mark.parametrize("book", ["live", "sandbox"])
+def test_e69_the_app_s_own_exit_is_the_owner_s_and_is_said_so(monkeypatch, book):
+    """Exit on the position's card, with his stop still working: it is left, and told as closed by
+    himself. "A strategy, an alert or a script closed the position" was said of his own tap."""
+    out = order("X", S, rule.MARKET, 65, 60, 60)
+    case = Case("his own Exit", (entry, order("S", S, STOP, 65, 6), out), state=rule.NOT_A_PAIR)
+    name = {**world.SENDER, "exit": leftover_books.APP_EXIT}
+    monkeypatch.setattr(world, "SENDER", name)
+    lines = tuple(replace(each, by="exit") if each.id == "X" else each for each in case.orders)
+    case = replace(case, orders=lines)
+    placed = world.live(monkeypatch, case) if book == "live" else world.sandbox(monkeypatch, case)
+    assert placed
+    assert by_outcome(ask(case, book)) == {"left": {"S": rule.BY_HAND}}
 
 
 def test_a_sandbox_stop_that_filled_before_its_cancel_is_said_as_filled(monkeypatch):

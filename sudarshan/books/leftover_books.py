@@ -11,8 +11,8 @@ Who placed an order (``sources``) decides whether it may be touched at all:
 
 - an order OpenAlgo placed is in its own record (``order_logs``, ``analyzer_logs``) with the name
   its sender gave it. The app's own order ticket names the screen it was opened on
-  (``OWN_SCREENS``); the server's watch on a position is ``WATCH``; any other name is a strategy,
-  an alert or a script. These names are kept for the app: an order sent to the API under one of
+  (``OWN_SCREENS``), its Exit is ``APP_EXIT``; the server's watch on a position is ``WATCH``; any
+  other name is a strategy, an alert or a script. These names are kept for the app: an order sent to the API under one of
   them without the owner's own session is recorded under another (``own_names.py``), so an alert
   named "Options" is an alert's. The strategy module keeps a record of its own, which is asked
   first, so a strategy named like a screen is still a strategy's;
@@ -59,6 +59,9 @@ OWN_SCREENS = frozenset(
         "chart-trading",
     }
 )
+#: The name the app's own Exit of one position is recorded under (``blueprints/orders.py``, both
+#: modes). It is no screen's, and the owner's all the same: he pressed it (E69).
+APP_EXIT = "UI Exit Position"
 #: The name of the server's own exit of a position it watches (``sudarshan/bracket/sender.py``).
 WATCH = "Server watch"
 #: An Upstox order resting at the exchange: open, waiting for its trigger, and the three that say
@@ -199,8 +202,10 @@ def _live_order(upstox: Any, exchange: str, row: dict) -> rule.Order:
     filled = filled_book._filled(row)
     if not order_id or side not in ("BUY", "SELL") or kind is None or filled is None:
         raise Unreadable("an order")
-    if kind == rule.MARKET and _number(row.get("trigger_price")):
-        kind = rule.STOP  # a stop loss at market, once it has triggered
+    if kind != rule.STOP and _number(row.get("trigger_price")):
+        # A stop loss once it has triggered, whichever kind Upstox then lists it as (E67): only
+        # a stop has a trigger price.
+        kind = rule.STOP
     status = upstox.normalize_order_status(row.get("status"))
     state = {
         "complete": rule.COMPLETE,
@@ -337,7 +342,7 @@ def _sandbox_row(row: Any) -> dict:
 def screen(strategy: Any) -> str:
     """Who an order's recorded name says placed it."""
     name = str(strategy or "").strip()
-    if name in OWN_SCREENS:
+    if name in OWN_SCREENS or name == APP_EXIT:
         return rule.APP
     return rule.WATCH if name == WATCH else rule.OTHER
 

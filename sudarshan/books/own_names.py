@@ -2,8 +2,9 @@
 
 An order left working is cancelled by itself only when the owner placed it himself
 (``leftover_books.screen``), and "himself" is read from the name the order was placed under: the
-app's order ticket names the screen it was opened on (``leftover_books.OWN_SCREENS``), the
-server's watch on a position names itself (``leftover_books.WATCH``). The ticket posts to the same
+app's order ticket names the screen it was opened on (``leftover_books.OWN_SCREENS``), its Exit
+has a name of its own (``leftover_books.APP_EXIT``), the server's watch on a position names
+itself (``leftover_books.WATCH``). The ticket posts to the same
 address as every outside sender (``/api/v1/placeorder``, with the same API key), and nothing
 stopped a TradingView alert, a script or a strategy from naming itself "Options": its stop was
 then the owner's own in every record, and was cancelled for him.
@@ -27,10 +28,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from sudarshan.books.leftover_books import OWN_SCREENS, WATCH
+from sudarshan.books.leftover_books import APP_EXIT, OWN_SCREENS, WATCH
 
 #: The names kept for the app's own senders.
-RESERVED = frozenset({*OWN_SCREENS, WATCH})
+RESERVED = frozenset({*OWN_SCREENS, APP_EXIT, WATCH})
 #: What a kept name carries when someone else sent it.
 OUTSIDE = " (outside sender)"
 #: The field every order call of the API names its sender in.

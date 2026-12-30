@@ -15,6 +15,7 @@ re-fetched on every (re)connect, not cached):
 
 import json
 
+from broker.upstox.mapping.order_data import price_type
 from database.auth_db import get_auth_token
 from utils.httpx_client import get_httpx_client
 from utils.logging import get_logger
@@ -145,7 +146,7 @@ class UpstoxOrderUpdateAdapter(BaseOrderUpdateAdapter):
             "quantity": quantity,
             "price": float(data.get("price") or 0),
             "trigger_price": float(data.get("trigger_price") or 0),
-            "pricetype": data.get("order_type", ""),
+            "pricetype": price_type(data),  # SUDARSHAN E67: a stop that triggered is one still
             "product": _PRODUCT_MAP.get(data.get("product", ""), data.get("product", "")),
             "order_status": order_status,
             "filled_quantity": filled_quantity,

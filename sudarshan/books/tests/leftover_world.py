@@ -79,6 +79,7 @@ class Upstox:
         self.fail: set[str] = set()  # books that do not answer
         self.on_cancel = None  # (order id) -> Response, or raises
         self.lag = False  # the positions rows show the last fill a minute late
+        self.renames = ""  # E67: the kind a stop is listed as once it has triggered
 
     # -- the books -----------------------------------------------------------------------------
     def positions(self) -> list[dict]:
@@ -125,7 +126,8 @@ class Upstox:
             "order_id": each.id, "instrument_token": self.token,
             "exchange": self.case.exchange, "product": LETTER[each.product],
             "tradingsymbol": self.symbol, "transaction_type": each.side,
-            "order_type": {"stop": "SL", "limit": "LIMIT", "market": "MARKET"}[each.kind],
+            "order_type": (each.kind == rule.STOP and self.renames)
+            or {"stop": "SL", "limit": "LIMIT", "market": "MARKET"}[each.kind],
             "trigger_price": 88.0 if each.kind == rule.STOP else 0.0,
             "price": {"stop": 87.1, "limit": 132.0, "market": 0.0}[each.kind],
             "quantity": each.quantity, "filled_quantity": each.filled,

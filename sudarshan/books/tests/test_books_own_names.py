@@ -15,7 +15,7 @@ from leftover_table import CASES
 
 import blueprints.sudarshan_books as bridge
 import restx_api  # noqa: F401 - whole, at import time, as app.py and legs_world.py have it
-from sudarshan.books import leftover_books, leftover_cancel, own_names
+from sudarshan.books import leftover_books, leftover_cancel, own_names, telegram_words
 from sudarshan.books import leftover_rule as rule
 
 PAIR = next(
@@ -63,7 +63,9 @@ def log_in(client, user: str) -> None:
 
 
 def test_every_screen_s_name_and_the_watch_s_are_kept():
-    assert own_names.RESERVED == {*leftover_books.OWN_SCREENS, leftover_books.WATCH}
+    others = {leftover_books.APP_EXIT, leftover_books.WATCH}
+    assert own_names.RESERVED == leftover_books.OWN_SCREENS | others
+    assert leftover_books.APP_EXIT == telegram_words.APP_EXIT_STRATEGY  # E69: one name
     for name in own_names.RESERVED:
         assert leftover_books.screen(name) in (rule.APP, rule.WATCH)
         assert leftover_books.screen(f"{name}{own_names.OUTSIDE}") == rule.OTHER

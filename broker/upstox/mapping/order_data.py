@@ -140,6 +140,18 @@ def calculate_order_statistics(order_data):
     }
 
 
+def price_type(order):
+    """SUDARSHAN E67: an order's kind as every page and alert reads it. Only a stop has a trigger
+    price: one listed as the LIMIT or MARKET order it became when it triggered is a stop still, or
+    the position's card calls it a target and says "No stop"."""
+    kind = order.get("order_type", "")
+    try:
+        triggers = float(order.get("trigger_price") or 0) > 0
+    except (TypeError, ValueError):
+        triggers = False
+    return {"LIMIT": "SL", "MARKET": "SL-M"}.get(kind, kind) if triggers else kind
+
+
 def transform_order_data(orders):
     # Directly handling a dictionary assuming it's the structure we expect
     if isinstance(orders, dict):
@@ -161,7 +173,7 @@ def transform_order_data(orders):
             "quantity": order.get("quantity", 0),
             "price": order.get("price", 0.0),
             "trigger_price": order.get("trigger_price", 0.0),
-            "pricetype": order.get("order_type", ""),
+            "pricetype": price_type(order),  # SUDARSHAN E67
             "product": order.get("product", ""),
             "orderid": order.get("order_id", ""),
             "order_status": normalize_order_status(order.get("status")),

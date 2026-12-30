@@ -244,3 +244,23 @@ def test_a_carried_position_s_day_split_need_not_add_up_to_its_net_pnl():
     # A position opened today adds up; the carried one does not, so its cards show the total alone.
     assert _adds_up(intraday)
     assert not _adds_up(carried)
+
+
+@pytest.mark.parametrize(
+    ("kind", "trigger", "read"),
+    [
+        ("SL", 132.95, "SL"),
+        ("LIMIT", 132.95, "SL"),
+        ("MARKET", "132.95", "SL-M"),
+        ("LIMIT", 0.0, "LIMIT"),
+        ("LIMIT", None, "LIMIT"),
+        ("MARKET", "", "MARKET"),
+        ("SL-M", 132.95, "SL-M"),
+        ("LIMIT", "not a price", "LIMIT"),
+    ],
+)
+def test_e67_an_order_with_a_trigger_price_is_a_stop_whatever_it_is_listed_as(kind, trigger, read):
+    """The Orders page, the position's card and the alerts read this one field: listed as the
+    limit order it became, a stop that had triggered was the position's second target there."""
+    row = {**PART_FILLED, "order_type": kind, "trigger_price": trigger}
+    assert transform_order_data(row)[0]["pricetype"] == read

@@ -50,3 +50,10 @@ def test_a_rejection_without_words_of_upstox_s_own_has_no_reason(message):
 
 def test_only_a_rejection_carries_a_reason():
     assert _rejected(status="complete", status_message="done")["rejection_reason"] == ""
+
+
+@pytest.mark.parametrize(("kind", "read"), [("LIMIT", "SL"), ("MARKET", "SL-M"), ("SL", "SL")])
+def test_e67_a_stop_that_triggered_is_a_stop_in_the_stream_too(kind, read):
+    """The alerts say "Triggered" of a stop only: listed as a limit order it was not told."""
+    assert _rejected(status="open", order_type=kind)["pricetype"] == read
+    assert _rejected(status="open", order_type=kind, trigger_price=0)["pricetype"] == kind
