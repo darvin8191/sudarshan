@@ -5,6 +5,80 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.31.0 (31 Dec 2026)
+
+What the list still held, but for the link with TRINETRA and your own Pine scripts, which come later.
+**New: alerts on MCX and currency, an Order flow page (delta and footprint), NIFTY's and BANKNIFTY's own IV
+rank, and the mutual funds you hold at Upstox.** And mends found when the whole of Live was tried on a copy
+of the server. **One of them matters for the server watch: a stop set a second time in a day on the same
+contract could close the new position at once.** No new way to place an order; the mends of the server watch
+and of the stops are in the order path and have no switch.
+
+### What changes for you from the day you install it
+- **The server watch, a second trade in the same contract.** You had bought, the server's stop or target had
+  ended, and you bought the same contract again: the new watch read the price the app had kept from the first
+  trade, and when that was past the new level it sold at once. A watch is now judged only on a price that
+  Upstox has sent since the contract is followed again; it comes within a second or so. v0.30.2 still has the
+  fault. It acts in Analyze mode only, because the server watch is not on for Live yet.
+- **A stop that was reached and has not filled says so.** When the price jumps over a stop's limit, the order
+  stays at Upstox as a limit order and closes nothing. The position's card went on saying "Stop 88.00 for 65".
+  It now says "reached, not filled", where the order waits, and "Exit, or change the order". Telegram's
+  "Triggered" names the limit and the next step too.
+- **A stop that has triggered is still read as a stop,** also when Upstox lists it as a limit order from then
+  on. It would have been taken for a second target: "No stop" on the card, and a target left behind after the
+  exit would not have been cancelled.
+- **After your own Exit in the app** with a stop still waiting, Telegram said that "a strategy, an alert or a
+  script" had closed the position. It counts as yours now.
+- **A GTT on Telegram says what it is:** the contract, the side and the quantity, at which trigger, and whether
+  it was placed, changed, cancelled, fired or has expired. It was "Order Update" and the time. A Protect that
+  you change or remove on the page is told in Live, too.
+- **Alerts on MCX and currency contracts,** gold, silver, crude or USDINR for example, from Market alerts, a
+  watchlist and the chart. They are watched for that market's whole day: MCX until 23:55 in winter and 23:30 in
+  summer, also in the evening of an NSE holiday when MCX is open. The form says until when the contract trades.
+  When the evening's prices stop, Telegram says so. An alert on a list now covers its MCX and currency rows,
+  too. Not yet: an alert on the profit or loss of an MCX or currency position.
+- **Order flow, a new page** (in the menu, and in the chart's settings): in each bar of NIFTY's and BANKNIFTY's
+  near futures, whether buyers or sellers pressed harder. "Delta" shows each bar's difference and the day's
+  running total, "Footprint" the quantity sold and bought at each price. You can add up to 8 futures, options
+  or shares, and the last 10 trading days are kept. It is worked out from the prices Upstox sends, not from
+  every single trade; what cannot be told is shown as "Not judged". Off until you switch it on in Features.
+  Switched on before 09:15 it has the whole day.
+- **NIFTY's and BANKNIFTY's own IV rank,** on the Options page's IV tab, and as an alert ("IV rank above 80").
+  It says over how many days it stands and how many of them were worked out from closing prices: once past
+  candles and the Screener's evening record are on, the app fills in the past year by itself, on the first
+  evening in about 40 minutes. With fewer than 60 days there is no rank, and the alert says from when it can
+  be set. India VIX's rank stays as it was.
+- **The mutual funds you hold at Upstox** stand in the Upstox tab of Portfolio with units, cost, value and the
+  day of the NAV, and count in your net worth. A fund that you have also typed into a tab of your own is
+  counted once; when that tab holds other units of it, say so there and both count. The family never sees a
+  folio number.
+- **Holdings, Positions and GTT read themselves again when something changes at Upstox,** also when you did it
+  in Upstox's own app: within about three seconds. When Upstox does not take the longer list of messages, all is as
+  before.
+- **Watchlist sections and Charts on every device** come switched on, as you have them since 27 December. If you
+  switch one off, it stays off.
+- **The Family view can now be set up on your server.** Its set-up could not have passed there: the first steps
+  of the server had closed the app's folder to every other account. The new account alone is let through, and
+  can change nothing in it. Without a Telegram bot for the family, joining leaves that step out.
+- **The Claude app's way in** asks the app on the server itself for prices and books: over the public address
+  they could not be read. Both address ranges that Claude calls from are let in, and the page Remote MCP shows
+  India time.
+
+### What the install does this time
+- **A backup first,** as on every install. Two records get new fields: the Screener's (which day's IV was worked
+  out) and the Portfolio's (the funds). If the app does not come up healthy, the deploy goes back to v0.30.2 with
+  the records as they were.
+- **One new small service, `sudarshan-flow`,** for the Order flow page. It follows nothing while the page is
+  off, and has no way to place an order.
+
+### After the install
+- Double-click `final_setup.bat` on the laptop, after 16:00. It switches on past candles, the Screener and Order
+  flow, and sets up the Family view and the Claude app's way in.
+- Then on the phone: a GOLDM alert in the evening, the IV tab the next morning, and Order flow after 09:15.
+- **What only the first live day can show:** whether Upstox lets the read-only key read your funds, MCX's calendar
+  and the expired options, and whether it takes the longer list of messages. Each says so on its page when not,
+  and nothing else is touched by it.
+
 ## v0.30.2 (31 Dec 2026)
 
 Two mends before the first Live orders. **No new switch and no new way to place an order. One kind of order
