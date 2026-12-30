@@ -282,6 +282,15 @@ describe('the modify sheet', () => {
     expect(within(sheet()).getByTestId('ticket-outcome')).toHaveTextContent('At ₹100.05')
   })
 
+  it('does not say that a buy closes shares sold out of the holdings (E61)', async () => {
+    const share = { ...HELD, symbol: 'RELIANCE', exchange: 'NSE', average_price: 1400 }
+    api.contractOf.mockResolvedValue({ lotSize: 1, tickSize: 0.1 })
+    side.positions = [{ ...share, product: 'CNC', quantity: -40 }]
+    render(<Page order={LIMIT} />)
+    await step('Price up by 0.10') // the tick size has come, and with it the line
+    expect(within(sheet()).queryByTestId('ticket-outcome')).toBeNull()
+  })
+
   it('has no such line when no position is held, or the order does not close it', async () => {
     render(<Page order={STOP} />)
     await step('Trigger price up by 0.05')

@@ -3,6 +3,7 @@ import { type ComponentProps, useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { useLiveQuote } from '@/hooks/useLiveQuote'
 import { cn } from '@/lib/utils'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { figuresMoved, movedWords } from '@/sudarshan/books/followOrder'
 import { figuresOf, modifyHeldWords, sendModifyHeld } from '@/sudarshan/books/modifyHold'
 import { isFinalStatus } from '@/sudarshan/books/orderFold'
@@ -354,7 +355,7 @@ function ModifyBody({
   // The position this order would close, for the line under the boxes: the screen's own when it
   // has one (nothing more is read), else read here.
   const positions = usePositionsBook({ apiKey, enabled: position === undefined })
-  const held =
+  const row =
     position !== undefined
       ? (position ?? undefined)
       : positions.rows.find(
@@ -364,6 +365,7 @@ function ModifyBody({
             row.product === order.product &&
             Number(row.quantity) !== 0
         )
+  const held = row && soldFromHoldings(row) ? undefined : row // E61: no order closes them
 
   const q = positive(quantity)
   const p = withPrice ? positive(price) : start.price

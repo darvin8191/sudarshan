@@ -134,7 +134,7 @@ def _upstox(tab: Mapping[str, Any], now: int) -> dict[str, Any]:
     positions, said = _part(book, "positions")
     notes.append(said)
     if positions is not None:
-        open_now = [p for p in positions if p.get("side") != "closed"]
+        open_now = [p for p in positions if p.get("side") not in ("closed", "sold")]
         figures["open positions"] = fmt.quantity(len(open_now))
         figures["positions' profit or loss today"] = fmt.rupees(
             sum(int(p.get("pnl_paise") or 0) for p in positions), signed=True

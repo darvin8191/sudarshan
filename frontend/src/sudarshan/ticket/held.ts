@@ -6,6 +6,7 @@
  * anything: it decides which product a ticket starts on and what the sheet says of it.
  */
 import { createContext, useContext } from 'react'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import type { PositionTicket } from '@/sudarshan/books/positionOrders'
 import { CONFIRM_MS } from '@/sudarshan/books/useBookSync'
 import { formatAmount } from '@/sudarshan/dashboard/format'
@@ -40,7 +41,8 @@ export type HeldRow = Pick<Position, 'symbol' | 'exchange'> & {
 /**
  * The open positions of a book by contract (EXCHANGE:SYMBOL, the chain's own key): each
  * product's signed quantity, the products in name order. A row at 0 is closed and not marked,
- * and a quantity that is not a whole number is left out, never guessed. Working orders are not
+ * and a quantity that is not a whole number is left out, never guessed; shares sold out of the
+ * holdings are not held (E61). Working orders are not
  * positions and are not here (owner decision O4).
  */
 export function heldMarks(rows: readonly HeldRow[] | null): ReadonlyMap<string, HeldMark[]> {
@@ -48,6 +50,7 @@ export function heldMarks(rows: readonly HeldRow[] | null): ReadonlyMap<string, 
   for (const row of rows ?? []) {
     const quantity = Number(row.quantity)
     if (!Number.isInteger(quantity) || quantity === 0) continue
+    if (soldFromHoldings({ exchange: row.exchange, product: row.product, quantity })) continue
     const key = keyOf(row.symbol, row.exchange)
     const list = marks.get(key) ?? []
     const product = String(row.product ?? '').toUpperCase()

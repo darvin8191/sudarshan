@@ -1,5 +1,6 @@
 import { Briefcase } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { soldFromHoldings } from '@/sudarshan/books/cover'
 import { groupedNumber } from '@/sudarshan/dashboard/format'
 import { keyOf } from '@/sudarshan/dashboard/live'
 import type { HeldBook } from './useHeld'
@@ -34,7 +35,8 @@ export function isinsOf(rows: readonly Row[] | undefined): ReadonlyMap<string, s
 /**
  * The book indexed for matching. A holding is found by ISIN, so a BSE holding shows on the NSE
  * row; one the broker gave without an ISIN (the sandbox) is found by exchange and symbol. A
- * position is found by exchange and symbol alone, summed over its products.
+ * position is found by exchange and symbol alone, summed over its products; shares sold out of the
+ * holdings are none (E61).
  */
 export function indexBook(book: HeldBook) {
   const byIsin = new Map<string, number>()
@@ -52,6 +54,7 @@ export function indexBook(book: HeldBook) {
     else add(byKeyNoIsin, key, quantity)
   }
   for (const position of book.positions) {
+    if (soldFromHoldings(position)) continue
     add(net, keyOf(position.symbol, position.exchange), number(position.quantity))
   }
   return { byIsin, byKey, byKeyNoIsin, net }

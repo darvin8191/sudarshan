@@ -54,6 +54,14 @@ describe('matching', () => {
     expect(figuresFor(index, 'NFO', 'NIFTY25NOVFUT', null).position).toBe(-30)
   })
 
+  it('leaves shares sold out of the holdings out of the position (E61)', () => {
+    const sold = position('GOLDBEES', 'NSE', -40, 'CNC')
+    const at = (positions: Position[]) =>
+      figuresFor(indexBook({ holdings: [], positions }), 'NSE', 'GOLDBEES', null).position
+    expect(at([sold])).toBe(0)
+    expect(at([sold, position('GOLDBEES', 'NSE', 10, 'MIS')])).toBe(10)
+  })
+
   it('never matches a contract by ISIN, even when the row carries one', () => {
     const figures = figuresFor(index, 'NFO', 'RELIANCE25NOVFUT', 'INE002A01018')
     expect(figures).toEqual({ holding: 0, position: 0 })

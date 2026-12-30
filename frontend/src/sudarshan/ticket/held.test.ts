@@ -21,6 +21,18 @@ beforeEach(() => {
 })
 
 describe('heldTicket', () => {
+  it('does not say that shares sold out of the holdings are held (E61)', () => {
+    const share = (product: string, quantity: number) => ({
+      ...row('GOLDBEES', product, quantity),
+      exchange: 'NSE',
+    })
+    expect(heldMarks([share('CNC', -40)]).size).toBe(0)
+    expect(heldTicket(book([share('CNC', -40), share('MIS', 10)]), 'GOLDBEES', 'NSE')).toEqual({
+      product: 'MIS',
+      note: 'You hold +10 (MIS): its ticket opens in MIS.',
+    })
+  })
+
   it('opens a contract held in one product in that product, and says so', () => {
     expect(heldTicket(book([row(CE, 'NRML', 65)]), CE, 'NFO')).toEqual({
       product: 'NRML',

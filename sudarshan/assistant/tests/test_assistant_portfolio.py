@@ -352,3 +352,23 @@ def test_a_tab_the_owner_named_is_only_a_portfolio_tab_while_a_names_book_is_sil
     assert json.loads(portfolio.portfolio_summary())["rows"][0]["tab"] == "Gold for a family member"
     assert not portfolio.names_whole(), "outside a tool a doubt hides"
     fake.close()
+
+
+def test_shares_sold_out_of_the_holdings_are_no_open_position(monkeypatch):
+    """E61: neither for the assistant's own reading nor on the card it draws of the share."""
+    from types import SimpleNamespace
+
+    from services.agent.tools.instrument import InstrumentToolkit
+
+    sold = {"symbol": "GOLDBEES", "side": "sold", "pnl_paise": -4000}
+    monkeypatch.setattr(portfolio, "_book", lambda *parts: {"positions": {"data": [sold]}})
+    said = portfolio._upstox({"name": "Upstox"}, 0)
+    assert said["figures"]["open positions"] == "0"
+
+    row = {"symbol": "GOLDBEES", "exchange": "NSE", "product": "CNC", "quantity": -40}
+    book = {"status": "success", "data": [row]}
+    card = SimpleNamespace(service_call=lambda read: book)
+    assert InstrumentToolkit._position(card, "GOLDBEES", "NSE") == ({"held": False}, None)
+    book["data"].append({**row, "product": "MIS", "quantity": -10})
+    section, _ = InstrumentToolkit._position(card, "GOLDBEES", "NSE")
+    assert (section["side"], section["quantity"]) == ("short", -10)

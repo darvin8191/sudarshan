@@ -115,6 +115,7 @@ from services.agent.tools.trading_sessions import last_sessions
 from services.agent.viz_sink import emit, not_drawn, sink_of
 from services.intervals_service import get_intervals
 from services.positionbook_service import get_positionbook
+from sudarshan.books.cover import sold_from_holdings  # SUDARSHAN E61
 from utils.logging import get_logger
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -878,6 +879,8 @@ class InstrumentToolkit(OpenAlgoToolkit):
                 continue
             if looks_flat(row.get("quantity")):
                 continue
+            if sold_from_holdings(exchange, row.get("product"), row.get("quantity")):
+                continue  # SUDARSHAN E61: shares sold out of the holdings are no short
             leg: dict[str, Any] = {}
             product = row.get("product")
             if isinstance(product, str) and product.strip():
