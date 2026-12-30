@@ -14,7 +14,7 @@ your approval goes only while what it closes is still held.** And **Exit all in 
 you sold before the sale of what you bought.**
 And three from the use of the app on 30 Dec. **Live prices come back by themselves** when the screen was off
 or the network was gone. **The order ticket on the phone shows its price box without scrolling.** **The switch
-from Analyze to Live asks first.**
+from Analyze to Live asks first,** and nothing of the sandbox's stays on the screen after it.
 **No new switch, no new page and no new way to place an order. In Analyze mode a stop works as it did.**
 
 ### What changes for you from the day you install it
@@ -59,6 +59,13 @@ from Analyze to Live asks first.**
   "Switch to Live". Back to Analyze asks nothing. With two devices open, a page that did not know yet that
   the other had gone back to Analyze turned the app Live when you pressed "Switch to Analyze" on it. It
   cannot any more. When the server's answer to a switch is lost, the page asks which mode it is in now.
+  Telegram's /mode asks before Live, too, also from the button of an older message.
+- **After a switch, only the new mode's figures.** Dashboard, Positions, Orders, Trades, Holdings and the P&L
+  tracker went on showing the sandbox's positions, orders and funds under Live until Upstox's were read, and
+  for as long as those could not be read: "Could not refresh just now. Showing the last figures." They start
+  anew now, and say so when Upstox cannot be read. An open question about an exit goes away with them.
+- **Every phone and computer with the app open hears of a switch at once,** also of one made in Telegram, and
+  says so. A page kept its old look until it was loaded again. An order from it was refused before, too.
 - **The order ticket on the phone** shows its price without scrolling, with the browser's bars in sight too.
   The Price box of a target, and a stop's trigger, stood below the edge, so a target could go at the price
   the ticket opened with. For a stop, the trigger now comes first and the limit price after it. Where a
@@ -69,8 +76,12 @@ from Analyze to Live asks first.**
   exit beside one that still waits says that Upstox may ask margin for it, and how much. For the bought leg
   of a spread it says that you have also sold NIFTY, and that Upstox may ask more margin for that leg
   without this one. In another product, or on the other exchange, than you hold it in, the ticket shows the
-  margin: such an order closes nothing.
+  margin: such an order closes nothing. The Sell of the option chain, of a watchlist row and of the phone's
+  chart says it too when you hold the contract. In Live it adds "unless another exit of it still waits": those
+  pages do not read your orders.
 - **"Modify stop" and "Modify target"** on a position's card have their words inside the button.
+- **Quick order:** the Exit of what you hold is in sight as the page opens and as a buy fills. With the
+  browser's bars in sight it was under the Buy buttons until you scrolled.
 - **On the phone, the last buttons of seven of OpenAlgo's pages** stand clear of the bar at the bottom,
   which covered their lower edge: the scalping page, the Strategy Builder, the new strategy form, Python
   strategies, the sandbox's charges and the two backtesters.
@@ -104,6 +115,7 @@ from Analyze to Live asks first.**
 4. **In Analyze mode, on a position's card, "Target":** the Price box is in sight as the ticket opens, and the
    margin line says "No new margin: this closes what you hold". Close the ticket with Cancel.
 5. **The icon beside your initial, in Analyze mode:** it asks "Switch to Live?". Press "Stay in Analyze".
+   Telegram's /mode asks the same after "Switch to Live": press "Stay in Analyze" there, too.
 6. **On the phone, in market hours:** with Positions open, switch the screen off for two minutes and on
    again. The line at the top says "Real-time" again within a few seconds.
 
@@ -115,7 +127,6 @@ from Analyze to Live asks first.**
   buy-back is refused, the bought leg is still sold, as before.
 - **There is no switch for these.** A stop sends nothing that it did not send before, and only while the
   position is still open. Say so if you want one.
-- **Telegram's /mode** goes to Live on one tap on its button "Switch to Live", as before.
 - **The family's pages** try again by themselves, too. They do not find out by themselves that a connection
   has died without a word: opening the page again does.
 - **Restarted in the seconds in which a stop's order is out,** the app does not look after it. The order's
