@@ -1524,10 +1524,10 @@ nothing here is needed: with Remote MCP off, the assistant's addresses answer "n
 nginx is the server's front door and is not SUDARSHAN's alone: other sites on this server may go
 through it. So the deploy tool never touches nginx, SUDARSHAN never reads nginx's files, and these
 lines are yours to install, once, into SUDARSHAN's own site and nowhere else. They let the
-addresses an AI app calls be reached only from the range Anthropic publishes for its calls to
-MCP servers (`160.79.104.0/21` on 14 Nov 2026; read Anthropic's page again before installing, and
-whenever a connection that worked stops), leave the consent page open to your own browser, and
-keep the health line for the server itself.
+addresses an AI app calls be reached only from the ranges Anthropic publishes for its own calls
+(`160.79.104.0/21` and `153.61.208.0/20` on 30 Dec 2026; read Anthropic's page again before
+installing, and whenever a connection that worked stops), leave the consent page open to your own
+browser, and keep the health line for the server itself.
 
 On the server, from the app folder (`cd /opt/sudarshan/apps/openalgo`):
 

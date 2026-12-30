@@ -143,7 +143,7 @@ def test_the_records_list_says_whose_record_counts():
 def test_nothing_private_is_in_the_readme():
     """A public repository: no address of a real server, no account, no key-like value."""
     addresses = set(re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", RAW))
-    assert addresses <= {"127.0.0.1", "160.79.104.0", "0.0.0.0"}, addresses
+    assert addresses <= {"127.0.0.1", "160.79.104.0", "153.61.208.0", "0.0.0.0"}, addresses
     assert not re.search(r"hc-ping\.com/[0-9a-f-]{8,}", RAW)
     assert not re.search(r"\b[0-9a-f]{32,}\b", RAW), "nothing that looks like a key"
     assert not re.search(r"\b\d{10}\b", RAW), "nothing that looks like a phone number"

@@ -27,7 +27,7 @@ NGINX = REPO / "sudarshan" / "ops" / "nginx"
 SNIPPET = (NGINX / "sudarshan-mcp.conf").read_text(encoding="utf-8")
 ZONE = (NGINX / "sudarshan-mcp-zone.conf").read_text(encoding="utf-8")
 README = " ".join((REPO / "sudarshan" / "README.md").read_text(encoding="utf-8").split())
-RANGE = "160.79.104.0/21"
+RANGES = ("160.79.104.0/21", "153.61.208.0/20")
 
 
 def _code(text: str) -> str:
@@ -89,7 +89,7 @@ def test_every_address_an_ai_app_calls_is_open_to_anthropics_range_only():
     for key in ("^~ /mcp", "^~ /oauth/", "^~ /.well-known/oauth-"):
         body = _locations()[key]
         assert re.findall(r"^\s*(allow|deny)\s+(\S+);", body, re.M) == [
-            ("allow", RANGE),
+            *(("allow", each) for each in RANGES),
             ("deny", "all"),
         ], key
     assert "limit_req zone=sudarshan_mcp burst=20 nodelay;" in _locations()["^~ /mcp"]
@@ -147,7 +147,7 @@ def test_the_files_reach_nothing_but_openalgo_on_this_machine():
     assert set(re.findall(r"proxy_pass\s+(\S+);", _code(SNIPPET))) == {"http://127.0.0.1:5000"}
     assert _code(SNIPPET).count("proxy_pass") == 5
     assert set(re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}(?:/\d+)?", _code(SNIPPET))) == {
-        RANGE,
+        *RANGES,
         "127.0.0.1",
     }
 
@@ -326,7 +326,7 @@ def test_the_readme_gives_the_owners_steps():
         "sudo systemctl reload nginx",
         "never `restart`",
         "sudo -u sudarshan .venv/bin/python -m sudarshan.ops.nginx_check --host",
-        RANGE,
+        *RANGES,
         "`SUDARSHAN_WATCH_CERT_HOST`",
     ):
         assert phrase in README, phrase
