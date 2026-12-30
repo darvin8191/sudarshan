@@ -37,9 +37,9 @@ export interface KindPart<F> {
   candles?: Array<{ value: Candle; label: string }>
   /**
    * Set on a few instruments only: for any other it is not among the choices (unless it is the one
-   * picked), so the row and the reasons under it stay short.
+   * picked), so the row and the reasons under it stay short. `elsewhere`: so on MCX and currency.
    */
-  rare?: boolean
+  rare?: boolean | 'elsewhere'
   /** Why it is off for an instrument, in the service's words. */
   off?: (symbol: string, exchange: string) => string | undefined
   /** Why 'At candle close' is off for it, in the service's words. */

@@ -1070,10 +1070,10 @@ not hold it); `value` and `level` have it in words.
 
 **On the phone.** The form's search offers MCX and currency contracts beside NSE's and BSE's, each result in words over
 two lines ("GOLDM 131000 CE", "MCX · 5 Feb 2027"; `FoundRows.tsx`), and under the picked one it says until when that
-contract trades and what is not known of its calendar. Only "Profit or loss" is off there, with the service's reason. An
-hour's volume window, too long for a day of NSE's, can be picked. In the page's state, `markets` has those words by
-exchange (`words`, `open`, `calendar`, and `own` for contracts with other hours), and `segments` a line of its own for
-such a contract (`MCX_FO+farm`), which its alert names as `session`.
+contract trades and what is not known of its calendar. Of the kinds a contract of NSE's has, only "Profit or loss" is
+not among the choices. An hour's volume window, too long for a day of NSE's, can be picked. In the page's state, `markets`
+has those words by exchange (`words`, `open`, `calendar`, and `own` for contracts with other hours), and `segments` a line
+of its own for such a contract (`MCX_FO+farm`), which its alert names as `session`.
 
 The feed does not record these segments, so the evening replay check judges no alert on them.
 

@@ -484,8 +484,11 @@ export function AlertFormSheet({
           )}
           {marketDay && (
             <p className="text-sm font-medium text-[color:var(--text-secondary)]">
-              {[marketDay.words, marketDay.calendar].filter(Boolean).join(' ')}
+              {marketDay.words}
             </p>
+          )}
+          {marketDay?.calendar && (
+            <p className="text-xs font-medium text-muted-foreground">{marketDay.calendar}</p>
           )}
           {errorOf('instrument')}
         </section>

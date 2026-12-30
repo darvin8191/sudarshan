@@ -81,6 +81,7 @@ export const POSITION: KindPart<PositionForm> = {
     return amountOf(amount) === null ? { field: 'amount', text: amountWords(side) } : null
   },
   shown: () => ['product', 'side', 'amount'],
+  rare: 'elsewhere',
   off: (_symbol, exchange) => (isOther(exchange) ? NOT_FOLLOWED : undefined),
   note: ({ product }) =>
     `The figure is the one Positions shows for this position, with what was booked on it today, and it is checked on every trade. The alert ends when the position is closed; one opened later is not it.${product === 'CNC' ? TO_HOLDINGS : ''}`,

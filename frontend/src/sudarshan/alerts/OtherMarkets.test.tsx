@@ -172,7 +172,8 @@ describe('when it trades', () => {
 
   it('adds what is not known of its calendar, and nothing at all while the service has not said', () => {
     const { sheet } = renderForm(DOLLAR, { markets: { CDS } })
-    expect(within(sheet).getByText(`${CDS.words} ${CDS.calendar}`)).toBeInTheDocument()
+    expect(within(sheet).getByText(CDS.words)).toBeInTheDocument()
+    expect(within(sheet).getByText(CDS.calendar)).toBeInTheDocument()
     expect(within(sheet).queryByText(/MCX trades/)).toBeNull()
   })
 })
@@ -196,7 +197,7 @@ describe('what is set there', () => {
     expect(within(sheet).getByText('₹84.2575')).toBeInTheDocument()
   })
 
-  it('every kind but a position’s, and the three of NSE’s indices are not among the choices', () => {
+  it('every kind but a position’s and the three of an index, which are not among the choices', () => {
     const { sheet } = renderForm(GOLD, { markets: { MCX } })
     const choices = within(kinds(sheet))
     for (const name of ['Price', '% move', 'Day high/low', 'VWAP', 'Time', 'Open interest']) {
@@ -205,11 +206,11 @@ describe('what is set there', () => {
     for (const name of ['Volume', 'Indicator', 'Previous day']) {
       expect(choices.getByRole('button', { name })).toBeEnabled()
     }
-    for (const name of ['IV rank', 'Put-call ratio', 'Max pain']) {
+    for (const name of ['IV rank', 'Put-call ratio', 'Max pain', 'Profit or loss']) {
       expect(choices.queryByRole('button', { name })).toBeNull()
     }
-    expect(choices.getByRole('button', { name: 'Profit or loss' })).toBeDisabled()
-    expect(within(sheet).getByText(NOT_FOLLOWED)).toBeInTheDocument()
+    // Nor its reason, which would stand between the kinds and the first field on every form there.
+    expect(within(sheet).queryByText(NOT_FOLLOWED)).toBeNull()
   })
 
   it('an hour of volume, which a day of NSE is too short for: going back there takes 5 minutes', async () => {
