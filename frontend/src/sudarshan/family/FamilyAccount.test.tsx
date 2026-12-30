@@ -414,6 +414,7 @@ const SETTINGS = {
   quiet: { from: '21:00', to: '08:00', digest: true, alerts: true },
   notify: { digest_push: false, digest_telegram: false },
   telegram_linked: false,
+  telegram_ready: true,
   version: 4,
 }
 
@@ -560,6 +561,29 @@ describe('Settings', () => {
       'https://t.me/synthetic_bot?start=c'
     )
     expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull()
+  })
+
+  // E73: with no family bot of the owner's the button could only answer "not ready yet".
+  it('offers no link while there is no family bot, and Unlink all the same', async () => {
+    service({ '/family/api/settings': ok({ ...SETTINGS, telegram_ready: false }) })
+    const { unmount } = mountFamily('/family/settings', <FamilySettings />)
+    expect(
+      await screen.findByText(
+        'The account owner has not set up a family bot yet. There is nothing to link.'
+      )
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Link Telegram' })).toBeNull()
+    unmount()
+    service({
+      '/family/api/settings': ok({ ...SETTINGS, telegram_ready: false, telegram_linked: true }),
+    })
+    mountFamily('/family/settings', <FamilySettings />)
+    expect(
+      await screen.findByText(
+        'Linked, but the family bot is not running now. The account owner can start it.'
+      )
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Unlink' })).toBeTruthy()
   })
 
   it('offers Unlink only when linked', async () => {

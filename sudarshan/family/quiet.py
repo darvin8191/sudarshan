@@ -198,10 +198,12 @@ class SettingsRoutes:
 
     async def route_settings(self, request: Any, args: dict, session: Any) -> Response:
         member_id = session.member_id
+        channels = getattr(self.service, "channels", None)
+        ready = bool(channels is not None and channels.bot.ready)
 
         def read(tx) -> dict[str, Any]:
             member, link = tx.member(member_id), tx.row("telegram_link", member_id=member_id)
-            return settings_of(member, bool(link and link.get("chat_id_enc")))
+            return settings_of(member, bool(link and link.get("chat_id_enc")), ready)
 
         return Response.ok(await self.service.store.read(read))
 
@@ -236,8 +238,9 @@ class SettingsRoutes:
         return Response.ok({"ok": True, "words": None})
 
 
-def settings_of(member: dict[str, Any], linked: bool) -> dict[str, Any]:
-    """The contract's ``Settings`` for a member row."""
+def settings_of(member: dict[str, Any], linked: bool, ready: bool) -> dict[str, Any]:
+    """The contract's ``Settings`` for a member row. ``ready``: the family bot answers now, so the
+    phone offers to link it; without a bot of the owner's there is nothing to link."""
     return {"language": member.get("language") or "en", "quiet": quiet_of(member),
-            "notify": notify_of(member), "telegram_linked": linked,
+            "notify": notify_of(member), "telegram_linked": linked, "telegram_ready": ready,
             "version": member["version"]}  # fmt: skip

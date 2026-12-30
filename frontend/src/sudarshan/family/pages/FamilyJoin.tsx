@@ -22,6 +22,7 @@ import { registerFamilyWorker } from '@/sudarshan/pwa/register'
 import { FamilyError, familyApi } from '../api'
 import { FamilyBadge } from '../FamilyBadge'
 import { Field, OUTLINE, PRIMARY, Problem } from '../forms'
+import { SETTINGS_KEY } from '../keys'
 import { FAMILY_HOME } from '../navigation'
 import { QrCode } from '../QrCode'
 import { forgetMember, ME_KEY } from '../session'
@@ -345,6 +346,7 @@ type After = 'install' | 'notifications' | 'telegram'
 /**
  * What follows a sign-in on this phone, one step at a time and each one skippable: the sentence
  * that it stays signed in for 30 days, the install hint, the Telegram link. It ends on `/family/`.
+ * The Telegram step is left out while the account owner has no family bot: there is nothing to link.
  */
 function AfterJoin() {
   const navigate = useNavigate()
@@ -356,6 +358,11 @@ function AfterJoin() {
   const install = useInstallState()
   const [pushState, setPushState] = useState<PushStatus | null>(null)
   const land = () => navigate(FAMILY_HOME, { replace: true })
+  const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: () => familyApi.settings() })
+  const afterNotifications = () => {
+    if (settings.data?.telegram_ready === false) land()
+    else setStep('telegram')
+  }
 
   // Chrome's permission question is asked here, on this tap, and nowhere before it.
   const turnOn = async () => {
@@ -364,7 +371,7 @@ function AfterJoin() {
     try {
       const now = await enablePush(client.getQueryData<Me>(ME_KEY)?.member.id)
       setPushState(now)
-      if (now === 'on') setStep('telegram')
+      if (now === 'on') afterNotifications()
     } catch (error) {
       setProblem(error instanceof FamilyError ? error.message : 'That could not be sent.')
     } finally {
@@ -435,7 +442,7 @@ function AfterJoin() {
           >
             Turn on
           </button>
-          <button type="button" className={`${OUTLINE} w-full`} onClick={() => setStep('telegram')}>
+          <button type="button" className={`${OUTLINE} w-full`} onClick={afterNotifications}>
             {pushState === 'on' ? 'Continue' : 'Not now'}
           </button>
         </section>

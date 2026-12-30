@@ -668,6 +668,7 @@ def test_every_channel_route_is_seated_and_a_new_phone_notice_reaches_the_other_
                 body=json.dumps(body).encode() if body is not None else b"")  # fmt: skip
             status, _, answer = await say("GET", "/settings")
             assert status == 200 and answer["data"]["telegram_linked"] is False
+            assert answer["data"]["telegram_ready"] is True
             status, _, answer = await say("PUT", "/settings", {
                 "version": answer["data"]["version"], "notify": {"digest_push": True,
                                                                  "digest_telegram": False}})  # fmt: skip
@@ -682,6 +683,11 @@ def test_every_channel_route_is_seated_and_a_new_phone_notice_reaches_the_other_
             assert status == 200 and answer["data"]["url"].startswith("https://t.me/")
             status, _, answer = await say("POST", "/telegram/unlink", {})
             assert status == 200
+            # E73: without a token the bot stops, and the phone is told there is nothing to link
+            (etc / bot_module.TOKEN_FILE).unlink()
+            await _wait(lambda: not service.channels.bot.ready)
+            status, _, answer = await say("GET", "/settings")
+            assert status == 200 and answer["data"]["telegram_ready"] is False
             status, _, answer = await say("POST", "/push/subscriptions/remove",
                                           {"endpoint": "https://fcm.googleapis.com/fcm/send/none"})  # fmt: skip
             assert status == 200

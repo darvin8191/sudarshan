@@ -554,6 +554,7 @@ export interface Settings {
   quiet: Quiet
   notify: Notify
   telegram_linked: boolean
+  telegram_ready: boolean
   version: number
 }
 

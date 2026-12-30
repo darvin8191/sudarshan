@@ -465,7 +465,8 @@ RECORDS = {
     # ---- notifications, Telegram and settings (viewer; F8, F10) ----
     "Quiet": "from:string, to:string, digest:bool, alerts:bool",
     "Notify": "digest_push:bool, digest_telegram:bool",
-    "Settings": "language:Language, quiet:Quiet, notify:Notify, telegram_linked:bool, version:int",
+    "Settings": "language:Language, quiet:Quiet, notify:Notify, telegram_linked:bool, "
+    "telegram_ready:bool, version:int",
     "PushKey": "key:string",
     "PushKeys": "p256dh:string, auth:string",
     "TestResult": "channel:Channel, sent:bool, at:int|null, words:string",

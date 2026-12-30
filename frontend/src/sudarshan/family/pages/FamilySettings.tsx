@@ -280,7 +280,27 @@ function InstallCard() {
   )
 }
 
-function TelegramCard({ linked, onChanged }: { linked: boolean; onChanged: () => void }) {
+function telegramLine(linked: boolean, ready: boolean): string {
+  if (ready) {
+    return linked
+      ? 'Linked to the family bot.'
+      : 'Not linked. The family bot sends the day’s summary.'
+  }
+  return linked
+    ? 'Linked, but the family bot is not running now. The account owner can start it.'
+    : 'The account owner has not set up a family bot yet. There is nothing to link.'
+}
+
+function TelegramCard({
+  linked,
+  ready,
+  onChanged,
+}: {
+  linked: boolean
+  /** Whether the account owner's family bot answers now; without one there is nothing to link. */
+  ready: boolean
+  onChanged: () => void
+}) {
   const [link, setLink] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -314,11 +334,7 @@ function TelegramCard({ linked, onChanged }: { linked: boolean; onChanged: () =>
 
   return (
     <Section title="Telegram">
-      <p className="text-sm text-[color:var(--text-secondary)]">
-        {linked
-          ? 'Linked to the family bot.'
-          : 'Not linked. The family bot sends the day’s summary.'}
-      </p>
+      <p className="text-sm text-[color:var(--text-secondary)]">{telegramLine(linked, ready)}</p>
       {link && (
         <a
           href={link}
@@ -332,9 +348,11 @@ function TelegramCard({ linked, onChanged }: { linked: boolean; onChanged: () =>
       )}
       {problem && <Problem text={problem} />}
       <div className="grid grid-cols-1 gap-2">
-        <button type="button" disabled={busy} className={PRIMARY} onClick={() => void start()}>
-          Link Telegram
-        </button>
+        {ready && (
+          <button type="button" disabled={busy} className={PRIMARY} onClick={() => void start()}>
+            Link Telegram
+          </button>
+        )}
         {linked && (
           <button type="button" disabled={busy} className={OUTLINE} onClick={() => void unlink()}>
             Unlink
@@ -500,7 +518,11 @@ export default function FamilySettings() {
       {settings.error && <Problem text={wordsOf(settings.error)} />}
       {settings.data && (
         <>
-          <TelegramCard linked={settings.data.telegram_linked} onChanged={refresh} />
+          <TelegramCard
+            linked={settings.data.telegram_linked}
+            ready={settings.data.telegram_ready !== false}
+            onChanged={refresh}
+          />
           <LanguageCard
             language={settings.data.language}
             version={settings.data.version}

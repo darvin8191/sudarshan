@@ -29,6 +29,12 @@ const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
 const wordsOf = (error: unknown) =>
   error instanceof FamilyError ? error.message : 'That could not be sent. Try again.'
 
+/** Why the day's summary cannot go to Telegram, or nothing when it can. */
+function telegramHint(linked: boolean, ready: boolean): string | undefined {
+  if (linked) return undefined
+  return ready ? 'Telegram is not linked. Link it below.' : 'There is no family bot yet.'
+}
+
 /** An on/off control that says which in words as well as by position. */
 function Switch({
   label,
@@ -211,7 +217,7 @@ export function Notifications() {
               label="Telegram"
               checked={data.notify.digest_telegram}
               disabled={busy || !data.telegram_linked}
-              hint={data.telegram_linked ? undefined : 'Telegram is not linked. Link it below.'}
+              hint={telegramHint(data.telegram_linked, data.telegram_ready !== false)}
               onChange={(next) => void save({ notify: { ...data.notify, digest_telegram: next } })}
             />
           </div>

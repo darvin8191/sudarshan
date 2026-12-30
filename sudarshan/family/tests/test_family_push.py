@@ -120,7 +120,8 @@ def test_settings_read_and_change_with_a_version(tmp_path):
             got = (await routes.route_settings(None, {}, session)).payload["data"]
             assert got == {"language": "en", "quiet": quiet.DEFAULT_QUIET,
                            "notify": {"digest_push": True, "digest_telegram": True},
-                           "telegram_linked": False, "version": member["version"]}  # fmt: skip
+                           "telegram_linked": False, "telegram_ready": False,
+                           "version": member["version"]}  # fmt: skip
             new = {"from": "22:30", "to": "07:00", "digest": True, "alerts": False}
             await routes.route_settings_set(None, {"version": got["version"], "quiet": new,
                                                    "language": "gu"}, session)  # fmt: skip

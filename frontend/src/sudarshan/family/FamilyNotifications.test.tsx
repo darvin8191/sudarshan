@@ -29,6 +29,7 @@ const SETTINGS = {
   quiet: { from: '21:00', to: '08:00', digest: true, alerts: false },
   notify: { digest_push: false, digest_telegram: true },
   telegram_linked: true,
+  telegram_ready: true,
   version: 7,
 }
 
@@ -272,6 +273,13 @@ describe('what the member chooses', () => {
     expect(screen.getByText('Telegram is not linked. Link it below.')).toBeTruthy()
   })
 
+  it('names the missing bot, not a link that is not below', async () => {
+    service({ [SETTINGS_URL]: ok({ ...SETTINGS, telegram_linked: false, telegram_ready: false }) })
+    mountFamily('/family/settings', <Notifications />)
+    expect(await screen.findByText('There is no family bot yet.')).toBeTruthy()
+    expect(screen.queryByText('Telegram is not linked. Link it below.')).toBeNull()
+  })
+
   it('says sign-in notices are always on', async () => {
     service()
     mountFamily('/family/settings', <Notifications />)
@@ -440,5 +448,22 @@ describe('the end of joining', () => {
     expect(await screen.findByText('Link the family bot for the summary on Telegram')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Later' }))
     expect(where.path).toBe('/family/')
+  })
+
+  // E73: found on a copy of the server. The step offered a bot nobody had made, and its button
+  // could only answer "This part of the family view is not ready yet."
+  it('leaves the Telegram step out while the owner has no family bot', async () => {
+    const user = userEvent.setup()
+    const router = service({
+      '/family/api/join/abc123': ok(INFO),
+      '/family/api/join': ok(meOf('viewer')),
+      [SETTINGS_URL]: ok({ ...SETTINGS, telegram_linked: false, telegram_ready: false }),
+    })
+    await joined(user, router)
+    await user.click(screen.getByRole('button', { name: 'Later' }))
+    await waitFor(() => expect(router.urls()).toContain(SETTINGS_URL))
+    await user.click(await screen.findByRole('button', { name: 'Not now' }))
+    expect(where.path).toBe('/family/')
+    expect(screen.queryByText('Link the family bot for the summary on Telegram')).toBeNull()
   })
 })
