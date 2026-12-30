@@ -1,7 +1,7 @@
 # sudarshan/watchlists/ - Watchlists v2 (M8.4 onwards)
 
-Rules, contract and words for the multi-list watchlist features. Everything here is switched off
-until `SUDARSHAN_WATCHLISTS_V2` is turned on. The pure modules take every input as an argument and do
+Rules, contract and words for the multi-list watchlist features. Everything here waits for the
+switch `SUDARSHAN_WATCHLISTS_V2`, which ships on since v0.31.0. The pure modules take every input as an argument and do
 no I/O, no clock and no logging; words a trader reads live in `words/<feature>.py`. This folder
 starts no thread, timer or event loop. Tests: `sudarshan/watchlists/tests/` (vectors in
 `tests/vectors/`, typed by hand, never made by the code they test).
@@ -43,7 +43,8 @@ Why here:
    `fd-audit` skill on the store, the bridge, the push and the Smartlist read.
 4. Correct under eventlet, gthread and the dev server, with barrier tests in the gthread suite for
    the bridge and the push.
-5. The switch `SUDARSHAN_WATCHLISTS_V2` ships off; off, the watchlist page is v0.6.0's.
+5. The switch `SUDARSHAN_WATCHLISTS_V2` can always be turned off (Features page); off, the
+   watchlist page is v0.6.0's. It shipped off until v0.31.0.
 6. One transaction per file: a write never holds a transaction across this store and `openalgo.db`.
 
 Limits 1 and 2 are held by `tests/test_exception.py` (W11 below).
@@ -422,7 +423,7 @@ per owner (the session's user), not per address: a request with no session, anot
 request and a change without its token are refused before they count, so nobody but the owner can
 spend his budget (behind nginx every request arrives from one address, so an address key would
 have let anyone who reached the paths keep his reads `busy`). Then the switch `SUDARSHAN_WATCHLISTS_V2`, read at
-each request and shipped `off` in `openalgo-env.conf`: off, `state` answers `{"enabled": false}`,
+each request and shipped `on` in `openalgo-env.conf` since v0.31.0: off, `state` answers `{"enabled": false}`,
 every other op `off`, and the bridge opens and reads nothing (a list deleted or cleared in
 OpenAlgo still clears its overlay: one small write to the watchlists file, W5 below). Then the
 record check (`engine.ready()`, its outcome kept five seconds in a `LockedTTLCache`, a newer or

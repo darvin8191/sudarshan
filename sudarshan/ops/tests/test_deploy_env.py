@@ -317,7 +317,7 @@ def test_the_shipped_list_on_a_fresh_install(tmp_path):
     assert after["SUDARSHAN_RISK_GUARD"] == "sandbox"  # M5.13: Analyze mode first
     assert after["UPSTOX_ORDER_MAX_PER_SECOND"] == "5"  # M5.14: orders paced at 5 a second
     assert after["SUDARSHAN_PORTFOLIO"] == "on"  # M7: the portfolio is switched on by the release
-    assert after["SUDARSHAN_WATCHLISTS_V2"] == "off"  # M8.4: Watchlists v2 ships off
+    assert after["SUDARSHAN_WATCHLISTS_V2"] == "on"  # M8.4: Watchlists v2, on since v0.31.0
     assert after["SUDARSHAN_JOURNAL"] == "on"  # M14, M15: the journal is switched on by the release
     assert after["SUDARSHAN_AUTOMATION"] == "sandbox"  # M12.11: automation in the sandbox first
     assert after["SUDARSHAN_GTT_PROTECT"] == "sandbox"  # M5.6: Protect in the sandbox first
@@ -325,7 +325,7 @@ def test_the_shipped_list_on_a_fresh_install(tmp_path):
     assert after["SUDARSHAN_PORTFOLIO_INSIGHTS"] == "on"  # M7.36: insights, a release after tax
     assert after["SUDARSHAN_PORTFOLIO_GOALS"] == "on"  # M7.34, M7.40: goals, a release after that
     assert after["SUDARSHAN_SIGNALS"] == "off"  # M13: the TRINETRA view ships off
-    assert after["SUDARSHAN_CHARTS_SYNC"] == "off"  # M4.18: charts across devices ship off
+    assert after["SUDARSHAN_CHARTS_SYNC"] == "on"  # M4.18: one chart on every device, as well
     for name in ("LEFTOVER_CANCEL", "LEGS_TOGETHER", "CONVERT_POSITION"):
         assert after[f"SUDARSHAN_{name}"] == "off"  # M5.20, M11.7, M6.9: order features ship off
     assert after["SUDARSHAN_SCALP_STOP_AT_ONCE"] == "off"  # M6.9: a stop's close waits as before
@@ -674,18 +674,18 @@ def test_the_trinetra_switch_ships_off_and_an_owners_value_stays(tmp_path, owner
     assert "SUDARSHAN_SIGNALS left alone: the owner chose its value" in out
 
 
-@pytest.mark.parametrize("owners", [b"on", b"'on'", b"1"])
-def test_the_charts_switch_ships_off_and_an_owners_on_stays(tmp_path, owners):
-    """M4.18: the release writes the switch off where .env does not name it; an owner who turned
-    it on keeps it on through every later deploy, because the line lists no old value."""
-    assert [w for w in _shipped_words() if w[0] == "SUDARSHAN_CHARTS_SYNC"] == [
-        ["SUDARSHAN_CHARTS_SYNC", "off"]
-    ]
-    original = b"APP_KEY='k'\nSUDARSHAN_CHARTS_SYNC=" + owners + b"\n"
+@pytest.mark.parametrize("key", ["SUDARSHAN_CHARTS_SYNC", "SUDARSHAN_WATCHLISTS_V2"])
+@pytest.mark.parametrize("owners", [b"off", b"'off'", b"0"])
+def test_the_two_switches_he_uses_ship_on_and_an_owners_off_stays(tmp_path, key, owners):
+    """M4.18, M8.4: on by the release where .env does not name them (v0.31.0). An owner who turned
+    one off keeps it off through every later deploy: the line lists no old value, and "off", which
+    the Features page writes for him, must never be taken for a default."""
+    assert [w for w in _shipped_words() if w[0] == key] == [[key, "on"]]
+    original = b"APP_KEY='k'\n" + key.encode() + b"=" + owners + b"\n"
     env, out = _applied(tmp_path, original, SHIPPED_LIST.read_bytes())
     assert env.startswith(original), "the owner's line stays byte for byte"
-    assert _read_by_openalgo(env)["SUDARSHAN_CHARTS_SYNC"] == owners.decode().strip("'")
-    assert "SUDARSHAN_CHARTS_SYNC left alone: the owner chose its value" in out
+    assert _read_by_openalgo(env)[key] == owners.decode().strip("'")
+    assert f"{key} left alone: the owner chose its value" in out
 
 
 # -- VALID_BROKERS: Select Broker lists Upstox only -----------------------------------------------

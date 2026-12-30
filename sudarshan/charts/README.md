@@ -1,9 +1,9 @@
 # sudarshan/charts/ - chart documents across devices (M4.18)
 
 The owner's drawings, the phone chart's indicator set and the terminal's saved layouts, kept on
-the server so every device he signs in on shows the same ones. Switched off until
-`SUDARSHAN_CHARTS_SYNC` is on; off, every device keeps its own copy exactly as before, and the
-bridge answers that it is switched off without opening anything.
+the server so every device he signs in on shows the same ones. The switch `SUDARSHAN_CHARTS_SYNC`
+ships on since v0.31.0; off, every device keeps its own copy, and the bridge answers that it is
+switched off without opening anything.
 
 ## The table
 
@@ -42,7 +42,7 @@ The same exception, on the same conditions, as the watchlist store
 up and rolled back with `openalgo.db` by the deploy; NullPool engines from
 `database.engine_factory`; every operation in its own session; no thread, timer, scheduler,
 executor or event loop (held by `tests/test_charts_exception.py`); correct under eventlet, gthread
-and the dev server; the switch ships off. The bridge is `blueprints/sudarshan_charts.py`; the
+and the dev server. The bridge is `blueprints/sudarshan_charts.py`; the
 migration is `upgrade/migrate_sudarshan_charts.py` (idempotent, `--status`), listed in
 `upgrade/migrate_all.py` but not required, because the store makes or completes its file on first
 use as the migration does. A service of its own would cost a port, a unit, a health block and a
