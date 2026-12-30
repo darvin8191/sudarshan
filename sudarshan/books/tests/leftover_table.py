@@ -319,6 +319,12 @@ CASES = (
         state=rule.NOT_A_PAIR,
         left={"S": rule.CLOSED_BY_OTHER},
     ),
+    Case(
+        "nobody can say who placed the order that closed it, as of an Exit all's: told, not cancelled",
+        (entry, order("S", S, STOP, 65, 6), order("A", S, MARKET, 65, 60, 60, by=rule.UNKNOWN)),
+        state=rule.NOT_A_PAIR,
+        left={"S": rule.CLOSED_BY_UNKNOWN},
+    ),
     # -- the rest ---------------------------------------------------------------------------------
     Case(
         "he closed it at market himself: the stop is told, as before",

@@ -208,8 +208,8 @@ def test_every_reason_the_rule_gives_has_words():
         leftover_rule.LATER, leftover_rule.EARLIER, leftover_rule.CHANGED, leftover_rule.MORE,
         leftover_rule.OTHER_PRODUCT, leftover_rule.NOT_HIS, leftover_rule.NOT_KNOWN,
         leftover_rule.LINKED, leftover_rule.MOVING, leftover_rule.BY_HAND,
-        leftover_rule.CLOSED_BY_OTHER, leftover_rule.STALE, leftover_rule.DELIVERY,
-        leftover_cancel.ASKED_BEFORE,
+        leftover_rule.CLOSED_BY_OTHER, leftover_rule.CLOSED_BY_UNKNOWN, leftover_rule.STALE,
+        leftover_rule.DELIVERY, leftover_cancel.ASKED_BEFORE,
     }  # fmt: skip
     assert reasons == set(ask_first.WHY)
     states = {leftover_cancel.OFF, leftover_cancel.OTHER_MODE, leftover_rule.READY,

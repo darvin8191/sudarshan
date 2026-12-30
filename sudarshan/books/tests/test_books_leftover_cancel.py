@@ -548,7 +548,7 @@ def test_records_that_cannot_be_read_leave_every_order(monkeypatch):
     upstox = world.live(monkeypatch, PAIR)
     monkeypatch.setattr(strategy_module_db, "get_order_by_broker_id", lambda _id: 1 / 0)
     answer = ask()
-    assert by_outcome(answer) == {"left": {"S": rule.CLOSED_BY_OTHER}}
+    assert by_outcome(answer) == {"left": {"S": rule.CLOSED_BY_UNKNOWN}}
     assert upstox.cancelled == []
 
 

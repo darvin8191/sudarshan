@@ -80,6 +80,7 @@ WHY = {
     "moving": "it was being changed at that moment",
     "by_hand": "you closed the position yourself, at market",
     "closed_by_other": "a strategy, an alert or a script closed the position",
+    "closed_by_unknown": "who closed the position could not be told",
     "stale": "the position closed more than three minutes before",
     "delivery": "shares held for delivery are not judged",
     "asked_before": "its cancel was asked for once already",

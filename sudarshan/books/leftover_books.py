@@ -415,7 +415,9 @@ def _recorded(order_ids: set[str]) -> dict[str, Any]:
 
 def _placed_under(order_id: str, rows: Iterable[Any]) -> str | None:
     """The sender's name in the log row that placed ``order_id``; None when no row did. Only one
-    order placed on its own is the ticket's; a basket's, a split's or a smart order is not."""
+    order placed on its own is the ticket's; a basket's, a split's or a smart order is not. The
+    app's own Exit is recorded as a ``closeposition`` in Live, under a name nobody else can use
+    (``own_names``)."""
     from sudarshan.journal.openalgo_ro import placements_of
 
     placed = placements_of(
@@ -429,7 +431,9 @@ def _placed_under(order_id: str, rows: Iterable[Any]) -> str | None:
     ).get(order_id)
     if placed is None:
         return None
-    return placed.strategy if placed.api_type == "placeorder" else f"{placed.api_type}"
+    if placed.api_type == "placeorder" or placed.strategy == APP_EXIT:
+        return placed.strategy
+    return f"{placed.api_type}"
 
 
 def _gtt_legs(auth: str, books: Books, order_ids: list[str]) -> set[str]:

@@ -15,6 +15,7 @@ from datetime import datetime
 import httpx
 from leftover_table import IST, MIN, OPEN, Case, Line
 
+from sudarshan.books import leftover_books
 from sudarshan.books import leftover_rule as rule
 
 TOKEN = "test-only-access-token"
@@ -231,8 +232,10 @@ def live(monkeypatch, case: Case, mode: str | None = "auto") -> Upstox:
     apilog_db.db_session.commit()
     for each in case.orders:
         if each.by in SENDER:
+            # the app's own Exit is recorded as its route publishes it (blueprints/orders.py)
+            exited = SENDER[each.by] == leftover_books.APP_EXIT
             apilog_db.async_log_order(
-                "placeorder",
+                "closeposition" if exited else "placeorder",
                 {"strategy": SENDER[each.by], "symbol": world.symbol, "exchange": case.exchange},
                 {"status": "success", "orderid": each.id},
             )

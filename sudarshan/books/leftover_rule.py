@@ -75,6 +75,7 @@ LINKED = "linked"  # a leg of a GTT or a cover order: Upstox ends it itself
 MOVING = "moving"  # being placed, changed or cancelled at this moment
 BY_HAND = "by_hand"  # the position was closed at market, not by a stop or a target
 CLOSED_BY_OTHER = "closed_by_other"  # by a strategy's, an alert's or a script's order
+CLOSED_BY_UNKNOWN = "closed_by_unknown"  # who placed the order that closed it cannot be told
 STALE = "stale"  # closed longer ago than FRESH_S
 DELIVERY = "delivery"
 
@@ -224,8 +225,10 @@ def _whole_reason(exchange: str, closing: Order, last_at: float, now: float) -> 
         return DELIVERY
     if closing.state not in (COMPLETE, CANCELLED):
         return MOVING  # the rest of it still works, so it may still fill
-    if closing.source not in (*HIS_OWN, WATCH):
+    if closing.source == OTHER:
         return CLOSED_BY_OTHER
+    if closing.source not in (*HIS_OWN, WATCH):
+        return CLOSED_BY_UNKNOWN  # Exit all's, among others: no record names its orders
     if closing.kind == MARKET and closing.source != WATCH:
         return BY_HAND
     if now - last_at > FRESH_S:
