@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { askGoLive } from '@/sudarshan/mode/goLive' // SUDARSHAN E50
 
 /**
  * SUDARSHAN is light only. `mode` stays in the store because upstream readers
@@ -81,7 +82,8 @@ interface ThemeStore {
   setRailExpanded: (expanded: boolean) => void
   setAppMode: (appMode: AppMode) => void
   toggleMode: () => void
-  toggleAppMode: () => Promise<{ success: boolean; message?: string }>
+  /** SUDARSHAN E50: `cancelled` when the trader stayed in Analyze, which is no error. */
+  toggleAppMode: () => Promise<{ success: boolean; message?: string; cancelled?: boolean }>
   syncAppMode: () => Promise<void>
 }
 
@@ -131,8 +133,18 @@ export const useThemeStore = create<ThemeStore>()(
       },
 
       // Toggle app mode via backend API
-      toggleAppMode: async (): Promise<{ success: boolean; message?: string }> => {
+      toggleAppMode: async (): Promise<{
+        success: boolean
+        message?: string
+        cancelled?: boolean
+      }> => {
         if (get().isTogglingMode) return { success: false, message: 'Already toggling' }
+
+        // SUDARSHAN E50: Live is asked first, and the request names the mode that is wanted. The
+        // server flips whatever it holds otherwise, and on a page that another device has left
+        // behind "Switch to Analyze" turned the app Live.
+        const wanted: AppMode = get().appMode === 'live' ? 'analyzer' : 'live'
+        if (wanted === 'live' && !(await askGoLive())) return { success: false, cancelled: true }
 
         set({ isTogglingMode: true })
         try {
@@ -157,6 +169,7 @@ export const useThemeStore = create<ThemeStore>()(
               'Content-Type': 'application/json',
               'X-CSRFToken': csrfData.csrf_token,
             },
+            body: JSON.stringify({ analyze_mode: wanted === 'analyzer' }), // SUDARSHAN E50
           })
 
           const data = await response.json()

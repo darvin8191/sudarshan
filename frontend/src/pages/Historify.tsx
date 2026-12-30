@@ -1562,6 +1562,7 @@ export default function Historify() {
 
   const handleModeToggle = async () => {
     const result = await toggleAppMode()
+    if (result.cancelled) return // SUDARSHAN E50
     if (result.success) {
       const newMode = useThemeStore.getState().appMode
       showToast.success(`Switched to ${newMode === 'live' ? 'Live' : 'Analyze'} mode`, 'system')

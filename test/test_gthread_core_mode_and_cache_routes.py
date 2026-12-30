@@ -210,6 +210,52 @@ def test_the_session_toggle_route_answers_busy_with_a_sentence(sandbox, monkeypa
     assert response.get_json()["message"] == analyzer_service.MODE_BUSY_MESSAGE
 
 
+@pytest.mark.parametrize(
+    ("held", "body", "expected"),
+    [
+        (True, {"analyze_mode": True}, True),  # another device switched first: no flip to Live
+        (True, {"analyze_mode": False}, False),
+        (False, {"analyze_mode": False}, False),
+        (False, {"analyze_mode": True}, True),
+        (True, None, False),  # upstream's callers name nothing: the toggle, as before
+        (False, {}, True),
+        (True, [], False),
+        (True, {"analyze_mode": "false"}, None),  # not a mode: refused, nothing changes
+        (True, {"analyze_mode": 0}, None),
+    ],
+)
+def test_the_session_toggle_route_sets_the_mode_it_is_given(
+    sandbox, monkeypatch, held, body, expected
+):
+    """SUDARSHAN E50."""
+    from flask import Flask
+
+    import blueprints.auth as auth_bp_module
+    import utils.session as session_utils
+
+    monkeypatch.setattr(session_utils, "is_session_valid", lambda: True)
+    sandbox.persisted = held
+    app = Flask(__name__)
+    app.secret_key = "test"
+    app.register_blueprint(auth_bp_module.auth_bp)
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user"] = "u"
+            sess["logged_in"] = True
+        given = {} if body is None else {"json": body}
+        response = client.post(
+            "/auth/analyzer-toggle", headers={"Sec-Fetch-Site": "same-origin"}, **given
+        )
+    if expected is None:
+        assert response.status_code == 400
+        assert "Refresh the page" in response.get_json()["message"]
+        assert sandbox.persisted is held
+        return
+    assert response.status_code == 200
+    assert response.get_json()["data"]["analyze_mode"] is expected
+    assert sandbox.persisted is expected
+
+
 # --- rest-05, the route half ------------------------------------------------------
 
 

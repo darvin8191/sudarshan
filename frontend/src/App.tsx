@@ -8,6 +8,7 @@ import { ScrollToTop } from '@/components/layout/ScrollToTop'
 import { PageLoader } from '@/components/ui/page-loader'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { useBrokerStore } from '@/stores/brokerStore'
+import { GoLiveQuestion } from '@/sudarshan/mode/GoLiveQuestion' // SUDARSHAN E50
 import { AppPhone } from '@/sudarshan/push/AppPhone' // SUDARSHAN M10.6 (D13)
 
 // Lazy load all pages for code splitting
@@ -222,6 +223,7 @@ function App() {
         <PageTitleUpdater />
         <ScrollToTop />
         <AppPhone /> {/* SUDARSHAN M10.6 (D13): a tapped notification, this phone's address */}
+        <GoLiveQuestion /> {/* SUDARSHAN E50: "Switch to Live?", whichever page's switch asks */}
         <AuthSync>
           <Suspense fallback={<PageLoader />}>
             <Routes>
