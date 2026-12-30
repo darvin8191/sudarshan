@@ -1157,7 +1157,7 @@ class MarketRuntime:
             NO_EXPIRIES if self._expiry is None else self._expiry,
             self.positions.table,
             self.chains.table,
-            self._befores,
+            befores=self._befores,
         )
 
     def closes_by_auction(self, alert: spec.Alert) -> bool:
