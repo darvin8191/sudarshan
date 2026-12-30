@@ -20,7 +20,7 @@ from automation_world import (
 )
 from test_automation_orders import NOV, lines, make, send
 
-from sudarshan.automation import flag, telegram
+from sudarshan.automation import flag, telegram, words
 from sudarshan.automation import model as m
 from sudarshan.books.telegram_words import Told
 
@@ -204,6 +204,25 @@ def test_the_note_of_a_missing_alert_says_what_became_of_this_one(store, desk, a
 
 
 # ---- on Telegram and the phone --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "stock",
+    ["Failed to place order", "Failed to place order.", "Failed to place smart order",
+     "Failed to place smart order due to internal error"],
+)  # fmt: skip
+def test_not_confirmed_never_ends_in_failed_to_place_order(stock):
+    """The order services' phrase for an answer they could not read: the order may have gone."""
+    call, put = "NIFTY27OCT2625900CE", "NIFTY27OCT2625900PE"
+    for said in (
+        words.not_confirmed("ORB", stock),
+        words.order_refused("ORB", stock),
+        words.entry_after_exit("ORB", call, put, stock, False),
+        words.exit_first_refused("ORB", call, put, False, stock),
+    ):
+        assert "ailed" not in said and said.endswith(".") and "  " not in said
+    kept = "RMS: failed to place order in this contract"
+    assert words.order_refused("ORB", kept) == f"ORB: the order was not sent. {kept}"
 
 
 def test_each_of_them_reaches_telegram_and_the_phone_in_one_and_the_same_minute():

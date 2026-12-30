@@ -567,7 +567,7 @@ def no_action(name: str, target: int, quantity: int, symbol: str, flat_found: bo
 
 
 def order_refused(name: str, said: str) -> str:
-    return f"{name}: the order was not sent. {_service(said)}"
+    return f"{name}: the order was not sent. {_service(said)}".rstrip()
 
 
 def not_confirmed(name: str, said: str = "") -> str:
@@ -832,10 +832,15 @@ def live_next(name: str, state: str) -> str:
     )
 
 
+#: What the order services say when the broker gave no reason. It adds nothing to a refusal, and of
+#: an order that may have gone it says the opposite of "not confirmed" (E59).
+_NO_REASON = re.compile(r"failed to place (smart )?order( due to internal error)?\.?", re.IGNORECASE)
+
+
 def _service(said: str) -> str:
     """The order service's own sentence, passed on; never a code or a brace."""
     text = " ".join(str(said or "").split())[:300]
-    return re.sub(r"[{}]", "", text)
+    return "" if _NO_REASON.fullmatch(text) else re.sub(r"[{}]", "", text)
 
 
 # ---- the switch, for Telegram and the log -------------------------------------------------------
