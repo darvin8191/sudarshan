@@ -86,7 +86,7 @@ header get 403). JSON in and out; use `127.0.0.1`, not `localhost` (which may re
 | `GET /upstox/<Upstox path>` | the REST governor (M18.9, below): Upstox's market-data reads for the other SUDARSHAN services |
 | `POST /subscribe` `{"mode": "ltpc", "keys": [...]}` | 200 with counts; 400 bad mode or key; 409 over an Upstox cap |
 | `POST /unsubscribe` `{"keys": [...]}` | 200 with counts; a key a client claims stays on the socket |
-| `PUT /claims/<client>` `{"keys": {"NSE_EQ|INE002A01018": "full"}}` | replaces that client's whole set and renews it: 200 `{ok, claimed, subscribed, applied_live}`; 400 bad client id, key or mode; 409 over the client's quota, the ring's 1,450 or an Upstox cap (nothing changes; the message names the client and gives the numbers) |
+| `PUT /claims/<client>` `{"keys": {"NSE_EQ|INE002A01018": "full"}}` | replaces that client's whole set and renews it: 200 `{ok, claimed, subscribed, applied_live}`; 400 bad client id, key or mode; 409 over the client's quota, the ring's 1,460 or an Upstox cap (nothing changes; the message names the client and gives the numbers) |
 | `DELETE /claims/<client>` | drops the client's set |
 | `GET /claims` | every client: renewed_at, keys, by_mode |
 
@@ -96,7 +96,7 @@ client they name: the path for `/claims/<client>`, `X-Sudarshan-Client` for the 
 one line (43 characters, urlsafe base64 without padding) in `/etc/sudarshan/feed-clients/<client>`
 (folder root:sudarshan 750, files 640), made once at every deploy for `sudarshan-alerts`,
 `sudarshan-screener`, `sudarshan-portfolio`, `sudarshan-journal`, `sudarshan-family`,
-`sudarshan-protect`, `sudarshan-signals` and `sudarshan-app` (OpenAlgo itself, for its own pages);
+`sudarshan-protect`, `sudarshan-flow`, `sudarshan-signals` and `sudarshan-app` (OpenAlgo itself, for its own pages);
 the folder is `SUDARSHAN_FEED_CLIENTS_DIR`. The feed reads the folder at start and again whenever
 a file in it changes (looked at most once a second, on a request: no thread), compares in constant
 time, and never logs a token.
@@ -396,9 +396,9 @@ about 300 full keys, with or without the candle.
   a key or raises a mode; a change that only takes keys away or lowers modes is never refused,
   so a client can always let go of its keys. Each client has a quota (`sudarshan-screener` 700,
   `sudarshan-alerts` 300, `sudarshan-portfolio` 200, `sudarshan-family` 100, `sudarshan-journal`
-  50, `sudarshan-protect` 50, any other client 50), at most 1 other client holds claims at once
-  (its 50 keys are the ring's headroom over the named quotas, 1,400), and every client's claims
-  together hold at most 1,450 keys (with the 12 base keys, under Upstox's 1,500 combined cap), a key two clients hold counting
+  50, `sudarshan-protect` 50, `sudarshan-flow` 10, any other client 50), at most 1 other client
+  holds claims at once (its 50 keys are the ring's headroom over the named quotas, 1,410), and every
+  client's claims together hold at most 1,460 keys (with the 12 base keys, under Upstox's 1,500 combined cap), a key two clients hold counting
   once; a claim over any of these is refused with 409 and the message names the client. A
   client that has not renewed its claims for 7 days loses them (checked at start and at each
   day's close); a stored claim over its quota, or claims that would break a cap or the ceiling
