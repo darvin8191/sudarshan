@@ -223,12 +223,12 @@ def test_e62_a_morning_with_yesterday_s_login_says_that_the_login_is_missing(
     """Nobody opened the app: yesterday's token is still stored and Upstox refuses its every read. It
     was "not confirmed: ... could not read your open position. Check your positions and try again"."""
     import broker.upstox.api.order_api as upstox
-    import utils.broker_keys as keys
     from sudarshan.automation.desk import NO_SESSION
+    from sudarshan.books import outside_orders
 
     broker, desk, send = live
     assert send("long").verdict == "sent"
-    monkeypatch.setattr(keys, "live_broker", lambda: login)
+    monkeypatch.setattr(outside_orders, "login_ended", lambda: login is None)
     monkeypatch.setattr(upstox, "get_positions", lambda auth: {"status": "error"})
     got = send("flat")
     assert _sent(broker) == [("BUY", 65)]

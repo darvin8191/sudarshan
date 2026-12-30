@@ -98,12 +98,25 @@ def broke(res: Any) -> bool:
     return isinstance(status, int) and status >= 500
 
 
-def _login_is_missing(res: Any = None) -> bool:
-    """Whether nothing went because the login to Upstox is not today's. Yesterday's token stays
-    stored until somebody opens the app, and Upstox answers a 401 to every order and every read."""
-    from utils.broker_keys import live_broker
+def login_ended() -> bool:
+    """Whether today's login to Upstox is missing for certain. Yesterday's token stays stored until
+    somebody opens the app, and Upstox answers a 401 to every order and every read. As
+    ``broker_keys.live_broker``, but a record that could not be read says nothing: False."""
+    from database.auth_db import Auth
+    from utils.broker_keys import token_still_current
 
-    return getattr(res, "status", None) in (None, 401, 403) and live_broker() is None
+    try:
+        rows = [row for row in Auth.query.filter_by(is_revoked=False).all() if row.auth]
+        return not any(row.broker and token_still_current(row.name, row.broker) for row in rows)
+    except Exception:
+        logger.exception("Whether the login to Upstox is today's could not be read")
+        return False
+
+
+def _login_is_missing(res: Any = None) -> bool:
+    """Whether nothing went because the login is missing. A refusal of Upstox's own (a 400) shows
+    that there is one, whatever is on record."""
+    return getattr(res, "status", None) in (None, 401, 403) and login_ended()
 
 
 def _by_the_guard(res: Any) -> bool:

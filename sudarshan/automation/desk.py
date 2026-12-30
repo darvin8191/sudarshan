@@ -122,15 +122,15 @@ def _login_ended(answer: tuple[bool, Any, int]) -> bool:
     stays stored until somebody opens the app; Upstox answers a 401 to its every read, and the
     order service that the position could not be read. An order that may have gone, one Upstox
     refused for a reason of its own (a 400) and one a guard tells of itself keep their answer."""
+    from sudarshan.books.outside_orders import login_ended
     from sudarshan.books.telegram_words import Told
-    from utils.broker_keys import live_broker
 
     ok, body, status = answer
     if ok or isinstance(body, Told) or status not in (401, 403, 500):
         return False
     if isinstance(body, dict) and body.get("not_confirmed"):
         return False
-    return live_broker() is None
+    return login_ended()
 
 
 class Desk:

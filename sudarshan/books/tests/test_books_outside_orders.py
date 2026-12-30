@@ -37,7 +37,6 @@ def desk(monkeypatch):
     import database.auth_db as auth_db
     import database.settings_db as settings_db
     import services.order_router_service as door
-    import utils.broker_keys as broker_keys
     import utils.event_bus as event_bus
 
     events: list = []
@@ -46,7 +45,7 @@ def desk(monkeypatch):
     )
     monkeypatch.setattr(outside_orders, "_tellings", {})
     monkeypatch.setattr(outside_orders, "_now", lambda: state.now)
-    monkeypatch.setattr(broker_keys, "live_broker", lambda: state.login)
+    monkeypatch.setattr(outside_orders, "login_ended", lambda: state.login is None)
 
     def reply(*_args):
         if isinstance(state.answer, Exception):
@@ -177,6 +176,27 @@ def test_defect_yesterday_s_login_is_said_to_be_missing(desk):
     )  # Upstox read it: the login is there, whatever is on record
     _place()
     assert "margin" in desk.said()[-1]
+
+
+def test_a_login_that_cannot_be_read_is_not_said_to_be_missing(monkeypatch):
+    import database.auth_db as auth_db
+    import utils.broker_keys as keys
+
+    def rows(*found):
+        query = SimpleNamespace(filter_by=lambda **_: SimpleNamespace(all=lambda: list(found)))
+        monkeypatch.setattr(auth_db, "Auth", SimpleNamespace(query=query))
+
+    row = SimpleNamespace(auth="stored", broker="upstox", name="owner")
+    monkeypatch.setattr(keys, "token_still_current", lambda name, broker: False)
+    rows(row)
+    assert outside_orders.login_ended() is True  # yesterday's
+    rows()
+    assert outside_orders.login_ended() is True  # logged out
+    monkeypatch.setattr(keys, "token_still_current", lambda name, broker: True)
+    rows(row)
+    assert outside_orders.login_ended() is False
+    monkeypatch.setattr(keys, "token_still_current", lambda name, broker: 1 / 0)
+    assert outside_orders.login_ended() is False  # not known
 
 
 def test_a_size_that_is_held_already_is_said_as_that(desk):
