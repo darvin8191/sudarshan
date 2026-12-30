@@ -106,7 +106,7 @@ from Analyze to Live asks first,** and nothing of the sandbox's stays on the scr
   Analyze mode Exit all did buy them back; it leaves them alone now.
 - **In Analyze mode the same delivery (CNC) shares are sold once.** With a stop and a target for them, both
   could fill, and you were then short of shares you never had. The second is now rejected as it comes to
-  fill, and says why.
+  fill, and says why. When only a part was sold, a stop for the whole still closes the rest.
 - **"Modify stop" and "Modify target"** on a position's card have their words inside the button.
 - **Quick order:** the Exit of what you hold is in sight as the page opens and as a buy fills. With the
   browser's bars in sight it was under the Buy buttons until you scrolled.

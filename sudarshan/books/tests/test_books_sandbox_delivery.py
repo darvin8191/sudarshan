@@ -132,14 +132,47 @@ def test_shares_in_the_holdings_are_sold_once(sandbox):  # noqa: F811
     assert _order(second)[:2] == ("rejected", NONE_LEFT) and _now() == (-40, 1)
 
 
-def test_a_sale_of_more_than_is_left_is_refused_whole_and_says_how_many(sandbox):  # noqa: F811
+def _sold(orderid: str) -> tuple:
+    """The order's status, its quantity and what it filled, and the quantity its trade names."""
+    from database.sandbox_db import SandboxOrders, SandboxTrades, db_session
+
+    db_session.remove()
+    row = SandboxOrders.query.filter_by(orderid=orderid).first()
+    trade = SandboxTrades.query.filter_by(orderid=orderid).first()
+    found = (row.order_status, row.quantity, row.filled_quantity, trade.quantity)
+    db_session.remove()
+    return found
+
+
+@pytest.mark.parametrize("sold", [50, 90], ids=["a target of half", "most of it by hand"])
+def test_a_stop_for_the_whole_position_closes_what_is_left_of_it(sandbox, sold):  # noqa: F811
+    """The second look of the review (S1): refused whole, it left the rest open with no stop."""
+    _held(position=100)
+    part, stop = _working(sold), _working(100, stop=True)
+    _fill(part, "841")
+    before = _money()
+    sandbox.events.clear()
+    _fill(stop, "779")
+    left = 100 - sold
+    assert _sold(stop) == ("complete", left, left, left) and _now() == (0, 2)
+    # Charged for what it sold, as a sale of that many alone is.
+    from database.sandbox_db import SandboxOrders
+    from sandbox.execution_engine import ExecutionEngine
+
+    row = SandboxOrders.query.filter_by(orderid=stop).first()
+    assert _money() == before - ExecutionEngine._charges_for_fill(row, Decimal("779")).total
+    told = {getattr(event, "quantity", None) for event in sandbox.events}
+    assert told <= {left, None} and left in told
+
+
+def test_a_sale_out_of_both_the_day_and_the_holdings_stops_at_none(sandbox):  # noqa: F811
     _held(position=30, holding=10)
-    first, second = _working(25), _working(25)
+    first, second, third = _working(25), _working(25), _working(1)
     _fill(first, "841")
     _fill(second, "842")
-    status, reason, _at = _order(second)
-    assert status == "rejected" and "You have 15 shares of SBIN left to sell" in reason
-    assert _now() == (5, 1)
+    assert _sold(second) == ("complete", 15, 15, 15) and _now() == (-10, 2)
+    _fill(third, "843")
+    assert _order(third)[:2] == ("rejected", NONE_LEFT) and _now() == (-10, 2)
 
 
 @pytest.mark.parametrize("product", ["MIS", "NRML"])

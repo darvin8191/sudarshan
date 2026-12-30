@@ -29,7 +29,7 @@ import binascii
 import dataclasses
 from typing import Any
 
-from sudarshan.portfolio.book import _entry_fields, _names, _writable_tab
+from sudarshan.portfolio.book import _ISIN, _entry_fields, _names, _writable_tab
 from sudarshan.portfolio.core import words
 from sudarshan.portfolio.core.days import day_of_instant
 from sudarshan.portfolio.core.kinds import (
@@ -81,8 +81,8 @@ NAME_TWICE = (
     "file again."
 )
 OTHER_COMPANY = (
-    "{name} is another company's symbol today: the ISIN in this row, {isin}, is not its own and is "
-    "not in today's instrument list. Enter this trade by hand."
+    "{name} is another company's symbol today: the ISIN in this row, {isin}, is not its own. Enter "
+    "this trade by hand."
 )
 assert set(FORMATS) == set(IMPORT_FORMATS)
 
@@ -289,9 +289,9 @@ def _other_company(row: str, known: Any) -> bool:
     """Whether a row's ISIN says that the share its symbol finds is another company's: a symbol can
     pass to one. A split or a new face value gives a company's share a new ISIN, which ``alike``
     knows. A fund's changes with its fund house while the symbol stays, so two funds are not told
-    apart here."""
+    apart here. A cell that holds no ISIN ("-", "NA", a BSE code) says nothing."""
     row, known = row.strip().upper(), str(known or "").upper()
-    if not row or not known or row == known or alike(row, known):
+    if not _ISIN.match(row) or not known or row == known or alike(row, known):
         return False
     return is_equity_share(row) or is_equity_share(known)
 

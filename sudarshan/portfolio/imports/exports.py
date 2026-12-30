@@ -278,6 +278,9 @@ def _share(cells: Mapping[str, str], ctx: Context) -> int:
         for way in dict.fromkeys((symbol, symbol.replace("_", "&"), symbol.replace("_", "-"))):
             if (found := ctx.resolve(way, exchange, isin)) is not None:
                 return found
+        # A holding the owner named himself is found by a row's name alone, whatever its ISIN cell.
+        if isin and (found := ctx.resolve(symbol, exchange, "")) is not None:
+            return found
     if not (symbol or isin):
         raise RowProblem(words.ROW_NO_ASSET)
     raise RowProblem(words.row_symbol(symbol) if symbol else words.row_isin(isin))

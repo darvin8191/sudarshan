@@ -6,8 +6,10 @@ position below zero with nothing in the holdings behind it, which delivery does 
 and Exit all read such a row as shares sold out of the holdings (cover.py), so it must be one.
 
 Now the shares are counted once more when the sale's turn to fill comes, in the transaction that
-claims it, and a sale of more than are left ends as rejected, with the reason placing gives. Only a
-delivery (CNC) SELL is asked: an intraday or overnight short, and every buy, fills as before.
+claims it. A sale of more than are left sells those that are: a stop for the whole position still
+closes the rest of it after a part was sold (refused whole, it left the rest with no stop). With none
+left it ends as rejected, with the reason placing gives. Only a delivery (CNC) SELL is asked: an
+intraday or overnight short, and every buy, fills as before.
 """
 
 from __future__ import annotations
@@ -66,17 +68,24 @@ def shares_left(order: SandboxOrders) -> int:
     return (position.quantity if position else 0) + max(0, holding.quantity if holding else 0)
 
 
-def refused(engine: ExecutionEngine, order: SandboxOrders) -> bool:
-    """Whether this claimed fill sells more delivery shares than are left. If so the claim is undone
-    and the order ends as rejected, only while it still works (a cancel meanwhile stands), and the
-    screens and alerts are told why.
+def can_fill(engine: ExecutionEngine, order: SandboxOrders) -> bool:
+    """Whether this claimed fill may go on. A delivery sale of more shares than are left is cut to
+    those, in the claim's own transaction: the trade, the charges and the position follow the order's
+    quantity. With none left the claim is undone and the order ends as rejected, only while it still
+    works (a cancel meanwhile stands), and the screens and alerts are told why.
 
     Called with the claim's write transaction open, so the rows read are as they stand.
     """
     from sandbox.execution_engine import PENDING_ORDER_STATUSES
 
     if not is_delivery_sale(order) or order.quantity <= (left := shares_left(order)):
-        return False
+        return True
+    if left > 0:
+        logger.info(
+            f"Order {order.orderid}: {left} of its {order.quantity} shares were left to sell"
+        )
+        order.quantity = order.filled_quantity = left  # type: ignore[assignment]  # mapped columns
+        return True
     reason = too_few_shares(str(order.symbol), int(order.quantity), left)
     db_session.rollback()
     ended: CursorResult = db_session.execute(  # type: ignore[assignment]
@@ -97,4 +106,4 @@ def refused(engine: ExecutionEngine, order: SandboxOrders) -> bool:
     if ended.rowcount == 1:
         logger.info(f"Order {order.orderid} rejected at its fill: {reason}")
         engine._publish_order_update_event(order, order_status="rejected", rejection_reason=reason)
-    return True
+    return False

@@ -310,11 +310,27 @@ async def test_a_symbol_another_company_has_today_is_not_taken_for_the_row_s_sha
         name="Acme New Company",
     )  # fmt: skip
     await refused()
-    # And with its own ISIN, or none, the row is that company's.
-    for isin in ("INE999Z01019", ""):
+    # And with its own ISIN, or none, the row is that company's: a dash, a word or a BSE code in the
+    # cell names no company (second look, S2: each such row was "another company's symbol").
+    for isin in ("INE999Z01019", "", "-", "NA", "0", "500325"):
         row = HEAD + f"2026-10-01,BUY,ACME,NSE,{isin},2,3000,Zerodha\n"
         [found] = (await rig.preview(row))["data"]["rows"]
-        assert (found["status"], found["entry"]["asset_id"]) == ("new", kept["id"])
+        assert (found["status"], found["entry"]["asset_id"]) == ("new", kept["id"]), isin
+
+
+@scenario_of
+async def test_a_holding_of_his_own_is_found_by_its_name_beside_an_isin_cell(rig):
+    """A gold bond he typed himself, in a file that has an ISIN for every row (second look, S3)."""
+    bond = rig.book.asset_create(OWNER, "s-3", "manual", now=NOW, name="My gold bond")
+    for isin in ("IN0020200088", ""):
+        shown = await rig.call(
+            "import_preview", id=rig.tab["id"], format="trendlyne", filename="t.csv",
+            account_id=rig.account["id"],
+            text="NSE Code,ISIN,Transaction Type,Date,Quantity,Price\n"
+            f"My gold bond,{isin},Buy,2026-10-01,2,3000\n",
+        )  # fmt: skip
+        [row] = shown["data"]["rows"]
+        assert (row["status"], row["entry"]["asset_id"]) == ("new", bond["id"]), (isin, row)
 
 
 @scenario_of
