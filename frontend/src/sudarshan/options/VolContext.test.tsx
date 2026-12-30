@@ -6,16 +6,13 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
-  readDayRecord: vi.fn(async () => ({ state: 'off' })),
-}))
-
 import type { SymbolData } from '@/lib/MarketDataManager'
 import { manualClock } from '@/test/frames'
 import { resetDailyCloses, STORE_PREFIX } from './useVolContext'
 import { VolContext, type VolFeed } from './VolContext'
 
+/** The daily record is switched off: the card says so (`useRecordedIv.test.tsx` has its words). */
+const OFF = { state: 'off' } as const
 const IST = 19_800_000
 /** Tuesday 17 Nov 2026, 11:00 in India. */
 const TUESDAY = Date.UTC(2026, 10, 17, 5, 30)
@@ -93,7 +90,7 @@ afterEach(() => {
 describe('volatility in context on the IV tab', () => {
   it("places India VIX in its last year, and NIFTY's realised volatility against ATM IV", async () => {
     const history = serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses })
-    render(<VolContext {...feedOf()} atmIv={18} />)
+    render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     expect(card().querySelector('[data-vix-now]')).toHaveTextContent('India VIX13.42+0.31 (+2.36%)')
     expect(card().querySelector('[data-vix-now] [data-direction="up"]')).not.toBeNull()
@@ -122,14 +119,14 @@ describe('volatility in context on the IV tab', () => {
 
   it('reads once a day: never on a timer, and not again when the tab opens again that day', async () => {
     const history = serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses })
-    const first = render(<VolContext {...feedOf()} atmIv={18} />)
+    const first = render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30 * 60_000)
     })
     expect(history).toHaveBeenCalledTimes(2)
     first.unmount()
-    render(<VolContext {...feedOf()} atmIv={18} />)
+    render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     expect(history).toHaveBeenCalledTimes(2)
     expect(card().querySelector('[data-vix-year]')).toHaveTextContent('40th percentile')
@@ -138,7 +135,7 @@ describe('volatility in context on the IV tab', () => {
 
   it('reads again on a new day in India, and drops the earlier day', async () => {
     const history = serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses })
-    render(<VolContext {...feedOf()} atmIv={18} />)
+    render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     vi.setSystemTime(TUESDAY + 86_400_000)
     await act(async () => {
@@ -157,10 +154,10 @@ describe('volatility in context on the IV tab', () => {
       throw new Error('denied')
     })
     const history = serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses })
-    const first = render(<VolContext {...feedOf()} atmIv={18} />)
+    const first = render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     first.unmount()
-    render(<VolContext {...feedOf()} atmIv={18} />)
+    render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     expect(history).toHaveBeenCalledTimes(2)
     expect(card().querySelector('[data-vix-year]')).toHaveTextContent('40th percentile')
@@ -173,7 +170,7 @@ describe('volatility in context on the IV tab', () => {
       json: async () => ({ status: 'error', message: 'An error occurred' }),
     }))
     vi.stubGlobal('fetch', failing)
-    const first = render(<VolContext {...feedOf()} atmIv={18} />)
+    const first = render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     expect(card().querySelector('[data-vix-year]')).toHaveTextContent(
       'The year could not be read just now. It is read again when you open this tab.'
@@ -188,7 +185,7 @@ describe('volatility in context on the IV tab', () => {
     expect(failing).toHaveBeenCalledTimes(2)
     first.unmount()
     const history = serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses })
-    render(<VolContext {...feedOf()} atmIv={18} />)
+    render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     expect(history).toHaveBeenCalledTimes(2)
     expect(card().querySelector('[data-vix-year]')).toHaveTextContent('40th percentile')
@@ -201,6 +198,7 @@ describe('volatility in context on the IV tab', () => {
       <VolContext
         {...feedOf({ vix: line({ ltp: 12.8, prev_close: 13.11 }, now - 500) })}
         atmIv={null}
+        record={OFF}
       />
     )
     await settle()
@@ -217,6 +215,7 @@ describe('volatility in context on the IV tab', () => {
           feed: { connected: false, fallback: false, epoch: 1 },
         })}
         atmIv={null}
+        record={OFF}
       />
     )
     expect(card().querySelector('[data-feed="live"]')).toBeNull()
@@ -236,6 +235,7 @@ describe('volatility in context on the IV tab', () => {
           marketOpen: false,
         })}
         atmIv={18}
+        record={OFF}
       />
     )
     await settle()
@@ -261,6 +261,7 @@ describe('volatility in context on the IV tab', () => {
           marketOpen: false,
         })}
         atmIv={18}
+        record={OFF}
       />
     )
     await settle()
@@ -275,6 +276,7 @@ describe('volatility in context on the IV tab', () => {
       <VolContext
         {...feedOf({ underlying: { symbol: 'BANKNIFTY', exchange: 'NSE_INDEX' } })}
         atmIv={15.5}
+        record={OFF}
       />
     )
     await settle()
@@ -289,7 +291,7 @@ describe('volatility in context on the IV tab', () => {
 
   it('says how many sessions it read when there are too few, and how many the figures stand on below 200', async () => {
     serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses }, 43)
-    const first = render(<VolContext {...feedOf()} atmIv={18} />)
+    const first = render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     expect(card().querySelector('[data-vix-year]')).toHaveTextContent(
       "Too few sessions to place today's VIX: 43 read."
@@ -298,7 +300,7 @@ describe('volatility in context on the IV tab', () => {
     resetDailyCloses()
     window.localStorage.clear()
     serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses }, 14)
-    const second = render(<VolContext {...feedOf()} atmIv={18} />)
+    const second = render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     expect(card().querySelector('[data-realised]')).toHaveTextContent(
       'Realised volatility needs 21 daily closes; 14 read.'
@@ -307,17 +309,17 @@ describe('volatility in context on the IV tab', () => {
     resetDailyCloses()
     window.localStorage.clear()
     serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses }, 143)
-    render(<VolContext {...feedOf()} atmIv={18} />)
+    render(<VolContext {...feedOf()} atmIv={18} record={OFF} />)
     await settle()
     expect(card().querySelector('[data-vix-year]')).toHaveTextContent('· from 143 sessions')
   })
 
-  it("says the daily record is off for NIFTY's own IV percentile, and nothing of it for a share (N2.2)", async () => {
+  it("says the daily record is off for NIFTY's own IV rank, and nothing of it for a share (N2.2)", async () => {
     serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses })
-    const view = render(<VolContext {...feedOf()} atmIv={13.1} />)
+    const view = render(<VolContext {...feedOf()} atmIv={13.1} record={OFF} />)
     await settle()
     expect(card().querySelector('[data-recorded-iv]')).toHaveTextContent(
-      "SUDARSHAN's daily record is off, so NIFTY's own IV percentile is not kept. India VIX above stands in for it."
+      "SUDARSHAN's daily record is off, so NIFTY's own IV rank is not kept. India VIX above stands in for it."
     )
     view.unmount()
     serveHistory({ INDIAVIX: vixCloses, RELIANCE: niftyCloses })
@@ -325,6 +327,7 @@ describe('volatility in context on the IV tab', () => {
       <VolContext
         {...feedOf({ underlying: { symbol: 'RELIANCE', exchange: 'NSE' } })}
         atmIv={null}
+        record={OFF}
       />
     )
     await settle()
@@ -333,7 +336,7 @@ describe('volatility in context on the IV tab', () => {
 
   it('shows the last close, said as a close, before the first frame', async () => {
     serveHistory({ INDIAVIX: vixCloses, NIFTY: niftyCloses })
-    render(<VolContext {...feedOf({ vix: undefined })} atmIv={18} />)
+    render(<VolContext {...feedOf({ vix: undefined })} atmIv={18} record={OFF} />)
     await settle()
     expect(card().querySelector('[data-feed="live"]')).toBeNull()
     expect(card()).toHaveTextContent('Waiting for prices')

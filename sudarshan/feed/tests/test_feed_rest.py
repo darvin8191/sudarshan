@@ -64,6 +64,14 @@ PASSES = [
      "option-chain", None),
     ("/v2/option/chain?instrument_key=NSE_INDEX%7CNifty%2050&expiry_date=current_week",
      "option-chain", None),
+    # M9.25 D9: the expired contracts (Upstox Plus), whose key carries its expiry
+    ("/v2/expired-instruments/expiries?instrument_key=NSE_INDEX|Nifty 50", "expired-expiries",
+     "/v2/expired-instruments/expiries?instrument_key=NSE_INDEX%7CNifty%2050"),
+    ("/v2/expired-instruments/option/contract?instrument_key=NSE_INDEX%7CNifty%20Bank"
+     "&expiry_date=2026-11-24", "expired-contracts", None),
+    ("/v2/expired-instruments/historical-candle/NSE_FO|47983|17-04-2025/day/2025-04-17/2025-03-20",
+     "expired-candle",
+     "/v2/expired-instruments/historical-candle/NSE_FO%7C47983%7C17-04-2025/day/2025-04-17/2025-03-20"),
 ]  # fmt: skip
 REFUSED = [
     # account reads stay in the portfolio service; orders and everything else never pass
@@ -76,7 +84,19 @@ REFUSED = [
     ("/v3/feed/market-data-feed/authorize", 403),
     ("/v2/market-quote/quotes?instrument_key=NSE_EQ%7CINE002A01018", 403),  # V2, not on the list
     ("/v3/market-quote/option-greek?instrument_key=NSE_FO%7C45450", 403),  # not on the list yet
-    ("/v2/expired-instruments/historical-candle/NSE_FO%7C45450/day/2026-10-27/2026-10-01", 403),
+    # the expired contracts: day candles alone, by a key with its expiry; no other page of theirs
+    ("/v2/expired-instruments/historical-candle/NSE_FO%7C45450/day/2026-10-27/2026-10-01", 400),
+    ("/v2/expired-instruments/historical-candle/NSE_FO%7C45450%7C27-10-2026/1minute/2026-10-27"
+     "/2026-10-01", 403),
+    ("/v2/expired-instruments/historical-candle/NSE_FO%7C45450%7C27-10-2026/day/2026-10-27", 403),
+    ("/v2/expired-instruments/historical-candle/NSE_FO%7C1%7C27-10-2026%2F..%2F../day/2026-10-27"
+     "/2026-10-01", 400),
+    ("/v3/historical-candle/NSE_FO%7C45450%7C27-10-2026/days/1/2026-10-27", 400),
+    ("/v2/expired-instruments/future/contract?instrument_key=NSE_INDEX%7CNifty%2050"
+     "&expiry_date=2026-10-27", 403),
+    ("/v2/expired-instruments/option/contract?instrument_key=NSE_INDEX%7CNifty%2050"
+     "&expiry_date=current_month", 400),
+    ("/v2/expired-instruments/expiries", 400),
     # one spelling only: no dot segments, doubled or trailing slashes, other cases or encodings
     ("/v3/historical-candle/../../v2/portfolio/long-term-holdings", 403),
     ("/v3/historical-candle/NSE_EQ%7CINE002A01018/days/1/2026-10-27/", 403),

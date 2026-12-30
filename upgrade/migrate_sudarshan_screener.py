@@ -14,7 +14,8 @@ readies the day's closing record (iv_daily and oi_daily, empty until the record 
 an IV figure the record could not measure is kept empty with its reason, never guessed, and
 oi_daily gains an index on its session. Step 8 (v0.27.0) makes the tables of the days before today
 and of the day's option chains, empty until the feed's REST governor is switched on, and adds
-`entry.bench`, the index's level when an entry was made.
+`entry.bench`, the index's level when an entry was made. Step 10 (v0.31.0) adds `iv_daily.source`, empty
+for every day the closing record measured, so a day worked out later from closing prices says so.
 
 Listed in migrate_all.py's MIGRATIONS but not in REQUIRED_MIGRATIONS, on purpose: the screener
 ships switched off, its file lives in the service's own state directory (not under db/), and the
@@ -63,6 +64,8 @@ STEP_WORDS = {
     "and an index on oi_daily's session",
     8: "the days before today (day_candle, day_read), the day's option chains (chain_day) and "
     "entry.bench, empty until the feed's REST governor is on",
+    9: "the 15-minute candles of earlier days (m15_day, m15_read), empty until the governor is on",
+    10: "iv_daily.source: which days of the closing record were worked out from closing prices",
 }
 
 

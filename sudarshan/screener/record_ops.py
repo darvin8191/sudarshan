@@ -1,5 +1,6 @@
 """The day's closing record, read (M9.25): ``day_record`` (one row a recorded session of NIFTY or
-BANKNIFTY, with the last session's IV rank and percentile against the earlier ones) and
+BANKNIFTY, with the last session's IV rank and percentile against the earlier ones; a day worked out
+later from closing prices is marked so, and is in neither) and
 ``oi_record`` (the futures' closing open interest of the session before today, the build-up
 board's yesterday, N6.1).
 
@@ -26,8 +27,8 @@ from .ops import ApiError, op
 from .store import OWNER, StoreError
 from .types import Why
 
-#: The most sessions one answer holds (a year, what a rank reads).
-DAYS = 252
+#: The most sessions one answer holds: the last one, and the year before it a rank reads.
+DAYS = 253
 #: Where the build-up board's futures come from (``sudarshan/options/futures.py``).
 FUTURES_ON = ("NFO", "BFO")
 WORDS = {
@@ -63,10 +64,13 @@ def answer(underlying: str, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]
             "vix": _number(r.get("vix")),
             "expiry": r.get("expiry"),
             "missed": json.loads(r["missed"]) if r.get("missed") else {},
+            #: D9: the ATM IV is worked out from closing prices, not measured at 15:25.
+            "worked_out": r.get("source") == record.CLOSE,
         }
         for r in rows
     ]
-    ivs = [row["atm_iv"] for row in shown if row["atm_iv"] is not None]
+    # the rank and the words here are of the measured days alone, as a screen's are
+    ivs = [r["atm_iv"] for r in shown if r["atm_iv"] is not None and not r["worked_out"]]
     rank = percentile = None
     if ivs:
         found = options.iv_rank(ivs[:-1], ivs[-1])

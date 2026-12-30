@@ -211,6 +211,13 @@ in `sudarshan-portfolio`):
 | `ltp` | `/v3/market-quote/ltp?instrument_key=...` (at most 500) | `ltp-v3` |
 | `ohlc` | `/v3/market-quote/ohlc?instrument_key=...&interval=1d\|I1\|I30` | `get-market-quote-ohlc-v3` |
 | `option-chain` | `/v2/option/chain?instrument_key=K&expiry_date=YYYY-MM-DD` (or `current_week` ...) | `get-pc-option-chain` |
+| `expired-expiries` | `/v2/expired-instruments/expiries?instrument_key=K` | `get-expiries` |
+| `expired-contracts` | `/v2/expired-instruments/option/contract?instrument_key=K&expiry_date=YYYY-MM-DD` | `get-expired-option-contracts` |
+| `expired-candle` | `/v2/expired-instruments/historical-candle/{expired key}/day/{to}/{from}` | `get-expired-historical-candle-data` |
+
+The last three (M9.25 D9, Upstox Plus) give contracts that have expired; an expired key carries its
+expiry (`NSE_FO|47983|17-04-2025`), and only day candles pass. The screener works out past days' IV
+of NIFTY and BANKNIFTY from them (`sudarshan/screener/history/README.md`).
 
 Keys are checked and every call goes to Upstox in one spelling (`|` as `%7C`); unit, interval,
 dates and expiry keep the shapes those pages give; every parameter is required and no other is

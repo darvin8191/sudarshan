@@ -8,7 +8,9 @@ and the sealed local API on 127.0.0.1:5584.
   shared socket; a plain stop keeps them for the restart, as market alerts do.
 * **The day's record alone** (``SUDARSHAN_SCREENER`` off, ``SUDARSHAN_SCREENER_RECORD`` on): the
   store is opened and only the feed job runs, with no screen's universe: it follows the record's
-  keys inside the record's window and nothing outside it (runtime.record_specs). The API answers
+  keys inside the record's window and nothing outside it (runtime.record_specs); and, in the evening,
+  the job that works out the IV of the days before the record began (history/iv_reader.py, while the
+  feed's request governor is on). The API answers
   ``state`` as off with ``record: "on"``, ``day_record`` and ``oi_record``; every other op as off.
 * **The store** is opened once at start and closed on stop. The loop never does store work: the
   store owns its one writer thread and ``close_store`` ends it (S13).
@@ -54,6 +56,8 @@ SERVICE = "sudarshan-screener"
 PORT_RETRY_S = 60.0
 Job = Callable[["Service"], Awaitable[None]]
 JOBS: dict[str, Job] = {}
+#: What runs while only the day's record does: the feed's link, and the record's days before it began.
+RECORD_JOBS = ("feed", "past_iv")
 #: What the service runs while the screener is off (switched off, or kept off): dropping the feed
 #: claims an earlier run left (release review HIGH-2).
 OFF_JOBS: dict[str, Job] = {}
@@ -215,9 +219,9 @@ class Service:
                     "The screener is switched off; the day's closing record runs alone "
                     "(SUDARSHAN_SCREENER_RECORD)"
                 )
-                feed = self._jobs.get("feed")
-                if feed is not None:
-                    self._tasks["feed"] = asyncio.create_task(feed(self), name="job-feed")
+                for name in RECORD_JOBS:
+                    if (function := self._jobs.get(name)) is not None:
+                        self._tasks[name] = asyncio.create_task(function(self), name=f"job-{name}")
             else:
                 if not self.settings.enabled:
                     log.info(
@@ -340,6 +344,7 @@ from . import outbox as _outbox  # noqa: E402  (M9.15: the outbox sender)
 from . import runner as _runner  # noqa: E402  (M9.14: the run loop)
 from . import runtime as _runtime  # noqa: E402  (M9.1: the feed link and live bars)
 from . import screen_ops as _screen_ops  # noqa: E402  (M9.3: the engine line for an open page)
+from .history import iv_reader as _past_iv  # noqa: E402  (M9.25 D9: the record's past)
 from .history import reader as _past  # noqa: E402  (M9.1 D4: the days before today)
 
 job("feed")(_runtime.run_feed)
@@ -350,6 +355,7 @@ job("ex_dates")(_exdates.run_ex_dates)
 job("forward")(_forward_job.run_forward)
 job("breadth")(_breadth_ops.run_breadth)
 job("past")(_past.run_past)
+job("past_iv")(_past_iv.run_past_iv)
 job("claims", OFF_JOBS)(_runtime.release_claims)
 
 

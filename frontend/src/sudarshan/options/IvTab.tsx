@@ -2,6 +2,7 @@ import { cn } from '@/lib/utils'
 import { formatPrice } from '@/sudarshan/dashboard/format'
 import type { ChainModel } from './model'
 import { Smile, SmileKey, type SmilePoint } from './Smile'
+import { rankHint, useRecordedIv } from './useRecordedIv'
 import { VolContext, type VolFeed } from './VolContext'
 import { strikeWords } from './words'
 
@@ -52,14 +53,16 @@ function Fact({
 
 /**
  * The IV tab (M11.5, O7): ATM IV, the skew and the expected move now, volatility in context (India
- * VIX in its year, realised volatility against ATM IV: M11.10, N2.1), the smile of the expiry, and
- * the same figures as a table. IV is worked out on the phone from the followed strikes' prices
+ * VIX in its year, realised volatility against ATM IV: M11.10, N2.1), NIFTY's or BANKNIFTY's own IV rank
+ * beside its ATM IV (D9, from the daily record), the smile of the expiry, and the same figures as a table. IV is worked out on the phone from the followed strikes' prices
  * (Black-76 on the forward), so it moves with ticks; the far strikes are left out.
  */
 export function IvTab({ model, dim, vol }: { model: ChainModel; dim: boolean; vol?: VolFeed }) {
   const points = smilePoints(model)
   const move = model.expectedMove
   const stopped = model.years <= 0
+  const name = vol?.underlying.symbol ?? ''
+  const record = useRecordedIv(name, vol?.underlying.exchange ?? '', vol?.feed.epoch ?? 0)
   return (
     <section
       aria-label="Implied volatility"
@@ -69,7 +72,9 @@ export function IvTab({ model, dim, vol }: { model: ChainModel; dim: boolean; vo
         data-iv-facts="true"
         className="grid grid-cols-3 gap-2 rounded-[1.125rem] border bg-card px-4 py-3 shadow-[var(--shadow-card)]"
       >
-        <Fact label="ATM IV">{model.atmIv === null ? dash : `${model.atmIv.toFixed(1)}%`}</Fact>
+        <Fact label="ATM IV" hint={rankHint(name, record)}>
+          {model.atmIv === null ? dash : `${model.atmIv.toFixed(1)}%`}
+        </Fact>
         <Fact label="Skew" hint="put IV 2 below less call IV 2 above">
           {model.skew === null ? dash : skewWords(model.skew)}
         </Fact>
@@ -84,7 +89,7 @@ export function IvTab({ model, dim, vol }: { model: ChainModel; dim: boolean; vo
           )}
         </Fact>
       </dl>
-      {vol && <VolContext {...vol} atmIv={model.atmIv} />}
+      {vol && <VolContext {...vol} atmIv={model.atmIv} record={record} />}
       {points.length >= 2 ? (
         <>
           <figure className="rounded-[1.125rem] border bg-card px-2 py-3 shadow-[var(--shadow-card)]">

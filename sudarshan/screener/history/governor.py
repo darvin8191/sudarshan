@@ -4,6 +4,9 @@
     GET http://127.0.0.1:5580/upstox/v3/historical-candle/{key}/minutes/15/{to}/{from}
     GET http://127.0.0.1:5580/upstox/v2/option/chain?instrument_key=..&expiry_date=..
     GET http://127.0.0.1:5580/upstox/v3/market-quote/quotes?instrument_key=..,..
+    GET http://127.0.0.1:5580/upstox/v2/expired-instruments/expiries?instrument_key=..
+    GET http://127.0.0.1:5580/upstox/v2/expired-instruments/option/contract?instrument_key=..&expiry_date=..
+    GET http://127.0.0.1:5580/upstox/v2/expired-instruments/historical-candle/{key}/day/{to}/{from}
 
 as ``sudarshan-screener``, priority ``bulk``, with this service's own key. Never Upstox itself: the
 address is the feed's, on this server only (config.py refuses any other), no proxy the environment
@@ -150,6 +153,22 @@ class Governor:
         return await self._get(
             f"/v3/market-quote/quotes?instrument_key={quote(','.join(keys), safe='')}"
         )
+
+    async def expired_expiries(self, key: str) -> Any:
+        """The expiries of the index ``key`` that are over, as far back as Upstox gives them."""
+        return await self._get(f"/v2/expired-instruments/expiries?instrument_key={quote(key, safe='')}")
+
+    async def expired_contracts(self, key: str, expiry: date) -> Any:
+        """The options of the index ``key`` that expired on ``expiry``."""
+        return await self._get(
+            f"/v2/expired-instruments/option/contract?instrument_key={quote(key, safe='')}"
+            f"&expiry_date={expiry}"
+        )
+
+    async def expired_days(self, key: str, first: date, last: date) -> Any:
+        """An expired contract's daily candles; ``key`` as ``expired_contracts`` gives it."""
+        path = f"/v2/expired-instruments/historical-candle/{quote(key, safe='')}/day/{last}/{first}"
+        return await self._get(path)
 
     async def _get(self, path: str) -> Any:
         headers = with_auth(CLIENT, {"X-Sudarshan-Client": CLIENT, "X-Sudarshan-Priority": "bulk"})
