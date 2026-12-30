@@ -81,6 +81,7 @@ positions lag the last fill) and, where the sandbox can hold it, against the san
 | nobody can say who placed the order left: it is told, not cancelled | nothing | that order |
 | the server's watch sold at his target: the stop resting at Upstox is cancelled | the stop | |
 | a strategy's order closed it at market: his stop is told, not cancelled | nothing | the stop |
+| nobody can say who placed the order that closed it: his stop is told, not cancelled | nothing | the stop |
 | he closed it at market himself: the stop is told, as before | nothing | the stop |
 | the stop is in the product the position was converted from: told, not cancelled | nothing | the stop: another product |
 | the same contract is still held in another product: nothing is left over | nothing | |
