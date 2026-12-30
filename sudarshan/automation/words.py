@@ -963,6 +963,16 @@ def exit_in_holdings(name: str, quantity: int, symbol: str, mode: str) -> str:
     )
 
 
+def exit_beside_a_sale(name: str, symbol: str, mode: str) -> str:
+    """The same on a day when he sold shares of it out of his Holdings himself (E64)."""
+    return (
+        f"{name}'s exit was not sent, and nothing was sold: you sold {symbol} from your Holdings "
+        f"{_where(mode)} today, and what {name} bought cannot be told apart from that sale. Look at "
+        "Positions and Holdings, and sell it yourself if you want it sold. "
+        f"{name} now reads as holding nothing."
+    )
+
+
 def exit_holdings_unread(name: str, symbol: str, mode: str) -> str:
     return (
         f"{name}'s exit was not sent: there is no open position in {symbol} today, and your "

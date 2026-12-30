@@ -18,6 +18,7 @@ from typing import Any
 
 from sudarshan import regimes
 from sudarshan.automation import hours
+from sudarshan.books.cover import sold_from_holdings
 
 IST = timezone(timedelta(hours=5, minutes=30))
 TV = "52.89.214.238"
@@ -230,7 +231,8 @@ class FakeDesk:
                 return success, {**body, "mode": "analyze"} if analyze else body, status
             key = (analyze, order["exchange"], order["symbol"], order["product"])
             have, want = self.positions.get(key, 0), int(order["position_size"])
-            if want == 0 and have == 0:
+            sold = sold_from_holdings(key[1], key[3], have)  # E64: as the real ones, no position
+            if want == 0 and (have == 0 or sold):
                 said = "No open position found. Not placing exit order."
                 return True, {"status": "success", "message": said}, 200
             if want == have:
@@ -246,6 +248,11 @@ class FakeDesk:
         if self.books_unreadable:
             return None
         return self.positions.get((analyze, exchange, symbol, product), 0)
+
+    def sold_out_today(self, exchange, symbol, api_key, analyze) -> bool:
+        assert api_key == self.key
+        held = self.positions.get((analyze, exchange, symbol, "CNC"), 0)
+        return sold_from_holdings(exchange, "CNC", held)
 
     def orders_working(self, order_ids, api_key, analyze) -> list[str] | None:
         assert api_key == self.key

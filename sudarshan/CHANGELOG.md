@@ -17,6 +17,8 @@ your holdings.**
   "flat", a page left open over an update) bought the 40 back. An exit now finds nothing to close. An alert that
   wants to hold the share that day is refused, and Telegram says why: buy by hand if you still want them. From
   the next trading day on it is as before. Analyze mode, the automation and the assistant follow the same rule.
+  When a Delivery strategy's exit comes on such a day, nothing is sold and it says so: what the strategy bought
+  cannot be told apart from your sale.
 - **A Live order from TradingView, a Flow or a script that does not go is told on Telegram.** The refusal went
   back to the program that had sent the order, which seldom shows it: only the Log had it. Telegram now says
   "Order not sent" with what was asked and the reason. When Upstox did not answer it says "Order not confirmed"

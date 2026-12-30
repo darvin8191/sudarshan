@@ -328,6 +328,28 @@ def test_an_exit_for_a_delivered_share_with_holdings_unread_says_so(store, desk)
     assert desk.told[-1][1] == "exit_in_holdings"
 
 
+@pytest.mark.parametrize("left", [0, 60], ids=["none left", "some left in Holdings"])
+def test_defect_an_exit_on_a_day_he_sold_holdings_of_it_says_why(store, desk, left):
+    """DEFECT (review of v0.30.2, F3): it bought 10 today and he sold 40 out of his Holdings by hand.
+    The exit sells nothing, for the figure is -30, and what was said was "no open position" or "can
+    be sold by its alert only on the day it was bought", which it was."""
+    _, token = on_chart(
+        store, "NSE:RELIANCE", name="SWING", product="CNC", lots=None, quantity=10,
+        direction="long",
+    )  # fmt: skip
+    fire(store, desk, token, "long", "NSE:RELIANCE")
+    desk.positions[SHARE] = 10 - 40
+    desk.shares = {(True, "NSE", "RELIANCE"): left} if left else {}
+    got = fire(store, desk, token, "flat", "NSE:RELIANCE")
+    said = (
+        "SWING's exit was not sent, and nothing was sold: you sold RELIANCE from your Holdings in the "
+        "Sandbox today, and what SWING bought cannot be told apart from that sale. Look at Positions "
+        "and Holdings, and sell it yourself if you want it sold. SWING now reads as holding nothing."
+    )
+    assert (got.verdict, got.sentence) == ("no_action", said)
+    assert desk.told[-1] == (1, "exit_in_holdings", said) and desk.positions[SHARE] == -30
+
+
 def test_an_exit_that_truly_finds_nothing_reads_as_before(store, desk):
     """Sold by hand since, so no holding is left; and a strategy that is not a Delivery one never
     asks for the holdings."""

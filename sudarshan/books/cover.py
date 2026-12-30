@@ -111,6 +111,14 @@ def sold_from_holdings(exchange: Any, product: Any, quantity: Any) -> bool:
     )
 
 
+def sold_at_upstox(exchange: Any, product: Any, quantity: Any) -> bool:
+    """``sold_from_holdings`` for the product an order names (E64). Upstox keeps a share's CNC and
+    NRML as one product, its D, so a quantity below zero is shares sold out of the holdings
+    whichever of the two the order says. The sandbox keeps them apart: there it is asked as is."""
+    word = _word(product)
+    return sold_from_holdings(exchange, "CNC" if word == "NRML" else word, quantity)
+
+
 def held_for_rule(exchange: Any, held: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     """What is held, as the rule is asked it (v0.23.0 server review M2). A cash (NSE, BSE)
     delivery quantity below zero is a sale from holdings, not a short position: it counts as 0

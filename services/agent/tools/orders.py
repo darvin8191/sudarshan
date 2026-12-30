@@ -108,7 +108,7 @@ from services.agent.tools.order_vocab import (
     split_exchange_prefix,
 )
 from sudarshan.books import exit_guard  # SUDARSHAN E64
-from sudarshan.books.cover import sold_from_holdings  # SUDARSHAN E64
+from sudarshan.books.cover import sold_at_upstox, sold_from_holdings  # SUDARSHAN E64
 from sudarshan.common import funds_words  # SUDARSHAN M3.1
 from utils import real_threading
 from utils.constants import (
@@ -695,11 +695,14 @@ class OrdersToolkit(OpenAlgoToolkit):
                     label="place_order_service.place_order",
                 )
             place = exit_guard.position_of(order["exchange"], order["symbol"], order["product"])
-            if target >= 0 and sold_from_holdings(place[0], place[2], held):  # SUDARSHAN E64
+            if target >= 0 and self._only_sold(place[0], place[2], held):  # SUDARSHAN E64
+                why = exit_guard.sold_from_holdings_today if target else (
+                    exit_guard.only_a_sale_from_holdings
+                )  # fmt: skip
                 return _Plan(
                     verdict=Verdict(
                         allowed=False,
-                        reason=exit_guard.sold_from_holdings_today(place),
+                        reason=why(place),
                         code=RiskCode.POSITION_UNKNOWN,
                     ),
                     dispatch=lambda: None,
@@ -1659,6 +1662,12 @@ class OrdersToolkit(OpenAlgoToolkit):
             logger.exception("Agent order tools could not read the platform analyzer toggle")
             return None
 
+    def _only_sold(self, exchange: str, product: str, held: int | None) -> bool:
+        """SUDARSHAN E64: whether what is held is only shares sold out of the holdings today, which
+        neither an exit nor an order toward a long may buy back."""
+        asked = sold_from_holdings if self._analyzer_mode() else sold_at_upstox
+        return asked(exchange, product, held)
+
     def _open_position_quantity(self, symbol: str, exchange: str, product: str) -> int | None:
         """Read the signed quantity held in one symbol and product.
 
@@ -1721,7 +1730,7 @@ class OrdersToolkit(OpenAlgoToolkit):
 
         held = self._open_position_quantity(symbol, exchange, product)
         # SUDARSHAN E64: shares sold out of the holdings are no position to close either.
-        if held == 0 or sold_from_holdings(exchange, product, held):
+        if held == 0 or self._only_sold(exchange, product, held):
             return _NothingToClose(symbol=symbol, exchange=exchange, product=product)
 
         order = {

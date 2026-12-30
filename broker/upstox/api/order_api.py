@@ -738,8 +738,8 @@ def _with_sent(response, action, quantity, closes):
 
 def _over_a_sale(position_size, exchange, product, held):
     """SUDARSHAN E64: whether an order toward a long would be measured from shares sold out of the
-    holdings, which Upstox lists as a position below zero (``cover.sold_from_holdings``)."""
-    return position_size > 0 and cover.sold_from_holdings(exchange, product, held)
+    holdings, which Upstox lists as a position below zero (``cover.sold_at_upstox``)."""
+    return position_size > 0 and cover.sold_at_upstox(exchange, product, held)
 
 
 def _not_over_a_sale(exchange, symbol, product):
@@ -796,7 +796,7 @@ def place_smartorder_api(data, auth):
                     )  # fmt: skip
                     held_now = 0  # nothing is sent below
                 current_position = held_now
-                if cover.sold_from_holdings(exchange, product, held_now):
+                if cover.sold_at_upstox(exchange, product, held_now):
                     current_position = 0  # SUDARSHAN E64: no position, so nothing to buy back
             else:
                 row_position = int(get_open_position(symbol, exchange, request_product, auth))

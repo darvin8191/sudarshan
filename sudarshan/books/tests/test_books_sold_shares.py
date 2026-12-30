@@ -65,6 +65,25 @@ def test_defect_an_order_toward_a_long_is_refused(account):
     assert (code, body["message"], _sent(world)) == (409, NOT_SENT, [])
 
 
+@pytest.mark.parametrize(
+    ("exchange", "size", "said", "code"),
+    [("NSE", "0", NOTHING_OPEN, None), ("NSE", "10", NOT_SENT, 409)],
+)
+def test_defect_nrml_is_the_same_product_at_upstox(monkeypatch, exchange, size, said, code):
+    """DEFECT (review of v0.30.2, F1): an alert or a Flow that says NRML of a share bought them back:
+    Upstox keeps CNC and NRML as one product, D."""
+    entry = ("NSE_EQ|INF204KB17I5", exchange, "D", "NRML")
+    monkeypatch.setitem(books_upstox_world.INSTRUMENTS, SHARE, entry)
+    monkeypatch.setitem(books_upstox_world.BY_TOKEN, entry[0], SHARE)
+    world = install(monkeypatch, Broker({SHARE: -40}, 0.0))
+    world.broker.base_day[SHARE] = (0, 40)
+    answered, body = world.tv_smart_exit(SHARE, "10", "BUY", size)
+    assert (body["message"], _sent(world)) == (said, [])
+    assert code in (None, answered)
+    if size == "0":
+        assert world.flow_close(SHARE)[1]["message"] == NOTHING_OPEN and _sent(world) == []
+
+
 def test_the_automation_s_is_refused_on_the_fills_too(account):
     """The sale filled a moment ago and the positions do not show it yet: the order book does."""
     world = account(0, lag=60.0)
@@ -192,6 +211,28 @@ def test_defect_the_sandbox_follows_live(sandbox):
     assert sandbox(-40, 10, "MIS")[3] == [("BUY", 50)]  # a real short, as before
 
 
+def test_defect_flow_s_close_of_them_in_the_sandbox_sends_nothing(monkeypatch):
+    """DEFECT (F2): BUY 40, and "Position close order placed"."""
+    from types import SimpleNamespace
+
+    import sandbox.position_manager as manager
+    from sandbox.order_manager import OrderManager
+
+    sent = []
+    monkeypatch.setattr(
+        OrderManager, "place_order", lambda self, data: sent.append(data) or (True, {}, 200)
+    )
+    row = SimpleNamespace(quantity=-40)
+    found = SimpleNamespace(populate_existing=lambda: SimpleNamespace(first=lambda: row))
+    query = SimpleNamespace(filter_by=lambda **_: found)
+    monkeypatch.setattr(manager, "SandboxPositions", SimpleNamespace(query=query))
+    close = manager.PositionManager("owner").close_position
+    assert close(SHARE, "NSE", "CNC")[1]["message"] == f"No open position found for {SHARE}"
+    assert sent == []
+    close(SHARE, "NSE", "MIS")  # a real short, as before
+    assert [(order["action"], order["quantity"]) for order in sent] == [("BUY", 40)]
+
+
 # ---- who else reads what is held --------------------------------------------------------------------
 
 
@@ -206,7 +247,10 @@ def test_the_automation_reads_nothing_held(monkeypatch):
     held = {"D": -40, "I": -10}
     monkeypatch.setattr(upstox, "_held_products", lambda *a: held)
     read = lambda product: Desk().held_quantity("NSE", SHARE, product, "k", False)  # noqa: E731
-    assert (read("CNC"), read("MIS")) == (0, -10)
+    assert (read("CNC"), read("NRML"), read("MIS")) == (0, 0, -10)
+    assert Desk().sold_out_today("NSE", SHARE, "k", False) is True
+    held["D"] = 10
+    assert read("CNC") == 10 and Desk().sold_out_today("NSE", SHARE, "k", False) is False
 
 
 def test_the_assistant_s_tools_neither_buy_them_back_nor_measure_from_them(monkeypatch):
@@ -219,5 +263,8 @@ def test_the_assistant_s_tools_neither_buy_them_back_nor_measure_from_them(monke
         SimpleNamespace(place_smart_order=lambda **k: pytest.fail("no order")),
     )  # fmt: skip
     kit = SimpleNamespace(_open_position_quantity=lambda *a: -40, strategy="s", api_key="k")
-    said = tools.OrdersToolkit._square_off(kit, SHARE, "NSE", "CNC")
-    assert isinstance(said, tools._NothingToClose)
+    for analyze, product in ((True, "CNC"), (False, "CNC"), (False, "NRML")):
+        kit._analyzer_mode = lambda analyze=analyze: analyze
+        kit._only_sold = lambda *a: tools.OrdersToolkit._only_sold(kit, *a)
+        said = tools.OrdersToolkit._square_off(kit, SHARE, "NSE", product)
+        assert isinstance(said, tools._NothingToClose)

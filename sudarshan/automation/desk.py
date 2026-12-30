@@ -422,16 +422,32 @@ class Desk:
         self, exchange: str, symbol: str, product: str, api_key: str, analyze: bool
     ) -> int | None:
         """The signed quantity the account holds in one contract and product, in one pipe; or
-        ``None`` when it cannot be read. Never a guess: an unread book is not "flat".
-
-        The sandbox's own position row is the one its smart order reads. Upstox's is the
-        positions rows corrected by the order book's fills (``sudarshan.books.fills``), read in
-        that order, as an exit is sized: the row alone can show a fill a minute late. This only
+        ``None`` when it cannot be read. Never a guess: an unread book is not "flat". This only
         reads; it is asked when an earlier alert's answer was never recorded (intake.settle).
         Shares sold out of the holdings are no position (E64): a Delivery strategy only buys.
         """
-        from sudarshan.books.cover import sold_from_holdings
+        quantity = self._signed_quantity(exchange, symbol, product, api_key, analyze)
+        return 0 if self._only_sold(exchange, product, quantity, analyze) else quantity
 
+    def sold_out_today(self, exchange: str, symbol: str, api_key: str, analyze: bool) -> bool:
+        """Whether shares of it were sold out of the holdings today, so that the day's figure is
+        below zero and what a Delivery strategy bought today cannot be told apart in it (E64)."""
+        quantity = self._signed_quantity(exchange, symbol, "CNC", api_key, analyze)
+        return self._only_sold(exchange, "CNC", quantity, analyze)
+
+    @staticmethod
+    def _only_sold(exchange: str, product: str, quantity: int | None, analyze: bool) -> bool:
+        from sudarshan.books.cover import sold_at_upstox, sold_from_holdings
+
+        return (sold_from_holdings if analyze else sold_at_upstox)(exchange, product, quantity)
+
+    def _signed_quantity(
+        self, exchange: str, symbol: str, product: str, api_key: str, analyze: bool
+    ) -> int | None:
+        """The figure of the book itself. The sandbox's own position row is the one its smart order
+        reads. Upstox's is the positions rows corrected by the order book's fills
+        (``sudarshan.books.fills``), read in that order, as an exit is sized: the row alone can show
+        a fill a minute late."""
         try:
             if analyze:
                 from database.sandbox_db import SandboxPositions
@@ -443,8 +459,7 @@ class Desk:
                 row = SandboxPositions.query.filter_by(
                     user_id=user_id, symbol=symbol, exchange=exchange, product=product
                 ).first()
-                quantity = int(row.quantity or 0) if row is not None else 0
-                return 0 if sold_from_holdings(exchange, product, quantity) else quantity
+                return int(row.quantity or 0) if row is not None else 0
             token, broker = self.broker_session(api_key)
             if token is None or broker != "upstox":
                 return None
@@ -459,9 +474,7 @@ class Desk:
             if held is None:
                 return None
             found = held.get(map_product_type(product), 0)
-            if found is None:
-                return None
-            return 0 if sold_from_holdings(exchange, product, found) else int(found)
+            return None if found is None else int(found)
         except Exception:
             logger.exception("Automation: the position could not be read")
             return None

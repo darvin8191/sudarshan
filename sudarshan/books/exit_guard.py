@@ -424,6 +424,14 @@ def sold_from_holdings_today(position: Position) -> str:
     )
 
 
+def only_a_sale_from_holdings(position: Position) -> str:
+    """Why an exit was not sent (E64): what the broker counts below zero is that day's sale."""
+    return (
+        f"No position in {trader_name(position)} is open: the broker counts the shares you sold from "
+        "your holdings today as a minus. Nothing was sent."
+    )
+
+
 def not_in_the_contract_list(position: Position) -> str:
     """Why an order was not sent whose instrument today's contract list does not have (E62)."""
     return (

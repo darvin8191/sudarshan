@@ -907,11 +907,14 @@ def _delivered_not_sold(
     from the next day it is a holding, the smart order finds nothing to close, and the exit would
     be lost without a word. Nothing is sold here: the owner is told, on the alert's line and on
     Telegram, that the shares are in Holdings and were not sold. Holdings that cannot be read are
-    said so. Only reads, and only for such an exit."""
+    said so. When he sold shares of it out of his Holdings today, what the strategy bought today
+    stands in one figure with that sale (E64). Only reads, and only for such an exit."""
     if strategy.product != "CNC" or step.target != 0 or not flat_found:
         return None
     mode = m.SANDBOX if analyze else m.LIVE
     try:
+        if desk.sold_out_today(step.exchange, step.symbol, api_key, bool(analyze)):  # E64
+            return words.exit_beside_a_sale(strategy.name, step.symbol, mode)
         held = desk.holdings(api_key, bool(analyze))
     except Exception:
         logger.exception("Automation: the holdings could not be read after an exit")

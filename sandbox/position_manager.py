@@ -33,6 +33,7 @@ from services.contract_session import EXPIRY_DAY_RULE_EXCHANGES, contract_sessio
 from services.market_data_service import get_market_data_service
 from services.quotes_service import get_multiquotes, get_quotes
 from sudarshan import index_contracts, regimes  # SUDARSHAN: expiry-day stops by date
+from sudarshan.books.cover import sold_from_holdings  # SUDARSHAN E64
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -1135,7 +1136,8 @@ class PositionManager:
                 .first()
             )
 
-            if not position:
+            # SUDARSHAN E64: shares sold out of the holdings are none to close (buy back) either.
+            if not position or sold_from_holdings(exchange, product, position.quantity):
                 return (
                     False,
                     {
