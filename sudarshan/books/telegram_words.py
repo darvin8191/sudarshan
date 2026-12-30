@@ -50,6 +50,15 @@ TO_CLOSE = "to close the position"
 NOTHING_WAS_OPEN = "no position was open, so nothing was sent."
 EXIT_NOT_SENT_REASON = "Nothing was sent. Check Positions and try again."
 
+#: E54: asked before /mode takes the app to Live, as the app's own switch asks (GoLiveQuestion.tsx).
+GO_LIVE_QUESTION = (
+    "*Switch to Live?*\n━━━━━━━━━━━━━━━\n\n"
+    "From then on an order goes to your broker, with real money. So do orders from TradingView, a "
+    "script or Flow.\n\nWhat you hold in the sandbox stays there."
+)
+GO_LIVE_ALREADY = "The app is in Live mode already."
+MODE_KEPT = "Nothing was changed."
+
 #: M5.13: an order the risk settings refused before anything was sent, by its API.
 NOT_SENT_TITLES = {
     "placeorder": "Order not sent",

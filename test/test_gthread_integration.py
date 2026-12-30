@@ -112,7 +112,7 @@ def test_the_telegram_toggle_brings_the_sandbox_engine_in_line(telegram, monkeyp
     assert "Analyze Mode" in query.edits[-1]
     assert telegram.emits == [("app_mode_changed", {"analyze_mode": True})]
 
-    query = _press(telegram, "mode_live")
+    query = _press(telegram, "mode_live_yes")  # SUDARSHAN E54: "mode_live" asks first
 
     assert stored["mode"] is False
     assert reconciled[-1] == (False, {"with_scheduler": True, "catchup": True})

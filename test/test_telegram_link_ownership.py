@@ -210,9 +210,9 @@ def _link_made_before_the_check(bot, telegram_id: int) -> None:
     }
 
 
-@pytest.mark.parametrize("button", ["mode_analyze", "mode_live"])
+@pytest.mark.parametrize("button", ["mode_analyze", "mode_live", "mode_live_yes"])  # SUDARSHAN E54
 def test_a_chat_that_is_not_linked_cannot_change_the_mode(bot, server, button):
-    server.mode = button == "mode_live"
+    server.mode = button != "mode_analyze"
     before = server.mode
 
     query = _press(bot, button, STRANGER)
@@ -349,3 +349,35 @@ def test_every_button_that_reaches_this_server_is_one_the_press_checks():
             assert tg._acts_on_this_server(sample), literal
             checked += 1
     assert checked >= 4
+
+
+# SUDARSHAN E54: /mode goes to Live only on a yes, as the app's own switch does.
+
+
+def test_live_is_asked_first_and_a_yes_switches(bot, server):
+    _send(bot, "cmd_link", OWNER, OWNER_KEY, "http://127.0.0.1:5000")
+    server.mode = True
+
+    asked = _press(bot, "mode_live", OWNER)
+
+    assert server.mode is True
+    assert "Switch to Live?" in asked.edits[-1] and "real money" in asked.edits[-1]
+
+    kept = _press(bot, "mode_stay", OWNER)
+
+    assert server.mode is True
+    assert kept.edits == ["Nothing was changed."]
+
+    switched = _press(bot, "mode_live_yes", OWNER)
+
+    assert server.mode is False
+    assert "Live Mode" in switched.edits[-1]
+
+
+def test_an_older_messages_button_asks_nothing_where_the_app_is_live_already(bot, server):
+    _send(bot, "cmd_link", OWNER, OWNER_KEY, "http://127.0.0.1:5000")
+
+    query = _press(bot, "mode_live", OWNER)
+
+    assert server.mode is False
+    assert query.edits == ["The app is in Live mode already."]

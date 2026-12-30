@@ -53,6 +53,7 @@ from services.telegram_bot_reconnect import (
 )
 
 # SUDARSHAN M6.9: Exit all's result in the app's own words, never the SDK's "HTTP <code>: <body>".
+from sudarshan.books import telegram_words
 from sudarshan.books.telegram_words import exit_all_failed_line, exit_all_failed_reply
 from sudarshan.common import funds_words  # SUDARSHAN M3.1
 from utils import real_threading
@@ -219,6 +220,7 @@ def _acts_on_this_server(callback_data: str) -> bool:
     return callback_data in (
         "confirm_closeall_with_strategies",
         "mode_live",
+        "mode_live_yes",  # SUDARSHAN E54
         "mode_analyze",
     ) or callback_data.startswith(("spy_", "csy_"))
 
@@ -3280,6 +3282,29 @@ Once paired, any other message goes to your bot.
 
         # Handle remote logout confirmation
         # Handle mode toggle
+        # SUDARSHAN E54: Live is asked first, from an older message's button too.
+        if callback_data == "mode_live":
+            from database.settings_db import get_analyze_mode
+
+            if not await asyncio.get_event_loop().run_in_executor(None, get_analyze_mode):
+                await query.edit_message_text(telegram_words.GO_LIVE_ALREADY)
+                return
+            await query.edit_message_text(
+                telegram_words.GO_LIVE_QUESTION,
+                parse_mode=ParseMode.MARKDOWN,
+                reply_markup=InlineKeyboardMarkup(
+                    [
+                        [InlineKeyboardButton("Switch to Live", callback_data="mode_live_yes")],
+                        [InlineKeyboardButton("Stay in Analyze", callback_data="mode_stay")],
+                    ]
+                ),
+            )
+            return
+        if callback_data == "mode_stay":
+            await query.edit_message_text(telegram_words.MODE_KEPT)
+            return
+        if callback_data == "mode_live_yes":
+            callback_data = "mode_live"
         if callback_data in ("mode_live", "mode_analyze"):
             try:
                 from services.analyzer_service import MODE_BUSY_MESSAGE, apply_analyze_mode
