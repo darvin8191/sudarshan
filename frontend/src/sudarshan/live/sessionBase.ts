@@ -47,6 +47,8 @@ export interface Base {
   session: string
   close: number
   from: 'session' | 'candles' | 'shut'
+  /** Of a session asked for as the one before a day: its date and its close, as the candles say. */
+  own?: { day: string; close: number }
 }
 
 const RANK: Record<Base['from'], number> = { session: 2, candles: 1, shut: 0 }
@@ -67,6 +69,9 @@ function inPreOpen(at: number): boolean {
   const clock = clockOf(at)
   return clock >= PRE_OPEN[0] && clock < PRE_OPEN[1]
 }
+
+/** One level, whether a quote or a candle gives it: both have two decimals. */
+const sameLevel = (a: number, b: number) => Math.abs(a - b) < 0.005
 
 /** `NSE_INDEX:INDIAVIX`. */
 const isIndex = (key: string) => /^(NSE|BSE)_INDEX:/.test(key)
@@ -158,20 +163,19 @@ export function closeBefore(
   return closes.at(session.startsWith('before:') ? -2 : -1)?.close ?? null
 }
 
-/** The session before a day (`before:` and the day), by its own date: the last daily candle's. Null
- *  for a session that is named already. */
+/** The session before a day (`before:` and the day), as the last daily candle gives it: its own date
+ *  and its close. Null for a session that is named already. */
 export function lastSessionIn(
   bars: ReadonlyArray<{ day: string; close: number | null }>,
   session: string
-): string | null {
+): { day: string; close: number } | null {
   if (!session.startsWith('before:')) return null
-  const days = bars.filter((bar) => bar.day < dayOf(session) && positive(bar.close) !== null)
-  return (
-    days
-      .map((bar) => bar.day)
-      .sort()
-      .at(-1) ?? null
-  )
+  let last: { day: string; close: number } | null = null
+  for (const { day, close } of bars) {
+    if (day < dayOf(session) && positive(close) !== null && day > (last?.day ?? ''))
+      last = { day, close: close as number }
+  }
+  return last
 }
 
 /** When the price in a cache line traded. A quote written into the line keeps the last tick's time. */
@@ -262,13 +266,14 @@ export class SessionBases {
   ): number | null {
     const close = closeBefore(bars, session)
     if (close === null) return null
-    this.keep(key, { session, close, from: 'candles' }, null)
     const own = lastSessionIn(bars, session)
+    const base: Base = { session, close, from: 'candles' }
+    this.keep(key, own === null ? base : { ...base, own }, null)
     if (own !== null) {
       const venue = venueOf(key)
-      if (own > (this.ran.get(venue) ?? '')) this.ran.set(venue, own)
-      this.named.set(`${venue}|${session}`, own)
-      this.keep(key, { session: own, close, from: 'candles' }, null)
+      if (own.day > (this.ran.get(venue) ?? '')) this.ran.set(venue, own.day)
+      this.named.set(`${venue}|${session}`, own.day)
+      this.keep(key, { session: own.day, close, from: 'candles' }, null)
     }
     return close
   }
@@ -422,7 +427,16 @@ export function baseShown({
     ? sessionBases.lastBefore(key, today)
     : sessionOf({ tradedAt: traded, now, open, ran: sessionBases.lastRan(key), openedToday })
   const base = sessionBases.of(key, session)
-  if (base) return { close: base.close, session, ask: base.from === 'shut' && open === false }
+  // Not on the close that session ended on: an index has moved in the pre-open, which a quote does
+  // not say (or, by night, the candles do not have that session yet). It is measured from there.
+  if (base?.own && isIndex(key) && shown.level !== null && !sameLevel(shown.level, base.own.close))
+    return { close: base.own.close, session: inPreOpen(now) ? today : session, ask: false }
+  if (base)
+    return {
+      close: base.close,
+      session: base.own?.day ?? session,
+      ask: base.from === 'shut' && open === false,
+    }
   const quote = snapshot?.quote
   // While the exchange trades a frame or the quote read brings one within moments: the candles are
   // asked only once a quote read just now has come without it, never at 09:15 for a whole list.

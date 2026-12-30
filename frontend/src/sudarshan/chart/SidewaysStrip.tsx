@@ -19,7 +19,7 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import { ChangeFigure } from './ChangeFigure'
 import { type ChartStyle, intervalLabel, styleOf } from './prefs'
-import { changeOn, type PriceStore, priceQuiet } from './prices'
+import { changeOn, closeToMeasure, type PriceStore, priceQuiet } from './prices'
 
 const ICON =
   'inline-flex size-12 shrink-0 items-center justify-center rounded-full hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -76,7 +76,8 @@ export function SidewaysStrip({
   const now = useNow()
   const ltp = tick?.ltp ?? null
   const decimals = dp(ltp ?? 0)
-  const { change, percent, direction } = changeOn(ltp, prevClose, decimals)
+  const from = closeToMeasure(points, ltp, prevClose, now)
+  const { change, percent, direction } = changeOn(ltp, from, decimals)
   const quiet = priceQuiet(status)
   const look = styleOf(style)
   return (

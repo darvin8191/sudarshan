@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import type { AlertPrefill } from '@/sudarshan/alerts/AlertForm'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { keyOf, type MarketOpen } from '@/sudarshan/dashboard/live'
+import type { DayFacts } from '@/sudarshan/dashboard/marketPhase'
 import type { MemberRow } from '@/sudarshan/screener/api'
 import { exitedToday, tagsOf, usePin } from '@/sudarshan/screener/feed'
 import type { ArrangeEdit } from './ArrangeSheet'
@@ -28,7 +29,6 @@ import { chainOf } from './rows'
 import { StrikePicker } from './StrikePicker' // F14
 import { StrikeRowItem, strikeNames } from './StrikeRow'
 import { StrikeSheet } from './StrikeSheet'
-import { useDailyFigures } from './useDailyFigures' // N4.3
 import {
   type ArrangeActions,
   type ChainTarget,
@@ -38,6 +38,7 @@ import {
 } from './SymbolSheet'
 import { DEFAULT_PREF, isDefaultView } from './sort'
 import { PICKER_ITEM } from './strikePicker' // F14
+import { useDailyFigures } from './useDailyFigures' // N4.3
 import {
   EXTRA_BASE,
   PE_BASE,
@@ -101,6 +102,7 @@ export const LiveList = memo(function LiveList({
   items,
   apiKey,
   isOpen,
+  dayFacts,
   loading,
   editing,
   listName,
@@ -144,6 +146,8 @@ export const LiveList = memo(function LiveList({
   items: WatchlistItem[]
   apiKey: string | null
   isOpen: MarketOpen
+  /** E42: the day's hours, for a price that does not say its day. */
+  dayFacts?: DayFacts | null
   loading: boolean
   editing: boolean
   listName: string
@@ -397,6 +401,7 @@ export const LiveList = memo(function LiveList({
     items: liveItems,
     apiKey,
     marketOpen: isOpen,
+    dayFacts,
     basis: pref?.basis,
     follow,
   })

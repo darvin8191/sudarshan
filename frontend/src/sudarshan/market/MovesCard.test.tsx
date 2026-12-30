@@ -110,6 +110,36 @@ describe('what moves an index after the close', () => {
     expect(card).toHaveTextContent('3 up')
   })
 
+  it('says in the pre-open that the shares have not traded yet, never that a read failed (E43)', async () => {
+    vi.setSystemTime(at('09:05'))
+    loadDailyBars.mockResolvedValue([
+      { day: '2026-12-18', close: 99 },
+      { day: '2026-12-21', close: 100 },
+    ])
+    const card = await open()
+    const evening = Date.parse('2026-12-21T15:59:30+05:30')
+    const frame = (symbol: string, exchange: string, ltp: number, last_trade_time: number) =>
+      act(() => feed.push(symbol, exchange, { ltp, prev_close: 100, last_trade_time }))
+    // As Upstox sends them at 09:05: the index is this morning's, a share still stands on its close.
+    frame('NIFTY', 'NSE_INDEX', 101, at('09:05'))
+    for (const share of ['INFY', 'TCS', 'ITC']) frame(share, 'NSE', 100, evening)
+    await pass(3_000)
+    expect(card).toHaveTextContent('101.00+1.0 (+1.00%)')
+    expect(card).toHaveTextContent('Its shares have not traded yet this morning.')
+    expect(card).not.toHaveTextContent(/could not be read|Try again|\d (up|down)/)
+    // The first of them trades in the pre-open's match.
+    frame('INFY', 'NSE', 102, at('09:08'))
+    await pass(1_000)
+    expect(card).toHaveTextContent('1 up0 downno figure for 2')
+  })
+
+  it('still says it in the pre-open when no price came at all', async () => {
+    vi.setSystemTime(at('09:05'))
+    getMultiQuotes.mockRejectedValue(new Error('down'))
+    await open()
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be read')
+  })
+
   it("reads NIFTY BANK's own prices when it is picked while NIFTY 50's are still being read", async () => {
     getMultiQuotes.mockImplementationOnce(() => new Promise(() => {}))
     const card = await open()

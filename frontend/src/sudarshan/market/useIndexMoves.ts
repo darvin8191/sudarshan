@@ -23,7 +23,7 @@ import {
   type MarketOpen,
   priceOf,
 } from '@/sudarshan/dashboard/live'
-import { type DayFacts, preOpenUntil } from '@/sudarshan/dashboard/marketPhase'
+import { type DayFacts, openedToday, preOpenUntil } from '@/sudarshan/dashboard/marketPhase'
 import { baseShown } from '@/sudarshan/live/sessionBase'
 import { useBaseReads } from '@/sudarshan/live/useBaseReads'
 import type { IndexShares } from './api'
@@ -49,8 +49,11 @@ export interface IndexNow {
   /** The session the figures are of (YYYY-MM-DD), null where its day is not known. */
   session: string | null
   stale: boolean
-  /** `reading`: more may come by itself; `failed`: the move is not known and nothing more comes. */
-  status: 'reading' | 'ready' | 'failed'
+  /**
+   * `reading`: more may come by itself; `failed`: the move is not known and nothing more comes.
+   * `early` (E43): the pre-open, when the index moves before any of its shares has traded.
+   */
+  status: 'reading' | 'ready' | 'failed' | 'early'
 }
 
 const NONE: Array<{ symbol: string; exchange: string }> = []
@@ -92,9 +95,6 @@ export function useIndexMoves(
   const snapshot = useIndexSnapshot(enabled ? apiKey : null, nseOpen, connectionEpoch, symbols)
   const now = useNow()
   const today = istDay(now)
-  const nse = dayFacts?.exchanges.NSE
-  const openedToday =
-    dayFacts === null ? null : dayFacts.tradingDay && nse !== undefined && now >= nse.open
 
   const rows = symbols.map(({ symbol, exchange }) => {
     const key = keyOf(symbol, exchange)
@@ -107,7 +107,7 @@ export function useIndexMoves(
       snapshot: quote && snapshot.at !== null ? { quote, at: snapshot.at } : undefined,
       open: marketOpen(exchange),
       now,
-      openedToday,
+      openedToday: openedToday(dayFacts, 'NSE', now),
     })
     const tick = priceOf(line)
     const view = indexView(quote, snapshot.at, line)
@@ -138,19 +138,21 @@ export function useIndexMoves(
     const known = level !== null && close !== null && sameSession(base.session, session, today)
     return { symbol, percent: known ? ((level - close) / close) * 100 : null }
   })
+  const opens = preOpenUntil(dayFacts, now)
   const line = feedLine({
     now,
     marketOpen: nseOpen,
     lastTickAt: latest(...rows.map((row) => row.tickAt)),
     lastUpdateAt: latest(...rows.map((row) => row.at)),
     connected: isAuthenticated && !isPaused,
-    preOpenUntil: preOpenUntil(dayFacts, now),
+    preOpenUntil: opens,
   })
   const level = own?.level ?? null
   const close = own?.base.close ?? null
   const move = level !== null && close !== null ? { level, base: close } : null
   const known = shares.filter((share) => share.percent !== null).length
   const whole = move !== null && known === shares.length
+  const read = others.some((row) => row.level !== null && row.base.close !== null)
   return {
     level,
     move,
@@ -162,8 +164,10 @@ export function useIndexMoves(
     status:
       !whole && (closing || snapshot.status === 'loading')
         ? 'reading'
-        : move === null || known === 0
-          ? 'failed'
-          : 'ready',
+        : move !== null && known > 0
+          ? 'ready'
+          : opens !== null && read
+            ? 'early'
+            : 'failed',
   }
 }

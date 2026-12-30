@@ -23,6 +23,7 @@ import {
   MarketCalendarSource,
   useIstDay,
 } from '@/sudarshan/dashboard/MarketCalendar'
+import { useDayFactsShared } from '@/sudarshan/dashboard/StatusRow'
 import { useFedLists, useListMembership } from '@/sudarshan/screener/feed'
 import { useScreenerPush } from '@/sudarshan/screener/push'
 import { HeldContext } from '@/sudarshan/ticket/held'
@@ -121,6 +122,7 @@ export default function Watchlist() {
   const [market, setMarket] = useState<MarketCalendar>(CALENDAR_LOADING)
   const day = useIstDay()
   const { isOpen, anyOpen } = useMarketOpen(market)
+  const dayFacts = useDayFactsShared(day) // E42
   // v0.25.0: an order on something already held uses its product. The positions are read when
   // the page opens, after an order event, on a reconnect and on return, and every 45 s while a
   // market is open (v0.26.0, F6), and a row's sheet and a strike row's sheet read them
@@ -682,6 +684,7 @@ export default function Watchlist() {
               items={shownItems}
               apiKey={apiKey}
               isOpen={isOpen}
+              dayFacts={dayFacts}
               loading={watchlists.loading}
               editing={editing && !flagRef}
               listName={

@@ -37,7 +37,8 @@ vi.mock('@/sudarshan/chart/api', async (importOriginal) => ({
 }))
 
 import type { WatchlistItem } from '@/api/watchlist'
-import { sessionBases } from '@/sudarshan/live/sessionBase'
+import type { DayFacts } from '@/sudarshan/dashboard/marketPhase'
+import { STORE_KEY, sessionBases } from '@/sudarshan/live/sessionBase'
 import { MAX_READS, READS_PER_SECOND } from '@/sudarshan/live/useBaseReads'
 import { frames, manualClock } from '@/test/frames'
 import { feed } from '@/test/marketDataHarness'
@@ -66,8 +67,28 @@ const itemsOf = (count: number): WatchlistItem[] =>
   }))
 
 const market = { open: true as boolean | null }
-const mount = (items: WatchlistItem[]) =>
-  renderHook(() => useLiveRows({ items, apiKey: 'k', marketOpen: () => market.open }))
+const mount = (items: WatchlistItem[], dayFacts?: DayFacts | null) =>
+  renderHook(() => useLiveRows({ items, apiKey: 'k', marketOpen: () => market.open, dayFacts }))
+/** The hours of a day of December 2026, as the server gives them. */
+const hoursOf = (day: number, tradingDay = true): DayFacts => ({
+  day: `2026-12-${day}`,
+  tradingDay,
+  note: null,
+  occasion: null,
+  exchanges: tradingDay
+    ? {
+        NSE: {
+          preOpen: ist(day, 9, 0),
+          open: ist(day, 9, 15),
+          close: ist(day, 15, 30),
+          auctionUntil: null,
+        },
+      }
+    : {},
+  expiries: null,
+  stockExpiries: null,
+  nextOpen: null,
+})
 
 const pass = async (ms: number) => {
   await act(async () => {
@@ -99,6 +120,100 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+describe('an index that only a quote gives (E42)', () => {
+  const NIFTY: WatchlistItem = { id: 1, symbol: 'NIFTY', exchange: 'NSE_INDEX', position: 0 }
+  const MCX: WatchlistItem = { id: 1, symbol: 'GOLD', exchange: 'MCX', position: 0 }
+  /** The list opened at a time while the market is shut, the quote at a level, its previous close 0. */
+  const openAt = async (
+    at: number,
+    ltp: number,
+    item = NIFTY,
+    facts: DayFacts | null = hoursOf(17)
+  ) => {
+    market.open = false
+    quotes.ltp = ltp
+    vi.setSystemTime(at)
+    const { result } = mount([item], facts)
+    await pass(1000)
+    return { view: result.current.rows[0].view, whose: result.current.whose }
+  }
+
+  it.each([
+    ['before the open', ist(17, 8, 48), hoursOf(17)],
+    ['in the pre-open, while it stands on its close', ist(17, 9, 5), hoursOf(17)],
+    ['on a Sunday', ist(20, 8, 48), hoursOf(20, false)],
+  ])("has the last session's change %s", async (_when, at, facts) => {
+    const { view, whose } = await openAt(at, 800, NIFTY, facts)
+    // The candles end with that session: its change is from the close before it.
+    expect(view).toMatchObject({ ltp: 800, prevClose: 790, change: 10 })
+    expect(whose).toBe('change on Wed 16 Dec')
+    expect(loadDailyBars).toHaveBeenCalledTimes(1)
+  })
+
+  it('is measured from the last close once it moves in the pre-open, never from the one before', async () => {
+    const { view, whose } = await openAt(ist(17, 9, 5), 808)
+    expect(view).toMatchObject({ ltp: 808, prevClose: 800, change: 8 })
+    expect(whose).toBe('change on Thu 17 Dec')
+  })
+
+  it('is measured right by night too, before the candles have the last session', async () => {
+    loadDailyBars.mockResolvedValue([bar('2026-12-14', 780), bar('2026-12-15', 790)])
+    const { view, whose } = await openAt(ist(17, 0, 20), 800)
+    expect(view).toMatchObject({ ltp: 800, prevClose: 790, change: 10 })
+    expect(whose).toBeNull() // which day that was, nothing says
+  })
+
+  it("has the day's own change in the evening, before its first frame", async () => {
+    const { view, whose } = await openAt(ist(17, 20, 0), 824)
+    expect(view).toMatchObject({ prevClose: 800, change: 24 })
+    expect(whose).toBe('change on Thu 17 Dec')
+  })
+
+  it.each([
+    ['the hours are not read yet', NIFTY, null],
+    ['it may trade on a day NSE does not', MCX, hoursOf(17)],
+  ])('has none while %s', async (_why, item, facts) => {
+    const { view } = await openAt(ist(17, 8, 48), 800, item, facts)
+    expect(view).toMatchObject({ ltp: 800, prevClose: null, change: null })
+    expect(loadDailyBars).not.toHaveBeenCalled()
+  })
+
+  it("leaves a mixed list's words as they were, also when the page is opened again", async () => {
+    market.open = false
+    quotes.ltp = 800
+    vi.setSystemTime(ist(20, 8, 48)) // a Sunday: the last session is not the day before
+    const items = [NIFTY, { ...itemsOf(1)[0], id: 2 }]
+    const first = mount(items, hoursOf(20, false))
+    await pass(0)
+    await push('S0', 800, 800, ist(16, 15, 29, 58))
+    await pass(1000)
+    expect(first.result.current.rows.map((row) => row.view.prevClose)).toEqual([790, 790])
+    expect(first.result.current.whose).toBe('change on Wed 16 Dec')
+    expect(loadDailyBars).toHaveBeenCalledTimes(2)
+    first.unmount()
+    // Another visit: only what the phone kept is known.
+    const kept = window.localStorage.getItem(STORE_KEY) as string
+    sessionBases.reset()
+    window.localStorage.setItem(STORE_KEY, kept)
+    const again = mount(items, hoursOf(20, false))
+    await pass(0)
+    await push('S0', 800, 800, ist(16, 15, 29, 58))
+    await pass(1000)
+    expect(again.result.current.rows.map((row) => row.view.prevClose)).toEqual([790, 790])
+    expect(again.result.current.whose).toBe('change on Wed 16 Dec')
+    expect(loadDailyBars).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads nothing for a share, whose first frame says its day', async () => {
+    market.open = false
+    vi.setSystemTime(ist(17, 8, 48))
+    const { result } = mount(itemsOf(3), hoursOf(17))
+    await pass(1000)
+    expect(result.current.rows.map((row) => row.view.change)).toEqual([null, null, null])
+    expect(loadDailyBars).not.toHaveBeenCalled()
+  })
 })
 
 describe("a row's change after the close", () => {

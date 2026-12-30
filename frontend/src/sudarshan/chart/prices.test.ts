@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { LiveStatus } from '@/lib/trading/liveStatus'
 import type { PhoneTick } from './phoneChart'
-import { PriceStore, tickLine } from './prices'
+import { closeToMeasure, PriceStore, tickLine } from './prices'
 
 /** UTC seconds for a time of day in India on Tuesday 20 October 2026. */
 const ist = (h: number, mi: number, s = 0) => Date.UTC(2026, 9, 20, h, mi, s) / 1000 - 19_800
@@ -177,5 +177,17 @@ describe('the book and open interest in the price store (C9)', () => {
     expect(store.get().oi).toBe(1_200_000)
     store.set({ ...tick(140.1, false), oi: 1_200_650 })
     expect(store.get().oi).toBe(1_200_650)
+  })
+})
+
+describe('what the change of a chart is measured from (E43)', () => {
+  it.each([
+    ['an index not worked out yet, in the pre-open', true, 13.1, 9, 5, null],
+    ['the same just after the open', true, 13.1, 9, 17, null],
+    ['an index back on its close later in the day', true, 13.1, 9, 20, 13.1],
+    ['an index worked out already', true, 13.24, 9, 5, 13.1],
+    ['a share that stands on its close', false, 13.1, 9, 5, 13.1],
+  ])('%s', (_what, index, ltp, hour, minute, from) => {
+    expect(closeToMeasure(index, ltp, 13.1, ist(hour, minute) * 1000)).toBe(from)
   })
 })

@@ -36,6 +36,13 @@ goes only while what it closes is still held.**
 - **Approve all:** baskets that close something go before new entries, the oldest first. An old basket sold
   a new entry of the same contract there. An alert's old stop or limit order for a position such a basket
   has closed, or finds closed, waits on and says so. It used to go to Upstox with nothing left to close.
+- **Watchlist before 09:00:** NIFTY, BANKNIFTY, SENSEX and INDIA VIX show the last session's change, as the
+  shares beside them do. They had a value and no change. The Dashboard's line under its tiles names that
+  day, too: "Market closed · change on Tue 29 Dec".
+- **Market today, from 09:00 to about 09:10:** "What moves NIFTY 50" says that its shares have not traded yet.
+  It said that their prices could not be read, with a Try again that changed nothing.
+- **INDIA VIX's own chart, from 09:00 until its first value of the day,** says "Change not available yet".
+  It read 0.00%.
 
 ### What the install does this time
 - **A backup first,** as on every install. If the app does not come up healthy, the deploy rolls back

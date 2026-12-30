@@ -503,6 +503,25 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'wakeLock')
 })
 
+/** 09:05 on a trading day: Upstox sends INDIA VIX's last close as this morning's level. */
+function preOpenClock() {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.setSystemTime(Date.parse('2026-12-30T09:05:00+05:30'))
+  onTestFinished(() => void vi.useRealTimers())
+}
+async function idleThenWorkedOut() {
+  const level = (ltp: number) =>
+    emit((cb) => cb.onTick({ ltp, time: null, tradeTime: null, at: Date.now(), polled: false }))
+  level(13.1)
+  emit((cb) => cb.onPrevClose?.(13.1))
+  expect(screen.getByTestId('chart-ltp')).toHaveTextContent('13.10')
+  expect(screen.getByRole('region', { name: 'Price' })).not.toHaveTextContent('%')
+  level(13.24)
+  await waitFor(() =>
+    expect(screen.getByTestId('chart-change')).toHaveTextContent('+0.14 points (+1.07%)')
+  )
+}
+
 describe('the phone chart page at 390 px', () => {
   it('names the instrument and loads it at the timeframe last chosen', async () => {
     localStorage.setItem('sudarshan-chart-interval', '15m')
@@ -583,6 +602,12 @@ describe('the phone chart page at 390 px', () => {
       cb.onPrevClose?.(100)
     })
     expect(screen.getByTestId('chart-change')).toHaveTextContent('+₹2.50 (+2.50%)')
+  })
+
+  it('has no change for an index before it is worked out in the morning, never 0.00% (E43)', async () => {
+    preOpenClock()
+    await opened('/chart/NSE_INDEX/INDIAVIX')
+    await idleThenWorkedOut()
   })
 
   it('writes a fall with a minus sign and a down arrow, not colour alone', async () => {
@@ -1925,6 +1950,14 @@ describe('the phone on its side (C10)', () => {
     expect(screen.getByRole('dialog', { name: 'Order ticket' })).toHaveTextContent(
       'BUY SBIN NSE CNC 1 chart-trading LIMIT 814.35'
     )
+  })
+
+  it('has no change on its side either for an index not worked out yet (E43)', async () => {
+    preOpenClock()
+    held = phoneHeld('sideways')
+    await opened('/chart/NSE_INDEX/INDIAVIX')
+    expect(screen.getByTestId('chart-strip')).toBeVisible()
+    await idleThenWorkedOut()
   })
 
   it('has no Buy or Sell for an index on its side, and writes its change in points', async () => {

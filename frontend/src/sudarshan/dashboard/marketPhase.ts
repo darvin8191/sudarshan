@@ -130,6 +130,19 @@ export function preOpenUntil(facts: DayFacts | null, now: number): number | null
   return now >= nse.preOpen && now < nse.open ? nse.open : null
 }
 
+const CASH_DAY = /^(NSE|BSE|NFO|BFO)(_INDEX)?$/
+
+/**
+ * Whether today's session of an exchange has opened: what a price that does not say its day is of,
+ * today's session or the one before it (`live/sessionBase.ts`). Null while the day's facts are not
+ * read, and for an exchange that may trade on a day NSE does not.
+ */
+export function openedToday(facts: DayFacts | null, exchange: string, now: number): boolean | null {
+  if (facts === null || !CASH_DAY.test(exchange)) return null
+  const hours = facts.exchanges[exchange.replace(/_INDEX$/, '')]
+  return facts.tradingDay && hours !== undefined && now >= hours.open
+}
+
 /** "Wed 09:15", or with the date when it is a week or more away: "Mon 23 Nov 09:15". */
 export function whenWords(at: number, now: number): string {
   const day = at - now >= 6 * 86_400_000 ? IST_DAY.format(at) : IST_WEEKDAY.format(at)

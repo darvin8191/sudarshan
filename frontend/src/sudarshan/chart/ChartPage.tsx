@@ -142,7 +142,7 @@ import {
   styleOf,
   togglePin,
 } from './prefs'
-import { changeOn, PriceStore, priceQuiet, tickLine } from './prices'
+import { changeOn, closeToMeasure, PriceStore, priceQuiet, tickLine } from './prices'
 import { SidewaysStrip } from './SidewaysStrip'
 import { StudyLegend } from './StudyLegend'
 import { StyleSheet } from './StyleSheet'
@@ -1815,7 +1815,8 @@ function PriceHeader({
   const now = useNow()
   const ltp = tick?.ltp ?? null
   const decimals = dp(ltp ?? 0)
-  const { change, percent, direction } = changeOn(ltp, prevClose, decimals)
+  const from = closeToMeasure(!traded, ltp, prevClose, now)
+  const { change, percent, direction } = changeOn(ltp, from, decimals)
   const line = status?.line
   const quiet = priceQuiet(status)
   return (

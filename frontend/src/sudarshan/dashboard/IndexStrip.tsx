@@ -23,7 +23,7 @@ import {
   type MarketOpen,
   priceOf,
 } from './live'
-import { type DayFacts, preOpenUntil } from './marketPhase'
+import { type DayFacts, openedToday, preOpenUntil } from './marketPhase'
 import { TREND_TEXT, TrendArrow } from './Trend'
 
 /** An instrument as the feed and the quote call take it. */
@@ -285,9 +285,6 @@ export function IndexStrip({
   // has moved on to the session's own close, or reads 0, never wipes it. Where this phone did not
   // see that session, the daily candles settle it.
   const today = istDay(now)
-  const nse = dayFacts?.exchanges.NSE
-  const openedToday =
-    dayFacts === null ? null : dayFacts.tradingDay && nse !== undefined && now >= nse.open
   const rows = indices.map((index) => {
     const { symbol, exchange } = index
     const key = keyOf(symbol, exchange)
@@ -301,7 +298,7 @@ export function IndexStrip({
       snapshot: quote && snapshot.at !== null ? { quote, at: snapshot.at } : undefined,
       open,
       now,
-      openedToday,
+      openedToday: openedToday(dayFacts, 'NSE', now),
     })
     const tick = priceOf(line)
     return {

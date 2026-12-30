@@ -5,7 +5,14 @@
  */
 import { describe, expect, it } from 'vitest'
 import { at, serverFacts, VECTOR_DAYS } from '@/test/dayFacts'
-import { expiryChip, marketChip, nextEdge, preOpenUntil, readDayFacts } from './marketPhase'
+import {
+  expiryChip,
+  marketChip,
+  nextEdge,
+  openedToday,
+  preOpenUntil,
+  readDayFacts,
+} from './marketPhase'
 
 /** A vector day's facts as the phone reads them. */
 function factsOf(day: string) {
@@ -171,5 +178,27 @@ describe('the pre-open, for the live lines', () => {
 
   it('is not known without the facts', () => {
     expect(preOpenUntil(null, at('2026-11-16', '09:05'))).toBeNull()
+  })
+})
+
+describe("whether today's session has opened (E42)", () => {
+  const monday = factsOf('2026-11-16')
+  const HOLIDAY = { ...monday, tradingDay: false, exchanges: {} }
+
+  it.each([
+    ['NSE_INDEX', '08:48', false],
+    ['NSE_INDEX', '09:14', false],
+    ['NSE_INDEX', '09:15', true],
+    ['BSE_INDEX', '09:15', true],
+    ['NFO', '20:00', true],
+    ['MCX', '08:48', null],
+    ['GLOBAL_INDEX', '08:48', null],
+  ])('%s at %s: %s', (exchange, hhmm, opened) => {
+    expect(openedToday(monday, exchange, at('2026-11-16', hhmm))).toBe(opened)
+  })
+
+  it('has not on a holiday, and is not known before the hours are read', () => {
+    expect(openedToday(HOLIDAY, 'NSE_INDEX', at('2026-11-16', '12:00'))).toBe(false)
+    expect(openedToday(null, 'NSE_INDEX', at('2026-11-16', '12:00'))).toBeNull()
   })
 })

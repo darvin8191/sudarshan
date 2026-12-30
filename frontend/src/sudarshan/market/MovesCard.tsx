@@ -254,6 +254,10 @@ function Moves({
             ? 'Reading the prices'
             : `Reading the closes before it: ${shares.length - breadth.unknown.length} of ${shares.length} shares`}
         </p>
+      ) : status === 'early' ? (
+        <p data-testid="early" className={NOTE}>
+          Its shares have not traded yet this morning. Their part in the move shows once they do.
+        </p>
       ) : (
         <Failed words={`The prices behind ${label}'s move could not be read.`} onRetry={onRetry} />
       )}

@@ -649,7 +649,7 @@ describe("IndexStrip while the market is shut: the last session's change, named 
     expect(words()).toBe('· INDIA VIX: change on Mon 16 Nov')
   })
 
-  it('with quotes alone before the open it says the last session, whose day it does not know', async () => {
+  it('with quotes alone before the open the daily candles name the last session (E42)', async () => {
     vi.setSystemTime(at('2026-11-17', '08:30'))
     evening(25920, 57900, 14.97)
     render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
@@ -657,7 +657,21 @@ describe("IndexStrip while the market is shut: the last session's change, named 
     await pass(2000)
     expect(tiles()[0]).toHaveTextContent('NIFTY 5025,920.00+0.66%')
     expect(tiles()[2]).toHaveTextContent('INDIA VIX14.97+3.24%')
-    expect(words()).toBe('· change in the last session')
+    expect(words()).toBe('· change on Mon 16 Nov')
+  })
+
+  it('in the pre-open a tile that only a quote gives is measured from where it moved (E42)', async () => {
+    vi.setSystemTime(at('2026-11-17', '09:05'))
+    evening(25960, 57950, 14.97) // no previous close, and no frame: the feed is not there yet
+    render(<IndexStrip apiKey="key" marketOpen={CLOSED} dayFacts={facts} />)
+    await settle()
+    await pass(2000)
+    expect(tiles().map((tile) => tile.textContent)).toEqual([
+      'NIFTY 5025,960.00+0.15%',
+      'NIFTY BANK57,950.00+0.09%',
+      'INDIA VIX14.97+3.24%',
+    ])
+    expect(words()).toBe('· INDIA VIX: change on Mon 16 Nov')
   })
 
   it('names nothing where no tile has a change', async () => {

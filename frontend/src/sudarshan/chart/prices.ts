@@ -6,6 +6,7 @@
 import type { MarketDepth } from 'openalgo-charts'
 import { type LiveStatus, opensAtWords } from '@/lib/trading/liveStatus'
 import { type Direction, directionOf } from '@/sudarshan/dashboard/format'
+import { notWorkedOut } from '@/sudarshan/live/sessionBase'
 import type { PhoneTick } from './phoneChart'
 
 /** The latest price, and the latest one the stream delivered. */
@@ -135,6 +136,21 @@ export function priceQuiet(status: LiveStatus | null): boolean {
     line?.kind === 'connecting' ||
     (line?.kind === 'delayed' && line.stale)
   )
+}
+
+/**
+ * E43: the previous close an index's change is measured from; null until it is worked out in the
+ * morning. Upstox sends its last close as this morning's level until then, and the header read a
+ * confident 0.00% beside a tile that did not (`notWorkedOut`, the tiles' own rule).
+ */
+export function closeToMeasure(
+  index: boolean,
+  ltp: number | null,
+  prevClose: number | null,
+  now: number
+): number | null {
+  const idle = notWorkedOut({ level: ltp, prevClose, tradedAt: null, at: now, open: null, index })
+  return idle ? null : prevClose
 }
 
 /** The change on the previous close, as a sum and a percentage, and which way; null until both are known. */

@@ -11,6 +11,7 @@ import {
   type MarketOpen,
   priceOf,
 } from '@/sudarshan/dashboard/live'
+import { type DayFacts, openedToday } from '@/sudarshan/dashboard/marketPhase'
 import { listChangeWords } from '@/sudarshan/live/changeWords'
 import { baseShown, type ShownBase, sessionBases } from '@/sudarshan/live/sessionBase'
 import { useBaseReads } from '@/sudarshan/live/useBaseReads'
@@ -19,6 +20,7 @@ import { figureNumber } from './figures'
 import { type FollowRow, followPlan, instrumentOf, rowFollowed } from './follow'
 import {
   expiredOn,
+  isIndex,
   QUIET_RESYNC_MS,
   REASK_MS,
   type RowView,
@@ -105,12 +107,16 @@ export function useLiveRows({
   items,
   apiKey,
   marketOpen,
+  dayFacts = null, // E42
   basis = 'close', // F6
   follow, // F9
 }: {
   items: WatchlistItem[]
   apiKey: string | null
   marketOpen: MarketOpen
+  /** E42: the day's hours. With them a price that does not say its day has its change, too: an index
+   *  before 09:00, which Upstox sends in a quote only. */
+  dayFacts?: DayFacts | null
   /** F6: what the change is measured from. */
   basis?: Basis
   /** F9: the cap and the window apply; absent, every row is followed. */
@@ -291,7 +297,16 @@ export function useLiveRows({
   /** v0.26.0: a row measured from the close before the session of its price (`sessionBase.ts`). */
   const measured = (item: WatchlistItem, line?: SymbolData, snap?: Snapshot) => {
     const { symbol, exchange } = item
-    const base = baseShown({ symbol, exchange, line, snapshot: snap, open: openOf(exchange), now })
+    const base = baseShown({
+      symbol,
+      exchange,
+      line,
+      snapshot: snap,
+      open: openOf(exchange),
+      now,
+      // E42: a share's own frame says its day within moments of the list opening.
+      openedToday: isIndex(exchange) ? openedToday(dayFacts, exchange, now) : null,
+    })
     return { base, view: rowView(snap, line, basis, base.close) } // F6
   }
 
