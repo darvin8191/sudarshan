@@ -703,6 +703,13 @@ def _v8(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+def _v9(conn: Connection) -> None:
+    """V9 (v0.31.0, D27): the mutual funds held at Upstox in each closing record, as JSON (their
+    ISIN, name, units, buying price, NAV and its day; never a folio). Empty text is a day on which
+    they were not read, ``[]`` one on which none were held. Additive: one new column."""
+    add_column(conn, "upstox_eod", "mutual_funds", "TEXT")
+
+
 Step = tuple[int, Callable[[Connection], None]]
 STEPS: tuple[Step, ...] = (
     (1, _v1),
@@ -713,6 +720,7 @@ STEPS: tuple[Step, ...] = (
     (6, _v6),
     (7, _v7),
     (8, _v8),
+    (9, _v9),
 )
 LATEST = STEPS[-1][0]
 

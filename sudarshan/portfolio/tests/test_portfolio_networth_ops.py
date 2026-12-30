@@ -45,7 +45,8 @@ class Reader:
 
     def __init__(self, holdings=(), funds=FUNDS):
         self.asked = []
-        self.parts = {"holdings": self.ok(list(holdings)), "funds": self.ok(funds)}
+        self.parts = {"holdings": self.ok(list(holdings)), "funds": self.ok(funds),
+                      "mutual_funds": self.ok([])}  # fmt: skip
 
     @staticmethod
     def ok(data):
@@ -117,7 +118,8 @@ async def test_the_family_is_the_upstox_account_and_every_tab_less_the_loans(rig
     assert data["figures"]["today"]["paise"] == (500 - 5) * 100
     kinds_ = {k["key"]: k["paise"] // 100 for k in data["figures"]["kinds"]}
     assert kinds_ == {"real_estate": 5_000_000, "cash": CASH, "equity": 35_000, "": 300}
-    assert data["figures"]["missing"] == [] and reader.asked == [(("holdings", "funds"), 5)]
+    assert data["figures"]["missing"] == []
+    assert reader.asked == [(("holdings", "mutual_funds", "funds"), 5)]
     # the same figures as the tab's own page
     tab = (await rig.call("tab_get", id=rig.tab["id"]))["data"]
     (mine,) = part(data)

@@ -54,6 +54,7 @@ DEFAULTS = {
     "months_target": 6,
     # No own tab lists the Upstox account's shares too until the owner says so of one.
     "upstox_same_tabs": [],
+    "upstox_other_fund_tabs": [],
 }
 
 

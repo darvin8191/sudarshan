@@ -11,7 +11,7 @@ const H = 132
 const PAD = 8
 
 export const NO_LINE =
-  'The line starts with the first closing record that has every part: your Upstox shares and cash, and a closing price for each holding in the tabs.'
+  'The line starts with the first closing record that has every part: your Upstox shares, cash and any mutual funds there, and a closing price for each holding in the tabs.'
 
 type Point = { at: number; day: Day; paise: Paise }
 

@@ -6,7 +6,7 @@ its words, and the runtime reads the earlier candles it ``needs``. On the phone 
 one line in ``frontend/src/sudarshan/alerts/kinds.ts`` and its fields with one in KindFields.tsx. Its
 vectors go in ``tests/vectors/<name>.json``. README.md, "Adding a kind of alert".
 
-A module here imports kindbase, grain, sessions, clock, past, chain and wording, never spec,
+A module here imports kindbase, grain, sessions, clock, past, chain, ownyear and wording, never spec,
 conditions, engine, book or words: those read this registry.
 """
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from sudarshan.alerts.market.kinds import (
     indicator,
+    iv_rank,
     max_pain,
     pcr,
     position,
@@ -22,5 +23,6 @@ from sudarshan.alerts.market.kinds import (
 )
 
 MODULES = {
-    module.NAME: module for module in (indicator, prev_day, position, pcr, max_pain, vix_rank)
+    module.NAME: module
+    for module in (indicator, prev_day, position, pcr, max_pain, vix_rank, iv_rank)
 }

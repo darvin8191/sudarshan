@@ -36,6 +36,8 @@ vi.mock('@/components/socket/SocketProvider', () => ({
 import { RESYNC_MS } from '@/sudarshan/dashboard/live'
 import { notePushedFrame, resetOrderMemoryForTests } from './orderFold'
 import {
+  BOOK_CHANGED,
+  BOOK_EVERY_MS,
   CONFIRM_MS,
   CONFIRM_SLACK_MS,
   holdingsMayChange,
@@ -420,5 +422,95 @@ describe('useLatestRead', () => {
     await act(async () => answers[1]('newer'))
     await act(async () => answers[0]('older, late'))
     expect(screen.getByRole('status')).toHaveTextContent('newer')
+  })
+})
+
+describe("Upstox's word that a book changed (D27)", () => {
+  const book = (name: string) => act(() => socket.fire(BOOK_CHANGED, { book: name }))
+  const positions = { books: ['positions'] as const, resyncMs: null }
+
+  it('reads the book it names a moment later and once when its REST has caught up', async () => {
+    const read = vi.fn()
+    renderHook(() => useBookSync(read, positions))
+    book('positions')
+    await pass(SETTLE_MS - 1)
+    expect(read).toHaveBeenCalledTimes(0)
+    await pass(1)
+    expect(read).toHaveBeenCalledTimes(1)
+    await pass(CONFIRM_MS - SETTLE_MS)
+    expect(read).toHaveBeenCalledTimes(2)
+    await pass(60_000)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('answers only for a book the page shows, and only on a page that names one', async () => {
+    const named = vi.fn()
+    const other = vi.fn()
+    renderHook(() => useBookSync(named, positions))
+    renderHook(() => useBookSync(other, { resyncMs: null }))
+    expect(socket.listeners(BOOK_CHANGED)).toBe(1)
+    for (const name of ['holdings', 'gtt', '']) book(name)
+    act(() => socket.fire(BOOK_CHANGED))
+    act(() => socket.fire(BOOK_CHANGED, { book: 7 }))
+    await pass(60_000)
+    expect(named).not.toHaveBeenCalled()
+    book('positions')
+    await pass(60_000)
+    expect(named).toHaveBeenCalledTimes(2)
+    expect(other).not.toHaveBeenCalled()
+  })
+
+  it('never reads more often than once in two seconds, however many words come', async () => {
+    const at: number[] = []
+    renderHook(() => useBookSync(() => at.push(Date.now()), positions))
+    for (let i = 0; i < 100; i++) {
+      book('positions')
+      await pass(100)
+    }
+    await pass(10_000)
+    const gaps = at.slice(1).map((t, i) => t - at[i])
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(BOOK_EVERY_MS)
+    // 10 s of words: a read each 2 s and the last one after the end of them
+    expect(at.length).toBeLessThanOrEqual(7)
+    expect(at[at.length - 1]).toBeGreaterThanOrEqual(at[0] - SETTLE_MS + 9_900 + CONFIRM_MS)
+  })
+
+  it('costs a fill nothing: the reads its order event makes count, and are made as they were', async () => {
+    const reads = async (wordAfter: number | null) => {
+      socket.clear()
+      const at: number[] = []
+      const start = Date.now()
+      const { unmount } = renderHook(() =>
+        useBookSync(() => at.push(Date.now() - start), positions)
+      )
+      act(() => socket.fire('order_update', { orderid: '1', order_status: 'complete' }))
+      await pass(wordAfter ?? 0)
+      if (wordAfter !== null) book('positions')
+      await pass(30_000)
+      unmount()
+      return at
+    }
+    const alone = await reads(null)
+    expect(alone).toEqual([SETTLE_MS, CONFIRM_MS + CONFIRM_SLACK_MS])
+    for (const after of [0, 50, SETTLE_MS]) expect(await reads(after)).toEqual(alone)
+    // A word that comes after the first read is one read more, and moves none of the event's own.
+    expect(await reads(600)).toEqual([alone[0], 600 + SETTLE_MS, alone[1]])
+  })
+
+  it('reads once when a hidden page is seen again, and nothing after it is gone', async () => {
+    const read = vi.fn()
+    const { unmount } = renderHook(() => useBookSync(read, positions))
+    setVisibility('hidden')
+    book('positions')
+    await pass(10_000)
+    expect(read).not.toHaveBeenCalled()
+    setVisibility('visible')
+    await pass(0)
+    expect(read).toHaveBeenCalledTimes(1)
+    book('positions')
+    unmount()
+    await pass(10_000)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(socket.listeners(BOOK_CHANGED)).toBe(0)
   })
 })

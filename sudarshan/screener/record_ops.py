@@ -1,7 +1,8 @@
 """The day's closing record, read (M9.25): ``day_record`` (one row a recorded session of NIFTY or
-BANKNIFTY, with the last session's IV rank and percentile against the earlier ones) and
+BANKNIFTY, with the last session's IV rank and percentile against the earlier ones; a day worked out
+later from closing prices is marked so, and is in neither) and
 ``oi_record`` (the futures' closing open interest of the session before today, the build-up
-board's yesterday, N6.1).
+board's yesterday, N6.1); and, for the market alerts alone, ``iv_year`` (D9).
 
 They read screener.db off the service's loop (``store.aread``), and ``oi_record`` also today's
 master contract off it (OpenAlgo's symbol table, read-only, as the universes are): no OpenAlgo,
@@ -26,8 +27,8 @@ from .ops import ApiError, op
 from .store import OWNER, StoreError
 from .types import Why
 
-#: The most sessions one answer holds (a year, what a rank reads).
-DAYS = 252
+#: The most sessions one answer holds: the last one, and the year before it a rank reads.
+DAYS = 253
 #: Where the build-up board's futures come from (``sudarshan/options/futures.py``).
 FUTURES_ON = ("NFO", "BFO")
 WORDS = {
@@ -63,10 +64,13 @@ def answer(underlying: str, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]
             "vix": _number(r.get("vix")),
             "expiry": r.get("expiry"),
             "missed": json.loads(r["missed"]) if r.get("missed") else {},
+            #: D9: the ATM IV is worked out from closing prices, not measured at 15:25.
+            "worked_out": r.get("source") == record.CLOSE,
         }
         for r in rows
     ]
-    ivs = [row["atm_iv"] for row in shown if row["atm_iv"] is not None]
+    # the rank and the words here are of the measured days alone, as a screen's are
+    ivs = [r["atm_iv"] for r in shown if r["atm_iv"] is not None and not r["worked_out"]]
     rank = percentile = None
     if ivs:
         found = options.iv_rank(ivs[:-1], ivs[-1])
@@ -104,6 +108,41 @@ async def day_record(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
     except StoreError:
         raise ApiError.of("refused", WORDS["unavailable"]) from None
     return answer(underlying, list(reversed(rows)))
+
+
+def year_answer(rows: Mapping[str, Sequence[Mapping[str, Any]]], today: int) -> dict[str, Any]:
+    """``iv_year``'s days (pure): for each index the last year's sessions before ``today`` that hold an
+    ATM IV, oldest first, each [session, the IV in hundredths of a per cent, 1 when it was worked out
+    from closing prices]. ``rows``: newest first, as the store gives them."""
+    days = {}
+    for underlying, found in rows.items():
+        held = [
+            [row["session"], iv, int(row.get("source") == record.CLOSE)]
+            for row in found
+            if row["session"] < today and (iv := record.hundredths(row.get("atm_iv"))) is not None
+        ]
+        days[underlying] = held[: DAYS - 1][::-1]
+    return {"days": days}
+
+
+@op("iv_year")
+async def iv_year(ctx, args: Mapping[str, Any]) -> dict[str, Any]:
+    """The market alerts' one read (M10.2, D9), under their own key: the days NIFTY's and BANKNIFTY's own
+    IV rank stands on, and whether the days before the record are still being read (``filling``).
+    Public figures only: nothing of the owner's."""
+    if ctx.store is None:
+        raise ApiError.of("refused", WORDS["unavailable"])
+    today = day_key(datetime.fromtimestamp(ctx.clock() / 1000, IST).date())
+
+    def read(tx) -> dict[str, list[dict[str, Any]]]:
+        return {u: tx.daily("iv_daily", u, 400) for u in cat.UNDERLYINGS}
+
+    try:
+        rows = await ctx.store.aread(OWNER, read)
+    except StoreError:
+        raise ApiError.of("refused", WORDS["unavailable"]) from None
+    filler = (getattr(ctx, "parts", None) or {}).get("past_iv")
+    return {**year_answer(rows, today), "filling": filler is not None and filler.filling}
 
 
 def _day(session: int) -> str:

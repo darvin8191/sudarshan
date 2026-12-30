@@ -12,7 +12,7 @@ import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { type FeedLine, feedLine, istDay } from '@/sudarshan/dashboard/live'
 import { TREND_TEXT, TrendArrow } from '@/sudarshan/dashboard/Trend'
 import type { FeedState } from '@/sudarshan/live/useFrameLines'
-import { recordedWords, useRecordedIv } from './useRecordedIv'
+import { type RecordedIv, recordedWords } from './useRecordedIv'
 import { useDailyCloses } from './useVolContext'
 import { ordinal, realised, spreadWords, VIX, VIX_KEY, yearOf } from './volContext'
 import { expiryDay } from './words'
@@ -66,15 +66,20 @@ function vixNow(feed: VolFeed, lastClose: { day: string; close: number } | null)
   return { ...none, value: lastClose.close, session: lastClose.day }
 }
 
-export function VolContext({ atmIv, ...feed }: VolFeed & { atmIv: number | null }) {
+export function VolContext({
+  atmIv,
+  record,
+  ...feed
+}: VolFeed & {
+  atmIv: number | null
+  /** The underlying's own IV from the daily record, as the tab read it. */
+  record: RecordedIv
+}) {
   const name = feed.underlying.symbol
   const nifty = name === 'NIFTY' && feed.underlying.exchange === 'NSE_INDEX'
   const underKey = `${feed.underlying.exchange}:${feed.underlying.symbol}`
   const daily = useDailyCloses(feed.apiKey, [VIX, feed.underlying])
-  const recorded = recordedWords(
-    name,
-    useRecordedIv(name, feed.underlying.exchange, feed.feed.epoch)
-  )
+  const recorded = recordedWords(name, record)
   const vixCloses = daily.get(VIX_KEY) ?? { state: 'reading' as const }
   const underCloses = daily.get(underKey) ?? { state: 'reading' as const }
   const newest = vixCloses.state === 'ok' ? (vixCloses.closes.at(-1) ?? null) : null

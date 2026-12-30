@@ -32,6 +32,10 @@ import { AWAY_MS } from './useReturn'
  *   the read a moment after an exit saw the book from before its fill, and the
  *   page showed the position open until the 45 s re-sync. A push that does come
  *   moves the one read on; it adds none.
+ * - **When Upstox says that the book changed** (`books`, D27): its stream names the holdings, the
+ *   positions or the GTT orders, and nothing else is taken from it. The book is read a moment later,
+ *   and once more when Upstox's REST has caught up, never more often than once in `BOOK_EVERY_MS`; a
+ *   read that anything above has made since counts, so a fill costs what it did.
  * - **When the Socket.IO connection comes back**, since anything pushed while
  *   it was down went to nobody. Not on the first connect: the page has just
  *   read its book.
@@ -86,6 +90,13 @@ export const CONFIRM_MS = 2_500
 /** How much longer a confirm read waits for another read to do its job. */
 export const CONFIRM_SLACK_MS = 1_000
 
+/** Upstox's own word that a book changed (sudarshan/books/book_changed.py): `{ book }`. */
+export const BOOK_CHANGED = 'book_changed'
+export type StreamBook = 'holdings' | 'positions' | 'gtt'
+
+/** Reads made for that word are at least this far apart. */
+export const BOOK_EVERY_MS = 2_000
+
 /** A read that has not answered by now no longer holds up the next one. */
 export const READ_TIMEOUT_MS = 10_000
 
@@ -138,6 +149,8 @@ export function holdingsMayChange(event: OrderEventType, frame: unknown): boolea
 export interface BookSyncOptions {
   enabled?: boolean
   events?: readonly OrderEventType[]
+  /** The books this page shows, for Upstox's word that one of them changed; none by default. */
+  books?: readonly StreamBook[]
   /** How often to re-read while a market is open; null for no periodic re-read. */
   resyncMs?: number | null
   /**
@@ -154,6 +167,7 @@ export interface BookSyncOptions {
 }
 
 const NOT_KNOWN = () => null
+const NO_BOOKS: readonly StreamBook[] = []
 
 function hidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden'
@@ -181,6 +195,7 @@ export function useBookSync(
   const {
     enabled = true,
     events = BOOK_EVENTS,
+    books = NO_BOOKS,
     resyncMs = RESYNC_MS,
     awayMs = AWAY_MS,
     marketOpen = NOT_KNOWN,
@@ -208,6 +223,10 @@ export function useBookSync(
 
   const reading = useRef(false)
   const queued = useRef(false)
+  /** When the newest read began, whatever asked for it. */
+  const startedAt = useRef(0)
+  /** The read for a burst of order events is on its way (a second at most). */
+  const settling = useRef(false)
   const sync = useCallback(async () => {
     if (reading.current) {
       queued.current = true
@@ -223,6 +242,7 @@ export function useBookSync(
           if (confirmTimer.current) clearTimeout(confirmTimer.current)
           confirmTimer.current = null
         }
+        startedAt.current = Date.now()
         let work: unknown
         try {
           work = readRef.current()
@@ -285,6 +305,7 @@ export function useBookSync(
 
     const answer = () => {
       settle = null
+      settling.current = false
       ask()
     }
     const onEvent = () => {
@@ -293,6 +314,7 @@ export function useBookSync(
       else burstStartedAt = now
       const wait = Math.max(0, Math.min(SETTLE_MS, burstStartedAt + MAX_WAIT_MS - now))
       settle = setTimeout(answer, wait)
+      settling.current = true
     }
     const listeners = [...events].map((event) => {
       const listener = (frame?: unknown) => {
@@ -326,8 +348,65 @@ export function useBookSync(
       for (const [event, listener] of listeners) socket.off(event, listener)
       socket.off('connect', onConnect)
       if (settle) clearTimeout(settle)
+      settling.current = false
     }
   }, [socket, eventsKey, enabled, ask, oweConfirm, confirmRecentPush])
+
+  // Upstox's word that a book of this page changed (D27). Its reads have a timer of their own, so
+  // nothing an order event asks for is moved by it.
+  const booksKey = books.join('|')
+  useEffect(() => {
+    if (!enabled || !socket || booksKey === '') return
+    const mine = new Set(booksKey.split('|'))
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let heardAt = 0
+    let readAt = 0
+
+    const plan = (due: number) => {
+      if (timer) return
+      timer = setTimeout(run, Math.max(0, Math.max(due, readAt + BOOK_EVERY_MS) - Date.now()))
+    }
+    const run = () => {
+      timer = null
+      if (hidden()) {
+        missed.current = true
+        return
+      }
+      const caughtUp = heardAt + CONFIRM_MS
+      if (Date.now() < caughtUp) {
+        // Nothing has read the book since the word came, and no order event is about to.
+        if (startedAt.current < heardAt && !settling.current) {
+          readAt = Date.now()
+          ask()
+        }
+        plan(caughtUp)
+        return
+      }
+      // From here on Upstox's REST can be expected to show it: one read that began since is enough,
+      // and an order event's own confirm read, when one is on its way, is that read.
+      if (startedAt.current >= caughtUp) return
+      if (confirmTimer.current !== null && confirmAfter.current !== null) {
+        plan(confirmAfter.current + CONFIRM_SLACK_MS)
+        return
+      }
+      readAt = Date.now()
+      ask()
+    }
+    const onChanged = (frame?: { book?: unknown }) => {
+      if (typeof frame?.book !== 'string' || !mine.has(frame.book)) return
+      if (hidden()) {
+        missed.current = true
+        return
+      }
+      heardAt = Date.now()
+      plan(heardAt + SETTLE_MS)
+    }
+    socket.on(BOOK_CHANGED, onChanged)
+    return () => {
+      socket.off(BOOK_CHANGED, onChanged)
+      if (timer) clearTimeout(timer)
+    }
+  }, [socket, booksKey, enabled, ask])
 
   // Coming back to the page: a read after a while away, or after anything
   // asked while it was hidden.

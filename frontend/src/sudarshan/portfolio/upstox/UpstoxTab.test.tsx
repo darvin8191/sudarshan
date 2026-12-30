@@ -43,7 +43,8 @@ vi.mock('@/sudarshan/dashboard/MarketCalendar', async (importOriginal) => ({
 import { createQueryClient } from '@/app/providers'
 import { useThemeStore } from '@/stores/themeStore'
 import { feed } from '@/test/marketDataHarness'
-import { holding, position, READ_AT } from './fixtures'
+import { fund, holding, position, READ_AT } from './fixtures'
+import { FUNDS_TITLE } from './MutualFunds'
 import { ANALYZE_WORDS, UpstoxTab } from './UpstoxTab'
 
 const part = <T,>(data: T | null, extra: object = {}) => ({
@@ -102,6 +103,77 @@ beforeEach(() => {
   api.call.mockReset()
   feed.reset()
   useThemeStore.setState({ appMode: 'live' })
+})
+
+describe('Mutual funds at Upstox (D27)', () => {
+  const FUND_NAME = 'Alpha Bluechip Fund - Direct Plan - Growth'
+
+  it('stand below the shares, in the total as a line with the day of the NAV', async () => {
+    serve({
+      holdings: part([holding()]), // 10 x 1,500
+      mutual_funds: part([
+        fund(),
+        fund({ folio: null, nav_day: 20261030, pnl_paise: null, pledged_qty_u: 5_000_000 }),
+      ]),
+    })
+    show()
+    const section = await screen.findByRole('region', { name: FUNDS_TITLE })
+    expect(api.call).toHaveBeenCalledWith('upstox_book', { parts: ['mutual_funds'] })
+    expect(within(section).getAllByText(FUND_NAME)).toHaveLength(2)
+    expect(within(section).getAllByText('100 units · avg ₹100.00')).toHaveLength(2)
+    expect(within(section).getByText('At the NAVs of 30 Oct 2026 to 3 Nov 2026')).toBeTruthy()
+    expect(within(section).getByText('NAV ₹120.00 of 3 Nov 2026')).toBeTruthy()
+    expect(within(section).getByText('Folio FOLIO-1')).toBeTruthy()
+    expect(within(section).getByText('Pledged 5')).toBeTruthy()
+    expect(within(section).getByText('₹24,000.00')).toBeTruthy()
+    const total = screen.getByTestId('funds-in-total')
+    expect(total.textContent).toBe(
+      'Mutual funds, NAVs of 30 Oct 2026 to 3 Nov 2026₹24,000.00Shares and mutual funds₹39,000.00'
+    )
+    // the shares' own figure is as it was
+    expect(screen.getByText('Current value').parentElement?.textContent).toContain('₹15,000.00')
+  })
+
+  it('draw nothing for an account without any', async () => {
+    serve({ holdings: part([holding()]), mutual_funds: part([]) })
+    show()
+    await screen.findByText('INFY')
+    await waitFor(() => expect(api.call).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('region', { name: FUNDS_TITLE })).toBeNull()
+    expect(screen.queryByTestId('funds-in-total')).toBeNull()
+  })
+
+  it('say in the words of the service that Upstox did not give them, the shares as they are', async () => {
+    const note = 'Upstox did not let SUDARSHAN’s read-only token read your mutual funds.'
+    serve({
+      holdings: part([holding()]),
+      mutual_funds: part(null, { state: 'unavailable', read_at: null, note }),
+    })
+    show()
+    const section = await screen.findByRole('region', { name: FUNDS_TITLE })
+    expect(section.textContent).toBe(`${FUNDS_TITLE}${note}`)
+    expect(screen.getByText('INFY')).toBeTruthy()
+    expect(screen.queryByTestId('funds-in-total')).toBeNull()
+  })
+
+  it('never hold the shares back: a read of their own that is still on its way', async () => {
+    serve({ holdings: part([holding()]) })
+    const served = api.call.getMockImplementation()
+    api.call.mockImplementation((op: string, args: { parts?: string[] }) =>
+      args?.parts?.includes('mutual_funds') ? new Promise(() => {}) : served?.(op, args)
+    )
+    show()
+    expect(await screen.findByText('INFY')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: FUNDS_TITLE })).toBeNull()
+  })
+
+  it('stand alone in an account with no shares', async () => {
+    serve({ holdings: part([]), mutual_funds: part([fund({ last_price_u: null, nav_day: null })]) })
+    show()
+    expect(await screen.findByRole('region', { name: FUNDS_TITLE })).toBeTruthy()
+    expect(screen.getByText('No shares in your Upstox account.')).toBeTruthy()
+    expect(screen.getByText('Not given by Upstox')).toBeTruthy() // never ₹0.00
+  })
 })
 
 describe('Holdings', () => {

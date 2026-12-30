@@ -3,8 +3,8 @@
 Imports nothing from sudarshan; the sentences are written out again here, so a vector is not a
 copy of the code's words.
 
-The Analytics Token makes twelve kinds of read: the Upstox tab's four parts (holdings, positions,
-MTF, funds), the day's orders and trades (the family view and the journal), the reports (the
+The Analytics Token makes thirteen kinds of read: the Upstox tab's five parts (holdings, positions,
+MTF, funds, mutual funds), the day's orders and trades (the family view and the journal), the reports (the
 trade history, the P&L's metadata, pages and charges, an order's history) and corporate actions.
 Each case refuses one of them with a 401 and then makes every read once more.
 
@@ -39,7 +39,7 @@ NOTE = (
     "read, which reads still ask Upstox, which pause and in what words, and the token line."
 )
 
-TAB = ("holdings", "positions", "mtf", "funds", "orders", "day_trades")
+TAB = ("holdings", "positions", "mtf", "funds", "mutual_funds", "orders", "day_trades")
 REPORTS = ("trades", "pnl_meta", "pnl", "charges", "order_history")
 READS = (*TAB, *REPORTS, "corporate_actions")
 JUDGES = ("holdings", "positions")
@@ -62,6 +62,7 @@ WORDS = {
     "corporate_actions_token": "Upstox did not accept SUDARSHAN's read-only token.",
     "mtf": LET + "your MTF positions" + REST + AGAIN,
     "funds": LET + "your funds" + REST + AGAIN,
+    "mutual_funds": LET + "your mutual funds" + REST + AGAIN,
     "orders": LET + "the day's orders" + TAB_NOT + AGAIN,
     "day_trades": LET + "the day's trades" + TAB_NOT + AGAIN,
     "trades": LET + "your trade history" + REST,

@@ -25,7 +25,7 @@ RELIANCE, SMALLCO = "INE002A01018", "INE000Z01011"
 FRIDAY = date(2026, 10, 23)  # the last day whose trades a read of Monday 26 Oct knows in full
 UNIT = 1_000_000
 #: No own tab holds a share of the account, and the owner has chosen nothing.
-NO_CHOICE = {"shared": [], "same_tabs": [], "settings_version": 0}
+NO_CHOICE = {"shared": [], "same_tabs": [], "other_fund_tabs": [], "settings_version": 0}
 
 
 # ---- the rig ---------------------------------------------------------------------------------

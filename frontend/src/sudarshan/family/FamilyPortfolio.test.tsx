@@ -146,6 +146,7 @@ const upstoxPortfolio = ({
   masked = false,
   state = 'ok',
   level = 'view' as 'view' | 'restricted',
+  funds = undefined as object | undefined,
 } = {}) =>
   portfolio({
     tabs: [upstoxTab(level)],
@@ -160,6 +161,7 @@ const upstoxPortfolio = ({
             read_at: state === 'ok' ? Date.now() - 4_000 : null,
             note: null,
             holdings: state === 'ok' ? [upstoxRow(masked), smallRow(masked)] : [],
+            mutual_funds: funds,
           },
         },
       ],
@@ -192,6 +194,31 @@ describe('the Upstox tab (v0.21.0 B1)', () => {
     )
     // its empty custom-tab view is never read
     expect(router.urls().some((url) => url.startsWith('/family/api/portfolio/tabs/'))).toBe(false)
+  })
+
+  it('has the mutual funds held there at their NAV, by the same mask (D27)', async () => {
+    // 10 units at 120, bought for 100 each
+    const shown = { qty_u: 10_000_000, avg_price_u: 1_000_000, pnl_paise: 20_000 }
+    const fund = { isin: null, name: 'Alpha Fund', last_price_u: 1_200_000, nav_day: 20261203 }
+    const part = (row: object) => ({ state: 'ok', read_at: 1, note: null, data: [row] })
+    routeFetch({
+      '/family/api/portfolio': ok(upstoxPortfolio({ funds: part({ ...fund, ...shown }) })),
+    })
+    const { unmount } = mount()
+    const value = await screen.findByTestId('tab-value')
+    expect(value.textContent).toContain('4,790.00') // 3,590 and 1,200
+    expect(screen.getByTestId('tab-gain').textContent).toContain('290.00')
+    expect(screen.getByTestId('shared-today').textContent).toContain('50.00') // the shares' alone
+    expect(screen.getByText('Alpha Fund')).toBeTruthy()
+    expect(screen.getByText('NAV of 3 Dec 2026')).toBeTruthy()
+    unmount()
+    routeFetch({
+      '/family/api/portfolio': ok(upstoxPortfolio({ masked: true, funds: part(fund) })),
+    })
+    mount()
+    const hidden = await screen.findByTestId('tab-value')
+    expect(hidden.textContent).toContain('Hidden')
+    expect(screen.getByText('Alpha Fund')).toBeTruthy()
   })
 
   it('is Hidden for a member whose mask took the quantities and P&L', async () => {

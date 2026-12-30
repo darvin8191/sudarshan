@@ -170,7 +170,11 @@ export default function Dashboard() {
   // SUDARSHAN D3: not while the session check says prices cannot be read. A login made elsewhere
   // (auto-login, another phone) brings the key back, and the read above runs again for it; a
   // lapse only the funds read noticed is read again here, so the figures come back by themselves.
-  useBookSync(fetchFundsData, { marketOpen: marketOpenNow, enabled: access.state === 'ready' })
+  useBookSync(fetchFundsData, {
+    marketOpen: marketOpenNow,
+    books: ['positions'], // SUDARSHAN D27: and when Upstox says that the positions changed
+    enabled: access.state === 'ready',
+  })
 
   // Listen for mode changes and refresh data
   useEffect(() => {

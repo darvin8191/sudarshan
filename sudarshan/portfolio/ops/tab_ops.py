@@ -14,6 +14,7 @@ from ..core.kinds import SWITCH_NAMES
 from ..store import NotFound, Refused, VersionConflict
 from . import op
 from .common import OWNER, answer, caller, given, maybe_whole, parts, scope_now, warmed, whole
+from .upstox_ops import FAMILY_NEVER
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +26,9 @@ UPSTOX_READING = "Upstox is slow to answer. SUDARSHAN is still reading your acco
 #: bridge gives a read 3 seconds (core/kinds.TIMEOUTS_S), and the views and the price book have
 #: used some of them, so the wait is a third of the whole.
 UPSTOX_WAIT_S = 1.0
+#: The account's mutual funds in the summary (D27) are the ones the reader holds: a NAV moves once a
+#: day, so they are asked again after half an hour, and nothing here ever waits for them.
+FUNDS_FRESH_S = 1800
 
 
 async def _upstox_row(ctx, scope=OWNER, principal: str = "owner") -> dict[str, Any]:
@@ -40,11 +44,39 @@ async def _upstox_row(ctx, scope=OWNER, principal: str = "owner") -> dict[str, A
             "read_at": part.get("read_at"),
             "note": part.get("note"),
             "holdings": part.get("data") or [],
+            "mutual_funds": _funds_kept(ctx, scope, principal),
         }
     except Exception:
         # The card still shows the owner's own tabs; the Upstox row says it was not read.
         log.exception("The dashboard card could not read the Upstox holdings")
         return {"state": "unavailable", "read_at": None, "note": UPSTOX_NOT_READ, "holdings": []}
+
+
+def _funds_kept(ctx, scope, principal: str) -> dict[str, Any] | None:
+    """The mutual funds at Upstox beside the shares (D27): the part as the reader holds it, and a
+    read of its own on the way when that is old or was never made, for the next ask. None when
+    it holds none. A slow or refused read of them never holds the shares back, and is said on the
+    Upstox tab, not here."""
+    reader = ctx.ensure_upstox()
+    kept = getattr(reader, "kept", None)
+    if kept is None:
+        return None
+    part, out = kept("mutual_funds"), ctx.part("summary_reads", lambda _store: {})
+    old = part is None or ctx.clock() - (part["read_at"] or 0) > FUNDS_FRESH_S * 1000
+    if old and "mutual_funds" not in out:
+        extra = {} if principal == "owner" else {"principal": principal}
+        read = asyncio.ensure_future(reader.book(["mutual_funds"], FUNDS_FRESH_S, **extra))
+        out["mutual_funds"] = read
+
+        def done(task) -> None:
+            out.pop("mutual_funds", None)
+            if not task.cancelled() and task.exception() is not None:
+                log.warning("The mutual funds at Upstox could not be read for the summary.")
+
+        read.add_done_callback(done)
+    if part is None or part["data"] is None:
+        return None
+    return serialize.out(scope, serialize.masked(part, FAMILY_NEVER))
 
 
 async def _upstox_within(ctx, scope=OWNER, principal: str = "owner") -> dict[str, Any]:

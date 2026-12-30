@@ -655,7 +655,8 @@ export type FieldOperand = Extract<Operand, { field: string }>
 export interface DayRecordRow {
   /** YYYYMMDD. */
   session: number
-  /** The ATM IV of the monthly expiry the series is worked on, in the feed's own unit. */
+  /** The ATM IV of the monthly expiry the series is worked on: in the feed's own unit when measured,
+   * a fraction when worked out (`options/ivYear.ts` reads both). */
   atm_iv: number | null
   /** The nearest expiry's ATM IV. */
   near_iv: number | null
@@ -670,13 +671,15 @@ export interface DayRecordRow {
   expiry: number | null
   /** Figure name to why it is missing (`no_price`, `no_listing`). */
   missed: Record<string, string>
+  /** The ATM IV was worked out later from the day's closing prices, not measured at 15:25 (D9). */
+  worked_out: boolean
 }
 
 export interface DayRecordAnswer {
   underlying: 'NIFTY' | 'BANKNIFTY'
-  /** Oldest first, at most 252. */
+  /** Oldest first, at most 253: the last one and the year before it. */
   rows: DayRecordRow[]
-  /** Of the last row against the ones before it; null until 20 sessions are recorded. */
+  /** Of the last measured row against the measured ones before it; null until there are 20. */
   iv_rank: number | null
   iv_percentile: number | null
   words: string

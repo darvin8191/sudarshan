@@ -993,6 +993,8 @@ def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
     from sqlalchemy import text
     from sqlalchemy.exc import SQLAlchemyError
 
+    from .record import NEAR, UNDERLYINGS, measured
+
     today = day_key(day)
     before = previous_trading_day(day, calendar.is_trading_day)
     previous = day_key(before) if before else 0
@@ -1007,10 +1009,8 @@ def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
             ).all()
             days = (
                 conn.execute(
-                    text(
-                        "SELECT underlying, session, atm_iv, near_iv, vix FROM iv_daily "
-                        "WHERE session < :s ORDER BY session DESC"
-                    ),
+                    # every column: a copy from before v0.31.0 has no ``source``
+                    text("SELECT * FROM iv_daily WHERE session < :s ORDER BY session DESC"),
                     {"s": today},
                 )
                 .mappings()
@@ -1019,14 +1019,12 @@ def _record_from_db(engine, day: date, calendar) -> dict[str, Any]:
     except SQLAlchemyError:
         return {}
     by_name: dict[str, list] = {}
-    for row in days:
+    for row in measured(days):  # what a run ranks on: never a day worked out from closing prices
         by_name.setdefault(row["underlying"], []).append(row)
 
     def series(rows, column) -> tuple[float, ...]:
         values = [float(r[column]) for r in rows if r[column] is not None][:252]
         return tuple(reversed(values))
-
-    from .record import NEAR, UNDERLYINGS
 
     near: dict[str, list[int]] = {}
     for key, value in nearest:

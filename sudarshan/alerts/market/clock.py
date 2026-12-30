@@ -128,6 +128,8 @@ class Market(NamedTuple):
     #: Index symbol (NIFTY) -> its option chain's reading (chain.Reading), or the code of why there
     #: is none, for the indices with an alert on it (chains.ChainWatch.table).
     chains: Mapping[str, Any] = NOTHING_HELD
+    #: The same for an index's own IV in its last year (ownyear.Reading; ivs.IvWatch.table).
+    ivs: Mapping[str, Any] = NOTHING_HELD
     #: MCX's and currency's session keys (evening.py) -> the day of their session before today's
     #: (YYYYMMDD; 0: unknown) and when it ended (epoch ms): their calendars are not NSE's.
     befores: Mapping[str, tuple[int, int]] = NOTHING_HELD

@@ -47,6 +47,10 @@ MOST_PASSED_MS = 5_000
 
 
 class ChainWatch:
+    #: A reading of this watch, and its codes before the first one and after a failure (ivs.IvWatch, the
+    #: watch of an index's own IV, has its own).
+    READING, UNREAD, FAILED = Reading, UNREAD, FAILED
+
     def __init__(self, read_rows: Callable[[str], Any], spawn: Callable[[Any], None]):
         #: ``read_rows(symbol)``: the index's options in the master, blocking; MasterUnavailable.
         self._read_rows, self._spawn = read_rows, spawn
@@ -83,7 +87,7 @@ class ChainWatch:
             self.drop(alert.id)  # an edit set it on another index
         self._alerts[alert.id] = alert.symbol
         self._keys[alert.symbol] = alert.key
-        self.table.setdefault(alert.symbol, UNREAD)
+        self.table.setdefault(alert.symbol, self.UNREAD)
         if seen is not None and alert.symbol not in self._windows:
             held = self._kept.get(alert.symbol)
             if held is None or held.session <= seen.session:
@@ -114,14 +118,14 @@ class ChainWatch:
             for kept in (self._windows, self._retry, self._followed, self.unjudged):
                 kept.clear()
             for symbol in self.table:
-                self.table[symbol] = UNREAD
+                self.table[symbol] = self.UNREAD
         stamp = (today, moment.hour * 60 + moment.minute >= MASTER_AT)
         for symbol, key in self._keys.items():
             self._refresh(symbol, stamp)
             session = sessions.get(key.partition("|")[0])
             if session is not None and session.start <= now < session.end:
                 found = self.table[symbol] = self._one(symbol, frames, now, since, session.start)
-                if found.__class__ is not Reading:
+                if found.__class__ is not self.READING:
                     self.unjudged[symbol] = self.unjudged.get(symbol, 0) + passed
         self._gather()
 
@@ -131,9 +135,8 @@ class ChainWatch:
             return NO_LIST if symbol in self._retry else UNREAD
         from sudarshan.alerts.market import strikes  # loaded with the rows, off the loop
 
-        frame = frames.get(self._keys[symbol]) or {}
-        spot, made, heard = paise(frame.get("ltp")), frame.get("ltt"), frame.get("ts_recv")
-        if spot is None or made is None or made < opens or now - (heard or 0) > FRESH_MS:
+        spot = self._spot(symbol, frames, now, opens)
+        if spot is None:
             return NO_INDEX
         window = self._windows.get(symbol)
         if window is None or strikes.outgrown(window, spot):
@@ -155,6 +158,14 @@ class ChainWatch:
             self._followed.setdefault(leg.key, now)
         return strikes.read(window, frames, spot, now, since, self._followed)
 
+    def _spot(self, symbol: str, frames, now: int, opens: int) -> int | None:
+        """The index's own price (paise), when it is of this session and fresh."""
+        frame = frames.get(self._keys[symbol]) or {}
+        spot, made, heard = paise(frame.get("ltp")), frame.get("ltt"), frame.get("ts_recv")
+        if made is None or made < opens or now - (heard or 0) > FRESH_MS:
+            return None
+        return spot
+
     def _gather(self) -> None:
         self.legs = frozenset() if self.refused else frozenset(
             leg.key for window in self._windows.values() for leg in window.legs)  # fmt: skip
@@ -167,7 +178,7 @@ class ChainWatch:
     def fail(self) -> None:
         """The figures could not be worked out at all: the cards say so."""
         for symbol in self.table:
-            self.table[symbol] = FAILED
+            self.table[symbol] = self.FAILED
 
     def refuse(self, refused: bool) -> None:
         """The feed would not take the options (their keys are let go, so that every other alert's are
@@ -187,14 +198,15 @@ class ChainWatch:
         self._reading.add(symbol)
         self._spawn(self._load(symbol, stamp))
 
+    def _listed(self, symbol: str, today: date) -> tuple:
+        """The options to follow some of, from the master contract; blocking."""
+        from sudarshan.alerts.market import strikes  # the screener's modules, off the loop
+
+        return strikes.nearest(self._read_rows(symbol), symbol, today)
+
     async def _load(self, symbol: str, stamp: tuple[date, bool]) -> None:
-        def read() -> tuple:
-            from sudarshan.alerts.market import strikes  # the screener's modules, off the loop
-
-            return strikes.nearest(self._read_rows(symbol), symbol, stamp[0])
-
         try:
-            rows = await asyncio.to_thread(read)
+            rows = await asyncio.to_thread(self._listed, symbol, stamp[0])
         except MasterUnavailable:
             rows = ()
         except Exception:  # one index's read, tried again as the others are, never once a second

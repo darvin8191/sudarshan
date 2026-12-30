@@ -1411,7 +1411,7 @@ class Tx:
         oi_sessions = self.conn.execute(select(func.count(oi.c.session.distinct()))).scalar()
         per = self.conn.execute(
             select(iv.c.underlying, func.count())
-            .where(iv.c.atm_iv.is_not(None))
+            .where(iv.c.atm_iv.is_not(None), iv.c.source.is_(None))
             .group_by(iv.c.underlying)
         ).all()
         counts = dict(per)
@@ -1423,12 +1423,19 @@ class Tx:
         }
 
     def record_facts(self) -> dict[str, Any]:
-        """The newest recorded session of each table and their row counts (/health)."""
+        """The newest recorded session of each table and their row counts (/health). The IV's are the
+        measured days'; those worked out from closing prices (record.CLOSE) are counted apart."""
         oi, iv = self._t("oi_daily"), self._t("iv_daily")
         last_oi, oi_rows = self.conn.execute(select(func.max(oi.c.session), func.count())).one()
-        last_iv, iv_rows = self.conn.execute(select(func.max(iv.c.session), func.count())).one()
+        last_iv, iv_rows = self.conn.execute(
+            select(func.max(iv.c.session), func.count()).where(iv.c.source.is_(None))
+        ).one()
+        worked = self.conn.execute(
+            select(func.count()).select_from(iv).where(iv.c.source.is_not(None))
+        ).scalar()
         return {"last_iv_session": last_iv, "last_oi_session": last_oi,
-                "rows": {"iv_daily": iv_rows, "oi_daily": oi_rows}}  # fmt: skip
+                "rows": {"iv_daily": iv_rows, "oi_daily": oi_rows,
+                         "iv_worked_out": int(worked or 0)}}  # fmt: skip
 
     def pause_open(
         self, session: int, start: int, why: str, *, end: int | None = None, key: str | None = None

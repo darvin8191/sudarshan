@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from .contract import ERROR_STATUS, OP_NAMES
+from .contract import ALERTS_OPS, ERROR_STATUS, OP_NAMES
 
 Handler = Callable[[Any, Mapping[str, Any]], Awaitable[Any]]
 REGISTRY: dict[str, Handler] = {}
@@ -42,7 +42,7 @@ def op(name: str, registry: dict[str, Handler] | None = None) -> Callable[[Handl
     book = REGISTRY if registry is None else registry
 
     def register(handler: Handler) -> Handler:
-        if name not in OP_NAMES:
+        if name not in OP_NAMES and name not in ALERTS_OPS:
             raise ValueError(f"{name} is not an op of the contract")
         if name in book:
             raise ValueError(f"the op {name} is registered twice")
@@ -57,7 +57,7 @@ from . import (
     breadth_ops,  # noqa: E402,F401  (M9.9: breadth)
     dashboard_ops,  # noqa: E402,F401  (M9.16: dashboard, widget)
     list_ops,  # noqa: E402,F401  (M9.2 D4: list_check, list_keep)
-    record_ops,  # noqa: E402,F401  (M9.25: day_record, oi_record)
+    record_ops,  # noqa: E402,F401  (M9.25: day_record, oi_record, iv_year)
     returns_ops,  # noqa: E402,F401  (M9.20: returns)
     screen_ops,  # noqa: E402,F401  (M9.1: state, create, update, delete, preview, results, runs, run, runs_since, membership, membership_update, presets, universes, today)
 )

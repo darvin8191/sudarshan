@@ -234,7 +234,15 @@ export const ALLOCATION_BY = ['class', 'sector', 'mcap', 'account', 'member', 't
 export type AllocationBy = (typeof ALLOCATION_BY)[number]
 export const HELD_FILTERS = ['over', 'under'] as const
 export type HeldFilter = (typeof HELD_FILTERS)[number]
-export const UPSTOX_PARTS = ['holdings', 'positions', 'mtf', 'funds', 'orders', 'trades'] as const
+export const UPSTOX_PARTS = [
+  'holdings',
+  'positions',
+  'mtf',
+  'funds',
+  'mutual_funds',
+  'orders',
+  'trades',
+] as const
 export type UpstoxPartName = (typeof UPSTOX_PARTS)[number]
 export const REPORT_SEGMENTS = ['EQ', 'FO', 'COM', 'CD', 'MF'] as const
 export type ReportSegment = (typeof REPORT_SEGMENTS)[number]
@@ -305,6 +313,7 @@ export const SETTING_KEYS = [
   'monthly_expenses_paise',
   'months_target',
   'upstox_same_tabs',
+  'upstox_other_fund_tabs',
 ] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 /** The phase's switches, each off on the server until a release turns it on. */
@@ -1313,6 +1322,24 @@ export interface UpstoxFunds {
   groups: FundsGroup[]
 }
 
+/**
+ * The units of one mutual fund in one folio at Upstox (D27), at the latest NAV Upstox has. What
+ * Upstox did not say is null, never 0. No tick moves it: a NAV is published once a day.
+ */
+export interface UpstoxFund {
+  isin: string | null
+  name: string
+  /** The owner's own account number at the fund; in no family answer. */
+  folio?: string | null
+  qty_u: QtyU
+  avg_price_u: PriceU | null
+  last_price_u: PriceU | null
+  /** The day of that NAV. */
+  nav_day: Day | null
+  pnl_paise: Paise | null
+  pledged_qty_u: QtyU | null
+}
+
 /** One part of the Upstox book: the figures, when they were read, and the sentence if they are not fresh. */
 export interface UpstoxPart<T> {
   state: PartState
@@ -1373,6 +1400,7 @@ export interface UpstoxBook {
   positions?: UpstoxPart<UpstoxPosition[]>
   mtf?: UpstoxPart<UpstoxPosition[]>
   funds?: UpstoxPart<UpstoxFunds>
+  mutual_funds?: UpstoxPart<UpstoxFund[]>
   orders?: UpstoxPart<UpstoxOrder[]>
   trades?: UpstoxPart<UpstoxTrade[]>
 }
@@ -1504,6 +1532,8 @@ export interface UpstoxSummary {
   note: string | null
   /** The rows to move with ticks. */
   holdings: UpstoxHolding[]
+  /** The mutual funds held there, as the service last read them; null while it holds no read. */
+  mutual_funds?: UpstoxPart<UpstoxFund[]> | null
 }
 
 /** One row of the dashboard card: a custom tab (`live`) or the Upstox tab (`upstox`). */
@@ -2779,12 +2809,13 @@ export interface NetWorthCash {
 }
 
 /**
- * One thing that is counted: the Upstox shares, the cash there, or one member's part of one of the
- * owner's own tabs. `unavailable`: it could not be read, so it is left out and named, never 0.
+ * One thing that is counted: the Upstox shares, the mutual funds held there (only while there are
+ * some), the cash there, or one member's part of one of the owner's own tabs. `unavailable`: it
+ * could not be read, so it is left out and named, never 0.
  */
 export interface NetWorthPart {
-  key: 'shares' | 'cash' | 'tab'
-  /** The own tab; null for the two parts of the Upstox account. */
+  key: 'shares' | 'mf' | 'cash' | 'tab'
+  /** The own tab; null for the parts of the Upstox account. */
   tab_id: number | null
   name: string
   /** Null: loans of a tab that holds accounts of several members. */
@@ -2843,6 +2874,8 @@ export interface NetWorthReport {
   /** Own tabs that hold a share the Upstox account holds too, and which way it is counted. */
   shared: RiskShared[]
   same_tabs: number[]
+  /** The own tabs whose funds the owner said are in other folios than Upstox's (D27). */
+  other_fund_tabs?: number[]
   /** What `settings_set` sends back when the choice on such a tab is changed. */
   settings_version: number
   /** What is left out, each with its reason. */
@@ -2951,9 +2984,12 @@ export interface RiskLive {
  */
 export interface RiskShared {
   tab_id: number
-  /** The shares both hold now, by name. */
+  /** `mf`: the mutual funds both hold (D27); absent for shares. */
+  kind?: 'mf'
+  /** The shares (or funds) both hold now, by name. */
   names: string[]
-  /** The owner said this tab lists his Upstox shares too. */
+  /** Counted once: for shares because the owner said this tab lists his Upstox shares too, for
+   *  funds until he says that its units are in other folios. */
   once: boolean
   /** Which shares, and which way they are counted, in one sentence. */
   words: string
@@ -2968,8 +3004,10 @@ export interface RiskUpstox {
   words: string[]
   /** The own tabs to choose on, in the tabs' order; none in the Upstox tab's own report. */
   shared: RiskShared[]
-  /** The setting `upstox_same_tabs` as it stands, and the version to save it from. */
+  /** The settings `upstox_same_tabs` and `upstox_other_fund_tabs` as they stand, and the version to
+   *  save them from. */
   same_tabs: number[]
+  other_fund_tabs?: number[]
   settings_version: number
 }
 
@@ -3128,6 +3166,8 @@ export interface OwnerSettings {
   months_target: number
   /** The own tabs that list the Upstox account's shares too; none until the owner names one. */
   upstox_same_tabs: number[]
+  /** The own tabs whose fund units are in other folios than Upstox's, so both are added (D27). */
+  upstox_other_fund_tabs: number[]
   version: number
 }
 

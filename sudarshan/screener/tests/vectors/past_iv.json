@@ -1,0 +1,91 @@
+{
+  "about": "A past day's ATM IV worked out from closing prices (history/iv_past.py, M9.25 D9). Prices in rupees. Each 'days' IV was worked out apart from the code, by bisection on Black-76 at rate 0 written with math.erf, forward = strike + call - put, time = whole days / 365; the test prices the two options back from it with that same formula and must get the closes to the paisa. By hand, the first one: the straddle 588.55 is about 0.798 x forward 24,036.25 x IV x root of 14/365 (0.1958), so IV is about 0.157.",
+  "days": [
+    {
+      "name": "a plain day, two weeks before the expiry",
+      "underlying": "NIFTY", "session": 20261110, "expiry": "2026-11-24", "spot": 24012.35,
+      "closes": {"24000": [312.40, 276.15]},
+      "iv": 0.156631, "back": [24000, 312.40, 276.15, 24036.25]
+    },
+    {
+      "name": "BANKNIFTY, a month and two days before the expiry",
+      "underlying": "BANKNIFTY", "session": 20261127, "expiry": "2026-12-29", "spot": 53041.80,
+      "closes": {"53000": [905.55, 672.30]},
+      "iv": 0.124866, "back": [53000, 905.55, 672.30, 53233.25]
+    },
+    {
+      "name": "two days before the expiry, the nearest a month-end series is ranked on",
+      "underlying": "NIFTY", "session": 20261122, "expiry": "2026-11-24", "spot": 24003.10,
+      "closes": {"24000": [45.10, 37.85]},
+      "iv": 0.058368, "back": [24000, 45.10, 37.85, 24007.25]
+    },
+    {
+      "name": "the index exactly between two strikes: the lower one, as the record takes",
+      "underlying": "NIFTY", "session": 20261110, "expiry": "2026-11-24", "spot": 24025.00,
+      "closes": {"24000": [312.40, 276.15], "24050": [287.10, 300.80]},
+      "iv": 0.156631, "back": [24000, 312.40, 276.15, 24036.25]
+    },
+    {
+      "name": "a missing strike: neither option of the ATM strike traded, the one beside it stands in",
+      "underlying": "NIFTY", "session": 20261110, "expiry": "2026-11-24", "spot": 24012.35,
+      "closes": {"24000": [null, null], "24050": [287.10, 300.80]},
+      "iv": 0.156457, "back": [24050, 287.10, 300.80, 24036.30]
+    },
+    {
+      "name": "only the call of the ATM strike traded: no IV, never the call's alone",
+      "underlying": "NIFTY", "session": 20261110, "expiry": "2026-11-24", "spot": 24012.35,
+      "closes": {"24000": [312.40, null], "24050": [287.10, 300.80]},
+      "iv": null
+    },
+    {
+      "name": "nothing near the money traded",
+      "underlying": "NIFTY", "session": 20261110, "expiry": "2026-11-24", "spot": 24012.35,
+      "closes": {"24000": [null, null]},
+      "iv": null
+    },
+    {
+      "name": "a call and a put of different moments: their forward is 4.6% under the index",
+      "underlying": "NIFTY", "session": 20261110, "expiry": "2026-11-24", "spot": 24012.35,
+      "closes": {"24000": [312.40, 1400.00]},
+      "iv": null
+    },
+    {
+      "name": "the same, the other way: 2.9% over the index two weeks before the expiry",
+      "underlying": "NIFTY", "session": 20261110, "expiry": "2026-11-24", "spot": 24012.35,
+      "closes": {"24000": [990.00, 276.15]},
+      "iv": null
+    }
+  ],
+  "series": {
+    "expired": ["2026-11-03", "2026-11-10", "2026-11-17", "2026-11-24", "2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22"],
+    "live": ["2026-12-29", "2027-01-05", "2027-01-12", "2027-01-19", "2027-01-25", "2027-02-23"],
+    "cases": [
+      {"name": "the month's last expiry", "session": 20261110, "expiry": "2026-11-24"},
+      {"name": "two sessions before it", "session": 20261120, "expiry": "2026-11-24"},
+      {"name": "one session before it: the next month's, listed today", "session": 20261123, "expiry": "2026-12-29"},
+      {"name": "on the expiry day: the next month's", "session": 20261124, "expiry": "2026-12-29"},
+      {"name": "two sessions and a holiday before the live one", "session": 20261224, "expiry": "2026-12-29"},
+      {"name": "October: Upstox's list begins after its last expiry", "session": 20261030, "expiry": null},
+      {
+        "name": "the day after the month's expiry, not on either list yet: the weekly one before it is not taken for it",
+        "without": "2026-12-29", "session": 20261218, "expiry": null, "unsure": ["2026-12-22"]
+      },
+      {
+        "name": "the same, a day whose own month-end is not known: never the month after",
+        "without": "2026-12-29", "session": 20261223, "expiry": null, "unsure": ["2026-12-22"]
+      },
+      {
+        "name": "its contracts say it is weekly: still not taken",
+        "without": "2026-12-29", "weekly": {"2026-12-22": true}, "session": 20261218, "expiry": null
+      },
+      {
+        "name": "its contracts say it is not weekly (the month's last moved ahead of holidays): taken",
+        "without": "2026-12-29", "weekly": {"2026-12-22": false}, "session": 20261210, "expiry": "2026-12-22"
+      },
+      {
+        "name": "a live one outside its month's last week is the last there is: the list of today is whole",
+        "session": 20261230, "expiry": "2027-01-25"
+      }
+    ]
+  }
+}

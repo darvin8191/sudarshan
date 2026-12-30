@@ -23,12 +23,18 @@ The instants come from the market clock (``clock.Market.sessions``: the F&O clos
 closes give its own). A holiday writes nothing. A figure that cannot be measured is NULL with its
 reason in ``missed``, never guessed; an instant the service was not running at stays empty.
 
+A day of ``iv_daily`` nobody measured may be worked out later from Upstox's closing prices, for the ATM IV
+alone (history/iv_reader.py, D9): its ``source`` is ``CLOSE``, a measured day's is NULL, and it never takes
+a measured one's place. What a screen, a preset or the replay check ranks on is the measured days
+(``measured``); a place in the year that counts both says how many were worked out.
+
 Pure: frames, listings, sessions and the calendar come in as arguments.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -59,6 +65,8 @@ LATE_MS = 60_000
 #: What an ``oi_daily`` key begins with when the row is an underlying's nearest future's, not a
 #: contract's (``near_rows``).
 NEAR = "near:"
+#: ``iv_daily.source`` of a day worked out from closing prices; a measured day has none.
+CLOSE = "close"
 NOT_RUNNING = "not_running"
 NO_PRICE = "no_price"
 NO_LISTING = "no_listing"
@@ -325,6 +333,25 @@ def near_since(futures: Iterable[Any]) -> dict[str, int]:
     }
 
 
+def hundredths(iv: Any) -> int | None:
+    """An IV of ``iv_daily`` or of a frame in hundredths of a per cent (1342 for 13.42%), or None. The
+    feed's unit is its own (M11.3 has not seen it live) and a worked-out day is a fraction: an index's
+    IV is never under 3% nor over 300%, so a figure up to 3 is a fraction and anything above it is
+    already per cent, as the Options page reads it (``options/ivYear.ts``)."""
+    try:
+        value = float(iv)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return round((value * 100 if value <= 3 else value) * 100) or None
+
+
+def measured(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The rows of ``iv_daily`` the record measured itself, in their order."""
+    return [row for row in rows if row.get("source") is None]
+
+
 def _day(value: date | None) -> int | None:
     return None if value is None else value.year * 10000 + value.month * 100 + value.day
 
@@ -359,9 +386,11 @@ __all__ = [
     "NEAR_STRIKES",
     "UNDERLYINGS",
     "futures_set",
+    "hundredths",
     "instants",
     "measure_iv",
     "measure_oi",
+    "measured",
     "monthly",
     "record_set",
     "vix_close",

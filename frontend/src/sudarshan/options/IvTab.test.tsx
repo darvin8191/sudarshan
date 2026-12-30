@@ -6,11 +6,18 @@ vi.mock('./api', async (original) => ({
   readDayRecord: vi.fn(async () => ({ state: 'off' })),
 }))
 
+import { readDayRecord } from './api'
 import { chainOf, NOW, STOPS_AT } from './fixtures'
 import { IvTab, skewWords, smilePoints } from './IvTab'
 import { type ChainModel, chainModel } from './model'
 import { smileScale } from './Smile'
 import { around } from './window'
+
+/** The i-th day from 1 Sep 2026, as the record writes a session. */
+const daySession = (i: number) =>
+  Number(
+    new Date(Date.UTC(2026, 8, 1) + i * 86_400_000).toISOString().slice(0, 10).replaceAll('-', '')
+  )
 
 function modelOf(now = NOW + 1000, edit?: (chain: ReturnType<typeof chainOf>) => void): ChainModel {
   const chain = chainOf()
@@ -63,6 +70,63 @@ describe('the IV tab', () => {
     const context = document.querySelector('[data-vol-context]') as HTMLElement
     const smile = document.querySelector('[data-smile]') as SVGElement
     expect(context.compareDocumentPosition(smile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    vi.unstubAllGlobals()
+  })
+
+  it("says NIFTY's own IV rank beside its ATM IV, read once, and nothing beside a share's (D9)", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'success', data: [] }),
+      }))
+    )
+    const rows = Array.from({ length: 71 }, (_, i) => ({
+      session: daySession(i),
+      atm_iv: i === 70 ? 0.1342 : (10 + (i % 10)) / 100,
+      near_iv: null,
+      straddle: null,
+      pcr: null,
+      max_pain: null,
+      vix: null,
+      expiry: null,
+      missed: {},
+      worked_out: i < 60,
+    }))
+    vi.mocked(readDayRecord).mockResolvedValue({
+      state: 'ok',
+      record: {
+        underlying: 'NIFTY',
+        rows,
+        iv_rank: null,
+        iv_percentile: null,
+        words: '',
+        pcr_words: '',
+      },
+    })
+    const vol = (symbol: string, exchange: string) => ({
+      apiKey: 'test-key',
+      underlying: { symbol, exchange },
+      vix: undefined,
+      feed: { connected: true, fallback: false, epoch: 1 },
+      marketOpen: true,
+      now: NOW,
+    })
+    vi.mocked(readDayRecord).mockClear()
+    const model = modelOf()
+    const view = render(<IvTab model={model} dim={false} vol={vol('NIFTY', 'NSE_INDEX')} />)
+    const facts = document.querySelector('[data-iv-facts]') as HTMLElement
+    expect(await screen.findByText(/^IV rank 38 at the \d+ \w+ record$/)).toBeInTheDocument()
+    expect(facts).toHaveTextContent(`ATM IV${model.atmIv?.toFixed(1)}%IV rank 38 at the`)
+    expect(document.querySelector('[data-recorded-iv]')).toHaveTextContent(
+      '60 of them worked out from closing prices'
+    )
+    expect(readDayRecord).toHaveBeenCalledTimes(1)
+    view.rerender(<IvTab model={model} dim={false} vol={vol('RELIANCE', 'NSE')} />)
+    expect(facts).not.toHaveTextContent('IV rank')
+    expect(readDayRecord).toHaveBeenCalledTimes(1)
+    vi.mocked(readDayRecord).mockResolvedValue({ state: 'off' })
     vi.unstubAllGlobals()
   })
 

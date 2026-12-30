@@ -20,8 +20,9 @@ the unsealed /health share it).
 Every answer is the bridge's envelope, ``{"status": "success", "data": ...}`` or ``{"status":
 "error", "error": {"code", "message", "field"}}`` with the message in the owner's words. Switched
 off, every op answers ``{"enabled": false, "message": ...}`` and does nothing. This service
-serves the owner only (principal ``owner``); a family read-only layer later adds principals and
-read-only ops (6.5).
+serves the owner (principal ``owner``) and, under a key of its own, one read of the market alerts'
+(principal ``sudarshan-alerts``: ``iv_year``, public figures only, M10.2 D9); a family read-only layer
+later adds principals and read-only ops (6.5).
 """
 
 from __future__ import annotations
@@ -45,12 +46,12 @@ from sudarshan.autologin.handoff import (
 )
 
 from . import ops as ops_module
-from .contract import API_MAX_BYTES, LOCAL_HOST, OP_NAMES
+from .contract import ALERTS_OPS, ALERTS_PRINCIPAL, API_MAX_BYTES, LOCAL_HOST, OP_NAMES
 from .contract import WORDS as SHARED_WORDS
 from .ops import ApiError
 
 #: The ops answered while the screener is off and only the day's record runs (N3.4, N6.1).
-RECORD_OPS = frozenset({"day_record", "oi_record"})
+RECORD_OPS = frozenset({"day_record", "oi_record", *ALERTS_OPS})
 
 log = logging.getLogger("sudarshan.screener")
 
@@ -109,8 +110,11 @@ class ScreenerApi:
         registry: Mapping[str, ops_module.Handler] | None = None,
         nonces: NonceBook | None = None,
         clock: Callable[[], float] = time.time,
+        alerts_fernet: Fernet | None = None,
     ):
         self.desk, self.fernet, self.clock = desk, fernet, clock
+        #: The market alerts' key: it opens ``ALERTS_OPS`` and nothing else (M10.2 D9).
+        self.alerts_fernet = alerts_fernet
         self.registry = ops_module.REGISTRY if registry is None else registry
         self.nonces = nonces if nonces is not None else NonceBook(NONCES)
         self.server: asyncio.Server | None = None
@@ -191,12 +195,13 @@ class ScreenerApi:
                 raise ApiError(405, "method", "method not allowed")
             return self.desk.health()
         op = self._op_of(path)
-        if op not in OP_NAMES:
+        alerts = op in ALERTS_OPS and self.alerts_fernet is not None
+        if op not in OP_NAMES and not alerts:
             raise ApiError(404, "not_found", "not found")
         if method != "POST":
             raise ApiError(405, "method", "method not allowed")
-        message = self._open(op, body)
-        if message.get("principal") != OWNER:
+        message = self._open(op, body, self.alerts_fernet if alerts else self.fernet)
+        if message.get("principal") != (ALERTS_PRINCIPAL if alerts else OWNER):
             self._note(op, "principal")
             raise ApiError(403, "principal", WORDS["principal"])
         record_only = bool(getattr(self.desk, "record_only", False))
@@ -215,10 +220,10 @@ class ScreenerApi:
             raise ApiError(400, "bad_request", WORDS["failed"])
         return {"status": "success", "data": await handler(self.desk, args)}
 
-    def _open(self, op: str, body: bytes) -> dict[str, Any]:
+    def _open(self, op: str, body: bytes, fernet: Fernet) -> dict[str, Any]:
         try:
             return open_sealed(
-                self.fernet,
+                fernet,
                 body,
                 op=op,
                 seen=self.nonces,

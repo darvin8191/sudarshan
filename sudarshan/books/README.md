@@ -83,6 +83,29 @@ with fills and no row, of a contract the positions list in another product, may 
 and is named, never sent. The leftover cancel (`leftover_rule.judge`, the legs lane) answers
 unchecked unless the positions list the contract in the closing order's product.
 
+## Upstox says that a book changed (D27, v0.31.0)
+
+Upstox's order stream is asked for `order,holding,position,gtt_order`. The orders are read as they always
+were; each of the other three is one word, "this book changed" (`book_changed.py`). No figure is taken
+from it: the owner's screens get the Socket.IO event `book_changed` with the book's name (`holdings`,
+`positions` or `gtt`), and a page that names that book in `useBookSync` reads it again from Upstox. So a
+delivery that arrived, a pledge, a conversion made in Upstox's own app or a GTT that fired shows within
+seconds and not at the 45 second (Portfolio: 5 minute) re-sync.
+
+- **How often.** One read 0.4 s after the word and one when Upstox's REST has caught up (2.5 s), at least 2 s
+  apart however many words come. A read an order event has made or is about to make counts, so a fill
+  costs what it did (`readBudget.test.tsx`). The portfolio service answers these reads with figures at most
+  2 s old.
+- **What is no change.** A message that differs from the last one of its row only in prices, P&L or time.
+  More than 10 changes of one book in a row are passed on once in 10 s.
+- **The orders come first.** When Upstox refuses the longer list (any 4xx but a 401 or a 429), or a stream
+  opened with it does not live for a minute, or is refused at the door, the adapter asks for `order` alone
+  until the next login. An ask with no answer is given up after three. A dead token is still found out on
+  the stream of orders, as before. OpenAlgo's log says which list is in use.
+
+To see on the first live day: that the log has no "asking for orders alone", and that a sale of shares in
+Upstox's app moves the Holdings page within about 3 seconds.
+
 ## At once, or after an approval (v0.28.0)
 
 In Semi-Auto OpenAlgo keeps an order for the owner's approval in the Action Center. The door is one

@@ -19,7 +19,7 @@ import { createQueryClient } from '@/app/providers'
 import { PortfolioError } from '../api'
 import { RISK_SAME_TAB } from '../risk/RiskView'
 import type { NetWorthReport } from '../types'
-import { part, REPORT } from './fixtures'
+import { part, REPORT, row } from './fixtures'
 import { NO_LINE, runsOf } from './NetWorthLine'
 import { NetWorthView, NO_MEMBER } from './NetWorthView'
 
@@ -109,6 +109,22 @@ describe('what it rests on', () => {
     await userEvent.click(within(parts).getByRole('button', { name: 'Open Home' }))
     await userEvent.click(within(parts).getAllByRole('button', { name: 'Open Upstox' })[0])
     expect(opened.mock.calls).toEqual([[5], [null]])
+  })
+
+  it('counts the mutual funds at Upstox as a part with the day of their NAV (D27)', async () => {
+    const funds = part({
+      key: 'mf',
+      tab_id: null,
+      name: 'Mutual funds at Upstox',
+      rows: [row(-9, 'Alpha', 100, 120, { kind: 'mf', day: 20261204, class: 'mf_equity' })],
+    })
+    answer({ ...REPORT, parts: [REPORT.parts[0], funds, ...REPORT.parts.slice(1)] })
+    show()
+    // 21,49,500 and 100 x 120
+    expect((await card('Net worth')).textContent).toContain('₹21,61,500.00')
+    const parts = await card('Parts')
+    expect(parts.textContent).toContain('Mutual funds at Upstox₹12,000.00')
+    expect(within(parts).getAllByText('Funds at the NAV of 4 Dec 2026')).toHaveLength(2)
   })
 
   it('says what is not counted, and offers the choice on a share held in both places', async () => {

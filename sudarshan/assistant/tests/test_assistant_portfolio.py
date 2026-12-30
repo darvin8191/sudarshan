@@ -47,6 +47,11 @@ POSITIONS = [{"instrument_token": "NSE_FO|1", "trading_symbol": "NIFTY25DEC26240
               "quantity": 65, "last_price": 120, "pnl": 650, "product": "I"}]  # fmt: skip
 
 
+FUNDS = [{"instrument_key": "INF000A01011", "fund": "Alpha Fund", "quantity": 10,
+          "last_price": "120.5", "last_price_date": "2026-12-22"},
+         {"instrument_key": None, "fund": "No Nav Fund", "quantity": 1}]  # fmt: skip
+
+
 class FakeReader:
     """The Upstox reader's ``book``, its data parsed as the real one parses Upstox's answer."""
 
@@ -66,6 +71,7 @@ class FakeReader:
             "positions": [upstox.parse_position(p) for p in POSITIONS],
             "mtf": [],
             "funds": upstox.parse_funds({"available_to_trade": {"total": "250000.5"}}),
+            "mutual_funds": [upstox.parse_mutual_fund(f) for f in FUNDS],
         }  # fmt: skip
         return {part: self._part(rows[part]) for part in parts}
 
@@ -187,6 +193,7 @@ def test_the_upstox_tab_with_its_holdings_positions_and_funds(asked):
         "value": "₹50,000.00", "invested": "₹50,000.00", "gain": "₹0.00 (0.00%)",
         "today": "−₹300.00 (−0.60%)", "holdings": "2", "open positions": "1",
         "positions' profit or loss today": "+₹650.00", "funds available to trade": "₹2,50,000.50",
+        "mutual funds held there, at their last NAV": "₹1,205.00",
     }  # fmt: skip
     first, second = said["rows"]
     assert (first["what"], first["not yet delivered"], first["gain"]) == (

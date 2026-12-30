@@ -235,12 +235,46 @@ whole pass would have, and the candles are asked next; a way that is closed to t
 so to the first candle request, and then the pass rests. The chain is asked for again after its
 rest, the same evening.
 
+## The IV of days nobody measured (M9.25, D9)
+
+The closing record measures NIFTY's and BANKNIFTY's ATM IV at 15:25 since it was switched on, and a place
+in the year needs a year. `iv_reader.py` works out the days it was not there for from what Upstox still
+gives of them; the job runs with the screener on, and with the record alone.
+
+- **Which days**: the last 252 sessions, by the index's own day candles, that `iv_daily` has no row of. In
+  the evening up to the session before today, so Upstox has had a night to publish each day; today's is
+  the record's to measure.
+- **Which expiry**: the one the record would have ranked that day on, the nearest month-end at least two
+  sessions away (`record.monthly`). Upstox's list of expired expiries can begin or end in the middle of a
+  month, and the evening after an expiry it may not be on it yet, nor in the master contract any more: an
+  expiry counts as its month's last when it falls in the month's last seven days, is listed today, or its
+  contracts say they are not weekly. A day whose month-end is not known is out of reach, never ranked on
+  another series.
+- **Which IV**: the ATM strike at the index's close, its call's and put's closes, the forward by put-call
+  parity at rate 0 and OpenAlgo's own solver (`opengreeks.black76`), whole days to the expiry over 365,
+  the mean of the two. The ATM strike neither option of which traded: the nearest beside it, one step at
+  most, as the record follows them. One that did not trade, or two prices that are no pair (a forward over
+  2% off the index, and what the time left can carry): no IV, kept with its reason, not asked for again.
+- **How it asks**: the index's candles and the expired expiries, then per expiry its contracts and, for
+  each strike that was at the money, the call's and the put's candles once for all their days; the live
+  month's by the ordinary history route. 0.6 s apart, at most 500 in half an hour, `bulk`. The first time
+  is about 650 requests, 40 minutes with the half-hour share; a night after that, 4 to 8.
+- **A restart** goes on: each strike's days are in the store before the next strike is asked for.
+- **Trouble**: the way there closed (hours, share, token) rests the pass, and it goes on. A request that
+  gave nothing leaves its days for the next pass, half an hour later, never as "no IV"; four in a row end
+  the pass; four passes a session, and the rest waits for the next one.
+
+A worked-out row says so in `iv_daily.source` (`close`) and never takes the place of a row that is there.
+`/health`, `parts.past_iv`: `state` (`off`, `waiting`, `reading`, `resting`, `done`, or `part` when four
+passes left something), `up_to`, `requests`, and for each index `held` (of its last 252 sessions),
+`out_of_reach` (before Upstox's list) and `failed`.
+
 ## Storage
 
 Step 8 of `screener.db` (`schema.py`): `day_candle` (at most 620 sessions an instrument, about
 11 MB at the limit of 300), `day_read`, `chain_day` and the nullable `entry.bench`. Step 9: `m15_day`
-(a packed row an instrument and session, at most 90, about 11 MB) and `m15_read`. Nothing is
-backfilled.
+(a packed row an instrument and session, at most 90, about 11 MB) and `m15_read`. Step 10: the nullable
+`iv_daily.source`. Nothing is backfilled.
 
 ## Health
 
@@ -267,10 +301,21 @@ be looked at on the first two trading evenings after v0.29.0, and the next morni
 | Whether 15-minute prices **and** volumes follow a split as the day candles do | the first split among the followed shares: its 15-minute sessions are read again that evening | sessions that do not agree with their day candle are not used; volumes from before the ex-date are not read while they count the old shares |
 | Whether 28 days a request pass, and how long the first evening takes | `past.candles_15.requests`, about 5 an instrument; a refusal of the range shows as every instrument in trouble | nothing is shown that was not read; the pass goes on the next morning |
 
+And of the expired contracts (v0.31.0), on the first evening after it:
+
+| to be seen | where | what holds until then |
+|---|---|---|
+| Whether the Analytics Token may read them at all, and how far back they go ("up to six months", in practice from October 2024) | `parts.past_iv`: `held` and `out_of_reach` of each index | refused, the days of the live month are filled and the rest is asked for four times a night; the alert says how many sessions it stands on |
+| The unit of the feed's own IV (0.13 or 13) | a measured row of `iv_daily` | a figure up to 3 is read as a fraction, anything above as per cent: an index's IV is never under 3% nor over 300% |
+| How far a worked-out day is from a measured one | one measured session's own closes, put through `iv_past.closes_iv` by hand, against its row | the two are never taken for one: every place in the year says how many of its days are worked out |
+| Whether `weekly` is in the contracts' answer | a month whose last expiry was moved ahead of a holiday | without it, only an expiry in its month's last seven days counts as the last |
+
 ## Tests
 
 `tests/test_screener_past_*.py` with `tests/past_fakes.py`, a made-up feed that is slow, refuses,
 answers half, cuts its answers and dies in the middle; one test goes through the feed's real
 governor to a fake Upstox. Golden vectors: `past_days.json`, `past_figures.json`,
 `past_conditions.json`, `past_returns.json`. The 15-minute candles have `test_screener_past_15*.py`: the
-pure part, the reader's evenings and the runs. No test reaches another host.
+pure part, the reader's evenings and the runs. The IV of days nobody measured has `past_iv.json`, checked
+against Black-76 written apart from the code, `test_screener_past_iv.py` and `test_screener_past_iv_job.py`
+with `iv_fakes.py`. No test reaches another host.

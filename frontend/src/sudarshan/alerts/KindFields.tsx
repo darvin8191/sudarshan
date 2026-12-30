@@ -3,6 +3,7 @@ import type { ComponentType } from 'react'
 import { MaxPainKind, PcrKind } from './ChainKinds'
 import type { KindFieldsProps } from './fields'
 import { IndicatorKind } from './IndicatorKind'
+import { IvRankKind } from './IvRankKind'
 import type { OwnKind } from './kinds'
 import { PositionKind } from './PositionKind'
 import { PrevDayKind } from './PrevDayKind'
@@ -19,4 +20,5 @@ export const KIND_FIELDS: Record<OwnKind, ComponentType<KindFieldsProps<unknown>
   pcr: held(PcrKind),
   max_pain: held(MaxPainKind),
   vix_rank: held(VixRankKind),
+  iv_rank: held(IvRankKind),
 }

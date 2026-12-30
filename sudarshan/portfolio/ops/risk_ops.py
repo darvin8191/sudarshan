@@ -11,7 +11,9 @@ This module translates and never decides: the rows of the store become the argum
 (the same daily series the Performance view draws, and the Upstox account's closing records); the
 concentration bars, the overlap and the emergency fund on what each holding is worth now. A share
 in an own tab and at Upstox is added, the tab being another account, unless the owner said that
-tab lists his Upstox shares too (the setting ``upstox_same_tabs``; ``upstox_risk.once``).
+tab lists his Upstox shares too (the setting ``upstox_same_tabs``; ``upstox_risk.once``). The mutual
+funds held at Upstox (D27) are in the bars and the overlap, from the same closing record, each counted
+once with an own tab's (``mutual_funds.once``); they are in none of the series figures.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from collections.abc import Collection, Iterable, Mapping
 from fractions import Fraction
 from typing import Any
 
-from .. import upstox_risk
+from .. import mutual_funds, upstox_risk
 from ..core import history, performance, risk, valuation, words
 from ..core.days import day_of_instant
 from ..core.filters import Filters
@@ -39,6 +41,8 @@ log = logging.getLogger(__name__)
 RATE_MAX_BP = 5000
 MONTHS_MAX = 120
 MAX_TABS = 50
+#: The settings that are lists of the owner's own tabs, by id.
+TAB_LISTS = ("upstox_same_tabs", "upstox_other_fund_tabs")
 MAX_ID = 2**53
 SAYS = {
     "unknown": "That is not a setting of this page. Reload the page.",
@@ -48,6 +52,7 @@ SAYS = {
     "monthly_expenses_paise": "Monthly expenses must be an amount above zero, or left empty.",
     "months_target": "The emergency fund target must be between 1 and 120 months.",
     "upstox_same_tabs": "That choice could not be kept. Reload the page and choose again.",
+    "upstox_other_fund_tabs": "That choice could not be kept. Reload the page and choose again.",
     "empty": "Nothing was changed. Change a setting, then save.",
 }
 
@@ -87,7 +92,7 @@ def checked(values: Any) -> dict[str, Any]:
             ok = _int(value, 1, MONTHS_MAX)
         elif name == "monthly_expenses_paise":
             ok = value is None or _int(value, 1, MAX_PAISE)
-        elif name == "upstox_same_tabs":
+        elif name in TAB_LISTS:
             ok = (
                 value.__class__ is list
                 and len(value) <= MAX_TABS
@@ -107,7 +112,7 @@ def checked(values: Any) -> dict[str, Any]:
 def settings_of(tx: Tx) -> dict[str, Any]:
     """``OwnerSettings`` (types.ts): each setting or its default, and one version for them all
     (the sum of the rows' own, so that any change to any of them moves it on)."""
-    out: dict[str, Any] = {**risk.DEFAULTS, "upstox_same_tabs": []}
+    out: dict[str, Any] = {**risk.DEFAULTS, **{name: [] for name in TAB_LISTS}}
     version = 0
     for name in SETTING_KEYS:
         row = tx.setting_get(name)
@@ -234,7 +239,15 @@ def report(
     # the owner said lists his Upstox shares too is a share counted once (rv-money 3).
     same = set(settings["upstox_same_tabs"]) & set(lives)
     once = upstox_risk.once(tx, book, lives, records.isins(), same)
+    record, kept = mutual_funds.newest(tx)
+    funds = mutual_funds.read(tx, kept, today, newest=True)
+    other = frozenset(settings["upstox_other_fund_tabs"])
+    funds_once = mutual_funds.once(tx, funds, book.member_id, lives, other)
+    units = _fund_rows(views, tx, funds, record, today, now)
     left = once if tab_id is None else upstox_risk.Once({}, frozenset(), {})
+    # A fund counted at Upstox leaves its tab's bars only: the series have no fund of Upstox's, so
+    # the tab's own units stay in the fall and the swings.
+    fund_left = funds_once if tab_id is None else upstox_risk.Once({}, frozenset(), {})
     asked = [tab for tab in tabs if tab_id is None or tab["id"] == tab_id]
     with_upstox = tab_id is None or tab_id == book.tab_id
 
@@ -242,12 +255,20 @@ def report(
         _daily(views, tx, tab, lives[tab["id"]], today, left.tabs.get(tab["id"], ())).points
         for tab in asked
     ]
-    rows = [row for tab in asked for row in _rows(lives[tab["id"]], left.tabs.get(tab["id"], ()))]
+    rows = [
+        row
+        for tab in asked
+        for row in _rows(
+            lives[tab["id"]],
+            {*left.tabs.get(tab["id"], ()), *fund_left.tabs.get(tab["id"], ())},
+        )
+    ]
     theirs = None
     if with_upstox:
         theirs = upstox_risk.series(tx, records, left.isins)
         series.append(theirs.points)
         rows += [row for row in book.rows if row["asset"]["isin"] not in left.isins]
+        rows += [row for key, row in units if key not in fund_left.isins]
     points, opening = risk.together(series)
     periods = performance.periods(points, opening)
     figures = risk.series_figures(
@@ -261,7 +282,8 @@ def report(
         mine, settings["max_holding_pct"], settings["max_sector_pct"]
     )
     others = [(tab["id"], _rows(lives[tab["id"]])) for tab in tabs]
-    others += [(book.tab_id, book.rows)] if book.as_of_day is not None else []
+    at_upstox = [*book.rows, *(row for _, row in units)]
+    others += [(book.tab_id, at_upstox)] if book.as_of_day is not None or units else []
     figures["overlap"] = (
         []
         if tab_id is None
@@ -289,7 +311,15 @@ def report(
         "words": [words.risk_typed(len(typed))] if typed else [],
         # The Upstox account's part, and what it rests on; none in one own tab's report.
         "upstox": (
-            _upstox(book, theirs, _shared(tabs, once, same) if tab_id is None else [], settings)
+            _upstox(
+                book,
+                theirs,
+                []
+                if tab_id is not None
+                else _shared(tabs, once, same) + mutual_funds.shared(funds_once, tabs, other),
+                settings,
+                [row for _, row in units],
+            )
             if with_upstox
             else None
         ),
@@ -321,13 +351,32 @@ def _shared(tabs: Iterable[Mapping[str, Any]], once: upstox_risk.Once,
     ]
 
 
+def _fund_rows(views, tx: Tx, funds: list[mutual_funds.Fund], record: Mapping[str, Any] | None,
+               today: int, now: int) -> list[tuple[str, dict[str, Any]]]:  # fmt: skip
+    """``(key, HoldingRow)`` of each mutual fund the newest record has at Upstox, at the newest NAV
+    known; one with neither a NAV nor a cost is left out, as a share without a price is."""
+    if record is None or not funds:
+        return []
+    account = next(a for a in tx.rows("account", "id") if a["kind"] == "upstox")
+    session, shut = views.prices.last_session_day(today, now), views.prices.holidays()
+    return [
+        (fund.key, mutual_funds.holding_row(fund, account["id"], today, session,
+                                            record["read_at"], shut))
+        for fund in funds if fund.known
+    ]  # fmt: skip
+
+
 def _upstox(book: upstox_risk.Book, theirs: upstox_risk.Series, shared: list[dict[str, Any]],
-            settings: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
+            settings: Mapping[str, Any], funds: list[dict[str, Any]]) -> dict[str, Any]:  # fmt: skip
     """``RiskUpstox`` (types.ts): from which day the account counts and what is said of it."""
     choice = {"shared": shared, "same_tabs": settings["upstox_same_tabs"],
+              "other_fund_tabs": settings["upstox_other_fund_tabs"],
               "settings_version": settings["version"]}  # fmt: skip
+    days = [row["price"]["day"] for row in funds if row["price"]["day"] is not None]
+    held = [words.risk_upstox_funds(min(days) if days else None)] if funds else []
     if book.as_of_day is None:
-        return {"from_day": None, "as_of_day": None, "words": [words.RISK_UPSTOX_NONE], **choice}
+        return {"from_day": None, "as_of_day": None, "words": [words.RISK_UPSTOX_NONE, *held],
+                **choice}  # fmt: skip
     said = [words.risk_upstox(book.as_of_day)]
     if theirs.from_day is not None:
         said.append(words.risk_upstox_from(theirs.from_day))
@@ -335,7 +384,8 @@ def _upstox(book: upstox_risk.Book, theirs: upstox_risk.Series, shared: list[dic
         said.append(theirs.why)
     if book.unpriced:
         said.append(words.risk_upstox_unpriced(book.unpriced))
-    return {"from_day": theirs.from_day, "as_of_day": book.as_of_day, "words": said, **choice}
+    return {"from_day": theirs.from_day, "as_of_day": book.as_of_day, "words": [*said, *held],
+            **choice}  # fmt: skip
 
 
 async def _listings(ctx, keys: list[str]) -> Mapping[str, Any]:

@@ -809,9 +809,9 @@ test.describe('the options screen at 360 x 800', () => {
     await expect(context.locator('[data-vix-year]')).toContainText(/\d+(st|nd|rd|th) percentile of the last year · rank \d+ · year 10\.00 to 19\.00/)
     await expect(context.locator('[data-realised]')).toContainText(/NIFTY realised \(20 sessions\) 16\.3% · ATM IV \d+\.\d%, \d+\.\d points (above|below)/)
     await expect(context).toContainText('VIX is real-time.')
-    // N2.2: NIFTY's own IV percentile waits for the daily record, which ships off; read once.
+    // N2.2: NIFTY's own IV rank waits for the daily record, which ships off; read once.
     await expect(context.locator('[data-recorded-iv]')).toHaveText(
-      "SUDARSHAN's daily record is off, so NIFTY's own IV percentile is not kept. India VIX above stands in for it."
+      "SUDARSHAN's daily record is off, so NIFTY's own IV rank is not kept. India VIX above stands in for it."
     )
     expect(seen.record).toBe(1)
     await expect.poll(() => seen.subscribed.size).toBe(85)

@@ -104,6 +104,11 @@ STRUCTURAL = frozenset(
         # (v0.26.0 review): which tabs, the shares' names, the choice and the settings' version;
         # no figure, and the report and the settings are the owner's only
         "shared", "names", "once", "same_tabs", "settings_version", "upstox_same_tabs",
+        # the same choice for the mutual funds (D27)
+        "other_fund_tabs", "upstox_other_fund_tabs",
+        # the mutual funds held at Upstox (D27), a container like the holdings, and a fund's folio:
+        # an account number, no figure, taken out of every family answer (``upstox_ops``)
+        "mutual_funds", "folio",
     }
 )  # fmt: skip
 

@@ -349,6 +349,32 @@ read); Today = quantity x (tick - Upstox's close). This is Upstox's convention, 
 with the Upstox app; custom tabs use the exact rule above. The funds tree is data-driven (groups
 of labelled lines). Funds are not read between 00:00 and 05:30 IST.
 
+**The mutual funds held at Upstox** (D27, v0.31.0; `mutual_funds.py`, on the phone
+`portfolio/upstox/MutualFunds.tsx`) are the part `mutual_funds` (`funds` is the money of the trading
+account): `GET /v2/mf/holdings`, one row a fund and folio, with its ISIN when Upstox gives one, units,
+buying price, the latest NAV with that NAV's own day, Upstox's P&L and what is pledged. What Upstox does
+not say is null. The page reads them apart from the shares, so a slow or refused read holds nothing up:
+no fund shows nothing, and a 401 or a 403 is a sentence in the funds' own section, asked again at the
+times of a read refused alone. In the tab's total they are a line of their own with the NAV's day.
+
+- **Which fund it is.** The ISIN; AMFI's list ties it to an own tab's fund (which carries a scheme code)
+  and gives the class. Without an ISIN on either side only the whole name joins the two, but for case
+  and spaces. A fund typed by hand under another name is counted apart, and the page says that it
+  cannot tell.
+- **Counted once.** A fund at Upstox and in an own tab of the same member is counted once, on the side
+  that holds more units, in net worth (its line too) and in the Risk page's bars. That is the shares'
+  rule with the other default: the Upstox account's shares cannot be entered in a tab, but funds could be
+  and were, while SUDARSHAN did not read them. Where the tab's units are in another folio the owner turns
+  "The funds in this tab are the ones at Upstox: count them once" off for it (the setting
+  `upstox_other_fund_tabs`), and both are added.
+- **Net worth** has them as the part `mf`, only while there are some. The closing record keeps them
+  (`upstox_eod.mutual_funds`, schema step 9: no folio; empty text is "not read", `[]` is "none"). The line
+  has a gap on a day they were not read. It begins with the first record that has them when that record
+  held some, because what was held before is not known; when it held none, the days before stay.
+- **Risk** has them in the bars and the overlap, from the newest closing record, at AMFI's NAV when that
+  is newer. They are in none of the figures on daily values, and it says so.
+- **The family** sees them where the Upstox tab is shared, by that tab's privacy, never a folio number.
+
 ### Other purposes: the family and the journal (ring prep, v0.10.0)
 
 The listener opens four seal purposes (the screener's since GA8.3), told apart by which key opens the seal
@@ -381,7 +407,7 @@ two exists in this release. Each purpose has its own principal and its own list 
   an old number is never shown as current; a `fresh` of any other shape is looked inside like
   every other field.
 * **Orders and trades** are two more parts of the Upstox reader (`UPSTOX_PARTS`); the owner's
-  `upstox_book` still reads the four of `UPSTOX_PAGE_PARTS` and the page shows neither.
+  `upstox_book` reads the five of `UPSTOX_PAGE_PARTS` and the page shows neither.
 * **Budget** (`budget.py`): a principal other than `owner` takes a token only while the API's
   30-minute bucket holds at least 100 and its minute bucket at least 10. The day's trades have a
   bucket (`day_trades`) apart from the trade history's (`trades`).
@@ -436,6 +462,8 @@ two exists in this release. Each purpose has its own principal and its own list 
   confirmed its own write, so a half-done edit can only leave the member seeing less. "Every member"
   is a share for each role (`role:viewer`, `role:child`); a role share reaches a member once their
   floor names their role.
+* **Schema step 9** (v0.31.0, D27) adds one column, `upstox_eod.mutual_funds`: the mutual funds held at
+  Upstox in each closing record.
 * **Schema step 6** (v0.26.0) adds `tax_etf`, the ETFs the owner tagged as equity ones; one new
   table, no row of any other touched.
 * **Schema step 5** (phase P7, one step for the whole phase) adds `owner_setting`, the tax inputs
@@ -511,8 +539,8 @@ trade, a day past the last read of the trades and a day on which a bonus or a sp
 reached the account yet have no value of their own; without the trades read in full the account is
 left out of the fall and the swings, and its shares stay in the bars. `upstox.words` says since
 when it counts and what is left out and why; the emergency fund counts an Upstox holding of the
-class cash and never the money in the trading account. F&O and funds held at Upstox are in none
-of it.
+class cash and never the money in the trading account. F&O held at Upstox is in none
+of it; the mutual funds there are in the bars alone (D27, "The Upstox tab" above).
 
 **A share in an own tab and at Upstox is added** (v0.26.0 review). An own tab is another account:
 nobody can enter the Upstox account's own units in one (`book.py` refuses its account), so 100 at
@@ -534,6 +562,7 @@ them up for the family, one member or the owner alone, and again with every tick
 | part | what it is worth | its time |
 |---|---|---|
 | Upstox shares | each holding as the Upstox tab values it, `quantity` x price (`upstox.held_qty_u`) | the read, then ticks |
+| Mutual funds at Upstox, when there are any (D27) | units x the NAV Upstox gives, else AMFI's, else the cost | the NAV's day |
 | Cash at Upstox | what is free, what is held as margin, and profit not settled yet (the table below) | the read |
 | each own tab in use, a part for each member whose accounts it holds | the value the tab's page shows (a holding with no price at cost, and said) | ticks, the NAV's day, "as entered on" |
 | less the loans of those tabs | the newest balance typed | "Balance from" |

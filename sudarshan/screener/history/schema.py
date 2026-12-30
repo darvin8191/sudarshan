@@ -1,5 +1,5 @@
-"""Steps 8 and 9 of screener.db (migrations.py): the days before today and the day's option chains,
-and the 15-minute candles of earlier days.
+"""Steps 8 to 10 of screener.db (migrations.py): the days before today and the day's option chains, the
+15-minute candles of earlier days, and where a day of the closing record comes from.
 
 Step 8:
 
@@ -24,7 +24,13 @@ Step 9:
   again, and the session at and before which Upstox has nothing usable (``floor``, since
   ``floor_at``).
 
-New tables and one nullable column: nothing is backfilled, nothing existing is changed.
+Step 10:
+
+- ``iv_daily.source``: NULL for a day the record measured at 15:25 (every row there is), ``close``
+  (``record.CLOSE``) for one worked out later from closing prices (iv_reader.py). A worked-out day never
+  takes a measured one's place.
+
+New tables and two nullable columns: nothing is backfilled, nothing existing is changed.
 """
 
 from __future__ import annotations
@@ -105,6 +111,11 @@ def step9(conn: Connection) -> None:
     """The 15-minute candles of earlier days: two new tables, empty until the first evening."""
     for statement in V9:
         conn.exec_driver_sql(statement)
+
+
+def step10(conn: Connection) -> None:
+    """Where each day of the closing record comes from; NULL is what every row held is: measured."""
+    shared.add_column(conn, "iv_daily", "source", "TEXT")
 
 
 def step(conn: Connection) -> None:

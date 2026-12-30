@@ -275,14 +275,19 @@ export default function Positions() {
   }, [fetchPositions])
 
   // SUDARSHAN: re-read after every order event including the broker's fills,
-  // rejections and square-offs (order_update), on a Socket.IO reconnect, on
+  // rejections and square-offs (order_update), when Upstox says the positions
+  // changed (D27), on a Socket.IO reconnect, on
   // coming back after 15 s, and every 45 s while a market is open. The
   // "being refreshed" note shows while a read on coming back runs, and only then.
   const onReturnRead = useCallback((read: Promise<void>) => {
     setShowStaleWarning(true)
     void read.finally(() => setShowStaleWarning(false))
   }, [])
-  useBookSync(fetchPositions, { marketOpen: anyMarketOpen, onReturnRead })
+  useBookSync(fetchPositions, {
+    marketOpen: anyMarketOpen,
+    books: ['positions'],
+    onReturnRead,
+  })
 
   // Auto-dismiss stale data warning after 5 seconds
   useEffect(() => {

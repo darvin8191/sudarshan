@@ -437,7 +437,8 @@ on runs it alone: the store opens, only the feed job runs, no screen is judged, 
 answers `state` as off (the service adds `record: "on"`, but OpenAlgo's bridge hands the page only
 the off answer, so the Screener page reads switched off; `/health`'s `screener_state.record` says
 `on`), `day_record` (one underlying's recorded
-sessions, its IV rank and percentile once 20 are recorded) and `oi_record` (the build-up
+sessions, its IV rank and percentile once 20 are recorded, and the days worked out from closing prices
+below, each marked `worked_out`) and `oi_record` (the build-up
 board's yesterday: the futures' open interest of the newest recorded session before today, with
 `expected`, the trading session before today; the rows come only when the two are the same, each
 with today's OpenAlgo symbol, so a missed session is named and never measured from). It ships
@@ -447,6 +448,21 @@ A run reads the record: "OI since yesterday's close" takes the previous session'
 percentile the stored sessions before today, India VIX's rank its recorded closes, IV change
 over a day candle the nearest expiry's ATM IV of the session before, and OI percentile each
 underlying's nearest future on the days before.
+
+**The days before the record began** (D9, v0.31.0). Upstox keeps no IV, but it gives the day candles of
+expired options (Upstox Plus), so the ATM IV of each of the last 252 sessions the table holds no row of
+is worked out from that day's closing prices by the record's own rule, in the evening, one request at a
+time (`history/iv_past.py` and `iv_reader.py`; history/README.md says when and how). It works while the
+feed's request governor is on, with the screener on or with the record alone. Such a row holds the ATM IV
+and its expiry only, and says what it is: `iv_daily.source` is `close`, a measured day's is empty (step 10
+of `screener.db`). It never takes a measured row's place, one whose IV could not be measured included.
+The market alerts ask for the year under a key and a principal of their own (`iv_year`, api.py; answered
+with the record alone too): each index's days before today, the IV in hundredths of a per cent and
+whether it was worked out, and whether the evening job still has days to read. No route of OpenAlgo's
+bridge reaches that op.
+A screen, a preset's wait of 20 sessions and the replay check read the measured days alone, as before:
+their lines have no place to say what a day is. The Options page's IV tab and the IV rank alert (alerts/
+README.md) read both, and say how many of the year's days were worked out.
 
 IV rank and percentile compare like with like: the stored days are the monthly expiry's ATM IV,
 so today's figure is read on the same expiry. A screen with such a line follows that expiry's ATM

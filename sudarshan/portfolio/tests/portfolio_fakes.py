@@ -305,6 +305,33 @@ FUNDS = {
 }
 
 
+#: Mutual funds as Upstox's page lists the fields (D27); the funds, folios and figures are made up.
+#: The second has no ISIN and no folio, the third no NAV day and no pledge; the first fund is held in
+#: two folios.
+MUTUAL_FUNDS = {
+    "status": "success",
+    "data": [
+        {
+            "instrument_key": "INF000A01011", "folio": "FOLIO-1",
+            "fund": "Alpha Bluechip Fund - Direct Plan - Growth", "pnl": 2345.675,
+            "quantity": 100.1234, "average_price": 100.0, "last_price": 123.4568,
+            "last_price_date": "2026-10-23", "pledged_quantity": 0,
+        },
+        {
+            "instrument_key": None, "folio": None, "fund": "Gamma Flexi Fund - Direct Growth",
+            "pnl": -10.0, "quantity": 10, "average_price": 51.0, "last_price": 50.0,
+            "last_price_date": "2026-10-23",
+        },
+        {
+            "instrument_key": "INF000A01011", "folio": "FOLIO-2",
+            "fund": "Alpha Bluechip Fund - Direct Plan - Growth", "pnl": 0,
+            "quantity": 50, "average_price": 120.0, "last_price": 123.4568,
+            "last_price_date": "2026-10-23", "pledged_quantity": 20.5,
+        },
+    ],
+}  # fmt: skip
+
+
 #: Upstox's documented example rows for the reports (M7.6, M7.7), as the docs print them.
 TRADES = {
     "status": "success",
@@ -421,6 +448,7 @@ class FakeUpstox:
         "/v2/portfolio/short-term-positions": "positions",
         "/v3/portfolio/mtf-positions": "mtf",
         "/v3/user/get-funds-and-margin": "funds",
+        "/v2/mf/holdings": "mutual_funds",
         "/v2/order/retrieve-all": "day_orders",
         "/v2/order/trades/get-trades-for-day": "day_trades",
         "/v2/order/history": "order_history",
@@ -433,6 +461,7 @@ class FakeUpstox:
     def __init__(self):
         self.status = {}
         self.bodies = {"holdings": HOLDINGS, "positions": POSITIONS, "mtf": {"status": "success", "data": []},
+                       "mutual_funds": {"status": "success", "data": []},
                        "funds": FUNDS, "trades": TRADES, "day_orders": ORDERS, "day_trades": DAY_TRADES,
                        "order_history": ORDER_HISTORY, "pnl_meta": PNL_META, "pnl": PNL,
                        "charges": CHARGES}  # fmt: skip

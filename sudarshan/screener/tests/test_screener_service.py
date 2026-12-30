@@ -246,7 +246,7 @@ def test_the_registry_takes_contract_names_once():
         ops.op("state", book)(state)
     with pytest.raises(ValueError):
         ops.op("not_an_op", book)(state)
-    assert set(ops.REGISTRY) <= set(contract.OP_NAMES)
+    assert set(ops.REGISTRY) <= {*contract.OP_NAMES, *contract.ALERTS_OPS}
 
 
 # ---- settings --------------------------------------------------------------------------------

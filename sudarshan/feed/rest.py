@@ -150,11 +150,12 @@ def _keys(most: int) -> Callable[[str], bool]:
 
 class Route(NamedTuple):
     """One Upstox API (Upstox limits each on its own): a path pattern and its query, every
-    parameter required and nothing else accepted."""
+    parameter required and nothing else accepted; ``key``: what the path's instrument key may be."""
 
     api: str
     path: str
     params: tuple[tuple[str, Callable[[str], object]], ...] = ()
+    key: re.Pattern[str] = KEY_RE
 
 
 _KEY, _N, _DAY = "(?P<key>[^/]+)", "[1-9][0-9]{0,2}", "[0-9]{4}-[0-9]{2}-[0-9]{2}"
@@ -163,9 +164,14 @@ _INTERVAL = re.compile(r"1d|I1|I30").fullmatch
 # Upstox's option-chain page: "Accepts either a date in YYYY-MM-DD format or a relative expiry
 # keyword" (current_week, next_week, far_week, current_month, next_month, far_month).
 _EXPIRY = re.compile(rf"{_DAY}|(?:current|next|far)_(?:week|month)").fullmatch
+_DATE = re.compile(_DAY).fullmatch
+#: M9.25 D9: an expired contract's key, its own with the expiry behind it: NSE_FO|47983|17-04-2025.
+_EXPIRED_KEY = re.compile(r"[A-Z][A-Z0-9_]{1,15}\|[0-9]{1,12}\|[0-9]{2}-[0-9]{2}-[0-9]{4}")
 #: G2's allow-list, each line one page under upstox.com/developer/api-documentation/:
 #: v3/get-intra-day-candle-data, v3/get-historical-candle-data, get-full-market-quote-v3,
-#: ltp-v3, get-market-quote-ohlc-v3 and get-pc-option-chain.
+#: ltp-v3, get-market-quote-ohlc-v3 and get-pc-option-chain; and, of the expired contracts (Upstox
+#: Plus), get-expiries, get-expired-option-contracts and get-expired-historical-candle-data, whose
+#: day candles alone are read here.
 ROUTES = (
     Route("intraday-candle", rf"/v3/historical-candle/intraday/{_KEY}/(?:minutes|hours|days)/{_N}"),
     Route("historical-candle", rf"/v3/historical-candle/{_KEY}/(?:minutes|hours|days|weeks|months)"
@@ -176,6 +182,11 @@ ROUTES = (
                                             ("interval", _INTERVAL))),
     Route("option-chain", "/v2/option/chain", (("instrument_key", _ONE_KEY),
                                                ("expiry_date", _EXPIRY))),
+    Route("expired-expiries", "/v2/expired-instruments/expiries", (("instrument_key", _ONE_KEY),)),
+    Route("expired-contracts", "/v2/expired-instruments/option/contract",
+          (("instrument_key", _ONE_KEY), ("expiry_date", _DATE))),
+    Route("expired-candle", rf"/v2/expired-instruments/historical-candle/{_KEY}/day/{_DAY}/{_DAY}",
+          key=_EXPIRED_KEY),
 )  # fmt: skip
 
 
@@ -188,7 +199,7 @@ def resolve(path: str, query: str) -> tuple[str, str]:
         raise Refused(403, "not-allowed", NOT_ALLOWED, detail="not a market-data read on the list")
     if "key" in match.re.groupindex:  # one segment, sent percent-encoded whatever came in
         key = unquote(match["key"])
-        if not KEY_RE.fullmatch(key) or "/" in key or "\\" in key:
+        if not route.key.fullmatch(key) or "/" in key or "\\" in key:
             raise Refused(400, "bad-request", BAD_REQUEST, detail="the path's key is no key")
         path = path[: match.start("key")] + quote(key, safe="") + path[match.end("key") :]
     try:

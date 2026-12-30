@@ -830,7 +830,8 @@ class LiveSource:
         ]
         self.record_book.start(today, done)
         self.record_words = dict(facts)
-        before = {u: [r for r in rows if r["session"] < today] for u, rows in days.items()}
+        before = {u: [r for r in record.measured(rows) if r["session"] < today]
+                  for u, rows in days.items()}  # fmt: skip
         self.prev_oi, self.oi_history = prev_oi, near
         self.iv_history = {u: _series(rows, "atm_iv") for u, rows in before.items()}
         self.vix_history = _series(before.get(record.UNDERLYINGS[0], []), "vix")

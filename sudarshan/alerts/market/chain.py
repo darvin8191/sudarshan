@@ -55,6 +55,9 @@ STRIKES = 2 * EACH_SIDE + 1
 LEGS = 2 * STRIKES
 #: The kinds judged on a chain (kinds/pcr.py, kinds/max_pain.py).
 KINDS = frozenset({"pcr", "max_pain"})
+#: The kind judged on the index's own IV, at the same instants (kinds/iv_rank.py), and the options of the
+#: month-end it follows (ownyear.LEGS).
+IV_KIND, IV_LEGS = "iv_rank", 10
 #: Past this many strikes without open interest on one side nothing is judged.
 MOST_EMPTY = 4
 #: An option heard since it is followed counts this long without another frame.
@@ -147,14 +150,17 @@ def unpack(kept: Any) -> Seen | None:
 
 def followed(alerts: Iterable[tuple[str, str]]) -> frozenset[str]:
     """The instruments that Active alerts of these (instrument key, kind) follow, for the limit: each
-    one's own, and the 42 options of every index with an alert on its chain, by their place in the
-    window: which contracts they are changes with the index, how many does not."""
+    one's own, and the 42 options of every index with an alert on its chain (10 of its month-end for one
+    on its own IV), by their place in the window: which contracts they are changes with the index, how
+    many does not."""
     own, chained = set(), set()
     for key, kind in alerts:
         own.add(key)
         if kind in KINDS:
-            chained.add(key)
-    return frozenset(own | {f"{key} option {n}" for key in chained for n in range(1, LEGS + 1)})
+            chained |= {f"{key} option {n}" for n in range(1, LEGS + 1)}
+        elif kind == IV_KIND:
+            chained |= {f"{key} month-end option {n}" for n in range(1, IV_LEGS + 1)}
+    return frozenset(own | chained)
 
 
 def refuses(symbol: str, segment: str) -> str | None:

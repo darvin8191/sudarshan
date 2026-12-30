@@ -20,7 +20,7 @@ session takes its first value only as the side it stands on.
 **Not judged**, and the card says which: until the closes are read; with fewer than 60; when every close
 of the year is the same (no rank).
 
-NIFTY's and BANKNIFTY's own IV rank is not here: their record of ATM IV is the screener's.
+NIFTY's and BANKNIFTY's own IV rank is kinds/iv_rank.py, on the screener's record of their ATM IV.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ FLAT = "vix_flat"
 #: What a fire's words add: the day's first value was already past the level.
 OPENED = "opened"
 
-NOT_VIX = "IV rank is India VIX's, against its own last year. Pick INDIAVIX."
+NOT_VIX = "This is India VIX's own rank. Pick INDIAVIX, or NIFTY or BANKNIFTY for theirs."
 LEVEL_WORDS = "Enter a whole number from 1 to 99."
 
 

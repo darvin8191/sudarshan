@@ -139,9 +139,9 @@ async def test_a_reader_that_breaks_gives_the_row_its_sentence_and_the_card_its_
 
 
 @scenario_of
-async def test_no_parts_means_all_four_and_max_age_is_read_as_seconds(rig):
+async def test_no_parts_means_all_five_and_max_age_is_read_as_seconds(rig):
     first = (await rig.call("upstox_book"))["data"]
-    assert list(first) == ["holdings", "positions", "mtf", "funds"]
+    assert list(first) == ["holdings", "positions", "mtf", "funds", "mutual_funds"]
     await rig.call("upstox_book", max_age=60)
     assert rig.svc.upstox.client is not None
     from_memory = (await rig.call("upstox_book", parts=["mtf"], max_age=60))["data"]

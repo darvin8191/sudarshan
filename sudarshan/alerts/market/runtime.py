@@ -26,7 +26,8 @@ What it owes the engine (the independent review's A7, cross-design X6, X7):
   position is no more stops here, in words.
 - Option chains (M10.2, D9): ``chains.ChainWatch`` keeps the options nearest the money of
   each index with an alert on its chain claimed beside the alerts' own keys, and every second the
-  clock job has the chain's figures judged (``_step_chains``).
+  clock job has the chain's figures judged (``_step_chains``); ``ivs.IvWatch`` does the same with
+  its month-end's options for an alert on its own IV, whose last year ``ivs.IvYears`` reads once a day.
 - MCX and currency (M10.2, evening.py): their sessions stand beside NSE's (``_others``) only while an
   alert on one of them is held, on the calendar the feed holds its socket by. NSE's side reads
   ``_sessions`` as ever. Outside NSE's hours a silence of prices is no pause there (``_quiet``).
@@ -42,6 +43,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import itertools
 import json
 import logging
 import time
@@ -59,6 +61,7 @@ from sudarshan.alerts.market import (
     clock,
     engine,
     evening,
+    ownyear,
     past,
     sessions,
     spec,
@@ -97,6 +100,7 @@ from sudarshan.alerts.market.feedlink import (
 from sudarshan.alerts.market.history import Daily, Unreadable
 from sudarshan.alerts.market.history import read as read_history
 from sudarshan.alerts.market.history import rows as history_rows
+from sudarshan.alerts.market.ivs import IvWatch, IvYears
 from sudarshan.alerts.market.kindbase import Waiting
 from sudarshan.alerts.market.kinds import MODULES, position
 from sudarshan.alerts.market.lane import Group, Line, MarketLane
@@ -189,6 +193,7 @@ class MarketRuntime:
         push_fernet: Fernet | None = None,
         members_fernet: Fernet | None = None,
         splits_fernet: Fernet | None = None,
+        years_fernet: Fernet | None = None,
     ):
         self.settings, self.config = alerts, market
         #: Where list alerts read their lists' members (members.py): the sealed route when a key
@@ -199,6 +204,9 @@ class MarketRuntime:
         #: None without a key: no price alert is stopped at one.
         self.splits: SplitsLink | None = None
         self.splits_fernet = splits_fernet
+        #: NIFTY's and BANKNIFTY's own IV of the last year, from the screener's record (ivs.py, D9).
+        self.years: IvYears | None = None
+        self.years_fernet = years_fernet
         #: The one list-alert sync running (desk.py), cancelled with the jobs at a stop.
         self.group_task: asyncio.Task | None = None
         #: The key that seals pushes to OpenAlgo's owner room (M10.7); None: no app channel.
@@ -299,6 +307,8 @@ class MarketRuntime:
         self.unjudged = Unjudged()
         #: The option chains behind the put-call ratio and max pain alerts.
         self.chains = ChainWatch(self._option_rows, self._spawn)
+        #: The same for the alerts on an index's own IV (D9): its month-end's options at the money.
+        self.ivs = IvWatch(self._option_rows, self._spawn, self._iv_year, self._sessions_to)
         #: Held while the claims are put at the feed, and by an owner's change from its claim to
         #: its place in the Book, so a renewal never drops a key being added (desk.py).
         self._claims_lock = asyncio.Lock()
@@ -379,6 +389,8 @@ class MarketRuntime:
                                                self.members_fernet)  # fmt: skip
             if self.splits_fernet is not None:
                 self.splits = SplitsLink(self.config.portfolio_url, client, self.splits_fernet)
+            if self.years_fernet is not None:
+                self.years = IvYears(self.config.screener_url, client, self.years_fernet)
             telegram = OpenAlgoTelegram(
                 self.settings.openalgo_url, client, self._owner, self._reload_owner
             )
@@ -464,12 +476,20 @@ class MarketRuntime:
             self.positions.put(alert, look)
         else:
             self.positions.drop(alert.id)
+        watch = self.ivs if alert.kind == chain.IV_KIND else self.chains
         if active and alert.cond.source == chain.SOURCE:
             seen = getattr(self.book.state(alert.id), "derived", None)
-            self.chains.put(alert, seen if seen.__class__ is chain.Seen else None)
+            watch.put(alert, seen if seen.__class__ is chain.Seen else None)
+            (self.chains if watch is self.ivs else self.ivs).drop(
+                alert.id
+            )  # an edit changed its kind
         else:
-            self.chains.drop(alert.id)
+            self._let_go(alert.id)
         self._follow_options()
+
+    def _let_go(self, alert_id: int) -> None:
+        for watch in (self.chains, self.ivs):
+            watch.drop(alert_id)
 
     # ---- the owner's changes, from the local API (desk.py, review A7.m) --------------------------
     def owner_put(
@@ -503,7 +523,7 @@ class MarketRuntime:
         for kept in (self._alerts, self._channels, self._notes):
             kept.pop(alert_id, None)
         self.positions.drop(alert_id)
-        self.chains.drop(alert_id)
+        self._let_go(alert_id)
         self._follow_options()
         self._to_seed.discard(alert_id)
         self._claims_wake.set()
@@ -826,7 +846,7 @@ class MarketRuntime:
                 log.info("market alert %d %s: %s", alert.id, out.status, out.reason.code)
                 self._alerts[alert.id] = dataclasses.replace(alert, status=out.status)
                 self.positions.drop(alert.id)
-                self.chains.drop(alert.id)
+                self._let_go(alert.id)
                 self._follow_options()
                 self._claims_wake.set()
                 self._rebuild()
@@ -1157,6 +1177,7 @@ class MarketRuntime:
             NO_EXPIRIES if self._expiry is None else self._expiry,
             self.positions.table,
             self.chains.table,
+            self.ivs.table,
             befores=self._befores,
         )
 
@@ -1264,7 +1285,8 @@ class MarketRuntime:
             except FeedRefused as exc:
                 log.error("The price feed refused market alerts' instruments: %s", exc)
                 if self.book.legs:  # without the options every other alert's key is still claimed
-                    self.chains.refuse(True)
+                    for watch in (self.chains, self.ivs):
+                        watch.refuse(True)
                     self._follow_options()
             except FeedUnreachable:
                 delay = CLAIM_RETRY_S[min(failures, len(CLAIM_RETRY_S) - 1)]
@@ -1286,7 +1308,8 @@ class MarketRuntime:
                 await asyncio.wait_for(self._claims_wake.wait(), CLAIM_RENEW_S)
             except TimeoutError:
                 if self.chains.refused:  # ask for the options again
-                    self.chains.refuse(False)
+                    for watch in (self.chains, self.ivs):
+                        watch.refuse(False)
                     self._follow_options()
             await asyncio.sleep(0.2)  # a burst of changes is one claim
 
@@ -1296,6 +1319,7 @@ class MarketRuntime:
         while True:
             self._daily_wake.clear()
             await self._follow_splits()
+            await self._read_years()
             today, held = self._today, self._today_sessions()
             if today is not None and held:
                 moment, session = self.clock().astimezone(IST), sessions.day_key(today)
@@ -1311,6 +1335,23 @@ class MarketRuntime:
                     await self._warm_up()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._daily_wake.wait(), DAILY_CHECK_S)
+
+    async def _read_years(self) -> None:
+        """An index's own IV of the last year, once there is an alert on its rank (ivs.py)."""
+        if self.years is None or not self.ivs.keys:
+            return
+        try:
+            await self.years.refresh(self._now())
+        except Exception:  # what is held stays; never the job's end
+            log.exception("the IV of the last year could not be read")
+
+    def _iv_year(self, symbol: str):
+        return ownyear.YEAR_UNREAD if self.years is None else self.years.of(symbol)
+
+    def _sessions_to(self, day: date, expiry: date) -> int:
+        """Trading days after ``day`` up to ``expiry``, counted to a month and a half."""
+        days = (date.fromordinal(n) for n in range(day.toordinal() + 1, expiry.toordinal() + 1))
+        return sum(self.days.calendar.is_trading_day(each) for each in itertools.islice(days, 45))
 
     async def _follow_splits(self) -> None:
         """Price alerts set before a split or a bonus stop on its ex-date (splits.py): the reason on
@@ -1426,8 +1467,9 @@ class MarketRuntime:
 
     def _follow_options(self) -> None:
         """The options of the chains followed now are claimed beside the alerts' own keys."""
-        if self.book.legs != self.chains.legs:
-            self.book.legs = self.chains.legs
+        legs = self.chains.legs | self.ivs.legs
+        if self.book.legs != legs:
+            self.book.legs = legs
             self._claims_wake.set()
 
     async def _first_figures(self) -> None:
@@ -1445,13 +1487,15 @@ class MarketRuntime:
         """Every second: each followed chain's figures as they stand, judged for the alerts on it.
         Not while the price feed is away: the cards say so, and an option counts again once it has
         sent a frame since."""
-        if not self.chains.keys or self._down_since is not None:
+        watches = [watch for watch in (self.chains, self.ivs) if watch.keys]
+        if not watches or self._down_since is not None:
             return
         try:
             since = max((p.start for p in self._pauses if p.cause == "feed"), default=0)
-            self.chains.step(now, self._sessions, self._last, since)
+            for watch in watches:
+                watch.step(now, self._sessions, self._last, since)
             self._follow_options()
-            for key in self.chains.keys:
+            for key in dict.fromkeys(key for watch in watches for key in watch.keys):
                 frame = {"key": key, "ts_recv": now, chain.SOURCE: True}
                 result = self.book.on_tick(frame, now, self.market)
                 if result.outcomes:
@@ -1461,7 +1505,8 @@ class MarketRuntime:
             changed, self._standing = standing ^ self._standing, standing
             self._time_moved(sorted(changed))  # their cards say it, or no longer
         except Exception:  # it costs the alerts on a chain, never the others
-            self.chains.fail()
+            for watch in watches:
+                watch.fail()
             self._throttle.exception("chain", "the option chains could not be judged")
 
     # ---- positions (positions.py) --------------------------------------------------------------

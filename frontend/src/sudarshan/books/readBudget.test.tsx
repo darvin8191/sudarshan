@@ -48,11 +48,16 @@ interface Page {
 
 function pages(): Page[] {
   return [
-    { name: 'positions', calls: 1, reads: 0 },
+    { name: 'positions', calls: 1, options: { books: ['positions'] }, reads: 0 },
     { name: 'orders', calls: 1, reads: 0 },
     { name: 'trades', calls: 1, reads: 0 },
-    { name: 'holdings', calls: 1, options: { accept: holdingsMayChange }, reads: 0 },
-    { name: 'dashboard', calls: 2, reads: 0 },
+    {
+      name: 'holdings',
+      calls: 1,
+      options: { accept: holdingsMayChange, books: ['holdings'] },
+      reads: 0,
+    },
+    { name: 'dashboard', calls: 2, options: { books: ['positions'] }, reads: 0 },
     { name: 'scalping', calls: 3, options: { awayMs: null }, reads: 0 },
   ]
 }
@@ -85,6 +90,8 @@ function fill(n: number) {
       filled_quantity: i === 4 ? 65 : 0,
     })
   }
+  // D27: Upstox's stream says at once that the positions changed.
+  socket.fire('book_changed', { book: 'positions' })
 }
 
 async function run(spacingMs: number) {

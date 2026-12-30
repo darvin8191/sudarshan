@@ -176,6 +176,10 @@ OPS = (
     OpSpec("breadth", "GET", "/breadth", "read"),
 )
 OP_NAMES = tuple(op.name for op in OPS)
+#: The market alerts' own reads, under a key and a principal of their own: no route of OpenAlgo's bridge
+#: reaches them, and the owner's key does not open them (``iv_year``: record_ops.py, M10.2 D9).
+ALERTS_OPS = ("iv_year",)
+ALERTS_PRINCIPAL = "sudarshan-alerts"
 #: The membership moves the owner may make (PATCH /membership/<id>, ``{"action": ..., "version"}``).
 MEMBERSHIP_ACTIONS = ("pin", "unpin", "dismiss", "restore")
 #: The screen moves (PATCH /screens/<id>): ``edit`` carries ``spec``; the others only ``version``.

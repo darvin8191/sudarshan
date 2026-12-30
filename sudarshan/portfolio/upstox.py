@@ -1,8 +1,9 @@
 """Reading the owner's Upstox account on the Analytics Token (M7.1 to M7.4, design 3.1 to 3.3).
 
-Six parts, each its own API with its own budget: holdings, positions, MTF positions and funds
-(the Upstox tab), and the day's orders and trades (read for the family and the journal; the
+Seven parts, each its own API with its own budget: holdings, positions, MTF positions, funds and
+mutual funds (the Upstox tab), and the day's orders and trades (read for the family and the journal; the
 portfolio page does not show them). All are GETs with ``Authorization: Bearer``, a 10 second timeout and no redirects.
+``funds`` is the money of the trading account; ``mutual_funds`` the fund units held there (D27).
 
 * **Numbers.** The answer is parsed with ``Decimal`` for every fraction, and each figure becomes
   paise, ``qty_u`` or ``price_u`` at the parser, half away from zero. A float never reaches the
@@ -42,6 +43,10 @@ portfolio page does not show them). All are GETs with ``Authorization: Bearer``,
   call a day while the refusal is real. The first read sent then is the try (``sending``); any
   200 to that read ends its pause (``answered``). Its words say when it is asked again
   (``again_words``).
+* **A 403 on the mutual funds** (D27) is that same refusal alone: Upstox takes that read only from
+  the registered address and only for a token that may make it, and nobody has verified that this
+  one may. It pauses the read as a 401 refused alone does, in the same words, with nothing asked of
+  the token; every other part stays as it is.
 * **The token check.** Each holdings or positions read Upstox answers is told to ``on_verdict``
   (``probe.heard``): accepted (200) or refused (401), with the token file's signature.
 * **The token** is read from its file for every call and is never logged or kept in a message.
@@ -56,6 +61,7 @@ import json
 import logging
 import math
 import os
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -83,6 +89,7 @@ PATHS = {
     "positions": ("/v2/portfolio/short-term-positions", {}),
     "mtf": ("/v3/portfolio/mtf-positions", {}),
     "funds": ("/v3/user/get-funds-and-margin", {"Api-Version": "3.0"}),
+    "mutual_funds": ("/v2/mf/holdings", {}),
     "orders": ("/v2/order/retrieve-all", {}),
     "trades": ("/v2/order/trades/get-trades-for-day", {}),
 }
@@ -113,6 +120,8 @@ WORDS = {
     "the rest of the Upstox tab is not affected.",
     "not_allowed_funds": "Upstox did not let SUDARSHAN's read-only token read your funds; the "
     "rest of the Upstox tab is not affected.",
+    "not_allowed_mutual_funds": "Upstox did not let SUDARSHAN's read-only token read your mutual "
+    "funds; the rest of the Upstox tab is not affected.",
     "not_allowed_orders": "Upstox did not let SUDARSHAN's read-only token read the day's orders; "
     "the Upstox tab is not affected.",
     "not_allowed_trades": "Upstox did not let SUDARSHAN's read-only token read the day's trades; "
@@ -121,6 +130,7 @@ WORDS = {
     # V2: the holdings read that would tell could not be made): nothing is said about the rest.
     "unsure_mtf": "Upstox did not let SUDARSHAN's read-only token read your MTF positions.",
     "unsure_funds": "Upstox did not let SUDARSHAN's read-only token read your funds.",
+    "unsure_mutual_funds": "Upstox did not let SUDARSHAN's read-only token read your mutual funds.",
     "unsure_orders": "Upstox did not let SUDARSHAN's read-only token read the day's orders.",
     "unsure_trades": "Upstox did not let SUDARSHAN's read-only token read the day's trades.",
 }
@@ -211,6 +221,40 @@ def parse_holding(item: Mapping[str, Any]) -> dict[str, Any]:
         "collateral_type": _text(item.get("collateral_type")),
         "haircut_pct": pct(item.get("haircut")),
         "cnc_used_qty_u": qty_u(item.get("cnc_used_quantity")) or 0,
+    }
+
+
+#: A mutual fund's ISIN, alone or after an exchange word and a ``|``.
+_FUND_ISIN = re.compile(r"(?:[^|]*\|)?(IN[A-Z0-9]{10})")
+
+
+def day_of_text(value: Any) -> int | None:
+    """``2026-03-06`` (or a time after it) as the day 20260306; None if it is not a date."""
+    try:
+        return int(date.fromisoformat(str(value or "").strip()[:10]).strftime("%Y%m%d"))
+    except ValueError:
+        return None
+
+
+def parse_mutual_fund(item: Mapping[str, Any]) -> dict[str, Any]:
+    """One row of ``GET /v2/mf/holdings`` (D27): the units of one fund in one folio, at the latest
+    NAV Upstox has, with that NAV's own day. What Upstox does not say is None, never 0: no buying
+    price, no NAV, no P&L. The ISIN is Upstox's ``instrument_key`` when it gives one. The folio
+    is an account number: the owner's page alone is given it (``upstox_ops``)."""
+    found = _FUND_ISIN.fullmatch((_text(item.get("instrument_key")) or "").upper())
+    isin, name = found and found[1], _text(item.get("fund"))
+    if name is None and isin is None:
+        raise Unreadable("fund")
+    return {
+        "isin": isin,
+        "name": name or isin,
+        "folio": _text(item.get("folio")),
+        "qty_u": _need(qty_u(item.get("quantity")), "quantity"),
+        "avg_price_u": price_u(item.get("average_price")) or None,
+        "last_price_u": price_u(item.get("last_price")) or None,
+        "nav_day": day_of_text(item.get("last_price_date")),
+        "pnl_paise": paise(item.get("pnl")),
+        "pledged_qty_u": qty_u(item.get("pledged_quantity")) or None,
     }
 
 
@@ -438,6 +482,7 @@ ROW_PARSERS = {
     "holdings": parse_holding,
     "positions": parse_position,
     "mtf": parse_position,
+    "mutual_funds": parse_mutual_fund,
     "orders": parse_order,
     "trades": parse_trade,
 }
@@ -595,6 +640,11 @@ class UpstoxReader:
         client, self._client = self._client, None
         if client is not None and self._own_client:
             await client.aclose()
+
+    def kept(self, name: str) -> dict[str, Any] | None:
+        """A part as last read or tried, asking Upstox nothing; None when it was never asked."""
+        memory = self._memory[name]
+        return memory.view() if memory.tried_at else None
 
     def held_keys(self) -> list[str]:
         """The instrument keys of the holdings last read (for the feed claims)."""
@@ -934,6 +984,11 @@ class UpstoxReader:
             why = self.refused(api, sig)
             if why == "read":  # settled before the words are chosen (V2)
                 why = await self.judge(api, sig, sent_at, principal)
+            return self._fail(memory, now, self._refusal(name, why), refused=why)
+        if status == 403 and name == "mutual_funds":  # D27: refused alone, the token not in doubt
+            why = self.refused(api, sig)
+            if why == "read":
+                self._paused[api] = self._paused[api]._replace(alone=True)
             return self._fail(memory, now, self._refusal(name, why), refused=why)
         if status == 423 and name == "funds":
             return self._window(memory, now)

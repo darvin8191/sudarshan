@@ -1,8 +1,8 @@
 """Net worth's ops (M7.41), the owner's alone: none is a family op.
 
 ``networth`` answers the parts now, the figures at the service's prices and the lines over time. It
-reads two parts of the Upstox account, its holdings and its funds, through the reader (its memory,
-its budget, its words). ``networth_close`` is the family's figure at the newest full close: it asks
+reads three parts of the Upstox account, its holdings, its mutual funds and its funds, through the
+reader (its memory, its budget, its words). ``networth_close`` is the family's figure at the newest full close: it asks
 Upstox nothing, and it is what OpenAlgo passes on to a member the owner switched the total on for.
 """
 
@@ -19,7 +19,7 @@ from .upstox_ops import _max_age
 async def networth_now(ctx, message):
     _, views = parts(ctx)
     scope, age = scope_now(), _max_age(message)
-    book = await ctx.ensure_upstox().book(["holdings", "funds"], age)
+    book = await ctx.ensure_upstox().book(["holdings", "mutual_funds", "funds"], age)
     await warmed(ctx)
     now = ctx.clock()
 

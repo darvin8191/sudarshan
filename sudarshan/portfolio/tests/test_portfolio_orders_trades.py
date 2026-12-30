@@ -74,9 +74,10 @@ async def once(reader, parts, age=None, principal="owner"):
 
 
 # ---- the contract ----------------------------------------------------------------------------
-def test_the_parts_list_orders_and_trades_and_the_page_keeps_its_four():
-    assert kinds.UPSTOX_PARTS == ("holdings", "positions", "mtf", "funds", "orders", "trades")
-    assert kinds.UPSTOX_PAGE_PARTS == ("holdings", "positions", "mtf", "funds")
+def test_the_parts_list_orders_and_trades_and_the_page_keeps_its_five():
+    page = ("holdings", "positions", "mtf", "funds", "mutual_funds")
+    assert kinds.UPSTOX_PARTS == (*page, "orders", "trades")
+    assert kinds.UPSTOX_PAGE_PARTS == page
     assert set(up.PATHS) == set(kinds.UPSTOX_PARTS)
     assert up.PATHS["orders"][0] == "/v2/order/retrieve-all"
     assert up.PATHS["trades"][0] == "/v2/order/trades/get-trades-for-day"
@@ -488,7 +489,7 @@ def test_no_other_read_decides_the_check(fake, token_file, tmp_path, part, path)
 def test_a_read_refused_alone_pauses_that_read_and_nothing_else(fake, token_file, tmp_path):
     """v0.17.0 verification V1. The day's trades refused (the journal's 22:00 read, say): that
     read pauses, in words that do not say the token was refused, and every other part still
-    asks: the Upstox tab's four, the day's orders. The check hears holdings' own answer."""
+    asks: the Upstox tab's five, the day's orders. The check hears holdings' own answer."""
     fake.status["day_trades"] = 401
     reader, clock = make(fake, token_file)
     service = ProbeService(tmp_path, reader, clock)
@@ -583,17 +584,17 @@ def test_holdings_answered_and_positions_refused_in_one_batch_leave_the_line_fai
 
 
 def test_the_check_asks_upstox_nothing_of_its_own(fake, token_file, tmp_path):
-    """GA5.1's rule holds: no call is made for the check. The tab's four parts cost four calls,
+    """GA5.1's rule holds: no call is made for the check. The tab's five parts cost five calls,
     and a restart the same day shows the kept result and asks nothing more."""
     reader, clock = make(fake, token_file)
     ProbeService(tmp_path, reader, clock)
     _reads(reader, kinds.UPSTOX_PAGE_PARTS)
-    assert fake.count() == 4
+    assert fake.count() == 5
     probe.note_probed(tmp_path, 20261026)  # today's probe has run
     again_reader, later = make(fake, token_file, at=ist(15, 30))
     again = ProbeService(tmp_path, again_reader, later)
     assert _start(again, again_reader) == [None]
-    assert fake.count() == 4
+    assert fake.count() == 5
     assert _checked(again, token_file) == {"state": "ok", "at": ist(11) // 1000}
 
 
