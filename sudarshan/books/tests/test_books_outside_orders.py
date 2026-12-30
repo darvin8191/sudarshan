@@ -16,6 +16,7 @@ import services.place_order_service as plain
 import services.place_smart_order_service as smart
 from services.alerts import router
 from sudarshan.books import expected_mode, outside_orders
+from sudarshan.books.sandbox_words import ORDER_NOT_CONFIRMED
 from utils.thread_safe_cache import LockedTTLCache
 
 KEY = "k" * 64
@@ -119,12 +120,31 @@ def test_one_whose_reply_was_lost_is_not_said_to_be_unsent(desk):
     )
     _place()
     _smart("0", quantity="0")
-    desk.answer = RuntimeError("the line went dead")
-    _place()
-    first, exit_, broken = desk.said()
+    first, exit_ = desk.said()
     assert first.startswith("Order not confirmed | ") and first.endswith(unsure)
     assert exit_ == f"Smart order not confirmed | Action: to close the position | {unsure}"
-    assert broken.startswith("Order not confirmed | ") and "went dead" not in broken
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        RuntimeError("the line went dead"),
+        (
+            SimpleNamespace(status=502),
+            {"status": "error", "message": "Failed to place order."},
+            None,
+        ),
+    ],
+    ids=["broke", "Upstox 5xx"],
+)
+def test_one_that_may_have_gone_is_never_said_to_have_failed(desk, answer):
+    """A 5xx of Upstox's is no refusal: "Failed to place order" sends him to place it again."""
+    desk.answer = answer
+    assert _place()[1]["message"].startswith("Failed to place order")  # to the sender, as it was
+    _smart("0", quantity="0")
+    order, exit_ = desk.said()
+    assert order.startswith("Order not confirmed | ") and order.endswith(ORDER_NOT_CONFIRMED)
+    assert exit_.startswith("Smart order not confirmed | ") and exit_.endswith(ORDER_NOT_CONFIRMED)
 
 
 def test_one_that_was_placed_raises_no_alert_of_this_kind(desk):

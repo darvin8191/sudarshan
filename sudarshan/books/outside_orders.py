@@ -22,6 +22,7 @@ from typing import Any
 
 from sudarshan.books import expected_mode
 from sudarshan.books.exit_guard import position_of, trader_name
+from sudarshan.books.sandbox_words import ORDER_NOT_CONFIRMED
 from utils.logging import get_logger
 from utils.thread_safe_cache import LockedTTLCache
 
@@ -42,6 +43,8 @@ _ASKED = (
     "exchange", "symbol", "product", "action", "position_size",
 )  # fmt: skip
 _FIGURES = re.compile(r"\d[\d.,]*")
+#: The two sentences an answer has when it knows itself that the order may have gone.
+_SAYS_SO = ("may have been placed", "may have gone through")
 
 Answer = tuple[bool, dict[str, Any], int]
 
@@ -64,19 +67,29 @@ def _again(tell: str, words: str, unsure: bool) -> bool:
     return _told.setdefault((tell, _FIGURES.sub("#", words), unsure), mine) is not mine
 
 
+def broke(res: Any) -> bool:
+    """Whether a broker's answer that is no success may have placed the order all the same: a 5xx,
+    as ``surface_exits.refused`` reads it. A 4xx, or no answer object at all, sent nothing."""
+    status = getattr(res, "status", None)
+    return isinstance(status, int) and status >= 500
+
+
 def marked(
     answer: dict[str, Any], tell: str, unsure: bool = False, heard: bool = False
 ) -> dict[str, Any]:
     """``answer`` as its failure event carries it: with the mark its alert is raised by, if it is
-    to be told. ``unsure``: the broker's reply was lost, so it may have gone. ``heard``: a guard
-    refused it, which is told each time, whoever sent it (M5.13)."""
+    to be told. ``unsure``: the broker's reply was lost or broke off, so it may have gone; then the
+    alert says that, and not "Failed to place order". ``heard``: a guard refused it, which is told
+    each time, whoever sent it (M5.13)."""
     if heard:
         return {**answer, "nothing_sent": True}
-    if not tell or _again(tell, str(answer.get("message") or ""), unsure):
+    said = str(answer.get("message") or "")
+    if not tell or _again(tell, said, unsure):
         return answer
-    if unsure:
-        return {**answer, "not_confirmed": True, MAY_HAVE_GONE: True}
-    return {**answer, "nothing_sent": True}
+    if not unsure:
+        return {**answer, "nothing_sent": True}
+    words = said if any(each in said for each in _SAYS_SO) else ORDER_NOT_CONFIRMED
+    return {**answer, "message": words, "not_confirmed": True, MAY_HAVE_GONE: True}
 
 
 def _what(api_type: str, order: dict[str, Any]) -> str:
