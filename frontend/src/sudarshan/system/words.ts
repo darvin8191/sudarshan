@@ -39,6 +39,7 @@ const SERVICES: Record<string, string> = {
   signals: 'TRINETRA reader',
   push: 'Phone notifications', // D13
   bracket: 'Server watch', // SUDARSHAN M5.20
+  flow: 'Order flow', // D17
 }
 
 /** A service with a switch of its own says which way it is (the watch's `view` fact). */
@@ -133,8 +134,13 @@ export function lineOf(check: WatchCheck, drill: DrillResult | null = null): Lin
   if (name.startsWith('service_')) {
     const label = SERVICES[name.slice(8)]
     if (!label) return null
-    // SUDARSHAN M5.20: the server watch ships switched off, and has no line until it is on.
-    if (name === 'service_bracket' && (level === 'off' || facts.view === 'off')) return null
+    // SUDARSHAN M5.20: the server watch ships switched off, and has no line until it is on; so
+    // does order flow (D17).
+    if (
+      (name === 'service_bracket' || name === 'service_flow') &&
+      (level === 'off' || facts.view === 'off')
+    )
+      return null
     const minutes = whole(facts.minutes)
     const push = name === 'service_push' // D13
     if (push && facts.view === 'off' && (level === 'fine' || level === 'off')) {

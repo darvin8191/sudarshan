@@ -34,6 +34,7 @@ def test_every_number_in_the_table_is_the_codes_own():
     from sudarshan.family import outbox as family_outbox
     from sudarshan.family import sessions, symbol_map
     from sudarshan.feed import service as feed
+    from sudarshan.flow import contract as flow  # D17
     from sudarshan.guard import store as guard
     from sudarshan.journal.jobs import catchup
     from sudarshan.ops import events
@@ -82,6 +83,7 @@ def test_every_number_in_the_table_is_the_codes_own():
     assert push.KEEP_MESSAGES_MS == 7 * day_ms
     assert "the marks of messages 7 days" in _row(table, "push.db")
     assert bracket.ENDED_KEEP_MS == 14 * day_ms and "14 days" in _row(table, "bracket.db")
+    assert flow.KEEP_DAYS == 10 and "today and the 10 trading days before" in _row(table, "flow.db")
     assert events.KEEP_LINES == 200 and "newest 200 lines" in _row(table, "notice files")
     assert diary.KEEP_YEARS == 8 and "| 8 years |" in _row(table, "server diary")
     assert checks.HISTORIFY_WARN_GB == 3.0 and "from 3 GB" in _row(table, "historify")

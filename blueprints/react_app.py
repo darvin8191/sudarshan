@@ -991,6 +991,13 @@ def react_phone_chart_symbol(exchange, symbol):
     return serve_react_app()
 
 
+# SUDARSHAN M4.19: order flow (its API is /sudarshan/flow/api/*). The page keeps its state in the
+# query string, so this is the only path it owns.
+@react_bp.route("/order-flow", strict_slashes=False)
+def react_order_flow():
+    return serve_react_app()
+
+
 # SUDARSHAN M11.1: the option chain on the phone (its API is /sudarshan/options/api/*).
 @react_bp.route("/options", strict_slashes=False)
 def react_options():

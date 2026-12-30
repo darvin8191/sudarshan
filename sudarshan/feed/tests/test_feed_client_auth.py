@@ -24,9 +24,9 @@ from sudarshan.screener import runtime as screener_runtime
 
 CLIENTS = (
     "sudarshan-alerts", "sudarshan-screener", "sudarshan-portfolio",
-    "sudarshan-journal", "sudarshan-family", "sudarshan-protect",
+    "sudarshan-journal", "sudarshan-family", "sudarshan-protect", "sudarshan-flow",
 )  # fmt: skip
-#: Every key the deploy tool of this release makes: the six writers', then two that only read.
+#: Every key the deploy tool of this release makes: the seven writers', then two that only read.
 READERS = (*CLIENTS, "sudarshan-signals", "sudarshan-app")
 REL = "NSE_EQ|INE002A01018"
 #: The reads that say what the feed follows, and whether each is a whole list.

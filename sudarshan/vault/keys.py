@@ -96,6 +96,11 @@ BRACKET_API_INFO = b"sudarshan/bracket/api/v1"
 #: exit of a watched position. The one key of these with which an order can be asked for: only
 #: the exit of a position OpenAlgo's own books show held.
 BRACKET_INTERNAL_INFO = b"sudarshan/bracket/internal/v1"
+#: Seals OpenAlgo's bridge to order flow's local API (sudarshan-flow, 127.0.0.1:5590; D17): the
+#: owner's list, an instrument's minutes and what an open page holds.
+FLOW_API_INFO = b"sudarshan/flow/api/v1"
+#: Seals order flow's pushes to OpenAlgo's owner room (sudarshan-flow to OpenAlgo).
+FLOW_PUSH_INFO = b"sudarshan/flow/push/v1"
 #: Every purpose: a key derived for one never opens another's seal (a test holds them apart).
 PURPOSES = (
     VAULT_INFO,
@@ -128,6 +133,8 @@ PURPOSES = (
     PUSH_INBOX_INFO,
     BRACKET_API_INFO,
     BRACKET_INTERNAL_INFO,
+    FLOW_API_INFO,
+    FLOW_PUSH_INFO,
 )
 _FINGERPRINT_LABEL = b"sudarshan/vault/key-fingerprint/v1"
 

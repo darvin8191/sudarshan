@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowUpDown,
   BarChart3,
   Bell,
   BellDot,
@@ -137,6 +138,9 @@ export const profileMenuItems: NavItem[] = [
   },
   // SUDARSHAN D24: FII and DII, what moves NIFTY, and how many of its shares are up.
   { href: '/market', label: 'Market today', icon: Activity, group: 'Analyse' },
+  // SUDARSHAN M4.19: who bought at the ask and who sold at the bid, bar by bar. Shown whether it is
+  // on or not: off, the page says so and where it is turned on.
+  { href: '/order-flow', label: 'Order flow', icon: ArrowUpDown, group: 'Analyse' },
   // SUDARSHAN: upstream's bar has the Agent; here it stays in this menu, since it is left as it
   // ships, not set up. Its settings are reached from its own page.
   { href: '/agent', label: 'Agent', icon: Bot, group: 'System' },

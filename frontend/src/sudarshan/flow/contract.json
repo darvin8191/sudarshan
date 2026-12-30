@@ -1,0 +1,88 @@
+{
+  "about": "Written by python -m sudarshan.flow.gencontract from sudarshan/flow/contract.py. Do not edit by hand.",
+  "api": "/sudarshan/flow/api",
+  "event": "sudarshan_flow_update",
+  "join": "sudarshan_flow_join",
+  "near": [
+    "NIFTY",
+    "BANKNIFTY"
+  ],
+  "maxAdded": 8,
+  "keepDays": 10,
+  "leaseS": 30,
+  "states": [
+    "counting",
+    "waiting",
+    "no_feed",
+    "before",
+    "closed",
+    "expired",
+    "unknown",
+    "refused"
+  ],
+  "gapWhys": [
+    "restart",
+    "feed",
+    "let_go"
+  ],
+  "ops": {
+    "instruments_get": {
+      "method": "GET",
+      "route": "/instruments",
+      "cls": "read"
+    },
+    "instruments_set": {
+      "method": "PUT",
+      "route": "/instruments",
+      "cls": "write"
+    },
+    "bars": {
+      "method": "GET",
+      "route": "/bars",
+      "cls": "read"
+    },
+    "watch": {
+      "method": "POST",
+      "route": "/watch",
+      "cls": "watch"
+    }
+  },
+  "errorStatus": {
+    "bad_request": 400,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "not_found": 404,
+    "version_conflict": 409,
+    "refused": 422,
+    "rate_limited": 429,
+    "unavailable": 503,
+    "not_confirmed": 504
+  },
+  "words": {
+    "off": "Order flow is switched off. Turn it on in Features.",
+    "store_newer": "The order flow records were written by a newer release. Install that release again; nothing was changed.",
+    "store_failed": "The order flow records could not be opened. Check that the server has free disk space.",
+    "not_saved": "The list could not be saved. Nothing was changed; try again in a minute.",
+    "not_answering": "The order flow service is not answering. Try again in a minute.",
+    "failed": "Order flow could not do that just now. Try again in a minute.",
+    "busy": "Order flow is busy. Wait a minute, then try again.",
+    "bad_request": "That request could not be read. Open the page again, then repeat it.",
+    "too_big": "That is too large for order flow. Send less at a time.",
+    "unauthorized": "Your session has ended. Log in again.",
+    "forbidden": "Only the account owner can use order flow.",
+    "rate_limited": "Too many requests. Wait a minute, then try again.",
+    "version_conflict": "The list was changed on another screen. Nothing was saved; look at it again.",
+    "not_confirmed": "Not confirmed: open the page again to see whether the list was saved.",
+    "held": "Another program on this server holds the order flow service's port, so nothing was sent to it. Stop that program, then restart sudarshan-flow.",
+    "sealed": "The order flow service could not confirm that this request came from OpenAlgo. If OpenAlgo's .env was changed, restart sudarshan-flow.",
+    "index": "An index is not traded, so nobody buys or sells it. Add its future instead.",
+    "exchange": "Order flow follows shares, futures and options of NSE and BSE.",
+    "full": "At most 8 instruments can be added. Take one out first.",
+    "twice": "This instrument is in the list already.",
+    "near": "NIFTY's and BANKNIFTY's near futures are always here; they need not be added.",
+    "not_listed": "This instrument is not in today's list of NSE and BSE instruments. If it has expired, choose another.",
+    "no_master": "The list of instruments is not ready yet. Try again in a minute.",
+    "not_followed": "This instrument is not in your order flow list. Add it first.",
+    "no_day": "Nothing is kept for this day."
+  }
+}

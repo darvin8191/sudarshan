@@ -135,6 +135,24 @@
         "waits": ""
       },
       {
+        "id": "order_flow",
+        "group": "Screener, watchlists and charts",
+        "title": "Order flow",
+        "what": "The Order flow page: who bought and who sold, minute by minute, for NIFTY's and BANKNIFTY's futures and up to 8 instruments you add.",
+        "note": "It counts from the moment it is on. Turned on before 09:15, it has the whole day.",
+        "off_note": "The last 10 trading days it counted are kept.",
+        "state": "off",
+        "restarts": [
+          "The order flow service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
         "id": "portfolio",
         "group": "Portfolio and journal",
         "title": "Portfolio",
@@ -488,6 +506,24 @@
           "SUDARSHAN itself restarts: the app is away for up to a minute."
         ],
         "restarts_app": true,
+        "why_not": {
+          "on": "",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "order_flow",
+        "group": "Screener, watchlists and charts",
+        "title": "Order flow",
+        "what": "The Order flow page: who bought and who sold, minute by minute, for NIFTY's and BANKNIFTY's futures and up to 8 instruments you add.",
+        "note": "It counts from the moment it is on. Turned on before 09:15, it has the whole day.",
+        "off_note": "The last 10 trading days it counted are kept.",
+        "state": "off",
+        "restarts": [
+          "The order flow service restarts."
+        ],
+        "restarts_app": false,
         "why_not": {
           "on": "",
           "off": ""
@@ -885,6 +921,24 @@
           "SUDARSHAN itself restarts: the app is away for up to a minute."
         ],
         "restarts_app": true,
+        "why_not": {
+          "on": "",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "order_flow",
+        "group": "Screener, watchlists and charts",
+        "title": "Order flow",
+        "what": "The Order flow page: who bought and who sold, minute by minute, for NIFTY's and BANKNIFTY's futures and up to 8 instruments you add.",
+        "note": "It counts from the moment it is on. Turned on before 09:15, it has the whole day.",
+        "off_note": "The last 10 trading days it counted are kept.",
+        "state": "off",
+        "restarts": [
+          "The order flow service restarts."
+        ],
+        "restarts_app": false,
         "why_not": {
           "on": "",
           "off": ""
@@ -1297,6 +1351,24 @@
         "waits": ""
       },
       {
+        "id": "order_flow",
+        "group": "Screener, watchlists and charts",
+        "title": "Order flow",
+        "what": "The Order flow page: who bought and who sold, minute by minute, for NIFTY's and BANKNIFTY's futures and up to 8 instruments you add.",
+        "note": "It counts from the moment it is on. Turned on before 09:15, it has the whole day.",
+        "off_note": "The last 10 trading days it counted are kept.",
+        "state": "off",
+        "restarts": [
+          "The order flow service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
         "id": "portfolio",
         "group": "Portfolio and journal",
         "title": "Portfolio",
@@ -1657,6 +1729,24 @@
         "waits": ""
       },
       {
+        "id": "order_flow",
+        "group": "Screener, watchlists and charts",
+        "title": "Order flow",
+        "what": "The Order flow page: who bought and who sold, minute by minute, for NIFTY's and BANKNIFTY's futures and up to 8 instruments you add.",
+        "note": "It counts from the moment it is on. Turned on before 09:15, it has the whole day.",
+        "off_note": "The last 10 trading days it counted are kept.",
+        "state": "off",
+        "restarts": [
+          "The order flow service restarts."
+        ],
+        "restarts_app": false,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
         "id": "portfolio",
         "group": "Portfolio and journal",
         "title": "Portfolio",
@@ -2010,6 +2100,24 @@
           "SUDARSHAN itself restarts: the app is away for up to a minute."
         ],
         "restarts_app": true,
+        "why_not": {
+          "on": "It can be turned on after 15:45.",
+          "off": ""
+        },
+        "waits": ""
+      },
+      {
+        "id": "order_flow",
+        "group": "Screener, watchlists and charts",
+        "title": "Order flow",
+        "what": "The Order flow page: who bought and who sold, minute by minute, for NIFTY's and BANKNIFTY's futures and up to 8 instruments you add.",
+        "note": "It counts from the moment it is on. Turned on before 09:15, it has the whole day.",
+        "off_note": "The last 10 trading days it counted are kept.",
+        "state": "off",
+        "restarts": [
+          "The order flow service restarts."
+        ],
+        "restarts_app": false,
         "why_not": {
           "on": "It can be turned on after 15:45.",
           "off": ""

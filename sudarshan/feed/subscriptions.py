@@ -13,10 +13,10 @@ downgrades or removes a key another one needs, and ``/unsubscribe`` cannot take 
 away. Upstox's caps are checked on that effective set; a change that would break one changes
 nothing, but a change that only takes keys away or lowers modes is never refused, so a client
 can always let go of its keys. Each client also has a quota (cross-design R1 and Y12: screener
-700, alerts 300, portfolio 200, family 100, journal 50, protect 50, any other 50), at most
+700, alerts 300, portfolio 200, family 100, journal 50, protect 50, flow 10, any other 50), at most
 MAX_OTHER_CLIENTS clients not named there may hold claims at once (their 50 keys each fill the
 ring's headroom over the named quotas, so a named service always reaches its own), and every
-claim together may hold at most 1,450 keys; a
+claim together may hold at most 1,460 keys; a
 refusal names the client. A client that has not renewed its claims for 7 days loses them, so a
 removed service cannot hold keys forever. ``subscriptions.json`` is version 2 (``claims``);
 version 1 still loads.
@@ -56,11 +56,12 @@ QUOTAS = {
     "sudarshan-family": 100,
     "sudarshan-journal": 50,
     "sudarshan-protect": 50,
+    "sudarshan-flow": 10,  # D17: two near futures and the owner's eight, in full
 }
 OTHER_QUOTA = 50
 #: Keys every client's claims may hold together; a key two clients hold counts once. The base set
 #: (12 keys) and this stay under the 1,500 combined cap, and one unnamed slot remains (Y12).
-RING_CEILING = 1_450
+RING_CEILING = 1_460
 #: Clients not named in QUOTAS that may hold claims at once (review L6): their quotas together
 #: are the ring's headroom over the named ones.
 MAX_OTHER_CLIENTS = (RING_CEILING - sum(QUOTAS.values())) // OTHER_QUOTA
