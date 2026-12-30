@@ -305,6 +305,28 @@ async def test_search_finds_schemes_by_every_word_of_the_name_the_amc_or_the_cod
 
 
 @scenario_of
+async def test_a_fund_found_by_the_search_is_made_from_its_code_alone_and_once(rig):
+    """As the Add sheet asks (AssetSearch.tsx): it sends the code, and the list knows the rest."""
+    load(rig)
+    long = "Alpha Savings Fund - Direct Plan - Income Distribution cum capital withdrawal (Half Yearly)"
+    friday = {**by_code()["100001"], "amfi_code": "9", "name": long, "nav_date": 20261023}
+    rig.svc.store.write(OWNER, lambda tx: tx.mf_put_many([friday], 1))
+    made = [
+        (await rig.call("asset_create", request_id=f"m-{n}", kind="mf", amfi_code=code))["data"]
+        for n, code in enumerate(("100001", "100001", "9"))
+    ]
+    first = made[0]
+    assert (first["name"], first["asset_class"]) == (by_code()["100001"]["name"], "mf_equity")
+    assert made[1]["id"] == first["id"] != made[2]["id"]
+    assert made[2]["name"] == f"{long[:77].rstrip()}..." and len(made[2]["name"]) <= 80
+    # Priced at once from the list's NAV, not only by the next night's.
+    price = rig.svc.store.read(OWNER, lambda tx: tx.price_eod_get(made[2]["id"], 20261023))
+    assert (price["basis"], price["price_u"]) == ("nav", 1_234_568)
+    gone = await rig.call("asset_create", request_id="m-9", kind="mf", amfi_code="999999")
+    assert gone["code"] == "not_found" and "Search for it again" in gone["message"]
+
+
+@scenario_of
 async def test_search_says_so_when_the_list_is_not_loaded_or_the_feature_is_off(rig):
     empty = (await rig.call("mf_search", q="alpha"))["data"]
     assert empty["items"] == [] and "not loaded" in empty["note"]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from test_portfolio_import_ops import NOW, OWNER, Rig, scenario_of  # noqa: F401  (the rig)
 
@@ -137,6 +138,37 @@ async def test_members_accounts_and_assets_are_made_and_changed(rig):
         )
     )
     assert unknown["code"] == "not_found" and "NOSUCH" in unknown["message"]
+
+
+@scenario_of
+async def test_a_share_that_is_kept_already_is_handed_back_for_another_portfolio(rig):
+    """The Add sheet knows the shares of its own portfolio only, and asks for any other."""
+    known = rig.svc.resolver.listings
+    known["TCS", "BSE"] = replace(known["TCS", "NSE"], exchange="BSE", key="BSE_EQ|INE467B01029")
+    asks = [
+        ("k-1", "RELIANCE", "NSE", rig.share["id"]),  # in the first portfolio
+        ("k-2", "TCS", "NSE", None),  # new: chosen, and the sheet closed without saving
+        ("k-3", "tcs", "NSE", None),
+        ("k-4", "TCS", "BSE", None),  # the same company at the other exchange
+    ]
+    got = [
+        (await rig.call("asset_create", request_id=r, kind="listed", symbol=s, exchange=e))["data"]
+        for r, s, e, _ in asks
+    ]
+    assert got[0]["id"] == rig.share["id"] and got[0]["name"] == "Reliance Industries"
+    assert got[1]["id"] == got[2]["id"] == got[3]["id"] != rig.share["id"]
+    other = (await rig.call("tab_create", request_id="t-2", name="Family", kind="stocks"))["data"]
+    saved = await rig.call(
+        "activity_create", request_id="e-1", id=other["id"], version=other["version"],
+        entry=buy(rig, asset_id=got[0]["id"]),
+    )  # fmt: skip
+    assert saved["status"] == "success", saved
+    # A symbol that now belongs to another company names neither for certain.
+    known["TCS", "NSE"] = replace(known["TCS", "NSE"], isin="INE999Z01019", name="Another TCS")
+    other_tcs = await rig.call(
+        "asset_create", request_id="k-5", kind="listed", symbol="TCS", exchange="NSE"
+    )
+    assert clean(other_tcs)["code"] == "refused"
 
 
 @scenario_of

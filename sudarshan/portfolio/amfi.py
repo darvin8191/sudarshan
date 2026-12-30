@@ -149,6 +149,13 @@ def apply_navs(tx: Tx, today: int, sched: Schedule, now: int) -> int:
     return written
 
 
+def settle_new(service: Any, now: int) -> int:
+    """The NAV that the list holds already, for a fund added just now: it would stand at its cost,
+    "No price yet", until the night's list."""
+    sched = Schedule(service.ensure_calendar(), eod_after_min=service.settings.eod_after_min)
+    return service.store.write(OWNER, lambda tx: apply_navs(tx, day_of_instant(now), sched, now))
+
+
 # ---- the fetch --------------------------------------------------------------------------------
 async def fetch(
     client: httpx.AsyncClient, url: str, since_ms: int | None

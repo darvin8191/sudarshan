@@ -9,14 +9,17 @@ from collections.abc import Mapping
 from typing import Any
 
 from .. import serialize
+from ..amfi import settle_new
+from ..core.allocation import mf_class
 from ..core.days import day_of_instant, is_day
+from ..core.kinds import NAME_MAX
 from ..core.money import price_ok
 from ..errors import ApiError
 from ..resolver import WORDS as RESOLVER_WORDS
 from ..resolver import ResolverUnavailable
 from ..store import Invalid, NotFound, Refused
 from . import op
-from .common import OWNER, answer, given, maybe_whole, parts, whole
+from .common import OWNER, answer, given, maybe_whole, need, parts, whole, work
 
 WORDS = {
     "manual_only": "Only a value you keep by hand, a fund's NAV or a loan's balance can be set here. A share is priced for you.",
@@ -25,6 +28,7 @@ WORDS = {
     "balance": "Enter the outstanding balance with a real date; 0 once the loan is paid off.",
     "loan_from_tab": "A loan's balance is set from the portfolio it is on. Reload the page.",
     "entry": "The entry was incomplete. Reload the page and enter it again.",
+    "scheme": "This fund is not in AMFI's list any more. Search for it again.",
 }
 
 
@@ -108,12 +112,53 @@ async def asset_create(ctx, message):
         more["version"] = maybe_whole(message, "version")
     if message.get("kind") == "listed":
         more = await _resolved(ctx, more, now)
-    return await answer(
-        lambda: book.asset_create(
-            OWNER, message.get("request_id"), message.get("kind"), now=now, **more
+    if message.get("kind") == "mf":
+        more = await _scheme(ctx, more)
+    asset = await answer(
+        lambda: (
+            _kept(book, message.get("kind"), more)
+            or book.asset_create(
+                OWNER, message.get("request_id"), message.get("kind"), now=now, **more
+            )
         ),
         serialize.asset,
     )
+    if message.get("kind") == "mf":
+        await work(lambda: settle_new(ctx, now))
+    return asset
+
+
+def _kept(book, kind: Any, more: Mapping[str, Any]) -> dict | None:
+    """The share or fund that is asked for, when the owner has it already. It is kept once, whichever
+    portfolios hold it, so a second portfolio's Add sheet, or the same one's after it was closed
+    without saving, gets that one. (Refused as "already in your list", it could not be entered in
+    another portfolio at all.)"""
+    if kind == "mf" and isinstance(more.get("amfi_code"), str):
+        return book.asset_find(OWNER, amfi_code=more["amfi_code"])
+    if kind != "listed":
+        return None
+    # The ISIN says which company it is. A symbol can pass to another one: it counts only when the
+    # list of contracts gives no ISIN.
+    if more.get("isin"):
+        return book.asset_find(OWNER, isin=more["isin"])
+    return book.asset_find(OWNER, symbol=more["symbol"])
+
+
+async def _scheme(ctx, more: dict) -> dict:
+    """A fund is what AMFI's list says it is: the Add sheet names it by its scheme code, and its
+    name and class come from the list. A name that is given stays."""
+    code, store = more.get("amfi_code"), need(ctx)
+    if more.get("name") or not isinstance(code, str):
+        return more
+    scheme = await work(lambda: store.read(OWNER, lambda tx: tx.mf_get(code.strip())))
+    if scheme is None:
+        raise ApiError(404, "not_found", WORDS["scheme"])
+    name = scheme["name"]
+    return {
+        **more,
+        "name": name if len(name) <= NAME_MAX else f"{name[: NAME_MAX - 3].rstrip()}...",
+        "asset_class": more.get("asset_class") or mf_class(scheme["category"]),
+    }
 
 
 async def _resolved(ctx, more: dict, now: int) -> dict:
