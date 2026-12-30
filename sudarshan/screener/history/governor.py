@@ -156,7 +156,9 @@ class Governor:
 
     async def expired_expiries(self, key: str) -> Any:
         """The expiries of the index ``key`` that are over, as far back as Upstox gives them."""
-        return await self._get(f"/v2/expired-instruments/expiries?instrument_key={quote(key, safe='')}")
+        return await self._get(
+            f"/v2/expired-instruments/expiries?instrument_key={quote(key, safe='')}"
+        )
 
     async def expired_contracts(self, key: str, expiry: date) -> Any:
         """The options of the index ``key`` that expired on ``expiry``."""

@@ -26,7 +26,11 @@ class Words:
 GROUPS: dict[str, tuple[str, ...]] = {
     "Alerts": ("market_alerts", "sandbox_alerts", "push"),
     "Screener, watchlists and charts": (
-        "screener", "screener_record", "watchlists", "charts_sync", "order_flow",
+        "screener",
+        "screener_record",
+        "watchlists",
+        "charts_sync",
+        "order_flow",
     ),  # fmt: skip
     "Portfolio and journal": ("portfolio", "journal", "tax", "insights", "goals"),
     "TRINETRA, prices and family": ("signals", "feed_rest", "family"),
