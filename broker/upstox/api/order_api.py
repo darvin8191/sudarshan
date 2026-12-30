@@ -5,6 +5,7 @@ import re
 import threading
 import time
 from contextlib import ExitStack, contextmanager  # SUDARSHAN M6.9
+from functools import wraps  # SUDARSHAN E67
 
 import httpx
 
@@ -17,7 +18,10 @@ from broker.upstox.api.rate_limiter import (
     is_rate_limited,
     retry_delay_from_headers,
 )
-from broker.upstox.mapping.order_data import normalize_order_status  # SUDARSHAN M6.9
+from broker.upstox.mapping.order_data import (
+    became,  # SUDARSHAN E67
+    normalize_order_status,  # SUDARSHAN M6.9
+)
 from broker.upstox.mapping.transform_data import (
     map_product_type,
     reverse_map_product_type,
@@ -1722,6 +1726,23 @@ def cancel_order(orderid, auth, keep_words=False):
         return {"status": "error", "message": _CANCEL_NOT_CONFIRMED, "not_confirmed": True}, 500
 
 
+def _as_it_became(change):
+    """SUDARSHAN E67: a change of a stop that has triggered is judged and sent as a change of the
+    order it became. The app reads it as a stop still, so that is what a page or a script asks for;
+    asked of Upstox as a stop anew, its trigger lies behind the price, and the change is refused
+    just when the owner moves the limit after a price that ran past it."""
+
+    @wraps(change)
+    def changed(data, auth, *args, **kwargs):
+        kind = became(data.get("orderid"))
+        if kind and str(data.get("pricetype") or "").upper() in ("SL", "SL-M"):
+            data = {**data, "pricetype": kind, "trigger_price": 0}
+        return change(data, auth, *args, **kwargs)
+
+    return changed
+
+
+@_as_it_became  # SUDARSHAN E67: before the gate, which judges what is sent
 @risk_gate.upstox_modify  # SUDARSHAN M5.13: new risk refused while the kill switch is on
 def modify_order(data, auth):
     """

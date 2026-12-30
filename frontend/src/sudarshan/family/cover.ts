@@ -34,6 +34,14 @@ function productOf(product: string, exchange: string): string {
   return word
 }
 
+/** Only a stop has a trigger price: one that has triggered may be listed as the limit or market
+ * order it became, and is the position's stop still, as the owner's own pages read it (E67). */
+function kindOf(order: MaskedOrder): string {
+  const kind = String(order.order_type ?? '').toUpperCase()
+  if (!((order.trigger_price_u ?? 0) > 0)) return kind
+  return kind === 'LIMIT' ? 'SL' : kind === 'MARKET' ? 'SL-M' : kind
+}
+
 /** One instrument's rows, joined on Upstox's instrument key, in the shapes the rule reads. */
 function asBooks(
   row: MaskedPosition,
@@ -63,7 +71,7 @@ function asBooks(
     quantity: qty(order.qty_u),
     filled_quantity: qty(order.filled_qty_u),
     pending_quantity: qty(order.pending_qty_u),
-    pricetype: String(order.order_type ?? '').toUpperCase(),
+    pricetype: kindOf(order),
     product: productOf(order.product, exchange),
     trigger_price: rupees(order.trigger_price_u),
     price: rupees(order.price_u),

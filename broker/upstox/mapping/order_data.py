@@ -2,8 +2,13 @@ import json
 
 from database.token_db import get_symbol
 from utils.logging import get_logger
+from utils.thread_safe_cache import LockedTTLCache  # SUDARSHAN E67
 
 logger = get_logger(__name__)
+
+#: SUDARSHAN E67: order id -> the kind Upstox lists it as, for the orders ``price_type`` reads as a
+#: stop though Upstox lists them as the LIMIT or MARKET order they became when they triggered.
+_became = LockedTTLCache(maxsize=2000, ttl=24 * 3600)
 
 
 # Upstox reports 17 order statuses (appendix/order-status), but OpenAlgo's order
@@ -143,13 +148,26 @@ def calculate_order_statistics(order_data):
 def price_type(order):
     """SUDARSHAN E67: an order's kind as every page and alert reads it. Only a stop has a trigger
     price: one listed as the LIMIT or MARKET order it became when it triggered is a stop still, or
-    the position's card calls it a target and says "No stop"."""
+    the position's card calls it a target and says "No stop". A change of it is sent as a change of
+    what it became (``became``)."""
     kind = order.get("order_type", "")
     try:
         triggers = float(order.get("trigger_price") or 0) > 0
     except (TypeError, ValueError):
         triggers = False
-    return {"LIMIT": "SL", "MARKET": "SL-M"}.get(kind, kind) if triggers else kind
+    read = {"LIMIT": "SL", "MARKET": "SL-M"}.get(kind, kind) if triggers else kind
+    order_id = str(order.get("order_id") or "")
+    if order_id and read != kind:
+        _became[order_id] = kind
+    elif order_id:
+        _became.pop(order_id, None)
+    return read
+
+
+def became(order_id):
+    """SUDARSHAN E67: LIMIT or MARKET for an order ``price_type`` last read as a stop though Upstox
+    lists it as that; None for every other order."""
+    return _became.get(str(order_id or ""))
 
 
 def transform_order_data(orders):

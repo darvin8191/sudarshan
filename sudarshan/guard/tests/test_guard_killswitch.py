@@ -538,6 +538,35 @@ def test_the_live_preview_counts_orders_gtts_and_the_stops_that_protect_position
     assert counts == {"orders": 6, "stops": 3, "protected": 2, "positions": 2, "gtts": 2}
 
 
+def test_e67_a_stop_that_has_triggered_is_counted_as_the_stop_it_is(monkeypatch):
+    """Upstox may list it as the LIMIT or MARKET order it became: turning the switch on takes it all
+    the same, so what stood between the owner and the loss is said before and after."""
+    import broker.upstox.api.order_api as order_api
+    from sudarshan.guard import readers
+
+    held = [{"instrument_token": "NSE_FO|1", "product": "I", "quantity": 65}]
+    monkeypatch.setattr(readers, "live_rows", lambda auth: held)
+
+    def order(orderid, kind, trigger, status="open"):
+        return {"order_id": orderid, "instrument_token": "NSE_FO|1", "product": "I",
+                "transaction_type": "SELL", "order_type": kind, "trigger_price": trigger,
+                "price": 87.0, "status": status}  # fmt: skip
+
+    for kind in ("LIMIT", "MARKET", "SL"):
+        rows = [order("1", kind, 88.0), order("2", "LIMIT", 0)]
+        book = {"status": "success", "data": rows}
+        monkeypatch.setattr(order_api, "get_order_book", lambda auth, book=book: book)
+        counts = killswitch.preview_live(OWNER, gtts=False)
+        assert (counts["orders"], counts["stops"], counts["protected"]) == (2, 1, 1), kind
+        seen = {row["order_id"]: row for row in rows}
+        assert killswitch._stops_cancelled(OWNER, ["1", "2"], seen) == {"stops": 1, "protected": 1}
+        monkeypatch.setattr(readers, "instrument_token", lambda symbol, exchange: "NSE_FO|1")
+        unwatched = [{"symbol": "NIFTY", "exchange": "NFO", "product": "MIS", "reason": ""}]
+        cancels = killswitch._Cancels()
+        cancels.ids = ["1", "2"]
+        assert killswitch._stops_gone(unwatched, cancels, seen) == (1, 0), kind
+
+
 def test_the_sandbox_preview_reads_the_sandbox_s_books(monkeypatch):
     import services.sandbox_service as sandbox
 

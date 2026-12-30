@@ -62,6 +62,15 @@ describe("the family card's cover line (N17.3)", () => {
     expect(say(long(), [entry(), order()])).toEqual({ text: 'Stop ₹88.00 for 65', state: 'ok' })
   })
 
+  it('reads a stop that has triggered as a stop still, whatever Upstox lists it as', () => {
+    for (const order_type of ['LIMIT', 'MARKET', 'SL', 'SL-M']) {
+      const hit = order({ order_type, status: 'open' })
+      expect(say(long(), [entry(), hit])).toEqual({ text: 'Stop ₹88.00 for 65', state: 'ok' })
+    }
+    const target = order({ order_type: 'LIMIT', status: 'open', trigger_price_u: 0 })
+    expect(say(long(), [entry(), target])).toEqual({ text: 'No stop', state: 'none' })
+  })
+
   it('says No stop when nothing working protects it', () => {
     expect(say(long(), [entry()])).toEqual({ text: 'No stop', state: 'none' })
     const done = order({ status: 'cancelled', pending_qty_u: 0 })

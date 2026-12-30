@@ -371,7 +371,7 @@ def _stops_cancelled(owner: Owner, ids: list[str], seen: dict[str, dict]) -> dic
         (
             (str(row.get("instrument_token")), str(row.get("product") or "").upper()),
             rules.side_of(row.get("transaction_type")),
-            str(row.get("order_type") or "").upper(),
+            _kind(row),
         )
         for row in (seen.get(orderid) for orderid in ids)
         if row
@@ -760,7 +760,7 @@ def _stops_gone(unwatched: list[dict], cancels: _Cancels, seen: dict[str, dict])
         if not row:
             continue
         key = (str(row.get("instrument_token") or ""), str(row.get("product") or "").upper())
-        kind = str(row.get("order_type") or "").upper().replace("_", "-")
+        kind = _kind(row).replace("_", "-")
         (gone if kind in _STOP_TYPES else other).add(key)
     unsure = bool(cancels.unsure or cancels.blind or cancels.gtts or cancels.unseen)
     known = maybe = 0
@@ -906,6 +906,14 @@ def preview(owner: Owner) -> dict | None:
     return None
 
 
+def _kind(row: dict) -> str:
+    """The kind of an order in Upstox's book. A stop that has triggered may be listed as the LIMIT
+    or MARKET order it became: it is the position's stop still, as every page reads it (E67)."""
+    from broker.upstox.mapping.order_data import price_type
+
+    return str(price_type(row) or "").upper()
+
+
 def _stops(working: list[tuple[tuple, int | None, str]], held: dict) -> tuple[int, int]:
     """Stop orders working against a held position, and how many positions they protect."""
     stops, protected = 0, set()
@@ -982,7 +990,7 @@ def preview_live(owner: Owner, *, gtts: bool = True) -> dict:
         (
             (str(order.get("instrument_token")), str(order.get("product") or "").upper()),
             rules.side_of(order.get("transaction_type")),
-            str(order.get("order_type") or "").upper(),
+            _kind(order),
         )
         for order in readers.live_order_rows(owner.auth_token)
         if normalize_order_status(order.get("status")) in ("open", "trigger pending")
