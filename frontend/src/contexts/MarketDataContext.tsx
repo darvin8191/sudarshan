@@ -133,6 +133,17 @@ export function MarketDataProvider({
     }
   }, [isVisible, isConnected, isAuthenticated, isPaused, pauseWhenHidden, pauseDelay])
 
+  // SUDARSHAN (E49): back in view, or back on a network, a connection that is down is tried at
+  // once, and one that only reads as up is found out in seconds. A paused one resumes above.
+  useEffect(() => {
+    if (!isVisible) return
+    const manager = managerRef.current
+    const wake = () => manager.wake()
+    wake()
+    window.addEventListener('online', wake)
+    return () => window.removeEventListener('online', wake)
+  }, [isVisible])
+
   // SUDARSHAN (SCR-F): one value until something in it changes, so a reader
   // renders again for a change of connection state and for nothing else.
   const value = useMemo<MarketDataContextValue>(() => {

@@ -35,6 +35,7 @@ function fakeManager() {
     },
     pauseConnection: vi.fn(() => set({ isPaused: true, isConnected: false })),
     resumeConnection: vi.fn(() => set({ isPaused: false, isConnected: true })),
+    wake: vi.fn(),
   }
   return { manager: manager as unknown as MarketDataManager, set, calls: manager }
 }
@@ -150,5 +151,27 @@ describe('the page visibility hook', () => {
     await seconds(10)
     expect(renders()).toBeGreaterThanOrEqual(10)
     expect(since).toBeGreaterThanOrEqual(9_000)
+  })
+})
+
+// E49: what a phone needs as it comes back to the page. A connection that died while the phone was
+// away is no "paused" one, so nothing here resumed it.
+describe('the page back in view, or back on a network', () => {
+  it('wakes the connection each time, and never while the page is hidden', async () => {
+    const fake = fakeManager()
+    const { unmount } = render(
+      <MarketDataProvider manager={fake.manager}>{null}</MarketDataProvider>
+    )
+    expect(fake.calls.wake).toHaveBeenCalledTimes(1)
+    await page('hidden')
+    act(() => void window.dispatchEvent(new Event('online')))
+    expect(fake.calls.wake).toHaveBeenCalledTimes(1)
+    await page('visible')
+    expect(fake.calls.wake).toHaveBeenCalledTimes(2)
+    act(() => void window.dispatchEvent(new Event('online')))
+    expect(fake.calls.wake).toHaveBeenCalledTimes(3)
+    unmount()
+    act(() => void window.dispatchEvent(new Event('online')))
+    expect(fake.calls.wake).toHaveBeenCalledTimes(3)
   })
 })
