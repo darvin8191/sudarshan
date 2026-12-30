@@ -162,6 +162,8 @@ works is in its own README. Each line names the file that holds the thing it spe
 
 ## Installing and running
 
+- A new service takes the next free port (5591 now) and a row in the table of `sudarshan/README.md`; a service
+  never opens a second listener.
 - A Python package that must leave the server is named, with its reason, in `ops/deploy/packages-out.conf`.
   A new line works from the install after the release that brings it, because the deploy tool is one install
   behind.
