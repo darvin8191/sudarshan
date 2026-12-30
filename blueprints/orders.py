@@ -944,9 +944,9 @@ def modify_gtt_order_ui():
 
         from services.modify_gtt_order_service import modify_gtt_order
 
-        api_key = None
-        if get_analyze_mode():
-            api_key = get_api_key_for_tradingview(login_username)
+        # SUDARSHAN E70: in Live too, so that the alert of the change finds its account; the order
+        # goes with the broker login below, as before.
+        api_key = get_api_key_for_tradingview(login_username)
 
         order_data = {
             "trigger_id": str(trigger_id),
@@ -999,9 +999,7 @@ def cancel_gtt_order_ui():
 
         from services.cancel_gtt_order_service import cancel_gtt_order
 
-        api_key = None
-        if get_analyze_mode():
-            api_key = get_api_key_for_tradingview(login_username)
+        api_key = get_api_key_for_tradingview(login_username)  # SUDARSHAN E70: as above
 
         success, response_data, status_code = cancel_gtt_order(
             trigger_id=str(trigger_id),

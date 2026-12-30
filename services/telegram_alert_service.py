@@ -27,6 +27,7 @@ from services.alerts.formatting import NOTICE_TYPES, AlertMessage, build_message
 
 # SUDARSHAN M15.7: which report files may go to Telegram, and with which Bot API method.
 from sudarshan.alerts import report_files
+from sudarshan.books import gtt_told  # SUDARSHAN E70: what a GTT is for
 
 # SUDARSHAN M6.9: titles and lines for an exit, and an Exit all or a Cancel all that did not do
 # it all.
@@ -100,6 +101,8 @@ class TelegramAlertService:
             "cancelorder": "*Order Cancelled*\n{details}",
             "cancelallorder": "*All Orders Cancelled*\n{details}",
             "closeposition": "*Position Closed*\n{details}",
+            # SUDARSHAN E70: each was "Order Update"
+            **{kind: f"*{title}*\n{{details}}" for kind, title in gtt_told.TITLES.items()},
         }
 
     def format_order_details(
@@ -326,6 +329,9 @@ class TelegramAlertService:
                         details.append(f"Underlying LTP: {response.get('underlying_ltp')}")
                 else:
                     details.append(f"Error: {response.get('message', 'Failed')}")
+
+            elif order_type in gtt_told.TITLES:  # SUDARSHAN E70
+                details.extend(gtt_told.lines(order_type, order_data, response))
 
             details.append(f"Time: {timestamp}")
 
