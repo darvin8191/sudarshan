@@ -2195,10 +2195,12 @@ def _serialize_oauth_client(c) -> dict:
         "scopes_requested": (c.scopes_requested or "").split(),
         "is_public": c.client_secret_hash is None,
         "approved": bool(c.approved),
-        "approved_at": c.approved_at.isoformat() if c.approved_at else None,
-        "revoked_at": c.revoked_at.isoformat() if c.revoked_at else None,
-        "created_at": c.created_at.isoformat() if c.created_at else None,
-        "last_used_at": c.last_used_at.isoformat() if c.last_used_at else None,
+        # SUDARSHAN M19.3 (E75): the columns hold UTC without saying so; the "Z" says it, or the
+        # page reads them as the phone's own time and shows them five and a half hours early.
+        "approved_at": c.approved_at.isoformat() + "Z" if c.approved_at else None,
+        "revoked_at": c.revoked_at.isoformat() + "Z" if c.revoked_at else None,
+        "created_at": c.created_at.isoformat() + "Z" if c.created_at else None,
+        "last_used_at": c.last_used_at.isoformat() + "Z" if c.last_used_at else None,
     }
 
 

@@ -136,3 +136,21 @@ def test_the_last_read_is_the_last_answered_one_whatever_ends_the_log(log):
 def test_only_the_end_of_a_long_log_is_read(log):
     log(call("alert_get", 1), *[call("get_quote", 2, "error") for _ in range(2_000)])
     assert link.last_read() is None
+
+
+def test_the_admin_pages_times_say_that_they_are_utc():
+    """E75: the page showed an app added at 00:29 IST as added at 6:59 pm the day before."""
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from blueprints.admin import _serialize_oauth_client
+
+    at = datetime(2026, 12, 30, 18, 59, 10)
+    row = SimpleNamespace(
+        client_id="c", client_name="Claude", redirect_uris="[]", scopes_requested="read:market",
+        client_secret_hash=None, approved=False, approved_at=None, revoked_at=None, created_at=at,
+        last_used_at=at,
+    )  # fmt: skip
+    said = _serialize_oauth_client(row)
+    assert said["created_at"] == said["last_used_at"] == "2026-12-30T18:59:10Z"
+    assert said["approved_at"] is said["revoked_at"] is None
