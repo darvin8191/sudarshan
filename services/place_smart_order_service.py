@@ -115,7 +115,7 @@ def place_smart_order_with_auth(
     broker: str,
     original_data: dict[str, Any],
     analyze: bool | None = None,
-    tell: bool = False,  # SUDARSHAN E62: nobody else tells the owner when it is refused in Live
+    tell: str = "",  # SUDARSHAN E62: the order's name, if nobody else would tell its refusal
 ) -> tuple[bool, dict[str, Any], int]:
     """
     Place a smart order using provided auth token.
@@ -328,7 +328,7 @@ def place_smart_order_with_auth(
             mode="live", api_type="placesmartorder",
             request_data=order_request_data,
             response_data=outside_orders.marked(
-                error_response, heard or tell, unsure=not heard and bool(unanswered or fork_said)
+                error_response, tell, unsure=bool(unanswered or fork_said), heard=heard
             ),
             api_key=api_key, error_message=message,
         ))
@@ -385,9 +385,9 @@ def place_smart_order(
             error_response = {"status": "error", "message": "Invalid openalgo apikey"}
             # Skip logging for invalid API keys to prevent database flooding
             answer = False, error_response, 403
-            return outside_orders.not_logged_in(answer, "placesmartorder", original_data, api_key)
+            return outside_orders.never_sent(answer, "placesmartorder", original_data, api_key)
 
-        tell = outside_orders.nobody_hears()
+        tell = outside_orders.unheard(original_data)
         return place_smart_order_with_auth(
             order_data, AUTH_TOKEN, broker_name, original_data, analyze=analyze, tell=tell
         )

@@ -19,7 +19,7 @@ from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, OptionsOrderCompletedEvent
 from services.option_symbol_service import get_option_symbol
 from services.place_order_service import place_order
-from sudarshan.books import expected_mode  # SUDARSHAN D22
+from sudarshan.books import expected_mode, outside_orders  # SUDARSHAN D22, E62
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: a split held to the limits whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.event_bus import bus
@@ -211,7 +211,11 @@ def place_options_order(
         if not success:
             # Option symbol not found or error occurred
             logger.error(f"Failed to get option symbol: {symbol_response.get('message')}")
-            return False, symbol_response, status_code
+            answer = False, symbol_response, status_code
+            if not api_key or (auth_token and broker):
+                return answer
+            # SUDARSHAN E62: an outside program's order: he is told, when nobody else would be
+            return outside_orders.never_sent(answer, "optionsorder", original_data, api_key)
 
         # Extract the resolved symbol and exchange
         resolved_symbol = symbol_response.get("symbol")

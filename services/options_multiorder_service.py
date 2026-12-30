@@ -25,7 +25,7 @@ from services.option_symbol_service import (
 )
 from services.place_order_service import place_order
 from services.quotes_service import get_quotes
-from sudarshan.books import expected_mode  # SUDARSHAN D22
+from sudarshan.books import expected_mode, outside_orders  # SUDARSHAN D22, E62
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: legs held whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.event_bus import bus
@@ -795,7 +795,9 @@ def place_options_multiorder(
         AUTH_TOKEN, broker_name = get_auth_token_broker(api_key)
         if AUTH_TOKEN is None:
             error_response = {"status": "error", "message": "Invalid openalgo apikey"}
-            return False, error_response, 403
+            # SUDARSHAN E62: and he is told, when nobody else would be
+            answer = False, error_response, 403
+            return outside_orders.never_sent(answer, "optionsmultiorder", original_data, api_key)
 
         return process_multiorder_with_auth(
             multiorder_data, AUTH_TOKEN, broker_name, api_key, original_data

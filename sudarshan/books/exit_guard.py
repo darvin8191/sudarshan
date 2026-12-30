@@ -424,6 +424,14 @@ def sold_from_holdings_today(position: Position) -> str:
     )
 
 
+def not_in_the_contract_list(position: Position) -> str:
+    """Why an order was not sent whose instrument today's contract list does not have (E62)."""
+    return (
+        f"{trader_name(position)} is not in today's contract list, so nothing was sent. Check the "
+        "name and the expiry. The list is loaded again after each day's login to Upstox."
+    )
+
+
 def unlisted_not_sized(position: Position) -> str:
     """Why Exit all sent no exit for a position the order book shows traded today and held, which
     Upstox's positions do not list yet, when its contract, product or size could not be worked

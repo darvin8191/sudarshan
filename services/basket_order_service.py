@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, BasketCompletedEvent, OrderFailedEvent
-from sudarshan.books import expected_mode  # SUDARSHAN D22
+from sudarshan.books import expected_mode, outside_orders  # SUDARSHAN D22, E62
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: a basket held whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
@@ -453,7 +453,9 @@ def place_basket_order(
         if AUTH_TOKEN is None:
             error_response = {"status": "error", "message": "Invalid openalgo apikey"}
             # Skip logging for invalid API keys to prevent database flooding
-            return False, error_response, 403
+            # SUDARSHAN E62: and he is told, when nobody else would be
+            answer = False, error_response, 403
+            return outside_orders.never_sent(answer, "basketorder", original_data, api_key)
 
         return process_basket_order_with_auth(basket_data, AUTH_TOKEN, broker_name, original_data)
 

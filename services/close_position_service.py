@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional, Tuple
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, PositionClosedEvent
-from sudarshan.books import expected_mode  # SUDARSHAN D22
+from sudarshan.books import expected_mode, outside_orders  # SUDARSHAN D22, E62
 from sudarshan.books.exit_guard import (  # SUDARSHAN M6.9
     NOTHING_FOUND,
     NOTHING_OPEN,
@@ -388,7 +388,9 @@ def close_position(
         if AUTH_TOKEN is None:
             error_response = {"status": "error", "message": "Invalid openalgo apikey"}
             # Skip logging for invalid API keys to prevent database flooding
-            return False, error_response, 403
+            # SUDARSHAN E62: and he is told, when nobody else would be
+            answer = False, error_response, 403
+            return outside_orders.never_sent(answer, API_TYPE, original_data, api_key)
 
         return close_position_with_auth(position_data, AUTH_TOKEN, broker_name, original_data)
 

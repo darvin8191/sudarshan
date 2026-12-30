@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from database.auth_db import get_auth_token_broker
 from database.settings_db import get_analyze_mode
 from events import AnalyzerErrorEvent, OrderFailedEvent, SplitCompletedEvent
-from sudarshan.books import expected_mode, split_close  # SUDARSHAN D22, M6.9
+from sudarshan.books import expected_mode, outside_orders, split_close  # D22, M6.9, E62
 from sudarshan.guard import batch as risk_batch  # SUDARSHAN M20.7: a split held whole
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
@@ -504,7 +504,9 @@ def split_order(
         if AUTH_TOKEN is None:
             error_response = {"status": "error", "message": "Invalid openalgo apikey"}
             # Skip logging for invalid API keys to prevent database flooding
-            return False, error_response, 403
+            # SUDARSHAN E62: and he is told, when nobody else would be
+            answer = False, error_response, 403
+            return outside_orders.never_sent(answer, "splitorder", original_data, api_key)
 
         return split_order_with_auth(split_data, AUTH_TOKEN, broker_name, original_data)
 

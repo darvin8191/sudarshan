@@ -127,7 +127,7 @@ def place_order_with_auth(
     emit_event: bool = True,
     prefetched_quote: dict[str, Any] | None = None,
     force_live: bool = False,
-    tell: bool = False,  # SUDARSHAN E62: nobody else tells the owner when it is refused in Live
+    tell: str = "",  # SUDARSHAN E62: the order's name, if nobody else would tell its refusal
 ) -> tuple[bool, dict[str, Any], int]:
     """
     Place an order using provided auth token.
@@ -322,9 +322,7 @@ def place_order_with_auth(
                 api_type="placeorder",
                 request_data=order_request_data,
                 response_data=outside_orders.marked(
-                    error_response,
-                    heard or tell,
-                    unsure=not heard and bool(unanswered or fork_said),
+                    error_response, tell, unsure=bool(unanswered or fork_said), heard=heard
                 ),
                 api_key=api_key,
                 symbol=order_data.get("symbol", ""),
@@ -407,9 +405,9 @@ def place_order(
             answer = False, error_response, 403
             if not emit_event:
                 return answer
-            return outside_orders.not_logged_in(answer, "placeorder", original_data, api_key)
+            return outside_orders.never_sent(answer, "placeorder", original_data, api_key)
 
-        tell = outside_orders.nobody_hears(emit_event)
+        tell = outside_orders.unheard(original_data, emit_event)
         return place_order_with_auth(
             order_data, AUTH_TOKEN, broker_name, original_data, emit_event, prefetched_quote,
             tell=tell,

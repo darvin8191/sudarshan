@@ -325,6 +325,9 @@ def not_sent_lines(
     lines = []
     if order_data.get("symbol"):
         lines.append(placed_symbol_line(order_data))
+    elif order_data.get("underlying"):  # E62: an option asked for by its strike's place
+        of = [order_data.get(each) for each in ("underlying", "offset", "option_type")]
+        lines.append("Option of: " + markdown_safe(" ".join(str(each) for each in of if each)))
     if closes:
         lines.append(f"Asked: {TO_CLOSE}")
     elif order_data.get("action") and order_data.get("quantity"):

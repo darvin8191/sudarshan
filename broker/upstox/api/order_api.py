@@ -635,7 +635,11 @@ def place_order_api(data, auth):
         token = get_token(data["symbol"], data["exchange"])
         if not token:
             logger.error(f"Instrument token not found for {data['symbol']}. Cannot place order.")
-            return None, {"status": "error", "message": "Instrument token not found"}, None
+            # SUDARSHAN E62: a refusal with a status, as Upstox answers for a name it does not know.
+            # Without one place_order_service broke on it: "An unexpected error occurred".
+            named = exit_guard.position_of(data["exchange"], data["symbol"], data.get("product"))
+            said = exit_guard.not_in_the_contract_list(named)
+            return _ErrorResponse(400), {"status": "error", "message": said}, None
 
         newdata = transform_data(data, token)
         order_payload = {
