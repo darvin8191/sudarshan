@@ -12,9 +12,9 @@ Live. **In Live, the app now looks what became of a stop's order after Upstox ha
 still reject it a second later, and the position then stood open without a stop. **A basket that waited for
 your approval goes only while what it closes is still held.** And **Exit all in Live sends the buy-back of what
 you sold before the sale of what you bought.**
-Two more, both seen on the phone on 30 Dec. **Live prices come back by themselves** when the screen was off or
-the network was gone. **The order ticket shows its price box without scrolling.** And **the switch from Analyze
-to Live now asks first.**
+And three from the use of the app on 30 Dec. **Live prices come back by themselves** when the screen was off
+or the network was gone. **The order ticket on the phone shows its price box without scrolling.** **The switch
+from Analyze to Live asks first.**
 **No new switch, no new page and no new way to place an order. In Analyze mode a stop works as it did.**
 
 ### What changes for you from the day you install it
