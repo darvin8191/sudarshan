@@ -14,7 +14,10 @@
  * either side of the box, step one lot on the contract (in Lots and in Shares) and one share in
  * cash, never below one; the line beside Place follows them; nothing of the ticket is cut. And
  * (E35, v0.29.2) a price or a quantity erased with the keyboard stays empty, with Place off, until
- * the next digit, and that digit stands alone.
+ * the next digit, and that digit stands alone. And (E47, v0.30.0) on a phone's browser with its
+ * bars on, 384 x 636 as the owner's is, the price boxes of a limit and of a stop are in sight as
+ * they come; where the screen is too small for them, the first one out of sight is named and a tap
+ * brings it up.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { notHere, watchUnrouted } from './sd-routes'
@@ -164,9 +167,10 @@ async function serve(page: Page, placed = REFUSED) {
     }
   )
   // Asked and left unanswered here on purpose, their words being other specs': the ticket's
-  // margin, funds and charges lines, the instrument's own session, the watchlist's chain links
-  // and the screener's state.
+  // margin, funds and charges lines, the instrument's own session, the day's facts (E42), the
+  // watchlist's chain links and the screener's state.
   const elsewhere = [
+    '/sudarshan/session/today',
     '/api/v1/margin',
     '/api/v1/funds',
     '/sudarshan/journal/api/charges/estimate',
@@ -251,9 +255,12 @@ for (const screen of [
         ticket.getByTestId('ticket-contract').boundingBox(),
         code.boundingBox(),
       ])
-      expect((under as DOMRect).y, 'the code is under the words').toBeGreaterThanOrEqual(
-        (words as DOMRect).y + (words as DOMRect).height - 0.5
-      )
+      // E47: a short screen gives the code's line to the order's boxes; it is still read.
+      if (screen.height < 768) expect((under as DOMRect).height, 'the code is not drawn').toBe(1)
+      else
+        expect((under as DOMRect).y, 'the code is under the words').toBeGreaterThanOrEqual(
+          (words as DOMRect).y + (words as DOMRect).height - 0.5
+        )
       const lower = ticket.getByRole('button', { name: 'Lower the quantity by one lot' })
       const raise = ticket.getByRole('button', { name: 'Raise the quantity by one lot' })
       await expectTarget(lower, 'minus')
@@ -360,6 +367,79 @@ for (const screen of [
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+      await closeTicket(page, ticket)
+      expect(orders, 'no order was sent').toEqual([])
+    })
+  })
+}
+
+// E47: on 30 Dec 2026 the owner placed a target at the price the ticket opened with. His phone's
+// browser, with its bars, left the page 384 x 636; the ticket showed down to the price type, and
+// nothing said that a price box followed.
+for (const screen of [
+  { name: '384 x 636', width: 384, height: 636, larger: false, both: true },
+  { name: '360 x 636', width: 360, height: 636, larger: false, both: true },
+  { name: '360 x 560 with Larger text', width: 360, height: 560, larger: true, both: false },
+]) {
+  test.describe(`the ticket's price boxes, ${screen.name} (E47)`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: true,
+      isMobile: true,
+    })
+
+    test('a limit and a stop show theirs without a scroll, or name the one that is below', async ({
+      page,
+    }, info) => {
+      if (screen.larger) await page.addInitScript(() => localStorage.setItem('sudarshan-text', 'large'))
+      const { orders } = await serve(page)
+      const ticket = await openTicket(page, /^NIFTY 25900 CE/)
+      const type = async (name: string) => {
+        await ticket.getByTestId('ticket-body').evaluate((body) => body.scrollTo(0, 0))
+        await ticket.getByRole('combobox', { name: 'Price Type' }).click()
+        await page.getByRole('option', { name, exact: true }).click()
+        await ticket.getByTestId('ticket-body').evaluate((body) => body.scrollTo(0, 0))
+      }
+      const price = ticket.getByRole('spinbutton', { name: 'Price', exact: true })
+      const trigger = ticket.getByRole('spinbutton', { name: 'Trigger Price' })
+      const below = ticket.getByTestId('ticket-more-below')
+      const seen = async (name: string) =>
+        info.attach(`ticket-${name}-${screen.width}x${screen.height}`, {
+          body: await page.screenshot(),
+          contentType: 'image/png',
+        })
+
+      await type('Limit')
+      if (screen.both) {
+        await expect(price).toBeInViewport({ ratio: 1 })
+        await expect(below).toHaveCount(0)
+      } else {
+        await expect(below).toHaveText('Price is below')
+        await seen('below')
+        await below.click()
+        await expect(price).toBeInViewport({ ratio: 1 })
+        await expect(below).toHaveCount(0)
+      }
+      await seen('limit')
+
+      await type('SL-L')
+      if (screen.both) {
+        await expect(trigger).toBeInViewport({ ratio: 1 })
+        await expect(price).toBeInViewport({ ratio: 1 })
+        await expect(below).toHaveCount(0)
+      } else {
+        // The trigger is named before the price; brought up, it stands clear of the line.
+        await expect(below).toHaveText('Trigger price is below')
+        await below.click()
+        await expect(trigger).toBeInViewport({ ratio: 1 })
+        await expect(ticket.getByText('Trigger price is below')).toHaveCount(0)
+      }
+      const [first, second] = [await trigger.boundingBox(), await price.boundingBox()]
+      expect((first as DOMRect).y, 'the trigger comes before the price').toBeLessThan((second as DOMRect).y)
+      await seen('stop')
+      expect(await ticketCuts(ticket), 'parts of the ticket that are cut').toEqual([])
+      await expect(ticket.getByTestId('ticket-summary')).toBeInViewport({ ratio: 1 })
+      await expect(ticket.getByRole('button', { name: 'Place BUY Order' })).toBeInViewport({ ratio: 1 })
       await closeTicket(page, ticket)
       expect(orders, 'no order was sent').toEqual([])
     })

@@ -1,6 +1,7 @@
 // components/trading/QuoteHeader.tsx
 // Real-time quote header display for PlaceOrderDialog
 
+import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { RULE_LINE as RULE } from '@/lib/classes'
 import { cn } from '@/lib/utils'
@@ -25,6 +26,8 @@ export interface QuoteHeaderProps {
    * figure alone.
    */
   currency?: string
+  /** SUDARSHAN (E47): how live the price is, beside the exchange: no row of its own. */
+  status?: ReactNode
 }
 
 // M20.3 (v0.16.0 phone review L3): the sizes are grouped the way Display settings ask, as the
@@ -95,6 +98,7 @@ export function QuoteHeader({
   askSize,
   isLoading,
   currency,
+  status,
 }: QuoteHeaderProps) {
   // Calculate change from prevClose if not provided
   const displayChange = change ?? (ltp && prevClose ? ltp - prevClose : undefined)
@@ -133,7 +137,7 @@ export function QuoteHeader({
       )}
     >
       {/* Instrument and last price */}
-      <div className="flex min-h-16 items-center justify-between gap-3 px-3 max-md:min-h-8 max-md:flex-wrap max-md:gap-y-1 max-md:px-0">
+      <div className="flex min-h-16 items-center justify-between gap-3 px-3 max-md:min-h-8 max-md:flex-wrap max-md:gap-x-2 max-md:gap-y-1 max-md:px-0">
         <div className="flex min-w-0 items-center gap-2">
           {symbol && (
             <span className="truncate font-mono text-sm font-medium text-foreground max-md:hidden">
@@ -143,6 +147,7 @@ export function QuoteHeader({
           <Badge variant="secondary" className="font-mono">
             {exchange}
           </Badge>
+          {status}
         </div>
         <div className="flex shrink-0 flex-col items-end max-md:ml-auto max-md:shrink max-md:flex-row max-md:flex-wrap max-md:items-baseline max-md:justify-end max-md:gap-x-2">
           <span className="flex items-baseline gap-0.5">

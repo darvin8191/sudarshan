@@ -1294,3 +1294,66 @@ for (const screen of [
     })
   })
 }
+
+// E47, E48: the owner's phone in its browser, bars and all (30 Dec 2026). "Modify target" ran past
+// its button's edge, and the target's ticket showed no price box and said nothing of it.
+const TARGET = {
+  ...BOUGHT,
+  action: 'SELL',
+  pricetype: 'LIMIT',
+  price: 132,
+  orderid: 'T1',
+  order_status: 'open',
+  timestamp: '2026-12-07 09:22:00',
+}
+
+for (const width of [384, 360]) {
+  test.describe(`a position in the phone's browser, ${width} x 636 (E47, E48)`, () => {
+    test.use({ viewport: { width, height: 636 }, hasTouch: true, isMobile: true })
+
+    test('Modify stop and Modify target keep their words inside their buttons', async ({ page }) => {
+      await open(page, false, [BOUGHT, STOP, TARGET])
+      await openSheet(page)
+      for (const name of ['Modify stop', 'Modify target', 'Exit part']) {
+        const button = sheet(page).getByRole('button', { name })
+        await expect(button).toBeVisible()
+        const room = await button.evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          const ink = document.createRange()
+          ink.selectNodeContents(el)
+          const words = ink.getBoundingClientRect()
+          return Math.min(words.left - box.left, box.right - words.right)
+        })
+        expect(room, `${name}: clear of its button's edge`).toBeGreaterThanOrEqual(4)
+      }
+    })
+
+    test('the tickets of Stop, Target and Exit part open with their prices in sight', async ({
+      page,
+    }) => {
+      await open(page)
+      await openSheet(page)
+      for (const [name, boxes] of [
+        ['Stop', ['Trigger Price', 'Price']],
+        ['Target', ['Price']],
+        ['Exit part', ['Price']],
+      ] as const) {
+        await sheet(page).getByRole('button', { name, exact: true }).tap()
+        await expect(ticket(page)).toBeVisible()
+        await page.clock.runFor(600)
+        for (const box of boxes)
+          await expect(
+            ticket(page).getByRole('spinbutton', { name: box, exact: true }),
+            `${name}: ${box}`
+          ).toBeInViewport({ ratio: 1 })
+        await expect(ticket(page).getByTestId('ticket-more-below')).toHaveCount(0)
+        expect(await ticketCuts(ticket(page))).toEqual([])
+        await page.screenshot({
+          path: test.info().outputPath(`${name.replace(' ', '-')}-${width}.png`),
+        })
+        await ticket(page).getByRole('button', { name: 'Cancel', exact: true }).tap()
+        await expect(ticket(page)).toHaveCount(0)
+      }
+    })
+  })
+}

@@ -60,6 +60,7 @@ import {
 import { READ_TIMEOUT_MS } from '@/sudarshan/books/useBookSync'
 import { type SideBook, useOrdersBook } from '@/sudarshan/books/useSideBook'
 import { contractOf } from '@/sudarshan/watchlist/api'
+import { describe, isDerivative } from '@/sudarshan/watchlist/rows'
 import type { Order, Position } from '@/types/trading'
 import { figure, units } from './format'
 import {
@@ -227,6 +228,25 @@ export function coverFor(
   return cover.byInstrument.get(instrumentKey(position.exchange, position.symbol))
 }
 
+/**
+ * The underlying of an F&O contract when another contract of it is sold too (a spread's other leg):
+ * the one may be what covers the other. Null when none is, and for a share.
+ */
+export function soldBeside(
+  cover: Pick<PositionCover, 'byInstrument'>,
+  exchange: string,
+  symbol: string
+): string | null {
+  if (!isDerivative(exchange)) return null
+  const mine = describe(symbol, exchange).underlying
+  for (const other of cover.byInstrument.values()) {
+    if (other.symbol === symbol || other.exchange !== exchange.toUpperCase()) continue
+    if (describe(other.symbol, other.exchange).underlying !== mine) continue
+    if (Object.values(other.held ?? {}).some((quantity) => quantity < 0)) return mine
+  }
+  return null
+}
+
 // ---------------------------------------------------------------------------
 // Words.
 
@@ -350,7 +370,10 @@ export function placedWords(
   return `${name} not confirmed: it may have reached ${where}. Check Orders before placing another.`
 }
 
-const BUTTON = cn(OUTLINED, 'min-w-[5.5rem] flex-1 gap-1.5 px-2 whitespace-nowrap')
+// `min-w-fit` (E48): one that has no room for its words goes to the next row, never past its edge.
+const BUTTON = cn(OUTLINED, 'min-w-fit flex-1 gap-1.5 px-2 whitespace-nowrap')
+// "Modify target" fills a third of a phone's width by itself: its icon is a wide screen's.
+const MODIFY_ICON = 'size-4 shrink-0 max-md:hidden'
 const NOTE = 'text-xs leading-snug font-medium text-[color:var(--text-secondary)]'
 const LINK =
   'inline-flex min-h-12 items-center font-semibold text-[color:var(--brand)] underline underline-offset-2'
@@ -459,9 +482,14 @@ export function PositionActions({
       : null
   const part = sizes ? partTicket(row, sizes, ltp) : null
   // What the ticket's margin line weighs a new exit against (E45).
-  const resting =
+  const beside =
     checked && entry
-      ? rowCovered(entry, position.product, 'stop') + rowCovered(entry, position.product, 'target')
+      ? {
+          resting:
+            rowCovered(entry, position.product, 'stop') +
+            rowCovered(entry, position.product, 'target'),
+          sold: soldBeside(cover, position.exchange, position.symbol),
+        }
       : null
   const stops = checked && entry ? entry.answer.stops.filter((id) => entry.working.has(id)) : []
   const targets = checked && entry ? entry.answer.targets.filter((id) => entry.working.has(id)) : []
@@ -487,7 +515,7 @@ export function PositionActions({
           onClick={() => setModifying(one)}
           className={BUTTON}
         >
-          <Icon aria-hidden="true" className="size-4 shrink-0" />
+          <Icon aria-hidden="true" className={MODIFY_ICON} />
           <ActionWords sandbox={sandbox}>{`Modify ${label.toLowerCase()}`}</ActionWords>
         </button>
       )
@@ -495,7 +523,7 @@ export function PositionActions({
     if (order === null && covering.length > 0 && checked) {
       return (
         <Link to={orderLink(covering[0])} className={BUTTON} data-action={label}>
-          <Icon aria-hidden="true" className="size-4 shrink-0" />
+          <Icon aria-hidden="true" className={MODIFY_ICON} />
           Modify {label.toLowerCase()}
         </Link>
       )
@@ -642,7 +670,7 @@ export function PositionActions({
           onOpenChange={(next) => {
             if (!next) setTicket(null)
           }}
-          {...ticketProps(row, sizes, ticket, resting)}
+          {...ticketProps(row, sizes, ticket, beside)}
           warnPassedTrigger={ticket.kind === 'stop'}
           strategy="Positions"
           onSend={() => {

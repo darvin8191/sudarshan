@@ -199,6 +199,7 @@ async function serve(page: Page, server: Server) {
     '/api/v1/positionbook': () => json({ status: 'success', data: [] }),
     // GA12: read by this screen and left unanswered here on purpose, as before; listed so a new read fails.
     '/search/api/underlyings': notHere,
+    '/sudarshan/session/today': notHere,
     '/sudarshan/alerts/api/state': notHere,
     '/sudarshan/screener/api/state': notHere,
     '/api/v1/symbol': notHere,

@@ -462,13 +462,30 @@ describe('display density and text size', () => {
     expect(rule).toMatch(/width:\s*1px;/)
     expect(rule).toMatch(/clip-path:\s*inset\(50%\);/)
     expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/)
-    expect(css.match(/\.sd-ticket-lead/g)).toHaveLength(1) // nowhere else, at no other size
+    // Besides, only on a short phone screen (E47, below); at no other size.
+    expect(css.match(/\.sd-ticket-lead/g)).toHaveLength(2)
   })
 
   // Test day V5: the body's top padding gives the price type and product their last 1.6 px.
   it("takes the ticket body's top padding away there, and only its top padding, only there", () => {
     expect(narrowRule('body').trim()).toBe('padding-top: 0;')
-    expect(css.match(/\.sd-ticket-body/g)).toHaveLength(1)
+  })
+
+  // E47: on the owner's phone the ticket ended above its price box, and nothing said so.
+  it('gives the ticket’s room to the order’s boxes on a short phone screen, and only there', () => {
+    const at = css.indexOf('@media (width < 48rem) and (height < 48rem) {')
+    expect(at).toBeGreaterThan(-1)
+    const block = css.slice(at, css.indexOf('\n}\n', at))
+    // Read by a screen reader still: the lead, the contract's code and the word Action.
+    const hidden = /:is\(\.sd-ticket-lead, \.sd-ticket-code, \.sd-ticket-label\) \{([^}]*)\}/.exec(
+      block
+    )?.[1]
+    expect(hidden).toMatch(/clip-path:\s*inset\(50%\);/)
+    expect(hidden).not.toMatch(/display:\s*none|visibility:\s*hidden/)
+    expect(block).toMatch(/\.sd-ticket-body > :not\(:last-child\) \{\s*margin-block-end: 0\.5rem;/)
+    for (const name of ['sd-ticket-code', 'sd-ticket-label'])
+      expect(css.match(new RegExp(`\\.${name}`, 'g')), name).toHaveLength(1)
+    expect(css.match(/\.sd-ticket-body/g)).toHaveLength(3)
   })
 
   // v0.17.0 phone review L1: "Watchlists" ran past its segment at 320 px with Larger text.
