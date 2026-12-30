@@ -96,6 +96,11 @@ Do this outside market hours: it needs one restart of SUDARSHAN.
 The System page now says which app is connected and when it last read something. In Claude, turn
 SUDARSHAN on in a chat (the + menu, Connectors) and ask.
 
+**If it connects but cannot read your books or prices,** look at `MCP_LOOPBACK_URL` in OpenAlgo's
+`.env`: it is where the assistant finds the app on the server itself, `http://127.0.0.1:5000` as the
+release sets it. Without that line it asks the app's public address, which a server need not be able
+to reach from inside.
+
 **If it does not connect,** the usual cause is that the server cannot be reached from outside:
 press Disconnect on the System page and check step 1 with the command that section gives. Nothing
 of your trading depends on it. If it never works, leave it off; "From a laptop instead" in the
