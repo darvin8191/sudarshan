@@ -63,9 +63,11 @@ from Analyze to Live asks first,** and nothing of the sandbox's stays on the scr
 - **After a switch, only the new mode's figures.** Dashboard, Positions, Orders, Trades, Holdings and the P&L
   tracker went on showing the sandbox's positions, orders and funds under Live until Upstox's were read, and
   for as long as those could not be read: "Could not refresh just now. Showing the last figures." They start
-  anew now, and say so when Upstox cannot be read. An open question about an exit goes away with them.
-- **Every phone and computer with the app open hears of a switch at once,** also of one made in Telegram, and
-  says so. A page kept its old look until it was loaded again. An order from it was refused before, too.
+  anew now, and say so when Upstox cannot be read.
+- **Every phone and computer with the app open hears of a switch,** also of one made in Telegram: at once, or
+  as it connects again. It says so and turns to the new mode. A page kept its old look until it was loaded
+  again. When a question, a ticket or a sheet is open on it, it turns after that has closed: an order pressed
+  in it was meant for the other mode, so nothing is sent and the page says why, as before.
 - **The order ticket on the phone** shows its price without scrolling, with the browser's bars in sight too.
   The Price box of a target, and a stop's trigger, stood below the edge, so a target could go at the price
   the ticket opened with. For a stop, the trigger now comes first and the limit price after it. Where a
