@@ -10,8 +10,11 @@ back if the app does not come up healthy.
 Three mends in what looks after your money, all before the scalping page, Semi-Auto or a sold option goes
 Live. **In Live, the app now looks what became of a stop's order after Upstox has taken it.** Upstox can
 still reject it a second later, and the position then stood open without a stop. **A basket that waited for
-your approval goes only while what it closes is still held.** And **Exit all in Live buys back what you sold
-before it sells what you bought.**
+your approval goes only while what it closes is still held.** And **Exit all in Live sends the buy-back of what
+you sold before the sale of what you bought.**
+Two more, both seen on the phone on 30 Dec. **Live prices come back by themselves** when the screen was off or
+the network was gone. **The order ticket shows its price box without scrolling.** And **the switch from Analyze
+to Live now asks first.**
 **No new switch, no new page and no new way to place an order. In Analyze mode a stop works as it did.**
 
 ### What changes for you from the day you install it
@@ -37,13 +40,36 @@ before it sells what you bought.**
 - **Approve all:** baskets that close something go before new entries, the oldest first. An old basket sold
   a new entry of the same contract there. An alert's old stop or limit order for a position such a basket
   has closed, or finds closed, waits on and says so. It used to go to Upstox with nothing left to close.
-- **Exit all and the Kill switch, in Live:** what you sold is bought back first, then what you bought is
-  sold. They closed your positions in the order Upstox lists them. With the bought leg of a spread sold
-  first, the sold leg stood without its cover for that moment, and Upstox may refuse that sale for the
-  margin it then asks. A strategy of the Strategy page closes its legs the same way round, in both modes.
+- **Exit all and the Kill switch, in Live:** the orders that buy back what you sold go out first, then those
+  that sell what you bought. They went in the order Upstox lists your positions. With the bought leg of a
+  spread sold first, the sold leg stood without its cover for that moment, and Upstox may refuse that sale
+  for the margin it then asks. A strategy of the Strategy page and the scalping page's Close all send
+  theirs the same way round, in both modes.
+- **Live prices after the screen was off, on every page but the charts, which did this already.** A page
+  could stand at "Reconnecting · updated 4m ago" until you opened another one: when the phone woke a second
+  before its network, the one try that failed was the last. The app now goes on trying, within seconds at
+  first and then about once a minute. When you come back to the page, or the network comes back, it tries
+  again at once: prices are there within a second, and within about ten when the old connection has died
+  without a word. A page left in view finds that out by itself in half a minute.
+- **When Upstox does not take the feed,** or OpenAlgo's price service is down, prices come every five
+  seconds by another way after a few seconds ("Delayed"). They took three minutes, or never came.
+- **From Analyze to Live asks first.** One tap on the icon beside your initial did it, with a two-second
+  message, and the next order went out with real money. Now a box says so and offers "Stay in Analyze" and
+  "Switch to Live". Back to Analyze asks nothing. With two devices open, a page that did not know yet that
+  the other had gone back to Analyze turned the app Live when you pressed "Switch to Analyze" on it. It
+  cannot any more.
+- **The order ticket on the phone** shows its price without scrolling, with the browser's bars in sight too.
+  The Price box of a target, and a stop's trigger, stood below the edge, so a target could go at the price
+  the ticket opened with. For a stop, the trigger now comes first and the limit price after it. Where a
+  box still has no room, with larger text or the keyboard open, a small button at the lower edge says
+  "Price is below" and takes you to it.
 - **The ticket of a stop, a target or a part exit** says "No new margin: this closes what you hold". It
   showed what a new short of that size needs, about 2 lakh rupees for one lot of NIFTY. In Live, a second
-  exit beside one that still waits says that Upstox may ask margin for it, and how much.
+  exit beside one that still waits says that Upstox may ask margin for it, and how much. For the bought leg
+  of a spread it says that you have also sold NIFTY, and that Upstox may ask more margin for that leg
+  without this one. In another product, or on the other exchange, than you hold it in, the ticket shows the
+  margin: such an order closes nothing.
+- **"Modify stop" and "Modify target"** on a position's card have their words inside the button.
 - **On the phone, the last buttons of seven of OpenAlgo's pages** stand clear of the bar at the bottom,
   which covered their lower edge: the scalping page, the Strategy Builder, the new strategy form, Python
   strategies, the sandbox's charges and the two backtesters.
@@ -72,16 +98,22 @@ before it sells what you bought.**
    Builder add that option as a Sell and another one as a Buy, then Execute. The Action Center says "One of
    its orders closes what you held". Exit the lot in Positions, then approve the basket: it says that the
    contract is no longer held, and still waits. Reject it there.
-4. **In Analyze mode, on a position's card, "Stop":** the margin line says "No new margin: this closes what
-   you hold". Close the ticket with Cancel.
+4. **In Analyze mode, on a position's card, "Target":** the Price box is in sight as the ticket opens, and the
+   margin line says "No new margin: this closes what you hold". Close the ticket with Cancel.
+5. **The icon beside your initial, in Analyze mode:** it asks "Switch to Live?". Press "Stay in Analyze".
+6. **On the phone, in market hours:** with Positions open, switch the screen off for two minutes and on
+   again. The line at the top says "Real-time" again within a few seconds.
 
 ### Still to check, or not covered
 - **A stop's order in Live has only been tried against a stand-in for Upstox.** Your first small Live test
   is the first real one: read what Telegram says of it.
 - **Exit all's new order in Live** has only been tried against a stand-in, too. The orders are the ones it
-  sent before; only their turn is new.
+  sent before; only their turn is new. Whether Upstox then asks less margin is seen only in Live. When a
+  buy-back is refused, the bought leg is still sold, as before.
 - **There is no switch for these.** A stop sends nothing that it did not send before, and only while the
   position is still open. Say so if you want one.
+- **The family's pages** try again by themselves, too. They do not find out by themselves that a connection
+  has died without a word: opening the page again does.
 - **Restarted in the seconds in which a stop's order is out,** the app does not look after it. The order's
   own message on Telegram still says what became of it.
 - **A basket or an options order from TradingView, a script or Flow** goes as it came, as before.
