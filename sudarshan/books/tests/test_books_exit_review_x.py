@@ -102,15 +102,13 @@ def test_x1_both_sides_the_repeat_of_the_exit_that_flattened_it_sends_nothing(
 def test_x1_a_tv_exit_while_exit_all_is_still_placing_is_refused_not_placed(monkeypatch, clock):
     broker = Broker({X: 65, Y: -30}, 60.0)
     world = install(monkeypatch, broker)
-    broker.hang[X] = 1.5  # X's exit takes 1.5 s at Upstox, after Y's, the short's (E44)
+    gate = broker.hold(X)  # X's exit is on its way to Upstox, after Y's, the short's (E44)
     thread, out = world.background(world.app_exit_all)
-    deadline = time.time() + 5
-    while not _sent(broker, Y) and time.time() < deadline:
-        time.sleep(0.02)
-    time.sleep(0.2)
+    gate.wait_for_the_send()
     _fresh_book()
     code, body = world.tv_smart_exit(Y, quantity="30", action="BUY")
-    thread.join(10)
+    gate.let_go()
+    thread.join(30)
     assert code == 409
     assert body["message"] == exit_guard.EXIT_ALL_BEING_PLACED
     assert _sent(broker, Y) == [("BUY", 30)]
