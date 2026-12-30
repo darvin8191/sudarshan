@@ -96,6 +96,7 @@ export function ListSheet({
                   <button
                     type="button"
                     disabled={save.isPending}
+                    aria-label={`Take out ${name.title}`}
                     onClick={() => put(pairs(added.filter((each) => each.id !== item.id)))}
                     className={cn(
                       'inline-flex min-h-12 items-center gap-1.5 rounded-[0.625rem] px-3 text-sm font-semibold hover:bg-accent disabled:opacity-60',
@@ -104,7 +105,6 @@ export function ListSheet({
                   >
                     <Trash2 aria-hidden="true" className="size-4" />
                     Take out
-                    <span className="sr-only"> {name.title}</span>
                   </button>
                 )}
               </li>

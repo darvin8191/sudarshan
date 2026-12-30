@@ -13,6 +13,7 @@ import pytest
 from sudarshan.autologin.schedule import IST
 from sudarshan.flow import count
 from sudarshan.flow.count import MINUTE_MS, Bar, Count
+from sudarshan.flow.engine import wire
 from sudarshan.flow.rows import pack, paise, row_for, row_of, unpack
 
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "pictures.json").read_text("utf-8"))
@@ -97,6 +98,17 @@ def test_pictures_to_bars(case):
              "after": counting.after, "vtt": counting.vtt}  # fmt: skip
     assert found == {key: want[key] for key in found}
     assert everywhere(counting, closed, gaps) == counting.vtt
+
+
+def test_the_minutes_the_page_sums_are_written_as_the_service_sends_them():
+    """vectors/sums.json is the page's half (frontend/src/sudarshan/flow/bars.test.ts): its first
+    minutes are counted here from pictures and put in the wire's form, so the two halves meet."""
+    sums = json.loads((Path(__file__).parent / "vectors" / "sums.json").read_text("utf-8"))
+    assert sums["day"] == VECTORS["day"]
+    case = {"session": ["09:15", "15:45"], "row": sums["row"], **sums["counted"]}
+    _, closed, gaps = run(case)
+    assert [[clock(line[0] * 1000)[:5], *line[1:]] for line in map(wire, closed)] == case["minutes"]
+    assert gaps == []
 
 
 def everywhere(counting: Count, closed: list[Bar], gaps: list[count.Gap]) -> int:

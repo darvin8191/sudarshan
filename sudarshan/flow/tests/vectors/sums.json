@@ -1,0 +1,82 @@
+{
+ "about": "Minutes to the page's bars, worked out by hand (D17). A minute is written as the service sends it: [start, open, high, low, close, not judged, [[row, sold, bought], ...]], its start as a time in India on `day`. Rows are `row` rupees tall: row 4799 holds 23,995 up to, not including, 24,000. `minutes`: how many make one bar; `width`: how many rows make one drawn row. A bar's delta is bought less sold; `cvd` is the day's delta at its end. The minutes of the first case are the ones the service counts from `pictures` (the same steps as pictures.json, its quotes and all), so both sides are held to one form.",
+ "day": "2026-12-30",
+ "row": 5,
+ "tick": 0.1,
+ "counted": {
+  "pictures": [
+   {"t": "09:15:00.200", "p": 24000.0, "b": 23999.5, "a": 24000.5, "v": 1000},
+   {"t": "09:15:01.000", "p": 24000.5, "b": 24000.0, "a": 24001.0, "v": 1195},
+   {"t": "09:15:02.000", "p": 23998.0, "b": 23998.0, "a": 23999.0, "v": 1260},
+   {"t": "09:16:01.000", "p": 24002.0, "b": 24001.0, "a": 24002.0, "v": 1520},
+   {"t": "09:16:02.000", "p": 24006.0, "b": 24005.0, "a": 24006.0, "v": 1845},
+   {"t": "09:16:03.000", "p": 24005.0, "b": 24004.0, "a": 24005.0, "v": 1910},
+   {"clock": "09:17:03.000"}
+  ],
+  "minutes": [
+   ["09:15", 24000.5, 24000.5, 23998.0, 23998.0, 0, [[4799, 65, 0], [4800, 0, 195]]],
+   ["09:16", 24002.0, 24006.0, 24002.0, 24005.0, 260, [[4801, 65, 325]]]
+  ],
+  "why": "09:16:01 comes 59 s after the picture before it and 260 is not one single trade (no last quantity), so no side can be told; 24,006 is at the ask of 24,002, bought; 24,005 is at the bid of 24,005, sold."
+ },
+ "cases": [
+  {
+   "name": "three minutes make one bar: first open, highest, lowest, last close, rows added row by row",
+   "minutes": 3,
+   "width": 1,
+   "from": [
+    ["09:15", 24000.5, 24003.0, 23998.0, 24002.0, 0, [[4799, 195, 65], [4800, 130, 195]]],
+    ["09:16", 24002.0, 24007.0, 24001.0, 24006.0, 65, [[4800, 65, 260], [4801, 0, 325]]],
+    ["09:17", 24006.0, 24006.5, 23999.0, 23999.5, 0, [[4799, 130, 0], [4800, 455, 65], [4801, 195, 65]]],
+    ["09:18", 23999.0, 24001.0, 23996.0, 24000.0, 0, [[4799, 65, 130], [4800, 0, 260]]]
+   ],
+   "bars": [
+    {"m": "09:15", "ohlc": [24000.5, 24007.0, 23998.0, 23999.5], "unjudged": 65,
+     "cells": [[4799, 325, 65], [4800, 650, 520], [4801, 195, 390]],
+     "sold": 1170, "bought": 975, "delta": -195, "cvd": -195, "most": 4800},
+    {"m": "09:18", "ohlc": [23999.0, 24001.0, 23996.0, 24000.0], "unjudged": 0,
+     "cells": [[4799, 65, 130], [4800, 0, 260]],
+     "sold": 65, "bought": 390, "delta": 325, "cvd": 130, "most": 4800}
+   ]
+  },
+  {
+   "name": "the same minutes in fives, two rows to one: rows 4798 and 4799 are 2399, 4800 and 4801 are 2400",
+   "minutes": 5,
+   "width": 2,
+   "from": [
+    ["09:15", 24000.5, 24003.0, 23998.0, 24002.0, 0, [[4799, 195, 65], [4800, 130, 195]]],
+    ["09:16", 24002.0, 24007.0, 24001.0, 24006.0, 65, [[4800, 65, 260], [4801, 0, 325]]],
+    ["09:17", 24006.0, 24006.5, 23999.0, 23999.5, 0, [[4799, 130, 0], [4800, 455, 65], [4801, 195, 65]]],
+    ["09:18", 23999.0, 24001.0, 23996.0, 24000.0, 0, [[4799, 65, 130], [4800, 0, 260]]]
+   ],
+   "bars": [
+    {"m": "09:15", "ohlc": [24000.5, 24007.0, 23996.0, 24000.0], "unjudged": 65,
+     "cells": [[2399, 390, 195], [2400, 845, 1170]],
+     "sold": 1235, "bought": 1365, "delta": 130, "cvd": 130, "most": 2400}
+   ]
+  },
+  {
+   "name": "minutes that were not seen leave no bar behind, and bars keep to the clock's quarters",
+   "minutes": 15,
+   "width": 1,
+   "from": [
+    ["09:29", 100.0, 100.0, 99.0, 99.5, 0, [[19, 10, 0], [20, 5, 5]]],
+    ["09:46", 98.0, 98.5, 98.0, 98.5, 40, []],
+    ["09:47", 98.5, 104.0, 98.5, 104.0, 0, [[19, 0, 20], [20, 0, 7]]]
+   ],
+   "bars": [
+    {"m": "09:15", "ohlc": [100.0, 100.0, 99.0, 99.5], "unjudged": 0,
+     "cells": [[19, 10, 0], [20, 5, 5]], "sold": 15, "bought": 5, "delta": -10, "cvd": -10, "most": 19},
+    {"m": "09:45", "ohlc": [98.0, 104.0, 98.0, 104.0], "unjudged": 40,
+     "cells": [[19, 0, 20], [20, 0, 7]], "sold": 0, "bought": 27, "delta": 27, "cvd": 17, "most": 19}
+   ]
+  }
+ ],
+ "imbalances": {
+  "about": "One side at least 3 times the other, one row apart: what was bought in a row against what was sold in the row below it, what was sold in a row against what was bought in the row above. At least `floor` in the cell.",
+  "floor": 100,
+  "cells": [[10, 50, 300], [11, 20, 160], [12, 400, 90], [13, 30, 130]],
+  "found": [[11, "buy"], [12, "sell"]],
+  "why": "11 bought 160 against 50 sold in 10: 3.2 times, yes. 12 bought 90 against 20: 4.5 times, but under the floor. 13 bought 130 against 400: no. 10 sold 50, 11 sold 20 and 13 sold 30: under the floor. 12 sold 400 against 130 bought in 13: 3.08 times, yes."
+ }
+}
