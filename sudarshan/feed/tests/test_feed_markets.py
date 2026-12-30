@@ -316,10 +316,15 @@ def test_the_socket_carries_on_after_nses_window_and_lets_go_of_nses_keys(feed_e
                 gone = sent(fake.requests[0])[before:]
                 assert {method for method, _ in gone} == {"unsub"}
                 assert {key for _, keys in gone for key in keys} == set(live.svc.subs.base)
-                await fake.sockets[0].send(ff.response({GOLD: ff.ltpc(131_300.0)}))
+                let_go = next(iter(live.svc.subs.base))  # a frame of it was on its way
+                both = {GOLD: ff.ltpc(131_300.0), let_go: ff.ltpc(2_500.0)}
+                await fake.sockets[0].send(ff.response(both))
                 await ff.wait_until(
                     lambda: live.svc.store.ticks.get(GOLD, {}).get("ltp") == 131_300
                 )
+                stand = live.svc.snapshot([GOLD, let_go])  # E71: only MCX's is a price of now
+                assert stand[let_go]["ltp"] == 2_500 and stand[let_go]["current"] is False
+                assert stand[GOLD]["current"] is True
                 assert len(fake.sockets) == 1 and live.svc._stats["connects"] == 1  # no gap
                 live.clock.at = ff.ist(2026, 12, 31, 0, 0)  # MCX's evening is over
                 await ff.wait_until(lambda: live.svc._state == "closed")

@@ -753,8 +753,43 @@ def test_w3_waiting_for_a_first_price_is_said_and_is_not_a_fault(world):
     async def case():
         w = world()
         await w.watch(stop=88)
+        w.books.price = 80.0  # yesterday's last price, and the feed sends that one too
+        await w.tick(80.0, at_ms=w.now_ms - 24 * 3_600_000)
         await w.pass_time(300)
+        assert w.one["status"]["code"] == "first_price" and w.told == [] and w.books.exits == []
+
+    run(case())
+
+
+def test_w9_a_contract_the_feed_never_sends_is_said_and_told_and_is_watched_when_it_comes(world):
+    """Nothing the feed kept from before stands in for it (E71)."""
+
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        await w.pass_time(55)
         assert w.one["status"]["code"] == "first_price" and w.told == []
+        await w.pass_time(30)
+        assert w.one["status"]["code"] == "no_price"
+        assert ["is not sending this contract's prices" in each for each in w.told] == [True]
+        await w.tick(100.0)
+        await w.pass_time(1)
+        assert w.one["status"]["code"] == "watching"
+        assert "watching again" in w.told[-1] and w.books.exits == []
+
+    run(case())
+
+
+def test_w9_the_minute_is_counted_only_while_the_feed_is_well(world):
+    async def case():
+        w = world()
+        await w.watch(stop=88)
+        await w.pass_time(50)
+        w.feed_live = False
+        await w.pass_time(5)
+        w.feed_live = True
+        await w.pass_time(50)
+        assert w.one["status"]["code"] == "first_price"
 
     run(case())
 

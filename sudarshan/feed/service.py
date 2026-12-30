@@ -830,7 +830,7 @@ class FeedService(ClaimsMixin):
     def snapshot(self, keys: list[str] | None) -> dict:
         if keys is None:
             return self.store.ticks
-        followed = self.subs.desired()
+        followed = self._wanted(self._phase)  # a frame can still come of a key just let go
         return {key: self._stored(key, followed) for key in keys}
 
     def _stored(self, key: str, followed: dict[str, str]) -> dict | None:

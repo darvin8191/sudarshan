@@ -71,7 +71,8 @@ class Watched:
     asked_at: float = 0.0  # when the exit on its way was asked for
     saved_at: float = 0.0
     saving: bool = False  # a trail's write is on its way; the next one waits for it
-    unfed: bool = False  # the feed's price is minutes old and Upstox shows another (W9)
+    unfed: bool = False  # the feed does not send this contract, though it is connected (W9)
+    unheard_at: float | None = None  # since when it should have sent a first price (monotonic)
     price_checked: float = 0.0  # when Upstox was last asked for a quiet contract's price
     dirty: bool = False
     fault_at: float | None = None  # when this program last failed on this position (monotonic)

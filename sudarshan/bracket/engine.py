@@ -82,6 +82,9 @@ SAVE_EVERY_S = 1.5
 #: ``PRICE_CHECK_S``, and never for one that trades.
 PRICE_OLD_MS = 180_000
 PRICE_CHECK_S = 300.0
+#: The feed sends the price that stands as soon as it follows a contract, also of one that has not
+#: traded today. One it has sent nothing of for this long is not being sent (W9).
+UNHEARD_S = 60.0
 #: What is shown of the ones that ended.
 ENDED_SHOWN_MS = 24 * 3_600_000
 ENDED_SHOWN = 20
@@ -853,6 +856,7 @@ class Engine:
             ):
                 w.price_checked = now  # W9: quiet, or not sent by the feed? Upstox's price says
                 self._look_soon(w, 0.0)
+            self._unheard(w, now)
         elif s.end_ms is not None and now_ms >= s.end_ms and r.claim is None:
             if s.last:
                 self._end(w, c.EXPIRED)
@@ -867,6 +871,20 @@ class Engine:
             and r.book not in self._looking
         ):
             self._look_soon(w, 0.0)  # the next day's hours, and whether the login is there
+
+    def _unheard(self, w: Watched, now: float) -> None:
+        """W9: a contract the feed never sent since it follows it, though it is connected. Nothing
+        older is judged in its place (E71), so without this it stood at "waiting for the first
+        price" for as long as that lasted, and nobody was told."""
+        if w.price is not None or not self._feed_ok():
+            w.unheard_at = None
+        elif w.unheard_at is None:
+            w.unheard_at = now
+        elif now - w.unheard_at >= UNHEARD_S and not w.unfed:
+            w.unfed = True
+            log.warning("watch %d: the feed has sent no price of it for %d s", w.record.id,
+                        int(now - w.unheard_at))  # fmt: skip
+            self.keys_changed.set()
 
     # ---- saying it is not watching -----------------------------------------------------------
     def code(self, w: Watched, now_ms: int | None = None) -> str:

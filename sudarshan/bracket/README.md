@@ -181,13 +181,13 @@ Stop or Exit on the position.
 |---|---|---|
 | W1 | The price feed is down, or its service is | Says so. A price heard before the feed was lost is never judged after it, nor against levels changed meanwhile: the first trade after the loss is. Until it comes the sheet says it waits for the next price, with the last one and its time |
 | W2 | The feed is connected but nothing arrives (stale) | The same: a silent feed is not a quiet market |
-| W3 | No price has come for this contract yet | Says it is waiting for the first price; an option that rarely trades is not a fault |
+| W3 | This contract has not traded yet today: the feed sends an earlier day's price | Says it is waiting for the first price; an option that rarely trades is not a fault |
 | W4 | OpenAlgo does not answer | Says an exit cannot be sent; a level reached meanwhile is tried again (B5) |
 | W5 | The Upstox login lapsed (a sandbox exit needs it too: it fills at Upstox's quote) | Says to log in; an exit due meanwhile is not lost: it goes after the login if the price is still past the level |
 | W6 | The order stream dropped | Prices are still judged; the books are read once when it is back |
 | W7 | The feed refuses the claim | Says so; asked again every minute |
 | W8 | The service itself is down | The sheet says "the server is not watching" (OpenAlgo says it, not the service); the server check (`sudarshan-watch`) tells it on Telegram |
-| W9 | The feed is connected but stopped sending this contract (its last trade is minutes old and Upstox shows another price, B9) | Says it is not watching, with the last price and its time; puts its claim at the feed again; goes on at the next trade. "The server is watching." always carries the last price and its time |
+| W9 | The feed is connected but stopped sending this contract (its last trade is minutes old and Upstox shows another price, B9), or has sent nothing of it for a minute since it follows it | Says it is not watching, with the last price and its time; puts its claim at the feed again; goes on at the next trade. "The server is watching." always carries the last price and its time |
 
 ### The clock
 
