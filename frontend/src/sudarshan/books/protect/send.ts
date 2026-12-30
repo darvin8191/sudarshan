@@ -2,7 +2,7 @@ import { apiClient } from '@/api/client'
 import { SEND_TIMEOUT_MS, tradingApi } from '@/api/trading'
 import { useAuthStore } from '@/stores/authStore'
 import { sayWaits } from '@/sudarshan/books/approvalWords'
-import { inThisMode, named } from '@/sudarshan/books/namedMode'
+import { inThisMode, modeOnScreen, named } from '@/sudarshan/books/namedMode'
 import {
   answerBody,
   answeredHeld,
@@ -121,6 +121,7 @@ export async function placeProtect(
   /** Analyze mode: it goes to the sandbox, and its toast says so (TD6). */
   sandbox = false
 ): Promise<SendOutcome> {
+  const pressedIn = modeOnScreen() // E53: the mode of the tap, not of when the book was read
   const apiKey = useAuthStore.getState().apiKey
   if (!apiKey) {
     showToast.error('Protect was not set. Log in again, then try once more.', 'orders')
@@ -150,7 +151,7 @@ export async function placeProtect(
     async () => {
       const body = protectRequest(apiKey, holding, quantity, trigger, side)
       const response = await inThisMode(() =>
-        apiClient.post('/placegttorder', named(body), { timeout: SEND_TIMEOUT_MS })
+        apiClient.post('/placegttorder', named(body, pressedIn), { timeout: SEND_TIMEOUT_MS })
       )
       return response.data
     },

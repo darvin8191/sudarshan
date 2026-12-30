@@ -369,6 +369,24 @@ describe('a switch made on another device or in Telegram', () => {
     expect(send).toHaveBeenCalledOnce()
   })
 
+  it('a Protect names the mode it was pressed in, however long the book before it takes', async () => {
+    let now = 5_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    let book: (value: unknown) => void = () => {}
+    vi.spyOn(tradingApi, 'getGttOrderbook').mockReturnValue(
+      new Promise((resolve) => {
+        book = resolve
+      }) as never
+    )
+    useThemeStore.getState().setAppMode('analyzer')
+    const sent = placeProtect(SHARES, 12, 1400, 'falls', null, true)
+    heardSwitch({ analyze_mode: false })
+    now += 60_000
+    book({ status: 'success', data: [] })
+    await sent
+    expect(asked.at(-1)).toMatchObject(['/placegttorder', { expected_mode: 'analyze' }])
+  })
+
   it('and back to Analyze the same way', () => {
     useThemeStore.getState().setAppMode('live')
     expect(heardSwitch({ analyze_mode: true })).toBe(true)

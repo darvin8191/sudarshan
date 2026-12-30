@@ -149,6 +149,13 @@ describe('the app switched on another device or in Telegram', () => {
     expect(useThemeStore.getState().appMode).toBe('analyzer')
     expect(seen()).toEqual(['info: The app is in Analyze mode now'])
   })
+
+  it('is asked for as the connection comes, and comes back: what it missed is not told again', () => {
+    const ask = vi.spyOn(useThemeStore.getState(), 'syncAppMode').mockResolvedValue()
+    fire('connect', undefined)
+    fire('connect', undefined)
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
 })
 
 /** M6.9, v0.29.0: `sudarshan/books/stop_told.py`. */

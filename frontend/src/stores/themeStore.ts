@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { askGoLive } from '@/sudarshan/mode/goLive' // SUDARSHAN E50
+import { forgetTurn, switchesHeard, turnWhenFree } from '@/sudarshan/mode/turn' // SUDARSHAN E53
 
 /**
  * SUDARSHAN is light only. `mode` stays in the store because upstream readers
@@ -43,6 +44,26 @@ export function migrateThemeState(persisted: unknown, _version: number): unknown
 
 /** SUDARSHAN E50: how long the switch between Live and Analyze waits for the server. */
 const SWITCH_MS = 10_000
+
+/** The mode the server is in; null when it does not say (no answer, or logged out). */
+const serverMode = async (): Promise<AppMode | null> => {
+  const limit = new AbortController() // SUDARSHAN E50
+  const timer = setTimeout(() => limit.abort(), SWITCH_MS)
+  try {
+    const response = await fetch('/auth/analyzer-mode', {
+      credentials: 'include',
+      cache: 'no-store', // SUDARSHAN E50
+      signal: limit.signal,
+    })
+    const data = response.ok ? await response.json() : null
+    if (data?.status !== 'success') return null
+    return data.data.analyze_mode ? 'analyzer' : 'live'
+  } catch (_error) {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 // Event emitter for mode changes
 type ModeChangeCallback = (newMode: AppMode) => void
@@ -120,6 +141,7 @@ export const useThemeStore = create<ThemeStore>()(
       setRailExpanded: (railExpanded) => set({ railExpanded }),
 
       setAppMode: (appMode) => {
+        forgetTurn() // SUDARSHAN E53
         const previousMode = get().appMode
         set({ appMode })
         // SUDARSHAN: Analyze mode is the light page with a violet accent and a banner, all
@@ -150,6 +172,7 @@ export const useThemeStore = create<ThemeStore>()(
         if (wanted === 'live' && !(await askGoLive())) return { success: false, cancelled: true }
 
         set({ isTogglingMode: true })
+        const before = switchesHeard().count // SUDARSHAN E53
         // SUDARSHAN E50: a request that is never answered does not keep the switch from working.
         const limit = new AbortController()
         const timer = setTimeout(() => limit.abort(), SWITCH_MS)
@@ -192,8 +215,9 @@ export const useThemeStore = create<ThemeStore>()(
           }
         } catch (_error) {
           // SUDARSHAN E50: the answer is lost, and the server may have switched all the same.
-          await get().syncAppMode()
-          if (get().appMode === wanted) return { success: true }
+          const now = await serverMode()
+          if (now) get().setAppMode(now)
+          if (now === wanted) return { success: true }
           return {
             success: false,
             message: 'The switch is not confirmed. Look at the mode before you place an order.',
@@ -201,38 +225,20 @@ export const useThemeStore = create<ThemeStore>()(
         } finally {
           clearTimeout(timer)
           set({ isTogglingMode: false })
+          // SUDARSHAN E53: another device switched it in the same moment. Which came last?
+          const { count, last } = switchesHeard()
+          if (count !== before && last !== get().appMode) await get().syncAppMode()
         }
       },
 
       // Sync app mode from backend
       syncAppMode: async () => {
-        const limit = new AbortController() // SUDARSHAN E50
-        const timer = setTimeout(() => limit.abort(), SWITCH_MS)
-        try {
-          const response = await fetch('/auth/analyzer-mode', {
-            credentials: 'include',
-            cache: 'no-store', // SUDARSHAN E50
-            signal: limit.signal,
-          })
-
-          if (response.ok) {
-            const data = await response.json()
-            if (data.status === 'success') {
-              const backendMode: AppMode = data.data.analyze_mode ? 'analyzer' : 'live'
-              const currentMode = get().appMode
-              if (currentMode !== backendMode) {
-                get().setAppMode(backendMode)
-              }
-            }
-            // If backend returns error status but response.ok, keep current appMode
-          }
-          // If request fails (401, etc.) - user is logged out, keep current appMode
-          // This preserves the theme across logout for visual continuity
-        } catch (_error) {
-          // On error, keep current appMode - preserves theme across logout
-        } finally {
-          clearTimeout(timer)
-        }
+        const before = switchesHeard().count // SUDARSHAN E53: one heard since is newer
+        const backendMode = await serverMode()
+        // No answer, or logged out: the mode stays, for visual continuity across logout.
+        if (backendMode === null || switchesHeard().count !== before) return
+        if (get().appMode === backendMode) forgetTurn()
+        else turnWhenFree(() => get().setAppMode(backendMode))
       },
     }),
     {

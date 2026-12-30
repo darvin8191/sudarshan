@@ -285,6 +285,7 @@ export function TradingDock({
       counts={counts}
       header={
         <PnlStrip
+          key={appMode} // SUDARSHAN E53: "Close all?" asked of one book is not asked of the other
           openPnl={openPnl.pnl}
           openCount={openPnl.open}
           realised={realised}

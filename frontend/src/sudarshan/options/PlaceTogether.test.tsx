@@ -455,6 +455,22 @@ describe('an answer that is not one', () => {
 })
 
 describe('the question opens from a tap only', () => {
+  it('asked of the sandbox, it is gone when the page is in Live (review of 30 Dec 2026, H2)', async () => {
+    const page = view(trade(true))
+    await settle()
+    fireEvent.click(screen.getByRole('button', OPEN))
+    await settle(MARGIN_SETTLE_MS)
+    expect(screen.getByRole('dialog', { name: 'Place 2 legs together?' })).toBeInTheDocument()
+    page.rerender(<MemoryRouter>{trade(false)}</MemoryRouter>)
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(ask).not.toHaveBeenCalled()
+    // Live's own question opens as ever.
+    fireEvent.click(screen.getByRole('button', OPEN))
+    await settle(MARGIN_SETTLE_MS)
+    expect(screen.getByRole('dialog', { name: 'Place 2 legs together?' })).toBeInTheDocument()
+  })
+
   it('one restored with the page is closed at once', async () => {
     render(
       <MemoryRouter

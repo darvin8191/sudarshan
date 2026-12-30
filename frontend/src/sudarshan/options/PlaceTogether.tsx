@@ -598,6 +598,13 @@ export function PlaceTogether({
     restored.current = false
     close()
   }, [close])
+  // E53: "Place 2 legs in the sandbox" never becomes the question about Live's.
+  const askedIn = useRef(sandbox)
+  useEffect(() => {
+    if (askedIn.current === sandbox) return
+    askedIn.current = sandbox
+    if (open) close()
+  }, [sandbox, open, close])
   const set = setKeyOf(legs, sandbox)
   const mine = run !== null && run.set === set
   if ((!offered && !mine) || legs.length < 2) return null

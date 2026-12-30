@@ -32,7 +32,11 @@ export function GoLiveQuestion() {
         if (!open) answerGoLive(false)
       }}
     >
-      <AlertDialogContent {...guard.handlers} data-settling={guard.settling ? '' : undefined}>
+      <AlertDialogContent
+        {...guard.handlers}
+        data-settling={guard.settling ? '' : undefined}
+        data-mode-question="" // it does not hold back a turn made elsewhere (turn.ts)
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>Switch to Live?</AlertDialogTitle>
           <AlertDialogDescription asChild>

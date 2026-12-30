@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { type AlertCategories, useAlertStore } from '@/stores/alertStore'
 import { useAuthStore } from '@/stores/authStore'
 import { useSessionStore } from '@/stores/sessionStore'
+import { useThemeStore } from '@/stores/themeStore' // SUDARSHAN E53
 import { installMarketAlerts } from '@/sudarshan/alerts/marketAlerts' // SUDARSHAN M10.7
 // SUDARSHAN: the shared connection and the app-wide order alerts (src/sudarshan/books).
 import { claimOrderSound } from '@/sudarshan/books/chime'
@@ -380,6 +381,8 @@ export function useSocket() {
       }
     )
 
+    // SUDARSHAN E53: one made while this page was not connected is not told again, so it asks.
+    socket.on('connect', () => void useThemeStore.getState().syncAppMode())
     // SUDARSHAN E53: the app was switched on another device, in Telegram or by a script.
     socket.on('app_mode_changed', (data: { analyze_mode?: boolean }) => {
       if (!heardSwitch(data)) return

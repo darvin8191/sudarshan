@@ -96,6 +96,21 @@ describe('the dock’s positions, for the terminal’s tickets (v0.25.0)', () =>
   })
 })
 
+// SUDARSHAN E53 (review of 30 Dec 2026, H1): the question named no mode, so asked of the sandbox and
+// pressed in Live it squared off the real positions.
+describe('"Close all positions?" and a switch of mode', () => {
+  it('asked in one mode, it is gone in the other', async () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    mount()
+    const all = await screen.findByRole('button', { name: 'Close all' })
+    await waitFor(() => expect(all).toBeEnabled())
+    fireEvent.click(all)
+    expect(await screen.findByText('Close all positions?')).toBeInTheDocument()
+    act(() => useThemeStore.getState().setAppMode('live'))
+    await waitFor(() => expect(screen.queryByText('Close all positions?')).toBeNull())
+  })
+})
+
 // SUDARSHAN M6.9 (v0.25.0): the dock's Modify keeps the hold the phone's Modify sheet keeps.
 describe('the dock’s Modify (v0.25.0)', () => {
   const working = (quantity = 65) => ({

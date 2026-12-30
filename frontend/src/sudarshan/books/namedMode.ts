@@ -17,6 +17,7 @@
  * same refusal, without a request. One clock, here, for every order button of the app.
  */
 import { type AppMode, useThemeStore } from '@/stores/themeStore'
+import { forgetTurn, noteSwitch, turnWhenFree } from '@/sudarshan/mode/turn'
 import { answerBody, asThrown, fromSandbox } from './sendOutcome'
 
 /** The two words the server knows. */
@@ -89,22 +90,29 @@ export function stillIn(openedIn: ModeWord, now: ModeWord = modeOnScreen()): voi
 
 /**
  * E53: the server says which mode the app is in now (`app_mode_changed`), after every switch, also
- * one made on another device or in Telegram. This screen turns at once, and a press that was on its
- * way meant the other book, so it goes nowhere (`turnScreen`). The page whose own switch it is takes
- * the answer to its request instead. True when the screen was turned.
+ * one made on another device or in Telegram. This screen turns at once, or when what is open on it
+ * has closed (`turnWhenFree`), and a press that was on its way meant the other book, so it goes
+ * nowhere (`turnScreen`). The page whose own switch it is takes the answer to its request instead.
+ * True when the app is in another mode than this screen.
  */
 export function heardSwitch(body: unknown): boolean {
   const analyze = (body as { analyze_mode?: unknown } | null | undefined)?.analyze_mode
-  if (typeof analyze !== 'boolean' || useThemeStore.getState().isTogglingMode) return false
+  if (typeof analyze !== 'boolean') return false
   const now: ModeWord = analyze ? 'analyze' : 'live'
-  if (modeOnScreen() === now) return false
-  turnScreen(now, SWITCHED[now])
+  noteSwitch(analyze ? 'analyzer' : 'live')
+  if (useThemeStore.getState().isTogglingMode) return false
+  if (modeOnScreen() === now) {
+    forgetTurn()
+    return false
+  }
+  turnWhenFree(() => turnScreen(now, SWITCHED[now]))
   return true
 }
 
 /** A test starts with no screen turned a moment ago. */
 export function forgetTurnForTests(): void {
   turned = null
+  forgetTurn()
 }
 
 /** Take the server's mode when `body` is its refusal of an order decided in the other one. */
