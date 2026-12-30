@@ -127,7 +127,7 @@ def test_upstox_close_all_reports_refused_legs(gthread, monkeypatch):
 
     response, status = upstox.close_all_positions("x", "tok")
 
-    assert sent == ["SYMt1", "SYMt2"]
+    assert sent == ["SYMt2", "SYMt1"]  # SUDARSHAN E44: the one that was sold first
     assert status == 429
     assert response["status"] == "error"
     assert response["message"].startswith("2 of 2 open positions were not squared off")

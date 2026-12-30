@@ -306,11 +306,12 @@ def test_s16_an_exit_all_that_runs_out_of_time_says_which_it_did_not_send(world,
     code, body = world.api_exit_all()
     took = world.answers[-1][4] - world.answers[-1][3]
     assert took < 0.5 + 0.6 + 0.5, f"it took {took:.2f}s"
-    assert [o["symbol"] for o in world.broker.orders] == [X]  # the only one started in time
+    # The only one started in time: Y is the one that was sold, so its turn is first (E44).
+    assert [o["symbol"] for o in world.broker.orders] == [Y]
     assert code == 409 and body["not_confirmed"] is True
     assert "Of 3 exits, 1 was sent and 2 were not sent in time." in body["message"]
     assert (
-        "Exit all ran out of its 0.5 seconds before it could send an exit for BANKNIFTY 57500 PE "
+        "Exit all ran out of its 0.5 seconds before it could send an exit for NIFTY 25900 CE "
         "and SBIN, so nothing was sent for them. Check Positions, then send Exit all again."
     ) in body["message"]
     late = (
@@ -320,8 +321,8 @@ def test_s16_an_exit_all_that_runs_out_of_time_says_which_it_did_not_send(world,
     assert [
         (each["symbol"], each["outcome"], each.get("reason")) for each in body["positions"]
     ] == [
-        (X, "sent", None),
-        (Y, "not_sent", late.format(name="BANKNIFTY 57500 PE")),
+        (Y, "sent", None),
+        (X, "not_sent", late.format(name="NIFTY 25900 CE")),
         (Z, "not_sent", late.format(name="SBIN")),
     ]
     world.broker.hang.clear()

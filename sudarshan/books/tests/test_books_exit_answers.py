@@ -738,6 +738,23 @@ def test_exit_all_buys_back_what_was_sold_before_it_sells(monkeypatch, shown, he
     assert orders == sent
 
 
+def test_a_row_exit_all_cannot_read_stops_none_of_the_others(monkeypatch):
+    """The review of E44, L3: one row that was no object broke the sort, before any exit went."""
+    book = _book_of(("NSE_EQ|0", 65, "I"), ("NSE_EQ|1", -30, "I"))
+    book["data"].insert(0, None)
+    orders = []
+    monkeypatch.setattr(upstox, "get_positions", lambda auth: book)
+    monkeypatch.setattr(upstox, "get_symbol", lambda token, exchange: "AB"[int(token[-1])])
+    monkeypatch.setattr(
+        upstox,
+        "place_order_api",
+        lambda data, auth: orders.append(f"{data['action']} {data['symbol']}") or PLACED,
+    )
+    body, code = upstox.close_all_positions("key", "token")
+    assert orders == ["BUY B", "SELL A"]
+    assert code != 200 and body["status"] == "error"
+
+
 def test_exit_all_that_breaks_while_sending_an_exit_notes_that_one_too(monkeypatch):
     from sudarshan.books import exit_guard
 

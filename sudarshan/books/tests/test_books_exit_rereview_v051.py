@@ -371,10 +371,11 @@ def test_close_all_with_one_closed_and_one_not_confirmed_says_which(scalper, ter
         TIMED_OUT,
     ]
     code, body = terminal()
-    assert sorted(scalper.sent) == sorted([(X, "SELL", 65), (Y, "BUY", 30)])
+    # Y was sold, so its exit goes first, though the page lists it second (E44).
+    assert scalper.sent == [(Y, "BUY", 30), (X, "SELL", 65)]
     assert code == 502 and body.get("not_confirmed") is True, (code, body)
     assert body["message"].startswith("Closed 1 of 2 scalping positions.")
-    assert f"{Y}: This exit is not confirmed" in body["message"]
+    assert f"{X}: This exit is not confirmed" in body["message"]
     _for_a_trader(body["message"])
 
 

@@ -993,8 +993,13 @@ def close_all():
     unconfirmed = 0  # SUDARSHAN M6.9: closes that may have reached Upstox, named no order
     waiting = 0  # SUDARSHAN v0.28.0: closes kept for approval (Semi-Auto), said to the app's page
     switched_midway: dict = {}  # SUDARSHAN D22: a close refused because the mode was switched
-    for t in tracked:
-        netqty = posmap.get((t["symbol"], t["exchange"].upper(), t["product"].upper()), 0)
+
+    def held(t):
+        return posmap.get((t["symbol"], t["exchange"].upper(), t["product"].upper()), 0)
+
+    # SUDARSHAN M6.9 (E44): the exit of what was sold goes first, as in Exit all.
+    for t in sorted(tracked, key=lambda each: held(each) >= 0):
+        netqty = held(t)
         if netqty == 0:
             continue  # flat — nothing to close (kept in the list for realized P&L)
         exit_action = "SELL" if netqty > 0 else "BUY"

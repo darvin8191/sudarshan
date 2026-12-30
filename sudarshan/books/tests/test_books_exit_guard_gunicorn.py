@@ -404,7 +404,8 @@ def test_an_exit_all_that_runs_out_of_time_stops_sending_and_the_worker_serves(t
         everything.join(15)
         status, body, took = closed["result"]
         assert took < 1.0 + 1.5 + 1.0, took
-        assert srv.claims()["orders"] == [X["symbol"]]  # the only one started in time
+        # The only one started in time: Y was sold, so its turn is first (E44).
+        assert srv.claims()["orders"] == [Y["symbol"]]
         assert status == 409 and body["not_confirmed"] is True
         assert "Of 3 exits, 1 was sent and 2 were not sent in time." in body["message"]
     finally:
