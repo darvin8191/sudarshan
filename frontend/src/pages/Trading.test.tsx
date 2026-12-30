@@ -11,6 +11,7 @@ import type { PreparedChartGrid } from '@/lib/trading/preparedGrid'
 import type { SetupChange, TradingTerminal } from '@/lib/trading/terminal'
 import { chartTimeframePreferences } from '@/lib/trading/timeframePreferences'
 import type { WorkspaceReplaySnapshot } from '@/lib/trading/workspaceReplay'
+import { useThemeStore } from '@/stores/themeStore'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@/test/test-utils'
 import { showToast } from '@/utils/toast'
 import Trading from './Trading'
@@ -767,6 +768,26 @@ describe('chart setup saves follow configuration changes only', () => {
     expect(localStorage.getItem('oa-trading-armed')).toBe('1')
     await later(10_000)
     expect(server.bodies).toEqual([])
+  })
+
+  it('One-Click goes off as the app goes Live, and one left on from practice is off there (E55)', async () => {
+    fake.showToolbar = true
+    useThemeStore.setState({ appMode: 'analyzer' })
+    const view = await opened()
+    const oneClick = () => screen.getByRole('switch', { name: 'One-Click' })
+    fireEvent.click(oneClick())
+    expect(oneClick()).toBeChecked()
+    act(() => useThemeStore.getState().setAppMode('live'))
+    expect(oneClick()).not.toBeChecked()
+    expect(localStorage.getItem('oa-trading-armed')).toBe('0')
+
+    view.unmount()
+    localStorage.setItem('oa-trading-armed', '1') // as a page closed in Analyze mode leaves it
+    render(<Trading />)
+    await waitFor(() => expect(oneClick()).toBeVisible())
+    expect(oneClick()).not.toBeChecked()
+    fireEvent.click(oneClick())
+    expect(oneClick()).toBeChecked()
   })
 
   it('sends one save each for a dragged divider, a layout preset, a link toggle and a new interval favourite', async () => {

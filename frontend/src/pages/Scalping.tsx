@@ -54,6 +54,7 @@ import { useSpacedRead } from '@/sudarshan/books/useSpacedRead'
 import { useNow } from '@/sudarshan/dashboard/hooks'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { anyOpen, feedLine, isStale, latest } from '@/sudarshan/dashboard/live'
+import { oneClickHolds, useOneClickInMode } from '@/sudarshan/mode/oneClick' // SUDARSHAN E55
 import { useTypedNumber, wholeSize } from '@/sudarshan/ticket/typedNumber' // SUDARSHAN E35
 import type {
   OptionChainRow,
@@ -163,7 +164,8 @@ interface SLTarget {
 // Read the persisted One-Click arm state (captured across reloads).
 function loadArmed(): boolean {
   try {
-    return localStorage.getItem(ARMED_STORAGE_KEY) === '1'
+    // SUDARSHAN E55: in Live only when it was turned on there
+    return localStorage.getItem(ARMED_STORAGE_KEY) === '1' && oneClickHolds(ARMED_STORAGE_KEY)
   } catch {
     return false
   }
@@ -249,6 +251,7 @@ export default function Scalping() {
 
   // Order-entry controls. The One-Click arm state is captured/persisted across reloads.
   const [armed, setArmed] = useState<boolean>(loadArmed)
+  useOneClickInMode(ARMED_STORAGE_KEY, armed, () => setArmed(false)) // SUDARSHAN E55
   const [lots, setLots] = useState(1)
   const [product, setProduct] = useState<ScalpingProduct>('NRML')
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null)

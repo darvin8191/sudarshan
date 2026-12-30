@@ -133,7 +133,8 @@ async function terminal() {
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
-  localStorage.setItem('scalping.armed', '1') // One-Click on
+  localStorage.setItem('scalping.armed', '1') // One-Click on,
+  localStorage.setItem('scalping.armed.in', 'live') // as it was turned on in Live (E55)
   feed.reset()
   allRead()
   theme.appMode = 'live'
@@ -308,6 +309,14 @@ it('One-Click pressed twice around a switch to Live: the second press only says 
   expect(sent).toHaveBeenCalledTimes(1)
   expect(toasts.error.mock.calls.map(([text]) => text)).toEqual([message, message])
   forgetTurnForTests()
+})
+
+it('One-Click left on from practice sends nothing in Live (E55)', async () => {
+  localStorage.setItem('scalping.armed.in', 'analyzer')
+  await terminal()
+  await key('ArrowUp')
+  expect(api.placeOrder).not.toHaveBeenCalled()
+  expect(toasts.error).toHaveBeenCalledWith('One-Click is off. Turn it on to trade.', 'orders')
 })
 
 describe('a book the terminal could not read (M1.11)', () => {

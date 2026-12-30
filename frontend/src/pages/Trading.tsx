@@ -173,6 +173,7 @@ import { paneFromPreferences } from '@/lib/trading/workspaceState'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useDeviceSyncAccount } from '@/sudarshan/charts/deviceSync' // SUDARSHAN M4.18
+import { oneClickHolds, useOneClickInMode } from '@/sudarshan/mode/oneClick' // SUDARSHAN E55
 import { showToast } from '@/utils/toast'
 
 const NO_DRAW: DrawStats = {
@@ -250,7 +251,8 @@ function loggedToFire(row: LoggedFire): AlertFire {
 
 function readArmed(): boolean {
   try {
-    return localStorage.getItem(ARMED_KEY) === '1'
+    // SUDARSHAN E55: in Live only when it was turned on there
+    return localStorage.getItem(ARMED_KEY) === '1' && oneClickHolds(ARMED_KEY)
   } catch {
     return false
   }
@@ -324,6 +326,7 @@ function TradingWorkspace({ account }: { account: string | null }) {
    * pane asks first.
    */
   const [armed, setArmed] = useState<boolean>(readArmed)
+  useOneClickInMode(ARMED_KEY, armed, () => setArmed(false)) // SUDARSHAN E55
   /**
    * One group for the whole workspace, created once and kept for the life of
    * the page. Panes join it as their charts are built and re-join after every
