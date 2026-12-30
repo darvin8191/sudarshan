@@ -12,6 +12,7 @@ import { claimOrderSound } from '@/sudarshan/books/chime'
 // SUDARSHAN v0.26.0: a Live order's and a Live exit's toast in words, one with the page's own.
 import {
   type ExitSent,
+  exitAllSentWords,
   exitSentWords,
   type OrderPlacedEvent,
   orderPlacedToast,
@@ -317,7 +318,8 @@ export function useSocket() {
         showCategoryToast('success', exitSentWords(data), 'positions', orderToastId(data.orderid))
         return
       }
-      showCategoryToast('success', data.message || 'All Open Positions Squared Off', 'positions')
+      // SUDARSHAN v0.30.0: sent, not yet filled (books/liveToast.ts).
+      showCategoryToast('success', exitAllSentWords(data.message), 'positions')
     })
 
     // Order placement notification

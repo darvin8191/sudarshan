@@ -29,6 +29,7 @@ import {
  * - A placed order read "SELL Order Placed for Symbol: NIFTY15DEC2625900CE, Order ID: 2612...",
  *   in the style of a refusal for every sell, and Holdings' Sell showed that beside its own
  *   "Order placed: sell 10 SBIN at market". One toast now, in the second's words.
+ * - Exit all said "All Open Positions Squared Off" as its orders went, before a fill (v0.30.0).
  * - A cancel or a change Upstox refused read "Failed to cancel order": the cause, in Upstox's own
  *   words without its code, and what to do next.
  *
@@ -65,6 +66,23 @@ export function exitSentWords({ symbol, exchange, sent }: ExitSent): string {
     return `Exit sent: ${contract}`
   }
   return `Exit sent: ${side.toLowerCase()} ${units(quantity)} ${contract}`
+}
+
+/** The server's own sentence for an Exit all that went, which programs read too: kept as it is there. */
+const SQUARED_OFF = 'All Open Positions Squared Off'
+
+/**
+ * What Exit all says in Live once its orders have gone (v0.30.0). "All Open Positions Squared Off"
+ * was on the screen before any of them had filled, and a market order can rest unfilled (price
+ * protection, a thin strike): a trader who reads that he is flat looks no further. What the server
+ * could not check (its note) is kept, and any other sentence of its is said as it came.
+ */
+export function exitAllSentWords(message: unknown): string {
+  const said = text(message)
+  if (said && !said.startsWith(SQUARED_OFF)) return said
+  const note = said.slice(SQUARED_OFF.length).replace(/^[.\s]+/, '')
+  const sent = 'Exit all sent. Each position shows as closed once its exit has filled.'
+  return note ? `${sent} ${note}` : sent
 }
 
 // ---------------------------------------------------------------------------

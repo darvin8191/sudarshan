@@ -699,7 +699,10 @@ describe('Historify on the shared connection', () => {
         mode: 'live',
       })
     })
-    expect(toasts.success).toHaveBeenCalledWith('All Open Positions Squared Off')
+    // SUDARSHAN v0.30.0: sent, not yet filled: never "squared off" before a fill.
+    expect(toasts.success).toHaveBeenCalledWith(
+      'Exit all sent. Each position shows as closed once its exit has filled.'
+    )
   })
 
   it('still reports a cancelled download job', async () => {

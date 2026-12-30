@@ -7,6 +7,7 @@
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  exitAllSentWords,
   exitSentWords,
   liveCancelAll,
   liveCancelAllFailed,
@@ -43,6 +44,22 @@ describe('an exit of one position', () => {
     // What went is not known: the contract alone, never a placeholder's side or 0.
     for (const sent of [null, undefined, { action: 'BUY', quantity: 0 }, { quantity: 65 }])
       expect(exitSentWords({ ...position, sent })).toBe('Exit sent: NIFTY 25,900 CE · 15 Dec')
+  })
+})
+
+describe('Exit all in Live (v0.30.0)', () => {
+  const SENT = 'Exit all sent. Each position shows as closed once its exit has filled.'
+
+  it('says its exits went, never that the positions are closed: nothing has filled yet', () => {
+    expect(exitAllSentWords('All Open Positions Squared Off')).toBe(SENT)
+    // An event of an older server, or of a broker that says nothing, is the same.
+    for (const said of [undefined, null, '', '  ']) expect(exitAllSentWords(said)).toBe(SENT)
+  })
+
+  it('keeps what the server could not check, and any other sentence as it came', () => {
+    const note = 'Your open orders could not be read, so check Orders for one still working.'
+    expect(exitAllSentWords(`All Open Positions Squared Off. ${note}`)).toBe(`${SENT} ${note}`)
+    expect(exitAllSentWords('No position was open.')).toBe('No position was open.')
   })
 })
 
