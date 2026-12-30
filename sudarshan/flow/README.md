@@ -98,7 +98,8 @@ exactly. Wider rows and bars of 3, 5 and 15 minutes are sums the page makes.
 - **Claim** at the feed: at most 10 keys in `full`, as `sudarshan-flow` (quota 10), with its own key.
 - **Store** `flow.db` in `/var/lib/sudarshan-flow` (folder 750, file 640), in every nightly backup and
   every deploy's by the ring's rule; migrations at start; `python -m sudarshan.flow.migrate --status`.
-  One row an instrument and minute, its price rows packed. About 0.7 MB a day at ten instruments.
+  One row an instrument and minute, its price rows packed. About 0.9 MB a day at ten instruments
+  (measured on invented prices), so about 10 MB when all its days are kept.
 - **`GET /health`** (open on loopback): states and counts, never an instrument, a price or a volume:
   `service`, `release`, `version`, `state`, `flow` (`on`, `off`), `instruments`, `states`, `feed`,
   `claim_refused`, `last_picture_ms`, `gaps_today`, `days_kept`, `screens`, `pushed`.
@@ -125,10 +126,32 @@ instrument, the forming minute at most twice a second, and each closed one once.
 last closed minute before its own (`prev`); a page that has another one reads what it lacks. OpenAlgo
 emits `sudarshan_flow_update` to the room `sudarshan:flow:owner` only, joined with the owner's session.
 
-## 7. Files
+## 7. The page
+
+`/order-flow` (`frontend/src/sudarshan/pages/OrderFlow.tsx`, parts in `frontend/src/sudarshan/flow/`), in
+the menu under Analyse and from the phone chart's settings; the owner's sessions only.
+
+- **The address** is its state: `?i=<id>&view=delta|footprint&m=1|3|5|15&day=YYYY-MM-DD`; the last
+  instrument, view, timeframe and width of rows are kept on the phone, never the day. `?symbol=&exchange=`
+  (the chart's link) opens that instrument, or offers to add it; a link by itself adds nothing.
+- **Reading**: the day once, then the pushes (`day.ts`). A push whose `prev` is later than the last
+  closed minute the page holds shows a hole: what is after that minute is read. The same after a lost
+  connection and when the phone wakes. Nothing is asked for on a timer but the hold (every 12 s, and only
+  while the session is on and the page is in sight).
+- **Drawing** (`flowChart.ts`): the chart library's candles, columns and line for Delta, its own footprint
+  tier for Footprint, loaded when that view is first opened. The page adds what tells a cell without its
+  colour: a frame around the row of most volume and a triangle at each imbalance (one side at least 3
+  times the other, one row apart, and no smaller than an average cell).
+- **Sums**: bars of 3, 5 and 15 minutes and wider rows (`bars.ts`), held by `tests/vectors/sums.json`,
+  worked out by hand and tied to the service's own minutes. Rows are joined until the figures of the bars
+  in sight can be read, unless the owner picked a width.
+- **Real-time** is said only in the room and while the newest price is under 10 s old, by the server's
+  clock (the phone's may be minutes off).
+
+## 8. Files
 
 | what | where |
 |---|---|
 | the names, limits, ops and words | `contract.py`; the page's copy `frontend/src/sudarshan/flow/contract.json` (`python -m sudarshan.flow.gencontract`) |
 | unit, port, backup | `sudarshan/ops/systemd/sudarshan-flow.service`; 5590; `/var/lib/sudarshan-flow/flow.db` |
-| tests | `sudarshan/flow/tests/`, `sudarshan/tests/test_flow_bridge.py`, `sudarshan/ops/tests/test_deploy_flow_ops.py` |
+| tests | `sudarshan/flow/tests/`; the bridge `sudarshan/tests/test_flow_bridge.py`, `test_flow_push_route.py`; the page's answers, recorded from both, `test_flow_page_answers.py` (after a change on purpose: `SUDARSHAN_WRITE_ANSWERS=1`); the page `frontend/src/sudarshan/flow/*.test.ts`, `pages/OrderFlow.test.tsx`, `frontend/e2e/sd-order-flow.spec.ts`; `sudarshan/ops/tests/test_deploy_flow_ops.py` |
