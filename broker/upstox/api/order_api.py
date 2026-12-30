@@ -1376,6 +1376,19 @@ def _unlisted_positions(rows, orders):
     return candidates, skipped, outcomes
 
 
+def _turn(candidate):
+    """
+    SUDARSHAN M6.9 (E44): the turn of one position in Exit all: 0 for a sold one, then 1.
+
+    By what the order book says is held, else by the row. A row that is no row comes last, so it
+    never stops the exits of the others.
+    """
+    row, held = candidate
+    if not isinstance(row, dict):
+        return 2
+    return 0 if (_shown(row.get("quantity")) if held is None else held) < 0 else 1
+
+
 @risk_gate.handing_order_rows  # SUDARSHAN M5.13: its order book read serves the gate's judging
 def close_all_positions(current_api_key, auth):
     """
@@ -1426,8 +1439,8 @@ def close_all_positions(current_api_key, auth):
         held_rows = fills.held_each(listed_rows, orders)
         candidates = list(zip(listed_rows, held_rows, strict=True))
         # SUDARSHAN M6.9 (Y3): a position the order book shows traded today and held, which
-        # Upstox's positions do not list yet, is exited after the listed ones, from its fills,
-        # through the same claim, hold, working-order check and time limit as every other.
+        # Upstox's positions do not list yet, is exited too, from its fills, through the same
+        # claim, hold, working-order check and time limit as every other.
         unlisted, left_out, left_outcomes = _unlisted_positions(listed_rows, orders)
         candidates.extend(unlisted)
         skipped.extend(left_out)
@@ -1435,12 +1448,10 @@ def close_all_positions(current_api_key, auth):
         if not candidates and not skipped:
             logger.debug("No open positions found to close.")
             return {"message": "No Open Positions Found"}, 200
-        # SUDARSHAN M6.9 (E44): what was sold is bought back first. Were the bought leg of a spread
-        # sold before it, the sold one would stand uncovered for that moment, and Upstox may
-        # refuse that sale for the margin it then asks. Within a side the order is Upstox's.
-        candidates.sort(
-            key=lambda each: (_shown(each[0].get("quantity")) if each[1] is None else each[1]) >= 0
-        )
+        # SUDARSHAN M6.9 (E44): the exit of what was sold goes first. Were the bought leg of a
+        # spread sold before it, the sold one would stand uncovered for that moment, and Upstox
+        # may refuse that sale for the margin it then asks. Within a side the order is Upstox's.
+        candidates.sort(key=_turn)
         for position, held_now in candidates:
             shown = _shown(position.get("quantity", 0))
             if shown == 0 and held_now is None:
