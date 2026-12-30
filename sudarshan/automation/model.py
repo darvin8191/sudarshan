@@ -42,6 +42,15 @@ VERDICTS = (
     "claimed",
     "market_closed",
 )
+#: E59: what the owner is told of an order that was refused or is not confirmed when no order alert
+#: tells him: by (an exit, refused), the notice's key and the title a phone shows. An exit has a key
+#: of its own, so an entry's notice in the same minute never keeps it back (telegram.Notices).
+UNPLACED = {
+    (True, True): ("exit_refused", "An exit was not sent"),
+    (False, True): ("entry_refused", "An order was not sent"),
+    (True, False): ("exit_unsure", "An exit is not confirmed"),
+    (False, False): ("entry_unsure", "An order is not confirmed"),
+}
 #: The verdicts after which an order went or may have gone: only these move the state on.
 MOVED = frozenset({"sent", "no_action", "not_confirmed"})
 

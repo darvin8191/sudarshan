@@ -11,6 +11,7 @@ from events import (
     SmartOrderNoActionEvent,
 )
 from sudarshan.books import expected_mode  # SUDARSHAN D22
+from sudarshan.books.telegram_words import Told  # SUDARSHAN E59
 from utils.broker_backpressure import BrokerBusyError
 from utils.constants import (
     REQUIRED_SMART_ORDER_FIELDS,
@@ -331,7 +332,8 @@ def place_smart_order_with_auth(
         status_code = res.status if res and hasattr(res, "status") else 500
         if unanswered:
             status_code = 502
-        return False, error_response, status_code
+        # SUDARSHAN E59: the automation tells the owner of what no order alert does.
+        return False, Told(error_response) if heard else error_response, status_code
 
 
 def place_smart_order(

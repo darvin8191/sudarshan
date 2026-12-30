@@ -27,6 +27,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from sudarshan.books.telegram_words import Told
 from utils import real_threading, runtime
 from utils.keyed_locks import KeyedLocks, LockBusy
 from utils.logging import get_logger
@@ -327,8 +328,11 @@ def plan(
         )
     if alert.delayed and analyze is False:
         return _refuse("mode_refused", words.delayed_chart(name), target, **common)
-    if not api_key:
-        return _refuse("order_refused", words.order_refused(name, _NO_KEY), target, **common)
+    if not api_key:  # E59: no order alert tells of it, so the notice does
+        said = words.order_refused(name, _NO_KEY)
+        said = words.by_hand(name, said, target, state.held_symbol, state.held_side, True)
+        tell = m.UNPLACED[target == 0, True][0]
+        return _refuse("order_refused", said, target, tell=tell, **common)
     held = desk.semi_auto(api_key)
     if held or held is None:  # None: not read, and no order path sends what may need a tap
         said = words.mode_refused(name, rules.SEMI_AUTO if held else rules.MODE_UNREAD, target)
@@ -765,6 +769,8 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
     tells = list(chosen.tells)
     now_state = state
     first_verdict = None  # what the first of two orders answered
+    body: dict[str, Any] = {}
+    cut = stopped = False  # stopped: the exit of a two-step did not go, so its entry was not sent
     for index, step in enumerate(chosen.steps if api_key else ()):
         done = step
         try:
@@ -802,18 +808,28 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
             sentence = words.not_confirmed(name, said)
         if index < len(chosen.steps) - 1 and verdict not in (rules.SENT, rules.NO_ACTION):
             wanted = chosen.steps[-1].symbol
-            sentence = words.exit_first_refused(
-                name, step.symbol, wanted, verdict == rules.ORDER_REFUSED
-            )
-            tells.append(("two_step", sentence))
+            two = (name, step.symbol, wanted, verdict == rules.ORDER_REFUSED)
+            sentence, stopped = words.exit_first_refused(*two), True
+            why = "" if _heard(body) else said  # E59: no order alert has said it
+            tells.append(("two_step", words.exit_first_refused(*two, why)))
             break
+        if index and first_verdict == rules.SENT and verdict not in _WENT:  # E59
+            sentence = words.entry_after_exit(
+                name, chosen.steps[0].symbol, step.symbol, said, verdict == rules.ORDER_REFUSED
+            )
     if len(chosen.steps) > 1 and done is chosen.steps[-1] and verdict == rules.SENT:
         # Two orders went, and the row names only the second: say what the first did, and that
         # an order placed is not an order filled.
         first = chosen.steps[0]
         if first_verdict == rules.SENT:
             sentence = f"{sentence} {words.two_step_sent(name, first.symbol)}"
-    sentence = " ".join([sentence, *chosen.notes])
+    if verdict not in _WENT and not stopped and not _heard(body):  # E59
+        refused = verdict == rules.ORDER_REFUSED
+        held = (now_state.held_symbol, now_state.held_side)
+        by_hand = words.by_hand(name, sentence, chosen.target, *held, refused)
+        tells.append((m.UNPLACED[chosen.target == 0, refused][0], by_hand))
+    notes, tells = _gap_said(name, chosen, verdict, cut, tells)
+    sentence = " ".join([sentence, *notes])
     columns = {}
     if done is not None:
         columns = {
@@ -840,6 +856,34 @@ def _send(strategy, state, alert, alert_id, chosen: Plan, row, desk, store) -> O
             continue  # nothing was bought, so there is nothing that expires today
         _tell(desk, strategy, reason, said)
     return _out(HANDLED, verdict=verdict, sentence=sentence, alert_id=alert_id)
+
+
+#: An order's answers after which the strategy is where the alert wanted it.
+_WENT = (rules.SENT, rules.NO_ACTION)
+
+
+def _heard(body: dict[str, Any]) -> bool:
+    """E59: whether the order's own alert tells the owner of a refusal. The sandbox's answers do, each
+    on its event; in Live only one that a guard or the risk settings refused (``Told``). Of every
+    other, and of an order that never reached either, nobody told him."""
+    return isinstance(body, Told) or body.get("mode") == "analyze"
+
+
+def _gap_said(
+    name: str, chosen: Plan, verdict: str, cut: bool, tells: list[tuple[str, str]]
+) -> tuple[list[str], list[tuple[str, str]]]:
+    """The plan's notes and notices, the one of a missing alert as it turned out (E59): it was
+    written before the order went, and said "applied" of one that was refused, and "now short" of a
+    reversal the risk gate cut to its exit."""
+    if verdict in _WENT and not cut:
+        return list(chosen.notes), tells
+    was = words.gap(name, chosen.target)
+    went = None if verdict == rules.NOT_CONFIRMED else verdict in _WENT
+    now = words.gap(name, 0 if cut else chosen.target, went)
+    return (
+        [now if note == was else note for note in chosen.notes],
+        [(reason, now if said == was else said) for reason, said in tells],
+    )
 
 
 def _delivered_not_sold(

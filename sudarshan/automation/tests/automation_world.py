@@ -225,7 +225,9 @@ class FakeDesk:
                 answer = self.script.pop(0)
                 if isinstance(answer, BaseException):
                     raise answer
-                return answer
+                success, body, status = answer
+                # As the real ones: every answer of the sandbox carries its mode, Upstox's none.
+                return success, {**body, "mode": "analyze"} if analyze else body, status
             key = (analyze, order["exchange"], order["symbol"], order["product"])
             have, want = self.positions.get(key, 0), int(order["position_size"])
             if want == 0 and have == 0:

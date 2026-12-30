@@ -246,7 +246,8 @@ SAMPLES = {
     "days": 2, "yesterday": True, "at_ms": 1794804302000, "now_ms": 1794890702000, "points": 1,
     "intraday": False, "scaled": False, "session": None, "exits": 2, "count": 1, "guarded": True,
     "lot": 5, "refusals": {"late": 2, "market_closed": 1},
-    "shares": [(10, "SBIN", "sandbox"), (4, "M&M", "live")],
+    "shares": [(10, "SBIN", "sandbox"), (4, "M&M", "live")], "went": True, "refused": True,
+    "sentence": "ORB: the order was not sent.",
 }  # fmt: skip
 #: Each kind of strategy the step before Live words (words.live_orders).
 LIVE_KINDS = [
@@ -312,7 +313,11 @@ def _sentences():
         if "lot" in params:
             variants = [{**v, "strategy": s} for v in variants for s in LIVE_KINDS]
             variants += [{**v, "symbol": None, "lot": None} for v in variants]
-        for flag_ in ("intraday", "scaled", "guarded", "option"):
+        if name == "by_hand":
+            variants += [{**v, "symbol": None, "side_": None} for v in variants]
+        if "went" in params:
+            variants = [{**v, "went": how} for v in variants for how in (True, False, None)]
+        for flag_ in ("intraday", "scaled", "guarded", "option", "refused"):
             if flag_ in params:
                 variants = [{**v, flag_: on} for v in variants for on in (True, False)]
         for kwargs in variants:
@@ -359,6 +364,10 @@ def test_sentences_as_the_design_words_them():
     assert words.gap("ORB", 1) == (
         "ORB: an earlier alert did not arrive. This one was applied: now long."
     )
+    assert words.gap("ORB", 1, went=False) == (
+        "ORB: an earlier alert did not arrive, and the order of this one was not sent."
+    )
+    assert words.gap("ORB", 1, went=None).endswith("the order of this one is not confirmed.")
     assert words.bad_message("ORB", "placeholder", "{{strategy.order.id}}").startswith(
         "ORB: the alert message still has strategy.order.id in it"
     )

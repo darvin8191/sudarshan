@@ -934,7 +934,9 @@ def test_the_telegram_subscriber_tells_only_a_failure_marked_as_sending_nothing(
         )
 
     assert router.alert_for(failed({"status": "error", "message": "margin"})) is None
-    assert router.alert_for(failed({"status": "error", "message": "x", "nothing_sent": "yes"})) is None
+    assert (
+        router.alert_for(failed({"status": "error", "message": "x", "nothing_sent": "yes"})) is None
+    )
     assert router.alert_for(failed(None)) is None
     marked = {"status": "error", "message": "busy", "nothing_sent": True}
     raised = router.alert_for(failed(marked))
@@ -1053,3 +1055,88 @@ def test_a_share_keeps_its_symbol_as_it_was(alert):
     share = {**PLACED, "symbol": "RELIANCE", "exchange": "NSE"}
     message = alert("placeorder", share, {"status": "success", "orderid": "251027000000458"})
     assert message == _placed("Symbol: `RELIANCE`", exchange="NSE")
+
+
+# -- E59: an order the sandbox refused, or did not confirm ---------------------------------------
+
+ENTRY = {
+    "strategy": "Nifty breakout", "symbol": "NIFTY27OCT2625900CE", "exchange": "NFO",
+    "action": "BUY", "quantity": "65", "pricetype": "MARKET", "product": "MIS",
+}  # fmt: skip
+SHORT_OF_FUNDS = "You need ₹1,20,000 more in the sandbox for this order. Nothing was sent."
+BROKE = (
+    "This order is not confirmed: it may have gone through. Check Orders before sending it again."
+)
+
+
+@pytest.mark.parametrize(
+    ("order_type", "extra", "answer", "title"),
+    [
+        ("placeorder", {}, {}, "Order not sent"),
+        ("placeorder", {}, {"orderid": "26102700000001"}, "Order rejected"),
+        ("placeorder", {}, {"message": BROKE}, "Order not confirmed"),
+        ("placesmartorder", {"position_size": "65"}, {}, "Smart order not sent"),
+        (
+            "placesmartorder",
+            {"position_size": "65"},
+            {"message": BROKE, "not_confirmed": True},
+            "Smart order not confirmed",
+        ),
+        ("splitorder", {}, {}, "Split order not sent"),
+        ("optionsorder", {}, {}, "Options order not sent"),
+    ],
+)
+def test_an_order_the_sandbox_refused_is_never_called_placed(
+    alert, order_type, extra, answer, title
+):
+    """A refusal in Analyze mode comes on the placed orders' own event. Its alert said "Order Placed"
+    with "Error:" in its last line, and a strategy's smart order "Smart Order Placed" with no word
+    of the refusal at all."""
+    response = {"status": "error", "message": SHORT_OF_FUNDS, "mode": "analyze", **answer}
+    message = alert(order_type, {**ENTRY, **extra}, response)
+    assert message == (
+        f"*{title}*\nStrategy: *Nifty breakout*\n"
+        + ANALYZE
+        + "Symbol: NIFTY 27 OCT 25900 CE\nAsked: BUY 65\nExchange: NFO\n"
+        + response["message"]
+        + "\nTime: 10:52:13"
+    )
+
+
+def test_orders_with_their_own_results_and_every_success_keep_their_alert(alert):
+    """Control: a split whose parts were each answered says so part by part."""
+    parts = {"status": "error", "mode": "analyze", "total_quantity": 130, "split_size": 65,
+             "results": [{"status": "error", "message": "x"}]}  # fmt: skip
+    assert "All orders rejected" in alert("splitorder", ENTRY, parts)
+    placed = {"status": "success", "mode": "analyze", "orderid": "26102700000001"}
+    assert alert("placeorder", ENTRY, placed).startswith("*Order Placed*\n")
+
+
+def test_only_a_refusal_its_own_alert_tells_of_is_marked_told(monkeypatch):
+    """The automation tells the owner of a refusal in Live that no order alert does; the Live service
+    says which is which, in the answer's type and in nothing a caller reads."""
+    import json
+
+    from services import place_smart_order_service as service
+    from sudarshan.books.telegram_words import Told
+
+    said = {"status": "error", "message": "Not sent."}
+    order = {**ENTRY, "position_size": "65", "apikey": "key", "price": "0", "trigger_price": "0"}
+    for marked in (True, False):
+        body = {**said, "nothing_sent": True} if marked else dict(said)
+        broker = SimpleNamespace(
+            place_smartorder_api=lambda data, auth, body=body: (
+                SimpleNamespace(status=403),
+                body,
+                None,
+            )
+        )
+        events: list = []
+        monkeypatch.setattr(service, "import_broker_module", lambda name, broker=broker: broker)
+        monkeypatch.setattr(service.bus, "publish", events.append)
+        ok, answer, status = service.place_smart_order_with_auth(
+            dict(order), "token", "upstox", dict(order), analyze=False
+        )
+        assert (ok, status, json.loads(json.dumps(answer))) == (False, 403, said)
+        assert isinstance(answer, Told) is marked
+        assert [e.response_data.get("nothing_sent") for e in events] == [True if marked else None]

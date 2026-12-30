@@ -131,6 +131,10 @@ def test_times_far_apart_show_a_range():
 def test_sandbox_lines_say_so(tmp_path):
     text = _message(tmp_path, update("3001", "complete", mode="analyze"), sandbox=True)
     assert "\nSandbox filled: BUY 65 NIFTY 21 OCT 25900 CE at ₹123.45 (MIS, NFO)\n" in text
+    # E59: and it is the sandbox that gives the reason, as the page has it ("Broker says" before).
+    refused = update("3002", "rejected", mode="analyze", rejection_reason="No shares left to sell.")
+    text = _message(tmp_path / "refused", refused, sandbox=True)
+    assert "(MIS, NFO). Sandbox says: No shares left to sell.\n" in text and "Broker" not in text
 
 
 @pytest.mark.parametrize(

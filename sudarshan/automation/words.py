@@ -292,8 +292,14 @@ def capped(name: str, most: int) -> str:
     )
 
 
-def gap(name: str, target: int) -> str:
-    return f"{name}: an earlier alert did not arrive. This one was applied: now {side(target)}."
+def gap(name: str, target: int, went: bool | None = True) -> str:
+    """An alert that shows the one before it is missing. ``went``: whether its own order did, or
+    None when that is not confirmed (E59: it said "applied" over an order that was refused)."""
+    first = f"{name}: an earlier alert did not arrive"
+    if went:
+        return f"{first}. This one was applied: now {side(target)}."
+    how = "was not sent" if went is False else "is not confirmed"
+    return f"{first}, and the order of this one {how}."
 
 
 BAD = {
@@ -568,11 +574,43 @@ def not_confirmed(name: str, said: str = "") -> str:
     return f"{name}: the order is not confirmed. Check Orders. {_service(said)}".rstrip()
 
 
-def exit_first_refused(name: str, held: str, wanted: str, confirmed: bool) -> str:
+def exit_first_refused(name: str, held: str, wanted: str, confirmed: bool, said: str = "") -> str:
     how = "was not sent" if confirmed else "is not confirmed"
     return (
         f"{name}: the exit of {contract_name(held)} {how}, so {contract_name(wanted)} was not "
-        "entered. Check Orders."
+        f"entered. Check Orders. {_service(said)}"
+    ).rstrip()
+
+
+def entry_after_exit(name: str, held: str, wanted: str, said: str, refused: bool) -> str:
+    """A two-step whose exit went and whose entry did not, or may not have (E59)."""
+    how = "was not sent." if refused else "is not confirmed. Check Orders."
+    return (
+        f"{name}: the exit of {contract_name(held)} was sent. The order for "
+        f"{contract_name(wanted)} {how} {_service(said)}"
+    ).rstrip()
+
+
+def by_hand(name: str, sentence: str, target: int, symbol: str | None, side_: str | None,
+            refused: bool) -> str:  # fmt: skip
+    """The alert's own sentence, and what the owner has to do now that its order was refused or is
+    not confirmed (E59): for his Telegram, when nobody else tells him. ``symbol`` and ``side_`` are
+    what the strategy holds after it (none: nothing). An alert's order is never sent again."""
+    if not refused:
+        if target != 0 or symbol is None:
+            return sentence  # it says to check Orders
+        return f"{sentence} If {contract_name(symbol)} is still open in Positions, close it there."
+    if symbol is None:
+        return f"{sentence} Enter by hand if you still want it." if target != 0 else sentence
+    held = f"{name} still holds {side_} {contract_name(symbol)}."
+    if target == 0:
+        return (
+            f"{sentence} {held} Close it yourself in Positions: SUDARSHAN does not send this exit "
+            "again."
+        )
+    return (
+        f"{sentence} The chart says {side(target)}, and {held} Set the position by hand: SUDARSHAN "
+        "does not send this alert again."
     )
 
 

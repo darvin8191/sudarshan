@@ -5,6 +5,23 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.30.1 (in preparation)
+
+Small mends found while v0.30.0 was tried in full on 30 December, most of them in what the app says.
+**No new switch, no new way to place an order, and no order is sent that v0.30.0 did not send.**
+
+### What changes for you from the day you install it
+- **A strategy's order that Upstox refuses in Live is told on Telegram and on the phone.** Only the Log had
+  it. When it was an exit, the message names what the strategy still holds, and that it is not sent again:
+  close it yourself in Positions. So is an order that got no clear answer, and one that never went because
+  the app was not logged in to Upstox.
+- **In Analyze mode a refused order is no longer "Order Placed" on Telegram.** It says "Order not sent",
+  "Order rejected" or "Order not confirmed", with the reason and the strategy's name. A strategy's order did
+  not even say that it was refused.
+- **When an earlier alert of a strategy did not arrive,** the note says what became of this one: it said "This
+  one was applied: now short" of an order that had been refused.
+- **When a strategy turns from one option to the other** and only the exit went, the message says so.
+
 ## v0.30.0 (30 Dec 2026)
 
 Three mends in what looks after your money, all before the scalping page, Semi-Auto or a sold option goes

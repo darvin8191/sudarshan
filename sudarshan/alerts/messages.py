@@ -1,6 +1,7 @@
 """What the owner reads on Telegram: one short line per order under the brand header.
 
-Plain trader language. The broker's own words appear only after "Broker says:"; there are no
+Plain trader language. The broker's own words appear only after "Broker says:" (the sandbox's after
+"Sandbox says:", E59, as on the page); there are no
 status codes, protocol words or emojis. OpenAlgo's Telegram path sends with parse_mode Markdown
 and does not escape, so the Markdown characters * _ ` [ ] are replaced in every text that comes
 from the broker. Money and quantities use Indian digit grouping (1,23,456.50).
@@ -142,7 +143,7 @@ def line(kind: str, update, today: date, *, found_later: bool = False) -> str:
     elif kind == "rejected":
         reason = clean(update.reason, REASON_MAX)
         if reason:
-            said = f"Broker says: {reason}"
+            said = f"{'Sandbox' if update.sandbox else 'Broker'} says: {reason}"
         elif found_later:  # the order book row came without Upstox's words
             said = "The reason is in the Upstox app's order book."
         else:

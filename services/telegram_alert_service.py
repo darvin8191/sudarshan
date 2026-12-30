@@ -129,6 +129,8 @@ class TelegramAlertService:
             if refused is not None:
                 details.extend(refused)
                 details.append(f"Time: {timestamp}")
+                if order_data.get("strategy"):  # SUDARSHAN E59: whose order it was, as below
+                    details.insert(0, f"Strategy: *{order_data.get('strategy')}*")
                 return "\n".join(details)
 
             if order_type == "placeorder":

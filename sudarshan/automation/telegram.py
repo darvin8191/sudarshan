@@ -16,7 +16,8 @@ elsewhere (CLAUDE.md "Nothing may block or be blocked across the eventlet bounda
 
 Notices are what the order alerts cannot say: late, out of order, a gap, not mapped, not sized,
 the mode's refusal, the two-step's stopped entry, the cap, a stopped strategy's ignored alert
-(once a day, counted by the intake), a switch moved. At most one a minute per strategy and reason;
+(once a day, counted by the intake), a switch moved; and since E59 an order that was refused or is
+not confirmed when no order alert tells of it (``model.UNPLACED``: Live, or no login to Upstox). At most one a minute per strategy and reason;
 the rest are counted and said with the next ("and 3 more like it"). A repeat is told to nobody.
 Sending uses the queue the kill switch uses: it never waits for Telegram and never fails an alert.
 The counts are in memory and lost on a restart.
@@ -233,6 +234,7 @@ def _to_phone(strategy_id: int, reason: str, sentence: str) -> None:
     from sudarshan.push.owner.tell import tell
 
     title = "An alert was not sent" if reason in m.VERDICTS else "Automation notice"
+    title = dict(m.UNPLACED.values()).get(reason, title)  # E59
     about = f"{strategy_id}:{reason}"
     tell("automation", title, sentence, key=f"{about}:{time.time_ns()}", tag=about)
 

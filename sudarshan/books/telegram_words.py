@@ -26,6 +26,7 @@ from typing import Any
 
 from sudarshan.alerts.messages import contract_words
 from sudarshan.autologin.schedule import IST
+from sudarshan.books.sandbox_words import ORDER_NOT_CONFIRMED
 
 EXIT_ALL_NOT_ALL_CLOSED = "Exit all did not close every position"
 EXIT_ALL_NOT_CONFIRMED_TITLE = "Exit all not confirmed"
@@ -68,6 +69,17 @@ NOT_SENT_TITLES = {
     "optionsorder": "Options order not sent",
     "optionsmultiorder": "Multi-leg order not sent",
 }
+#: E59: the same orders when the sandbox broke on one: it may have been saved before it broke.
+NOT_CONFIRMED_TITLES = {
+    "placeorder": "Order not confirmed",
+    "placesmartorder": SMART_ORDER_NOT_CONFIRMED,
+    "basketorder": "Basket not confirmed",
+    "splitorder": "Split order not confirmed",
+    "optionsorder": "Options order not confirmed",
+    "optionsmultiorder": "Multi-leg order not confirmed",
+}
+#: E59: one the sandbox took and rejected: Orders lists it so, with its number.
+ORDER_REJECTED = "Order rejected"
 
 EXIT_ALL_NO_ANSWER = (
     "No answer came for Exit all: its exits may still be going through. Check Positions and "
@@ -82,6 +94,13 @@ EXIT_ALL_NOT_CONFIRMED = (
 # The SDK's own shape for every answer that is not a 200: "HTTP <code>: <body>".
 _WRAPPED = re.compile(r"\AHTTP (\d{3}): (.*)\Z", re.S)
 _MARKDOWN = re.compile(r"([_*`\[])")
+
+
+class Told(dict):
+    """E59: the answer to an order whose refusal the owner's Telegram hears of by itself, because its
+    failure event is marked ``nothing_sent`` (services/alerts/router.py). To every caller it is the
+    same answer; the automation reads it, so that a strategy's refusal is told once and never by
+    nobody."""
 
 
 def markdown_safe(text: str) -> str:
@@ -200,26 +219,38 @@ def alert_template(
             return f"*{CANCEL_ALL_NOT_ALL_CANCELLED}*\n{{details}}"
         if not _count(response.get("canceled_orders")):
             return f"*{NO_WORKING_ORDERS}*\n{{details}}"
-    if _not_sent(order_type, response):  # M5.13: refused by the risk settings, never "Placed"
-        return f"*{NOT_SENT_TITLES[order_type]}*\n{{details}}"
+    title = _unplaced(order_type, response)
+    if title:  # M5.13, E59: refused, or not confirmed: never "Placed"
+        return f"*{title}*\n{{details}}"
     return template
 
 
-def _not_sent(order_type: str, response: dict[str, Any]) -> bool:
-    return (
-        order_type in NOT_SENT_TITLES
-        and response.get("status") != "success"
-        and response.get("nothing_sent") is True
-    )
+def _unplaced(order_type: str, response: dict[str, Any]) -> str | None:
+    """The title of an order that was not placed, or may not have been; None for every other.
+
+    Refused by the risk settings or a guard (``nothing_sent``, M5.13), or by the sandbox (E59),
+    whose refusals come on the placed orders' own event: such an alert said "Order Placed", and a
+    smart order's did not even say why. Live raises no alert for any other failure. An answer with
+    each order's own result keeps its lines."""
+    if order_type not in NOT_SENT_TITLES or response.get("status") == "success":
+        return None
+    if response.get("nothing_sent") is True:
+        return NOT_SENT_TITLES[order_type]
+    if response.get("mode") != "analyze" or response.get("results"):
+        return None
+    if response.get("not_confirmed") or response.get("message") == ORDER_NOT_CONFIRMED:
+        return NOT_CONFIRMED_TITLES[order_type]
+    return ORDER_REJECTED if response.get("orderid") else NOT_SENT_TITLES[order_type]
 
 
 def not_sent_lines(
     order_type: str, order_data: dict[str, Any], response: dict[str, Any]
 ) -> list[str] | None:
-    """M5.13: the alert's lines for an order refused before anything was sent (the risk guard,
-    sudarshan/guard): what was asked, then why in the guard's own sentence, which names any exit
-    it left unsent. None for an alert that keeps its own lines."""
-    if not _not_sent(order_type, response) or is_app_exit(order_type, order_data):
+    """M5.13: the alert's lines for an order that was refused (the risk guard, sudarshan/guard, and
+    since E59 the sandbox) or that the sandbox did not confirm: what was asked, then why in the
+    answer's own sentence, which names any exit the guard left unsent. None for an alert that keeps
+    its own lines."""
+    if not _unplaced(order_type, response) or is_app_exit(order_type, order_data):
         return None
     if order_type == "placesmartorder" and _position_size(order_data) == 0:
         return None  # its own lines (smart_order_action_lines)
