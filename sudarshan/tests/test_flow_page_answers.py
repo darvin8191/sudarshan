@@ -30,7 +30,7 @@ from sudarshan.flow import contract as c
 from utils.thread_safe_cache import LockedTTLCache
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "flow" / "tests"))
-from flow_ring import BANKNIFTY, NIFTY, WEDNESDAY, Ring, at, until  # noqa: E402
+from flow_ring import BANKNIFTY, NIFTY, Ring, at, until  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 ANSWERS = REPO / "frontend" / "src" / "sudarshan" / "flow" / "bridge.answers.json"
