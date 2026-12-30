@@ -125,6 +125,30 @@ def test_a_real_short_is_bought_back_as_before(
     assert (code, _sent(world)) == (200, [order]), body
 
 
+@pytest.mark.parametrize("size", ["0", "10"])
+def test_a_smart_order_keeps_the_two_guards_that_stand_on_it(account, monkeypatch, size):
+    """The lines before ``place_smartorder_api`` belong to it: a helper written between them and it
+    took them away, and an unread position was "an internal error" for a day on a branch."""
+    import broker.upstox.api.order_api as upstox
+    from sudarshan.guard import gate
+    from utils.position_read import position_read_failed_message
+
+    world = account(0 if size == "10" else 10)
+    handed = []
+    real = upstox.place_order_api
+
+    def place(data, auth):
+        handed.append(gate._HANDED_ORDERS.get() is not gate._NO_SCOPE)
+        return real(data, auth)
+
+    monkeypatch.setattr(upstox, "place_order_api", place)
+    assert world.tv_smart_exit(SHARE, "10", "BUY", size)[0] == 200 and handed == [True]
+    monkeypatch.setattr(upstox, "get_positions", lambda auth: {"status": "error"})
+    upstox._POSITION_BOOK.invalidate("token")
+    _code, body = world.tv_smart_exit(SHARE, "10", "BUY", size)
+    assert (body["message"], handed) == (position_read_failed_message("upstox"), [True])
+
+
 # ---- the sandbox, by the same rule ----------------------------------------------------------------
 
 

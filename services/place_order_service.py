@@ -322,7 +322,9 @@ def place_order_with_auth(
                 api_type="placeorder",
                 request_data=order_request_data,
                 response_data=outside_orders.marked(
-                    error_response, heard or tell, unsure=not heard and bool(unanswered or fork_said)
+                    error_response,
+                    heard or tell,
+                    unsure=not heard and bool(unanswered or fork_said),
                 ),
                 api_key=api_key,
                 symbol=order_data.get("symbol", ""),

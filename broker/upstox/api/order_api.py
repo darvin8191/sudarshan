@@ -732,8 +732,6 @@ def _with_sent(response, action, quantity, closes):
     return {**response, "sent": sent}
 
 
-@risk_gate.handing_order_rows  # SUDARSHAN M5.13: its order book read serves the gate's judging
-@refuse_smart_order_on_read_failure
 def _over_a_sale(position_size, exchange, product, held):
     """SUDARSHAN E64: whether an order toward a long would be measured from shares sold out of the
     holdings, which Upstox lists as a position below zero (``cover.sold_from_holdings``)."""
@@ -747,6 +745,8 @@ def _not_over_a_sale(exchange, symbol, product):
     return _ErrorResponse(409), {"status": "error", "message": said, "nothing_sent": True}, None
 
 
+@risk_gate.handing_order_rows  # SUDARSHAN M5.13: its order book read serves the gate's judging
+@refuse_smart_order_on_read_failure
 def place_smartorder_api(data, auth):
     """
     Places a smart order by comparing the desired position size with the current open position.
