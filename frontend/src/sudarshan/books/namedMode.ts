@@ -87,6 +87,21 @@ export function stillIn(openedIn: ModeWord, now: ModeWord = modeOnScreen()): voi
   throw refusal(now, SWITCHED[now])
 }
 
+/**
+ * E53: the server says which mode the app is in now (`app_mode_changed`), after every switch, also
+ * one made on another device or in Telegram. This screen turns at once, and a press that was on its
+ * way meant the other book, so it goes nowhere (`turnScreen`). The page whose own switch it is takes
+ * the answer to its request instead. True when the screen was turned.
+ */
+export function heardSwitch(body: unknown): boolean {
+  const analyze = (body as { analyze_mode?: unknown } | null | undefined)?.analyze_mode
+  if (typeof analyze !== 'boolean' || useThemeStore.getState().isTogglingMode) return false
+  const now: ModeWord = analyze ? 'analyze' : 'live'
+  if (modeOnScreen() === now) return false
+  turnScreen(now, SWITCHED[now])
+  return true
+}
+
 /** A test starts with no screen turned a moment ago. */
 export function forgetTurnForTests(): void {
   turned = null

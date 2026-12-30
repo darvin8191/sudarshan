@@ -79,6 +79,8 @@ export function useHeld({
     void loadHoldings()
     void loadPositions()
     return onModeChange(() => {
+      setHoldings(null) // E53: nothing of the other mode's book stays meanwhile
+      setPositions(null)
       void loadHoldings()
       void loadPositions()
     })

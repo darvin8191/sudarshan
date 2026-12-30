@@ -16,6 +16,7 @@ import {
   orderPlacedToast,
   orderToastId,
 } from '@/sudarshan/books/liveToast'
+import { heardSwitch } from '@/sudarshan/books/namedMode' // SUDARSHAN E53
 import { installOrderAlerts, noteAppCancelEvent } from '@/sudarshan/books/orderAlerts'
 import { noteOrderChange } from '@/sudarshan/books/orderFold' // SUDARSHAN v0.26.0 (F4)
 // SUDARSHAN TD6: a GTT set or changed in the sandbox says so, never "Order Placed".
@@ -378,6 +379,17 @@ export function useSocket() {
         )
       }
     )
+
+    // SUDARSHAN E53: the app was switched on another device, in Telegram or by a script.
+    socket.on('app_mode_changed', (data: { analyze_mode?: boolean }) => {
+      if (!heardSwitch(data)) return
+      const live = data.analyze_mode === false
+      toast[live ? 'warning' : 'info'](`The app is in ${live ? 'Live' : 'Analyze'} mode now`, {
+        id: 'sd-mode-heard',
+        description: `Switched on another device or in Telegram.${live ? ' Orders go to your broker.' : ''}`,
+        duration: 15_000,
+      })
+    })
 
     // Active sessions update (event-driven, no polling)
     socket.on('active_sessions_update', (data: { count: number }) => {

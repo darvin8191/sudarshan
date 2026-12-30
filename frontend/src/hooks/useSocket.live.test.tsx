@@ -49,6 +49,7 @@ vi.mock('@/sudarshan/books/orderAlerts', () => ({
 vi.mock('@/sudarshan/alerts/marketAlerts', () => ({ installMarketAlerts: () => {} }))
 
 import { useAuthStore } from '@/stores/authStore'
+import { useThemeStore } from '@/stores/themeStore'
 import { modifyHeldNow } from '@/sudarshan/books/modifyHold'
 import { closePositionSend } from '@/sudarshan/books/orderSends'
 import { noteModifyBook, resetSentForTests } from '@/sudarshan/books/sent'
@@ -125,6 +126,28 @@ describe('an Exit in Live shows one toast', () => {
       mode: 'live',
     })
     expect(seen()).toEqual(['success: All Open Positions SquaredOff'])
+  })
+})
+
+/** E53: `sudarshan/books/mode_told.py`. */
+describe('the app switched on another device or in Telegram', () => {
+  afterEach(() => useThemeStore.setState({ appMode: 'live' }))
+
+  it('turns the page and says so, once', () => {
+    useThemeStore.setState({ appMode: 'analyzer' })
+    fire('app_mode_changed', { analyze_mode: false })
+    fire('app_mode_changed', { analyze_mode: false })
+    expect(useThemeStore.getState().appMode).toBe('live')
+    expect(world.toast.warning).toHaveBeenCalledOnce()
+    expect(world.toast.warning).toHaveBeenCalledWith(
+      'The app is in Live mode now',
+      expect.objectContaining({
+        description: 'Switched on another device or in Telegram. Orders go to your broker.',
+      })
+    )
+    fire('app_mode_changed', { analyze_mode: true })
+    expect(useThemeStore.getState().appMode).toBe('analyzer')
+    expect(seen()).toEqual(['info: The app is in Analyze mode now'])
   })
 })
 

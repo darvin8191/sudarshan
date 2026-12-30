@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, type ReactNode, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { Providers } from '@/app/providers'
 import { AuthSync } from '@/components/auth/AuthSync'
@@ -9,6 +9,7 @@ import { PageLoader } from '@/components/ui/page-loader'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { useBrokerStore } from '@/stores/brokerStore'
 import { GoLiveQuestion } from '@/sudarshan/mode/GoLiveQuestion' // SUDARSHAN E50
+import { PerMode } from '@/sudarshan/mode/PerMode' // SUDARSHAN E53
 import { AppPhone } from '@/sudarshan/push/AppPhone' // SUDARSHAN M10.6 (D13)
 
 // Lazy load all pages for code splitting
@@ -211,6 +212,9 @@ const TrafficDashboard = lazy(() => import('@/pages/monitoring/TrafficDashboard'
 const LatencyDashboard = lazy(() => import('@/pages/monitoring/LatencyDashboard'))
 const HealthMonitor = lazy(() => import('@/pages/HealthMonitor'))
 
+/** SUDARSHAN E53: a page of one book starts anew when the app goes from Live to Analyze or back. */
+const perMode = (page: ReactNode) => <PerMode>{page}</PerMode>
+
 function PageTitleUpdater() {
   usePageTitle()
   return null
@@ -273,7 +277,7 @@ function App() {
 
               {/* Protected routes - requires broker auth */}
               <Route element={<Layout />}>
-                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/dashboard" element={perMode(<Dashboard />)} />
                 {/* SUDARSHAN M8.2: the phone-first watchlist */}
                 <Route path="/watchlist" element={<Watchlist />} />
                 {/* SUDARSHAN M11.1: the option chain on the phone; a bare /options opens the last one. */}
@@ -285,10 +289,10 @@ function App() {
                 <Route path="/market" element={<MarketPage />} />
                 {/* SUDARSHAN M9: the screener */}
                 <Route path="/screener" element={<Screener />} />
-                <Route path="/positions" element={<Positions />} />
-                <Route path="/orderbook" element={<OrderBook />} />
-                <Route path="/tradebook" element={<TradeBook />} />
-                <Route path="/holdings" element={<HoldingsRoute />} />
+                <Route path="/positions" element={perMode(<Positions />)} />
+                <Route path="/orderbook" element={perMode(<OrderBook />)} />
+                <Route path="/tradebook" element={perMode(<TradeBook />)} />
+                <Route path="/holdings" element={perMode(<HoldingsRoute />)} />
                 {/* Search routes - match Flask /search/* routes */}
                 <Route path="/search/token" element={<Token />} />
                 <Route path="/search" element={<Search />} />
@@ -310,7 +314,7 @@ function App() {
                 <Route path="/portfolio-analyzer" element={<PortfolioAnalyzer />} />
                 <Route path="/sector-rotation" element={<SectorRotation />} />
                 <Route path="/gocharting" element={<GoCharting />} />
-                <Route path="/pnl-tracker" element={<PnLTracker />} />
+                <Route path="/pnl-tracker" element={perMode(<PnLTracker />)} />
                 {/* Phase 4: Sandbox & Analyzer */}
                 <Route path="/sandbox" element={<Sandbox />} />
                 <Route path="/sandbox/mypnl" element={<SandboxPnL />} />

@@ -1524,6 +1524,7 @@ def toggle_analyzer_mode_session():
             apply_analyze_mode,
             get_analyze_mode,
         )
+        from sudarshan.books.mode_told import tell_pages  # SUDARSHAN E53
         from utils.keyed_locks import LockBusy
 
         # SUDARSHAN E50: the page names the mode it was asked for, so one that another device has
@@ -1544,6 +1545,7 @@ def toggle_analyzer_mode_session():
             new_mode = apply_analyze_mode(wanted)
         except LockBusy:
             return jsonify({"status": "error", "message": MODE_BUSY_MESSAGE}), 409
+        tell_pages()  # SUDARSHAN E53
 
         return jsonify(
             {

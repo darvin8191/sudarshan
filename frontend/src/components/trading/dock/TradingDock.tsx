@@ -338,7 +338,8 @@ export function TradingDock({
       {tab === 'gtt' && (
         <Suspense fallback={<div className="p-3 text-xs text-text-3">Loading GTT</div>}>
           {/* Its own fetch and dialogs, but the dock's replay lock and the dock's badge. */}
-          <GttTab refuse={refuse} onRows={onGttRows} />
+          {/* SUDARSHAN E53: Live and the sandbox hold two GTT books. */}
+          <GttTab key={appMode} refuse={refuse} onRows={onGttRows} />
         </Suspense>
       )}
       <ModifyOrderDialog

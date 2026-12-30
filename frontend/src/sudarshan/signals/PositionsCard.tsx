@@ -103,7 +103,11 @@ export function usePositionBook(
       return
     }
     void load()
-    return onModeChange(() => void load())
+    return onModeChange(() => {
+      setRows(null) // E53: nothing of the other mode's book stays meanwhile
+      setFailed(false)
+      void load()
+    })
   }, [apiKey, load])
 
   const open = useCallback(() => marketOpen('NFO'), [marketOpen])

@@ -31,6 +31,8 @@ import { useThemeStore } from '@/stores/themeStore'
 import type { Holding, Order, Position } from '@/types/trading'
 import {
   forgetTurnForTests,
+  heardSwitch,
+  inThisMode,
   modeChanged,
   named,
   saidBySandbox,
@@ -345,5 +347,52 @@ describe('no page builds an order request of its own', () => {
     const wanted = path.endsWith('chartFetch.ts') ? 1 : routes.length
     expect(source.match(/\bnamed\(/g)?.length ?? 0).toBeGreaterThanOrEqual(wanted)
     expect(source).toContain('inThisMode(')
+  })
+})
+
+/** E53: the server tells every open page of a switch, wherever it was made (`app_mode_changed`). */
+describe('a switch made on another device or in Telegram', () => {
+  const mode = () => useThemeStore.getState().appMode
+  afterEach(() => useThemeStore.setState({ isTogglingMode: false }))
+
+  it('turns this screen at once, and a press already on its way goes nowhere', async () => {
+    let now = 5_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    useThemeStore.getState().setAppMode('analyzer')
+    expect(heardSwitch({ analyze_mode: false })).toBe(true)
+    expect(mode()).toBe('live')
+    const send = vi.fn(async () => ({ data: { status: 'success' } }))
+    await expect(inThisMode(send)).rejects.toThrow(LIVE_NOW)
+    expect(send).not.toHaveBeenCalled()
+    now += TURNED_HOLD_MS
+    await inThisMode(send)
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('and back to Analyze the same way', () => {
+    useThemeStore.getState().setAppMode('live')
+    expect(heardSwitch({ analyze_mode: true })).toBe(true)
+    expect(mode()).toBe('analyzer')
+  })
+
+  it('says nothing to the page that is in that mode already, or is just switching itself', () => {
+    useThemeStore.getState().setAppMode('live')
+    expect(heardSwitch({ analyze_mode: false })).toBe(false)
+    useThemeStore.setState({ isTogglingMode: true })
+    expect(heardSwitch({ analyze_mode: true })).toBe(false)
+    expect(mode()).toBe('live')
+  })
+
+  it.each([
+    undefined,
+    null,
+    {},
+    { analyze_mode: 'true' },
+    { analyze_mode: 1 },
+    'live',
+  ])('takes nothing from %j', (said) => {
+    useThemeStore.getState().setAppMode('analyzer')
+    expect(heardSwitch(said)).toBe(false)
+    expect(mode()).toBe('analyzer')
   })
 })
