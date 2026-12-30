@@ -369,6 +369,7 @@ internal      /sudarshan/bracket/internal/exit         sudarshan_bracket.interna
 internal      /sudarshan/bracket/internal/look         sudarshan_bracket.internal_look                 # sudarshan-bracket reads what is held of the positions it watches: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/bracket/internal/ready        sudarshan_bracket.internal_ready                # sudarshan-bracket asks whether an exit could be sent: sealed, 404 through nginx (M5.20)
 internal      /sudarshan/family/internal/watchlists    sudarshan_family.internal_watchlists            # sudarshan-family reads the lists the owner shares: sealed, 404 through nginx (P6 B1)
+internal      /sudarshan/flow/internal/push            sudarshan_flow.internal_push                    # sudarshan-flow pushes the minute that is forming: sealed, 404 through nginx (M4.19)
 internal      /sudarshan/screener/internal/push        sudarshan_screener_internal.internal_push       # sudarshan-screener pushes results: sealed, 404 through nginx
 internal      /sudarshan/screener/internal/watchlist   sudarshan_screener_internal.internal_watchlist  # sudarshan-screener reads and fills a watchlist: sealed, 404 through nginx
 internal      /sudarshan/signals/internal/push         sudarshan_signals.internal_push                 # sudarshan-signals pushes the TRINETRA view's updates: sealed, 404 through nginx
@@ -973,6 +974,10 @@ protected     /sudarshan/family/api/share_set                                   
 protected     /sudarshan/family/api/signin_reset                                        sudarshan_family.signin_reset
 protected     /sudarshan/family/api/signin_unlock                                       sudarshan_family.signin_unlock
 protected     /sudarshan/family/api/state                                               sudarshan_family.state
+protected     /sudarshan/flow/api/bars                                                  sudarshan_flow.bars
+protected     /sudarshan/flow/api/instruments                                           sudarshan_flow.instruments_get
+protected     /sudarshan/flow/api/instruments                                           sudarshan_flow.instruments_set
+protected     /sudarshan/flow/api/watch                                                 sudarshan_flow.watch
 protected     /sudarshan/journal/api/analytics                                          sudarshan_journal.analytics
 protected     /sudarshan/journal/api/charges/estimate                                   sudarshan_journal.charges_estimate
 protected     /sudarshan/journal/api/charges/reconcile                                  sudarshan_journal.charges_reconcile
