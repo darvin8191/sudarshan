@@ -202,6 +202,16 @@ def test_server_without_a_report_or_with_an_old_one():
                                     "Nothing needs you.", "Fine: 1."]  # fmt: skip
 
 
+def test_in_the_evening_server_says_what_rests_and_what_is_switched_off():
+    """E85: "switched off: 3" stood for the login, the feed's connection and the instrument list."""
+    names = ("login", "feed", "instrument_list", "service_family")
+    checks = [{"name": name, "level": "off"} for name in names]
+    text = ops_telegram.server_text({"at": NOW, "checks": checks}, NOW)
+    assert text.split("\n")[-1] == (
+        "Fine: 0, not looked at while the market is closed: 3, switched off: 1."
+    )
+
+
 def test_the_report_file_is_read_without_waiting_and_a_bad_one_is_not_guessed(tmp_path):
     assert ops_telegram.watch_report(tmp_path) is None
     (tmp_path / "report.json").write_text("{not json")

@@ -136,6 +136,8 @@ def test_the_greeting_says_it_only_reads_and_what_the_owner_kept_back():
     said = policy.greeting({})
     assert said["serverInfo"]["name"] == "SUDARSHAN" and "सुदर्शन" in said["serverInfo"]["title"]
     assert "This connection only reads" in said["instructions"]
+    # E86: an index's quote comes with prev_close 0, which is no price
+    assert "In a quote a 0 means that none was sent" in said["instructions"]
     assert "keeps these to himself" not in said["instructions"]
     assert said["instructions"].isprintable()
     less = policy.greeting({policy.READS: "market"})["instructions"]

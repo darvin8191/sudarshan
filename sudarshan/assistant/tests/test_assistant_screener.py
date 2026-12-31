@@ -389,6 +389,23 @@ def test_the_servers_checks_what_needs_the_owner_first(report):
     assert "127.0.0.1" not in whole and "secret-folder" not in whole and "10.1.2.3" not in whole
 
 
+def test_what_is_only_looked_at_in_market_hours_is_not_switched_off_in_the_evening(report):
+    """E85: the owner's first question from Claude, 31 Dec 19:54, was answered "Upstox login: switched
+    off". The login, the feed's connection and the instrument list are looked at in market hours."""
+    names = ("login", "feed", "instrument_list", "service_family", "openalgo")
+    levels = ("off", "off", "off", "off", "fine")
+    report(checks=[{"name": n, "level": level} for n, level in zip(names, levels, strict=True)])
+    got = said(server.server_health)
+    resting = "not looked at while the market is closed"
+    assert got["figures"] == {"release": "v0.26.0", "switched off": "1", resting: "3", "fine": "1"}
+    assert [(row["check"], row["state"]) for row in got["rows"]] == [
+        ("family view", "switched off"),
+        ("Upstox login", resting),
+        ("price feed's connection", resting),
+        ("instrument list", resting),
+    ]
+
+
 def test_an_old_report_says_so_and_a_missing_one_is_not_a_healthy_server(report, tmp_path):
     report(age_s=3_600)
     old = said(server.server_health)

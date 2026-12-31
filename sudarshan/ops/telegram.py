@@ -90,6 +90,16 @@ CHECK_WORDS = {
     "historify": "Historify's size",
 }
 NEEDS = (("failing", "not working"), ("warning", "to look at"))
+#: The checks made in market hours only. The report has them "off" at any other hour, as it has what is
+#: switched off; an evening's answer had said that the Upstox login is switched off (E85).
+MARKET_HOURS = frozenset({"login", "feed", "instrument_list"})
+RESTING = "resting"
+
+
+def level_of(check: Mapping) -> str:
+    """A check's level in the report, and RESTING for one that is not made at this hour."""
+    level = str(check.get("level"))
+    return RESTING if level == "off" and check.get("name") in MARKET_HOURS else level
 
 
 def refusal(chat, user, command: str) -> str:
@@ -159,9 +169,11 @@ def server_text(report: Mapping[str, Any] | None, now: float) -> str:
         )
     else:
         lines.append("Nothing needs you.")
-    counts = {level: sum(1 for c in checks if c.get("level") == level)
-              for level in ("fine", "off", "unread")}  # fmt: skip
+    counts = {level: sum(1 for c in checks if level_of(c) == level)
+              for level in ("fine", RESTING, "off", "unread")}  # fmt: skip
     parts = [f"Fine: {counts['fine']}"]
+    if counts[RESTING]:
+        parts.append(f"not looked at while the market is closed: {counts[RESTING]}")
     if counts["off"]:
         parts.append(f"switched off: {counts['off']}")
     if counts["unread"]:

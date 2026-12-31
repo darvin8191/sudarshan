@@ -24,6 +24,7 @@ LEVELS = {
     "warning": "to look at",
     "unread": "could not be read just now",
     "off": "switched off",
+    watch.RESTING: "not looked at while the market is closed",
     "fine": "fine",
 }
 
@@ -41,9 +42,10 @@ def server_health() -> dict[str, Any]:
     age_s = (now - at) / 1000
     checks = [check for check in report["checks"] if isinstance(check, Mapping)]
     order = list(LEVELS)
-    known = [check for check in checks if check.get("level") in LEVELS]
-    known.sort(key=lambda check: order.index(check["level"]))
-    counts = {level: sum(1 for check in known if check["level"] == level) for level in LEVELS}
+    known = [check for check in checks if watch.level_of(check) in LEVELS]
+    known.sort(key=lambda check: order.index(watch.level_of(check)))
+    levels = [watch.level_of(check) for check in known]
+    counts = {level: levels.count(level) for level in LEVELS}
     release = report.get("release")
     beat = report.get("heartbeat")
     state = beat.get("state") if isinstance(beat, Mapping) else None
@@ -59,7 +61,7 @@ def server_health() -> dict[str, Any]:
         rows=[
             {
                 "check": watch.CHECK_WORDS.get(str(check.get("name")), "a server check"),
-                "state": LEVELS[check["level"]],
+                "state": LEVELS[watch.level_of(check)],
             }
             for check in known
             if check["level"] != "fine"
