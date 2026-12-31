@@ -1,4 +1,6 @@
+import { act } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/authStore'
 import { render, screen } from '@/test/test-utils'
 import type { OptionChainResponse, OptionData, OptionStrike } from '@/types/option-chain'
 import OptionChain from './OptionChain'
@@ -30,6 +32,12 @@ vi.mock('@/api/oi-profile', () => ({
   },
 }))
 vi.mock('@/components/trading', () => ({ PlaceOrderDialog: () => null }))
+// SUDARSHAN v0.31.2: the day's history, where a previous close the quote lacks is read from.
+const previousClose = vi.fn()
+vi.mock('@/lib/trading/previousClose', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/trading/previousClose')>()
+  return { ...real, previousClose: (...args: unknown[]) => previousClose(...args) }
+})
 vi.mock('@/utils/toast', () => ({
   showToast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
@@ -76,9 +84,9 @@ function served(chain: OptionStrike[]): OptionChainResponse {
   }
 }
 
-function serve(chain: OptionStrike[]): void {
+function serve(chain: OptionStrike[], over: Partial<OptionChainResponse> = {}): void {
   useOptionChainLive.mockReturnValue({
-    data: served(chain),
+    data: { ...served(chain), ...over },
     isLoading: false,
     isConnected: true,
     isStreaming: false,
@@ -96,6 +104,7 @@ function serve(chain: OptionStrike[]): void {
 
 beforeEach(() => {
   useOptionChainLive.mockReset()
+  previousClose.mockReset()
 })
 
 describe('Option chain PCR', () => {
@@ -114,5 +123,47 @@ describe('Option chain PCR', () => {
 
     expect(screen.getByText('PCR: -')).toBeInTheDocument()
     expect(screen.queryByText('PCR: 0.00')).not.toBeInTheDocument()
+  })
+})
+
+// SUDARSHAN v0.31.2: Upstox sends no previous close with an index's quote, and the caption under
+// NIFTY's spot read "Prev Close: 0.00", a figure that was never the market's.
+describe("the previous close under the spot's price", () => {
+  beforeEach(() => {
+    useAuthStore.setState({ apiKey: 'test-api-key' })
+    return () => useAuthStore.setState({ apiKey: null })
+  })
+
+  it('is the quote’s own when it carries one', () => {
+    serve([strike(25700, 1_200_000, 2_400_000)])
+    render(<OptionChain />)
+    expect(screen.getByText('Prev Close: 25700.00')).toBeInTheDocument()
+    expect(previousClose).not.toHaveBeenCalled()
+  })
+
+  it('is read from the day’s history when the quote carries none, and is never 0.00', async () => {
+    let settle: (value: number | null) => void = () => {}
+    previousClose.mockReturnValue(
+      new Promise<number | null>((resolve) => {
+        settle = resolve
+      })
+    )
+    serve([strike(25700, 1_200_000, 2_400_000)], { underlying_prev_close: 0 })
+    render(<OptionChain />)
+    expect(screen.getByText('Prev Close: --')).toBeInTheDocument()
+    expect(screen.queryByText('Prev Close: 0.00')).not.toBeInTheDocument()
+    expect(previousClose.mock.calls).toEqual([['test-api-key', 'NIFTY', 'NSE_INDEX', false]])
+    await act(async () => settle(25_863.5))
+    expect(screen.getByText('Prev Close: 25863.50')).toBeInTheDocument()
+  })
+
+  it('stays the missing mark when the history cannot say it', async () => {
+    previousClose.mockResolvedValue(null)
+    serve([strike(25700, 1_200_000, 2_400_000)], { underlying_prev_close: 0 })
+    render(<OptionChain />)
+    await act(async () => {})
+    expect(previousClose).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Prev Close: --')).toBeInTheDocument()
+    expect(screen.queryByText('Prev Close: 0.00')).not.toBeInTheDocument()
   })
 })

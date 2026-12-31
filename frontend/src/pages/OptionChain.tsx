@@ -47,6 +47,7 @@ import { Table, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useOptionChainLive } from '@/hooks/useOptionChainLive'
 import { useOptionChainPreferences } from '@/hooks/useOptionChainPreferences'
 import { useSupportedExchanges } from '@/hooks/useSupportedExchanges'
+import { MISSING } from '@/lib/classes' // SUDARSHAN v0.31.2
 import { putCallRatio } from '@/lib/putCallRatio'
 import { serverSentence } from '@/lib/serverSentence'
 import { formatRatio } from '@/lib/trading/format'
@@ -59,6 +60,7 @@ import { useMarketCalendar } from '@/sudarshan/books/market'
 import { useNoHover } from '@/sudarshan/chart/usePhoneLayout'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
 import { phoneChainPath, phoneWidthNow, WIDE_ON_PURPOSE } from '@/sudarshan/options/phoneChain'
+import { useUnderlyingPrevClose } from '@/sudarshan/options/underlyingPrevClose' // SUDARSHAN v0.31.2
 import { WideStrikeSheet } from '@/sudarshan/options/WideStrikeSheet'
 import { plainWords } from '@/sudarshan/plainWords' // SUDARSHAN M1.11
 // SUDARSHAN M8.2 (v0.25.0): the one ticket rule, and the positions it reads for what is held.
@@ -280,6 +282,13 @@ function WideOptionChain() {
   const { line: chainLine, now: chainNow } = useBookFeed(chainRows, chainFeed, chainMarketOpen)
   const chainStale =
     (chainLine.kind === 'delayed' || chainLine.kind === 'connecting') && chainLine.stale
+  // SUDARSHAN (v0.31.2): an index's quote carries no previous close from Upstox, and the spot's
+  // caption read "Prev Close: 0.00". One the quote does not carry is read from the day's history.
+  const spotPrevClose = useUnderlyingPrevClose(
+    apiKey,
+    data,
+    data ? chainMarketOpen(data.underlying_exchange) === true : false
+  )
 
   // Fetch underlyings when exchange changes. Keyed on this exchange's own
   // default list, so a list that arrives later refills the picker.
@@ -705,7 +714,8 @@ function WideOptionChain() {
                 size="lg"
                 label={`${selectedUnderlying} Spot`}
                 value={formatPrice(data.underlying_ltp)}
-                caption={`Prev Close: ${formatPrice(data.underlying_prev_close)}`}
+                // SUDARSHAN (v0.31.2): the missing mark while it is not known, never 0.00
+                caption={`Prev Close: ${spotPrevClose === null ? MISSING : formatPrice(spotPrevClose)}`}
               />
               <ToolFigure
                 size="lg"
