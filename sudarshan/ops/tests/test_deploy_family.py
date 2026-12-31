@@ -780,7 +780,23 @@ def test_the_set_up_step_before_the_folder_exists_and_after_a_failure(tmp_path):
     )
     # the set-up repeats the failure each time; the timer's runs stay quiet about it
     assert "family: FAIL:" in box.run("--family-provision").stdout
+    assert family_notices(box) == []  # E81: whoever ran the set-up has read it
     assert box.run().stdout == ""
+    assert len(family_notices(box)) == 1  # but it lasts: this run tells the owner
+
+
+@whole_tool
+def test_a_set_up_that_passes_at_its_second_try_leaves_nothing_to_tell(tmp_path):
+    """E81: the set-up opened two folders its first try had found shut and passed; Telegram still said
+    "The family view stays off"."""
+    box = quiet_box(tmp_path)
+    bootstrapped(box)
+    check_says(box, FAILING, rc=1)
+    assert box.run("--family-provision").returncode == 1
+    check_says(box, PASSING)
+    assert box.run("--family-provision").returncode == 0
+    assert box.run().returncode == 0
+    assert (fam_dir(box) / "provisioned").exists() and family_notices(box) == []
 
 
 # ---- root runs none of the app's Python; no secret is ever an argument --------------------------

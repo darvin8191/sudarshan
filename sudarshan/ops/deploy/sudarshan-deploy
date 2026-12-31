@@ -927,7 +927,9 @@ feed_tokens() (
 #     is stopped if it runs, and one notice is recorded for the owner while the failure lasts
 #     (family_check_failed).
 # A run says nothing unless something changed or failed (each failure once while it holds); the set-up
-# (--family-provision) says everything. A failure costs the family view, never an install.
+# (--family-provision) says everything, so it records no notice (E81): a set-up that opened what its first
+# try found shut, and then passed, had left "the family view stays off" on Telegram. A failure that lasts
+# is the next run's to tell. A failure costs the family view, never an install.
 FAM_KEYS=(admin nudge internal portfolio-family journal-family)   # the purposes derive prints, by these names
 FAM_MADE=(store.key vapid_private.pem vapid_public.txt feed-token)   # what must be there besides the seal keys
 FAM_DAYS=(nse_holidays.txt nse_extra_trading_days.txt)
@@ -975,7 +977,7 @@ fam_copy() {   # $1 = a plain file in a folder only root can write, $2 = its nam
 }
 fam_failed() {   # $1 = why (folder, files or check), $2 = what, in words, then lines that go with it (a run logs
                  # them, the set-up has said them): the family view stays off until a check passes, and the owner
-                 # is told once while the failure lasts
+                 # is told once while the failure lasts, by a run: whoever runs the set-up has just read it
     local why="$1" what="$2" id said line
     shift 2
     if [[ -e "${FAM_DIR}/provisioned" || -L "${FAM_DIR}/provisioned" ]] && rm -f -- "${FAM_DIR}/provisioned" 2>/dev/null; then
@@ -990,6 +992,7 @@ fam_failed() {   # $1 = why (folder, files or check), $2 = what, in words, then 
         if [[ "${FAM_TALK}" != 1 ]]; then for line in "$@"; do fam_say "${line}"; done; fi
         printf '%s\n' "${why}: ${what}" 2>/dev/null > "${FAM_SAID}" || true
     fi
+    if [[ "${FAM_TALK}" == 1 ]]; then return 0; fi
     id="$(cat -- "${FAM_EPISODE}" 2>/dev/null)" || id=""
     if [[ ! "${id}" =~ ^[0-9]{8}-[0-9]{6}-[0-9]+$ ]]; then   # a new failure: its own id (time and this run's pid)
         id="$(date +%Y%m%d-%H%M%S)-$$"; printf '%s\n' "${id}" 2>/dev/null > "${FAM_EPISODE}" || true
