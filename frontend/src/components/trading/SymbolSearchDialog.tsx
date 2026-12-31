@@ -9,6 +9,7 @@ import { SEARCH_INPUT_ATTR } from '@/lib/trading/quickEntry'
 import type { SearchRow } from '@/lib/trading/terminal'
 import { cn } from '@/lib/utils'
 import { FoundRows } from '@/sudarshan/alerts/FoundRows' // SUDARSHAN D10
+import { contractDay } from '@/sudarshan/live/contractDay' // SUDARSHAN E78
 import { CloseButton } from './dialogs/DialogParts'
 
 /**
@@ -200,6 +201,8 @@ function compareRows(a: SearchRow, b: SearchRow, q: string): number {
   if (exDiff) return exDiff
   const lenDiff = String(a.symbol).length - String(b.symbol).length
   if (lenDiff) return lenDiff
+  const dayDiff = contractDay(String(a.symbol)) - contractDay(String(b.symbol)) // SUDARSHAN E78
+  if (dayDiff) return dayDiff
   return String(a.symbol).localeCompare(String(b.symbol))
 }
 

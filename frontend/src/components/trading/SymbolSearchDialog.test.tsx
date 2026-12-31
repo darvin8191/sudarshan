@@ -100,6 +100,31 @@ describe('SymbolSearchDialog', () => {
     })
   })
 
+  // SUDARSHAN E78: by their letters April came first and the contract that trades now was fourth.
+  it('puts the contracts of one instrument by date, the nearest first', async () => {
+    const days = ['04JUN27', '05APR27', '05FEB27', '05JAN27', '05MAR27', '05MAY27']
+    render(
+      <SymbolSearchDialog
+        open
+        onOpenChange={() => {}}
+        search={async () =>
+          days.map((day) => ({ symbol: `GOLDM${day}FUT`, exchange: 'NFO', name: 'GOLDM' }))
+        }
+        onPick={() => {}}
+      />
+    )
+    await userEvent.type(await focusedBox(), 'GOLDM')
+    await waitFor(() => expect(screen.getAllByText(/^GOLDM\d{2}/)).toHaveLength(6))
+    expect(screen.getAllByText(/^GOLDM\d{2}/).map((row) => row.textContent?.slice(5, 12))).toEqual([
+      '05JAN27',
+      '05FEB27',
+      '05MAR27',
+      '05APR27',
+      '05MAY27',
+      '04JUN27',
+    ])
+  })
+
   it('ranks an index above a same-scoring cash-equity match in ALL results', async () => {
     renderDialog()
 
