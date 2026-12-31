@@ -1569,7 +1569,7 @@ function TimeframeRow({
         data-testid="timeframe-strip"
         // It grows with its chips, so where they fit every chip and More share the row evenly.
         style={{ ...MORE_BEYOND, flexGrow: chips.length }}
-        className="flex min-w-0 basis-0 gap-0.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+        className="flex min-w-0 basis-0 gap-0.5 overflow-x-auto overscroll-x-contain no-scrollbar"
       >
         {chips.map((value) => (
           <button

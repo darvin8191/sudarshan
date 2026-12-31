@@ -363,6 +363,7 @@ describe('IndexStrip', () => {
     ])
     // More than three: the strip scrolls inside itself, three and a part to a phone's width.
     expect(screen.getByTestId('index-strip').className).toContain('overflow-x-auto')
+    expect(screen.getByTestId('index-strip').className).toContain('no-scrollbar')
     expect(screen.getAllByRole('link')[3].getAttribute('href')).toContain('BSE_INDEX/SENSEX')
   })
 

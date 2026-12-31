@@ -538,7 +538,7 @@ const OrderBoard = memo(function OrderBoard({
 
       <fieldset className="-mx-4 min-w-0">
         <legend className="sr-only">Show orders</legend>
-        <div className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
+        <div className="flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
           {FILTERS.map((each) => {
             const on = filter === each.value
             return (

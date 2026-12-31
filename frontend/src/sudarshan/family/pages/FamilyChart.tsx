@@ -225,7 +225,7 @@ export default function FamilyChart() {
       {isIndex && (
         <fieldset className="-mx-4 min-w-0">
           <legend className="sr-only">{say('chartIndices')}</legend>
-          <div data-scrolls="" className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
+          <div data-scrolls="" className="flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
             {INDICES.map((each) => (
               <button
                 key={each.symbol}

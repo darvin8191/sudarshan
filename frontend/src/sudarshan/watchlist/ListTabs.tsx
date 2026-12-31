@@ -124,7 +124,7 @@ export function ListTabs({
         <div
           role="tablist"
           aria-label="Watchlists"
-          className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar"
         >
           {lists.map((list, index) => {
             const active = list.id === activeId

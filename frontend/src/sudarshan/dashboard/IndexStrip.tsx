@@ -347,12 +347,13 @@ export function IndexStrip({
   return (
     <section aria-label="Indices">
       <ul
-        // Three to a phone's width; a fourth and on are reached by scrolling the strip itself.
+        // Three to a phone's width; a fourth and on are reached by scrolling the strip itself. The
+        // tile cut at the edge says so, and Android's grey bar under the tiles is not needed (E80).
         className={cn(
           'grid gap-2',
           rows.length <= 3
             ? 'grid-cols-3'
-            : 'snap-x grid-flow-col auto-cols-[calc((100%-1.5rem)/3.25)] overflow-x-auto overscroll-x-contain pb-1 sm:auto-cols-fr'
+            : 'snap-x grid-flow-col auto-cols-[calc((100%-1.5rem)/3.25)] overflow-x-auto overscroll-x-contain pb-1 no-scrollbar sm:auto-cols-fr'
         )}
         data-testid="index-strip"
       >

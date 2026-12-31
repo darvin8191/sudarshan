@@ -42,7 +42,7 @@ export function Chips<T extends string>({
   return (
     <fieldset className="-mx-4 min-w-0">
       <legend className="sr-only">{legend}</legend>
-      <div data-scrolls="" className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
+      <div data-scrolls="" className="flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
         {options.map((option) => (
           <button
             key={option.value}

@@ -41,7 +41,7 @@ export function Chips({
   onEdit(): void
 }) {
   return (
-    <fieldset className="flex min-w-0 shrink-0 gap-1.5 overflow-x-auto bg-card px-3 [scrollbar-width:none]">
+    <fieldset className="flex min-w-0 shrink-0 gap-1.5 overflow-x-auto bg-card px-3 no-scrollbar">
       <legend className="sr-only">Instrument</legend>
       {items.map((item) => {
         const name = nameOf(item)

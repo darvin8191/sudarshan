@@ -313,7 +313,7 @@ export default function FamilyWatchlist() {
       {available.length + (ownOn ? 1 : 0) > 1 && (
         <fieldset className="-mx-4 min-w-0">
           <legend className="sr-only">{say('listsSpoken')}</legend>
-          <div className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
+          <div className="flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
             {available.map((each) => (
               <Chip
                 key={each.id}
