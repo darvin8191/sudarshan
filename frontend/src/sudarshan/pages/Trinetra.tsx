@@ -1,5 +1,5 @@
 // SUDARSHAN M13.7 (P8 U2): the TRINETRA page, owner only. What TRINETRA, the owner's other system on
-// the same server, chooses to publish, beside his own screens: the header line with section 3.6's
+// a server of its own, chooses to publish, beside his own screens: the header line with section 3.6's
 // words and the reading's age, one card per (module, index), his positions against the regime, the
 // recent alerts, the timeline with "Why", and the Performance tab. Everything comes through
 // OpenAlgo's bridge (blueprints/sudarshan_signals.py) from sudarshan-signals; nothing of

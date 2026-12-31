@@ -2034,7 +2034,28 @@ contract, and the page to hand TRINETRA's operators, is `sudarshan/signals/READM
 a release"); while it is on and the set-up below has not been run, the TRINETRA page says
 "TRINETRA is not connected yet" with the line to run.
 
+### When TRINETRA runs on a server of its own (B9)
+
+It cannot write a file here, so it hands its documents in over ssh, with a key that can do nothing else.
+On this server, in the app's folder, with TRINETRA's public key in a file and the address its server calls
+from:
+
+1. `sudo sudarshan/ops/signals/remote.sh --key <file.pub> --from <address>` (add `--dry-run` first to see
+   what it would do). It makes the account `trinetra-post` (no password, in no group but its own), puts
+   the one program that key may run into `/usr/local/lib/sudarshan/`, writes the key with nothing else
+   allowed, runs the letterbox's set-up below with that account, tries it and says `PASS.` sshd's own
+   settings are read and never changed. Running it again is safe; with a new key or address it takes the
+   old one's place.
+2. Its last line is this server's own host key: TRINETRA's operators put it into their known hosts.
+3. From TRINETRA's server the command `check` answers `ready` (section 1 of `sudarshan/signals/README.md`).
+4. Turn the TRINETRA view on under Menu, Features.
+
+To shut the way: `sudo sudarshan/ops/signals/remote.sh --remove`. The key goes first, then the account, its
+files and the letterbox's number. After a server is rebuilt, run step 1 again.
+
 ### The letterbox's one-time set-up (M13.3)
+
+For a TRINETRA on this same server; the set-up above runs it by itself.
 
 1. Ask TRINETRA's operators which account TRINETRA runs as, and give them section 1 of
    `sudarshan/signals/README.md`. Their publisher stays behind a switch of their own until they
@@ -2051,7 +2072,8 @@ a release"); while it is on and the set-up below has not been run, the TRINETRA 
 4. Nothing needs a restart: the service notices the set-up within a minute.
 
 After a server is rebuilt, run step 2 again: the letterbox is a queue and is not backed up
-(`signals.db` is). Tests: `sudarshan/signals/tests/`, `sudarshan/ops/tests/test_signals_bootstrap.py`.
+(`signals.db` is). Tests: `sudarshan/signals/tests/`, `sudarshan/ops/tests/test_signals_bootstrap.py`,
+`sudarshan/ops/tests/test_signals_remote.py`.
 
 ## The date sentinel (CI)
 

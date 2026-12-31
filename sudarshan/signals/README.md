@@ -1,12 +1,13 @@
 # सुदर्शन / SUDARSHAN: the TRINETRA view (`sudarshan-signals`, M13)
 
-TRINETRA is the owner's other trading system on the same server. SUDARSHAN shows the readings
+TRINETRA is the owner's other trading system, on a server of its own. SUDARSHAN shows the readings
 TRINETRA chooses to publish, beside the owner's own screens, and nothing else of it.
 
 **The hard rule.** SUDARSHAN never opens a TRINETRA file, port, database, unit or log, never
-restarts or signals it, and never asks it anything. TRINETRA reaches SUDARSHAN only by dropping a
-JSON document into a folder SUDARSHAN owns (the letterbox). If TRINETRA publishes nothing,
-SUDARSHAN shows nothing and says so.
+restarts or signals it, and never asks it anything. TRINETRA reaches SUDARSHAN only by handing in a
+JSON document, which lands in a folder SUDARSHAN owns (the letterbox): over ssh from its own server,
+with a key that can do nothing else (section 1, "From a server of its own"), or as a file when both run
+on one server. If TRINETRA publishes nothing, SUDARSHAN shows nothing and says so.
 
 `contract.py` is the one contract; `frontend/src/sudarshan/signals/types.ts` is generated from it
 (`python -m sudarshan.signals.gentypes`, and `--check` in a test). This page says the same in
@@ -14,7 +15,8 @@ prose. The contract is frozen: a later change is additive only (a new optional f
 key) and is named in the report that makes it.
 
 ```
-TRINETRA (its own account) --file--> /var/spool/sudarshan-signals/in/
+TRINETRA (its own server) --ssh, one key, one command--> trinetra-post --file--> /var/spool/sudarshan-signals/in/
+TRINETRA (on this server, its own account) --------------------------- --file--> /var/spool/sudarshan-signals/in/
    sudarshan-signals (User=sudarshan, 127.0.0.1:5588, off in code)
      inbox.py     scan once a second, owner check, read, remove
      contract.py  one document -> a snapshot or a refusal (pure)
@@ -74,6 +76,49 @@ def publish(doc: dict, folder="/var/spool/sudarshan-signals/in") -> None:
         os.replace(tmp, os.path.join(folder, name))
     except Exception:
         pass  # never TRINETRA's problem
+```
+
+### From a server of its own
+
+TRINETRA runs on another server than SUDARSHAN, so it cannot write into the folder itself. It hands the
+same document in over ssh. SUDARSHAN's server has an account for that, `trinetra-post`, with one key,
+TRINETRA's, taken from TRINETRA's address only. Whatever that key asks for, this server runs one small
+program (`ops/signals/post.sh`): no shell, no file copy, no tunnel. The owner makes the way with
+`ops/signals/remote.sh` ("The TRINETRA view" in `sudarshan/README.md`), and the same script shuts it.
+
+- **Its key.** Made on TRINETRA's server and never copied off it: `ssh-keygen -t ed25519 -N '' -C trinetra
+  -f ~/.ssh/sudarshan_post`. The owner's set-up is given the `.pub` line and TRINETRA's address.
+- **What it is given back.** The address, and SUDARSHAN's own host key (the set-up's last line) for a
+  known-hosts file of this one use, so that no other machine can take the documents.
+- **The command** is `<at>-<seq> <bytes>`: the document's own `at` and `seq`, and its length in bytes. The
+  document goes on the standard input. Exit status 0 and `taken`: it is in the letterbox. 2 and `refused:`
+  with the reason: nothing was kept. 255 is ssh's own (no way through). `check` in place of the two numbers
+  answers `ready` and leaves nothing.
+- **One at a time, from a thread of its own,** and of what waits only the newest: every document is a whole
+  snapshot. An alert is repeated in each document until one was taken; its `id` keeps it from being told twice.
+- **Never in TRINETRA's way:** a time limit on the call, no retry loop, no loud log. Five refused keys in
+  ten minutes shut its address out for an hour (this server's guard against guessing), so a wrong key is a
+  reason to stop, not to try again.
+- When nobody collects (the view is switched off), the newest 300 documents are kept.
+
+```python
+# Reference only, standard library, for TRINETRA's operators to adapt.
+WAY = ["ssh", "-T", "-F", "/dev/null", "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+       "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={KNOWN_HOSTS}",
+       "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
+       f"trinetra-post@{SUDARSHAN_ADDRESS}"]
+
+def publish(doc: dict) -> bool:
+    """True when SUDARSHAN has it. From one thread of its own; never TRINETRA's problem."""
+    try:
+        body = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(body) > 16384:
+            return False
+        done = subprocess.run([*WAY, f"{doc['at']}-{doc['seq']} {len(body)}"], input=body, timeout=20,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return done.returncode == 0
+    except Exception:
+        return False
 ```
 
 ## 2. The document, version 1
