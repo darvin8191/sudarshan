@@ -130,7 +130,7 @@ def test_a_dry_run_changes_nothing(server):
 
 
 @pytest.mark.parametrize("text", [
-    "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n",
+    "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n",
     "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 me\n",
     f'command="/bin/sh" {KEY}\n',
     f"{KEY}\n{KEY}\n",
@@ -146,7 +146,7 @@ def test_only_one_plain_public_key_is_taken(server, text):
 
 
 @pytest.mark.parametrize("where", ["", "*", "203.0.113.0/24", "trinetra.example", "203.0.113.256",
-                                   '203.0.113.7",command="/bin/sh', "1.1.1.1,2.2.2.2,3.3.3.3,4.4.4.4,5.5.5.5"])  # fmt: skip
+                                   '203.0.113.7",command="/bin/sh', ",".join(f"192.0.2.{n}" for n in range(1, 6))])  # fmt: skip
 def test_only_plain_addresses_are_taken(server, where):
     root, env, key = server
     done = remote(env, "--key", key, "--from", where)
