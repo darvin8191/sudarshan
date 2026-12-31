@@ -7,10 +7,20 @@ back if the app does not come up healthy.
 
 ## v0.31.1 (1 Jan 2027)
 
-Small mends of what you saw on v0.31.0's first day. **No new switch, no new way to place an order, and nothing
-in the order path.**
+Small mends of what you saw on v0.31.0's first day, and of what your Claude app read over its new connection.
+**One matters for a trade: Claude was told the Supertrend the wrong way round.** No new switch, no new way to
+place an order, and nothing in the order path.
 
 ### What changes for you from the day you install it
+- **Claude is told the Supertrend the right way round.** OpenAlgo's tools for AI apps had its sign reversed: with
+  NIFTY 330 points above its Supertrend line, Claude was told "down", and a turn up came as "bearish". **Until this
+  version is installed, do not go by what Claude says of a Supertrend.** The charts, the Screener and the alerts
+  never used those tools.
+- **Beta and correlation from Claude are of the moves in percent.** They were worked out in rupees and points, so
+  RELIANCE's beta to NIFTY came as 0.06. Of the same tools: support and resistance now give the highest high and
+  the lowest low (they came empty), and say for which day the pivot points are.
+- **In the evening Claude and Telegram's /server no longer say that the Upstox login is "switched off".** It is
+  not looked at while the market is closed, as the System page says.
 - **The phone's screen comes on and the page stands still.** Android cuts the app's connection while the screen
   is off. For a second after it came on, the line "Order updates: Reconnecting" pushed the whole page down and
   let it go again. A drop that is mended within three seconds is no longer shown. When it lasts longer, the line
