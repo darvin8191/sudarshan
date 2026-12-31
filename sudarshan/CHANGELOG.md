@@ -46,6 +46,10 @@ on screen. No new switch, no new way to place an order, and nothing in the order
   arrives, up to five seconds sooner.
 - **The chart on a computer shows no countdown while the market is closed.** In the evening it counted down to
   a candle that would not open. It is back with the first candle of the session.
+- **The chart on a computer keeps its marker off the Sell button.** "Market closed", and in market hours
+  "Delayed" or "Reconnecting", stood in a row of its own under the chart's figures: on top of the on-chart Sell
+  button, and on a contract with a lot line over the quantity box too. A click there landed on the marker and
+  did nothing. The marker now stands in the lot line's row, and the buttons are clear.
 - **The option chain on a computer shows the index's previous close.** Under NIFTY's spot it read "Prev Close:
   0.00": Upstox sends no previous close with an index's quote. It is now read from the day's history, and shows
   "--" for the moment it is not known.

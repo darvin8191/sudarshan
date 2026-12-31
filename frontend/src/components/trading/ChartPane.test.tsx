@@ -1,5 +1,6 @@
 import type { WorkspacePane } from 'openalgo-charts/workspace'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LiveStatus } from '@/lib/trading/liveStatus'
 import type { SymbolView, TerminalOptions } from '@/lib/trading/terminal'
 import { act, cleanup, fireEvent, render, within } from '@/test/test-utils'
 import { ChartPane } from './ChartPane'
@@ -733,5 +734,61 @@ describe('typing on the chart', () => {
     fireEvent.keyDown(document.body, { key: '5', ctrlKey: true })
     expect(view.queryByLabelText('Interval')).toBeNull()
     expect(view.queryByLabelText('Search symbol')).toBeNull()
+  })
+})
+
+// SUDARSHAN M4.1 (v0.31.2): the on-chart Buy and Sell begin 44 px down, right under the lot line.
+// A marker in a row of its own stood on top of Sell, so it shares the lot line's row and height.
+describe('the market marker under the readout', () => {
+  const closed: LiveStatus = {
+    line: { kind: 'closed' },
+    lastTickAt: null,
+    lastUpdateAt: null,
+    lastTickTime: null,
+    staleAfterMs: 15_000,
+    opensAt: null,
+  }
+  const contract: SymbolView = {
+    symbol: 'NIFTY12JAN2725300CE',
+    exchange: 'NFO',
+    name: 'NIFTY',
+    lots: true,
+    lotsize: 65,
+    tick: 0.05,
+    freezeQty: 1800,
+    quoteOnly: false,
+    productOptions: ['MIS', 'NRML'],
+    product: 'MIS',
+  }
+  const share: SymbolView = { ...contract, symbol: 'RELIANCE', exchange: 'NSE', lots: false }
+
+  async function paneShowing(symbol: SymbolView) {
+    const view = render(<ChartPane {...props} />)
+    await act(async () => fake.owners[0].resolve())
+    await act(async () => {
+      fake.owners[0].options.callbacks.onSymbolLoaded(symbol)
+      fake.owners[0].options.callbacks.onLiveStatus?.(closed)
+    })
+    return view
+  }
+
+  it('stands after the lot line in the lot line’s own row, no taller than it', async () => {
+    const view = await paneShowing(contract)
+    const lot = view.getByText('1 × 65 = 65 qty')
+    const marker = view.container.querySelector('[data-feed="closed"]') as HTMLElement
+    const row = lot.parentElement as HTMLElement
+    expect(row.hasAttribute('data-legend-row')).toBe(true)
+    expect([...row.children]).toEqual([lot, marker])
+    const sizes = marker.className.split(/\s+/)
+    expect(sizes).toEqual(expect.arrayContaining(['py-0', 'leading-[14px]']))
+    for (const taller of ['py-0.5', 'leading-4', 'mt-0.5']) expect(sizes).not.toContain(taller)
+  })
+
+  it('takes the lot line’s place on a share, which has none', async () => {
+    const view = await paneShowing(share)
+    const marker = view.container.querySelector('[data-feed="closed"]') as HTMLElement
+    const row = marker.parentElement as HTMLElement
+    expect(row.hasAttribute('data-legend-row')).toBe(true)
+    expect([...row.children]).toEqual([marker])
   })
 })

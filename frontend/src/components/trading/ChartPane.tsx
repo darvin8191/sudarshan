@@ -1817,11 +1817,16 @@ export function ChartPane({
             ref={legendRef}
             className="font-mono text-xs text-foreground [&_b]:text-sm [&_b]:font-medium @max-[67rem]:font-sans @max-[67rem]:font-medium @max-[67rem]:[&_b]:text-xs"
           />
-          {sym && lotInfoText(sym, qty) && (
-            <span className="font-mono text-xs text-text-3">{lotInfoText(sym, qty)}</span>
-          )}
-          {/* SUDARSHAN M4.1: whether the prices are real-time, and why not. */}
-          <LiveStatusMarker status={liveStatus} className="mt-0.5" />
+          {/* SUDARSHAN M4.1 (v0.31.2): the marker stands in the lot line's row at the lot line's
+              height, so this box ends where the on-chart Buy and Sell begin. A row of its own
+              put it on top of Sell, and of the quantity on a contract with a lot line. */}
+          <div data-legend-row className="flex flex-wrap items-center gap-x-2">
+            {sym && lotInfoText(sym, qty) && (
+              <span className="font-mono text-xs text-text-3">{lotInfoText(sym, qty)}</span>
+            )}
+            {/* SUDARSHAN M4.1: whether the prices are real-time, and why not. */}
+            <LiveStatusMarker status={liveStatus} className="py-0 leading-[14px]" />
+          </div>
         </div>
         {/* The armed drawing tool's glyph follows the pointer: the terminal
             sets --tool-cursor while a tool is armed and clears it after. */}
