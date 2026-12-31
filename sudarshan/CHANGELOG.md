@@ -5,6 +5,37 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.31.1 (1 Jan 2027)
+
+Small mends of what you saw on v0.31.0's first day. **No new switch, no new way to place an order, and nothing
+in the order path.**
+
+### What changes for you from the day you install it
+- **The phone's screen comes on and the page stands still.** Android cuts the app's connection while the screen
+  is off. For a second after it came on, the line "Order updates: Reconnecting" pushed the whole page down and
+  let it go again. A drop that is mended within three seconds is no longer shown. When it lasts longer, the line
+  comes and says how long ago the server was last heard; after ten minutes it had said "1s ago".
+- **The first evening alert on MCX brings no "paused" messages any more.** Prices and order alerts rest once the
+  day is over. On 31 December an alert on GOLDM opened them again at 19:29, and Telegram told the rest as two
+  pauses, "19:16:28 to 19:29:54" and "16:05:00 to 19:29:55". Nothing was missed. A real pause is told as before,
+  and so is an order that changed during the rest.
+- **A restart of the server's alerts in such an evening** takes up order alerts again at once. They had come back
+  up to half a minute later.
+- **Setting up the Family view leaves no false alarm.** The set-up put two things right after its first check and
+  passed the second, but Telegram still said "The family view stays off". Now the set-up says it on its own
+  screen only. A failure that stays is told on Telegram within ten minutes.
+- **The Watchlist says "Pre-open" from 09:00 to 09:15.** It said "Market closed" while the Dashboard already had
+  the pre-open.
+- **In the instrument search, contracts of one name stand by date,** the nearest expiry first.
+- **On a new alert, India VIX's rank is called "VIX rank",** and "IV rank" is NIFTY's and BANKNIFTY's own. Both
+  were called "IV rank".
+- **In the alert history, "App · Not open"** stands in grey when no screen of the app was open. It was "Not sent"
+  in red, though Telegram and the phone's notification had gone.
+- **No grey bar under the strips you swipe sideways** (the indices, the filters, the tabs).
+
+### What the install does this time
+- A backup first, as on every install. No record gets a new field.
+
 ## v0.31.0 (31 Dec 2026)
 
 What the list still held, but for the link with TRINETRA and your own Pine scripts, which come later.
