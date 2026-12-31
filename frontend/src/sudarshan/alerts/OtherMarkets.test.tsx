@@ -206,7 +206,7 @@ describe('what is set there', () => {
     for (const name of ['Volume', 'Indicator', 'Previous day']) {
       expect(choices.getByRole('button', { name })).toBeEnabled()
     }
-    for (const name of ['IV rank', 'Put-call ratio', 'Max pain', 'Profit or loss']) {
+    for (const name of ['VIX rank', 'IV rank', 'Put-call ratio', 'Max pain', 'Profit or loss']) {
       expect(choices.queryByRole('button', { name })).toBeNull()
     }
     // Nor its reason, which would stand between the kinds and the first field on every form there.

@@ -35,6 +35,7 @@ const MEANS = {
 
 export const IV_RANK: KindPart<IvRankForm> = {
   ...VIX_RANK,
+  label: 'IV rank',
   off: (symbol, exchange) => (isKept(symbol, exchange) ? undefined : NOT_KEPT),
   note: ({ what }) =>
     `${MEANS[what]} The IV is the at-the-money call's and put's, of the month-end expiry at least two sessions away, checked once a second. If it is past the level at the day's first check or as you set this, that is not told; it alerts when it comes back and crosses again.`,

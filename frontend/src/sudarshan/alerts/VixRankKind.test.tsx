@@ -109,7 +109,7 @@ describe('as the alert service has it', () => {
 describe('a new alert on India VIX', () => {
   it('says where it stands now, by the IV tab’s rules, for the rank and the percentile', async () => {
     const { sheet } = renderForm({ prefill: INDIA_VIX })
-    press(sheet, 'Alert when', 'IV rank')
+    press(sheet, 'Alert when', 'VIX rank')
     expect(
       await within(sheet).findByText('Now 87 at 18.73, of its last 252 sessions (10.00 to 20.00).')
     ).toBeInTheDocument()
@@ -122,7 +122,7 @@ describe('a new alert on India VIX', () => {
 
   it('sends the way and a whole number, once', async () => {
     const { sheet, onSaved } = renderForm({ prefill: INDIA_VIX })
-    press(sheet, 'Alert when', 'IV rank')
+    press(sheet, 'Alert when', 'VIX rank')
     press(sheet, 'Crosses', 'Below')
     fireEvent.change(within(sheet).getByLabelText('Rank, 1 to 99'), { target: { value: '20' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
@@ -137,7 +137,7 @@ describe('a new alert on India VIX', () => {
 
   it('marks a level it cannot take, and saves nothing', () => {
     const { sheet } = renderForm({ prefill: INDIA_VIX })
-    press(sheet, 'Alert when', 'IV rank')
+    press(sheet, 'Alert when', 'VIX rank')
     fireEvent.change(within(sheet).getByLabelText('Rank, 1 to 99'), { target: { value: '100' } })
     expect(within(sheet).getByText(PLACE_WORDS)).toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
@@ -147,7 +147,7 @@ describe('a new alert on India VIX', () => {
   it('says nothing of where it stands when its closes cannot be read', async () => {
     daily.load.mockResolvedValue(null)
     const { sheet } = renderForm({ prefill: INDIA_VIX })
-    press(sheet, 'Alert when', 'IV rank')
+    press(sheet, 'Alert when', 'VIX rank')
     await waitFor(() => expect(daily.load).toHaveBeenCalled())
     expect(within(sheet).queryByText(/^Now /)).toBeNull()
   })
@@ -156,7 +156,18 @@ describe('a new alert on India VIX', () => {
     const { sheet } = renderForm({
       prefill: { symbol: 'SENSEX', exchange: 'BSE_INDEX', tick: null, price: 84_872.1 },
     })
+    expect(within(sheet).queryByRole('button', { name: 'VIX rank' })).toBeNull()
     expect(within(sheet).queryByRole('button', { name: 'IV rank' })).toBeNull()
     expect(within(sheet).getByRole('button', { name: 'Put-call ratio' })).toBeEnabled()
+  })
+
+  it('has a name of its own beside NIFTY’s, while no instrument is picked (E77)', () => {
+    const { sheet } = renderForm({})
+    const names = within(within(sheet).getByRole('group', { name: 'Alert when' }))
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+    expect(names).toContain('VIX rank')
+    expect(names).toContain('IV rank')
+    expect(new Set(names).size).toBe(names.length)
   })
 })

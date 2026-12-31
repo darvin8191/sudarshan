@@ -194,5 +194,6 @@ describe('a new alert on NIFTY', () => {
   it('is India VIX’s own on INDIAVIX, and on no other index', () => {
     const { sheet } = renderForm({ ...NIFTY, symbol: 'FINNIFTY' })
     expect(within(sheet).queryByRole('button', { name: 'IV rank' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'VIX rank' })).toBeNull()
   })
 })

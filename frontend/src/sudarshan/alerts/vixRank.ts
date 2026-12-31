@@ -36,7 +36,7 @@ const MEANS = {
 } as const
 
 export const VIX_RANK: KindPart<VixRankForm> = {
-  label: 'IV rank',
+  label: 'VIX rank', // E77: beside NIFTY's own "IV rank" before an instrument is picked
   start: { frequency: 'once', candle: 'day', cooldown: 0 },
   blank: { what: 'rank', direction: 'above', level: '' },
   from: (params) => {
