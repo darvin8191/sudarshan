@@ -33,6 +33,7 @@ LEFT_OUT = {
     "send_telegram_alert", "send_slack_alert", "send_discord_alert",
     # heavy, or of no use to a reader (policy.TOOLS says why)
     "get_instruments", "screen_instruments", "validate_order_constants", "get_openalgo_version",
+    "check_holiday",
 }  # fmt: skip
 
 

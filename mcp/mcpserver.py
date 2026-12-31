@@ -1979,7 +1979,8 @@ def _idx_iso(df, pos: int) -> str:
 def _last(series) -> float | None:
     """Last non-null value of a Series-like as a rounded float, or None."""
     try:
-        s = series.dropna()
+        # SUDARSHAN E89: ta.highest and ta.lowest give a bare array, whose value came as null
+        s = pd.Series(series).dropna()
         return round(float(s.iloc[-1]), 4) if len(s) else None
     except Exception:
         return None
@@ -2379,7 +2380,12 @@ def get_support_resistance(
                 "period": period,
                 "last_close": _last(df["close"]),
                 "levels": snap,
-                "legend": {"donchian": "[upper, middle, lower]"},
+                "legend": {
+                    "donchian": "[upper, middle, lower]",
+                    # SUDARSHAN E89: which bar they are of, and which one they are for
+                    "pivot_points": "[pivot, r1, s1, r2, s2, r3, s3], worked from the last bar: "
+                    "the levels for the bar after it, final once that last bar has closed",
+                },
             },
             indent=2,
             default=str,
@@ -2660,7 +2666,9 @@ def correlation_beta(
     """
     Correlation / Beta / Linear-regression slope between two symbols (pairs & hedge research).
 
-    Both symbols' closes are aligned on common timestamps before computing.
+    Both symbols' closes are aligned on common timestamps before computing. Correlation and beta
+    are of the moves from bar to bar in percent, not of the prices: a beta of 1.2 means that the
+    asset moved 1.2% where the market moved 1%.
 
     Args:
         symbol1 / exchange1: First instrument (the 'asset')
@@ -2683,18 +2691,24 @@ def correlation_beta(
             symbol2, exchange2, interval, start_date, end_date, lookback_bars, lookback_days, source
         )
         j = pd.DataFrame({"a": df1["close"], "b": df2["close"]}).dropna()
-        if len(j) < 2:
+        if len(j) < 3:  # SUDARSHAN E88: two moves at the least
             return _error("insufficient overlapping bars between symbols")
         p = min(period, len(j))
+        # SUDARSHAN E88: of returns. ta.beta takes the moves in rupees and points, so a share at 1,231
+        # had a beta of 0.06 to an index at 25,310; and two prices that both rose "correlate"
+        r = j.pct_change().dropna()
+        w = min(p, len(r))
+        market = r["b"].rolling(w).var()
         metrics = _bundle(
             j,
             [
-                ("correlation_rolling", lambda: ta.correlation(j["a"], j["b"], p)),
-                ("beta_rolling", lambda: ta.beta(j["a"], j["b"], p)),
+                ("correlation_rolling", lambda: r["a"].rolling(w).corr(r["b"])),
+                ("beta_rolling", lambda: r["a"].rolling(w).cov(r["b"]) / market.where(market > 0)),
                 ("lrslope_symbol1", lambda: ta.lrslope(j["a"], p)),
             ],
         )
-        metrics["pearson_full_sample"] = round(float(j["a"].corr(j["b"])), 4)
+        whole = [r["a"].corr(r["b"])] if r.std().min() > 0 else []
+        metrics["pearson_full_sample"] = _last(whole)
         return json.dumps(
             {
                 "symbol1": symbol1.upper(),

@@ -73,15 +73,16 @@ def _ours(area: str, *names: str) -> tuple[Tool, ...]:
 #: tool that writes or sends: ``get_instruments`` (the whole instrument list, over a hundred
 #: thousand rows, on each call), ``screen_instruments`` (a history request per symbol, from the
 #: same Upstox limits the owner's own screens use; SUDARSHAN's screener answers instead),
-#: ``validate_order_constants`` (the words of an order, no use to a reader) and
-#: ``get_openalgo_version``.
+#: ``validate_order_constants`` (the words of an order, no use to a reader),
+#: ``get_openalgo_version`` and ``check_holiday`` (it asks for a route that OpenAlgo does not have, so
+#: every day came back as "Not found"; ``get_timings`` says which exchanges open on a day: E90).
 TOOLS: tuple[Tool, ...] = (
     *_upstream(
         "market",
         "get_quote", "get_multi_quotes", "get_market_depth", "get_historical_data",
         "get_option_chain", "get_option_greeks", "get_option_symbol", "get_expiry_dates",
         "get_synthetic_future", "search_instruments", "get_symbol_info", "get_index_symbols",
-        "get_available_intervals", "get_holidays", "get_timings", "check_holiday",
+        "get_available_intervals", "get_holidays", "get_timings",
         "calculate_indicator", "get_trend_snapshot", "get_momentum_snapshot",
         "get_volatility_snapshot", "get_support_resistance", "detect_signals",
         "multi_timeframe_analysis", "correlation_beta",
