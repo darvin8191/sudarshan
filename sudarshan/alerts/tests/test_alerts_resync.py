@@ -401,6 +401,120 @@ def test_a_book_still_unread_after_the_close_is_told_with_what_to_do(
     asyncio.run(scenario())
 
 
+MCX = [(540, 1435)]  # its session while a market alert there is Active, in IST minutes
+
+
+def test_the_evening_a_market_alert_on_mcx_opens_again_is_no_pause(
+    settings_for, fast, quick_resync, tmp_path
+):
+    """E83, 31 Dec 2026: order alerts rest from 16:05. An alert set on MCX at 19:29 opened them again,
+    and with OpenAlgo in Analyze mode the owner read "Order alerts paused 16:05:00 to 19:29:55"."""
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            clock = Clock(ist(2026, 10, 27, 15, 55))
+            svc, task = await _start(_trading_day(settings_for, tmp_path, proxy, openalgo), clock)
+            await wait_until(lambda: proxy.subscribed and openalgo.book_reads() == 1)
+            openalgo.analyze = True
+            clock.at = ist(2026, 10, 27, 16, 5)
+            await wait_until(lambda: svc.state == "closed")
+            clock.at = ist(2026, 10, 27, 19, 29, 55)
+            svc.window.others = lambda day: MCX
+            await wait_until(lambda: proxy.connections == 2 and openalgo.book_reads() == 2)
+            await asyncio.sleep(0.3)
+            assert svc.state == "connected" and openalgo.bodies == []
+            # A pause of that evening is one, from when the stream was last up.
+            clock.at = ist(2026, 10, 27, 19, 40)
+            proxy.refusing = True
+            await proxy.drop_all()
+            await wait_until(lambda: svc.state == "backoff")
+            clock.at, proxy.refusing = ist(2026, 10, 27, 19, 41), False
+            await wait_until(lambda: openalgo.bodies)
+            assert _lines(openalgo) == [
+                "Order alerts paused 19:40:00 to 19:41:00 IST; OpenAlgo is in Analyze mode, so "
+                "the Upstox order book could not be checked; open it in the Upstox app."
+            ]
+            await _stop(svc, task)
+
+    asyncio.run(scenario())
+
+
+def test_what_filled_while_order_alerts_rested_is_told_when_the_evening_opens(
+    settings_for, fast, quick_resync, tmp_path
+):
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            clock = Clock(ist(2026, 10, 27, 15, 55))
+            svc, task = await _start(_trading_day(settings_for, tmp_path, proxy, openalgo), clock)
+            await wait_until(lambda: proxy.subscribed and openalgo.book_reads() == 1)
+            clock.at = ist(2026, 10, 27, 16, 5)
+            await wait_until(lambda: svc.state == "closed")
+            openalgo.orders = [book_row("m1", "complete")]
+            openalgo.trades = [trade_row("m1", 65, 20.0)]
+            clock.at = ist(2026, 10, 27, 19, 29, 55)
+            svc.window.others = lambda day: MCX
+            await wait_until(lambda: openalgo.bodies)
+            assert _lines(openalgo) == [
+                "Order alerts paused 16:05:00 to 19:29:55 IST; the order book was checked.",
+                "Filled: BUY 65 NIFTY 21 OCT 25900 CE at ₹20.00 (MIS, NFO)" + NOTE,
+            ]
+            await _stop(svc, task)
+
+    asyncio.run(scenario())
+
+
+def test_a_restart_in_that_evening_waits_for_the_alerts_hours_and_tells_its_own_pause(
+    settings_for, fast, quick_resync, tmp_path, monkeypatch
+):
+    """The order lane looks at its window before the market alerts are read: it must neither take the
+    evening for closed (and sleep half a minute) nor the restart for the day's rest."""
+    monkeypatch.setattr(service, "CLOSED_POLL_S", 60.0)
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            settings = _trading_day(settings_for, tmp_path, proxy, openalgo)
+            clock = Clock(ist(2026, 10, 27, 20, 0))
+            svc = AlertService(settings, owner_reader=lambda: Owner(OWNER, API_KEY), clock=clock)
+            svc.window.others = lambda day: MCX
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: proxy.subscribed and openalgo.book_reads() == 1)
+            await _stop(svc, task)
+            sent = len(openalgo.bodies)
+            openalgo.book_status = 503
+            clock.at = ist(2026, 10, 27, 20, 2)
+            svc = AlertService(settings, owner_reader=lambda: Owner(OWNER, API_KEY), clock=clock)
+            svc.window.others = lambda day: None  # not read yet
+            task = asyncio.create_task(svc.run())
+            await asyncio.sleep(0.3)
+            assert svc.state == "starting" and proxy.connections == 1
+            svc.window.others = lambda day: MCX
+            await wait_until(lambda: len(openalgo.bodies) > sent)
+            assert _lines(openalgo)[-1] == "Order alerts paused 20:00:00 to 20:02:00 IST; " + UNREAD
+            await _stop(svc, task)
+
+    asyncio.run(scenario())
+
+
+def test_market_alerts_that_never_say_their_hours_do_not_hold_the_evening_up(
+    settings_for, fast, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(service, "OTHERS_WAIT_S", 0.3)
+
+    async def scenario():
+        async with FakeProxy() as proxy, FakeOpenAlgo() as openalgo:
+            settings = _trading_day(settings_for, tmp_path, proxy, openalgo)
+            clock = Clock(ist(2026, 10, 27, 20, 0))
+            svc = AlertService(settings, owner_reader=lambda: Owner(OWNER, API_KEY), clock=clock)
+            svc.window.others = lambda day: None
+            task = asyncio.create_task(svc.run())
+            await wait_until(lambda: svc.state == "closed")
+            clock.at = ist(2026, 10, 28, 8, 45)  # the next morning opens as ever
+            await wait_until(lambda: proxy.subscribed)
+            await _stop(svc, task)
+
+    asyncio.run(scenario())
+
+
 def test_a_stop_during_the_tries_after_the_close_still_tells_the_pause(
     settings_for, fast, slow_tries, tmp_path, caplog
 ):

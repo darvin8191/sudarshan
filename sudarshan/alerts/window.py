@@ -93,8 +93,9 @@ class AlertWindow:
         self.always_on = always_on
         self._days = _DayWindows(extra_days_file)
         #: M10.2: the sessions of MCX and currency on a day while an alert there is Active, in IST
-        #: minutes (MarketRuntime.other_hours, wired in service.py); none without market alerts.
-        self.others: Callable[[date], Collection[tuple[int, int]]] = lambda day: ()
+        #: minutes (MarketRuntime.other_hours, wired in service.py); none without market alerts, and
+        #: None in the first moment after a start, before those alerts are read.
+        self.others: Callable[[date], Collection[tuple[int, int]] | None] = lambda day: ()
 
     def spans(self, day: date) -> tuple[tuple[int, int], ...]:
         """When the alerts are connected on a trading day, in IST minutes: the usual window (its
@@ -113,8 +114,13 @@ class AlertWindow:
         """When the alerts are connected on any day: ``spans`` on a trading day, and the session of
         MCX or currency while an alert there is Active, with the usual margins. () when closed."""
         usual = self.spans(day) if self.calendar.is_trading_day(day) else ()
-        others = [with_margins(own, self.default) for own in self.others(day)]
+        others = [with_margins(own, self.default) for own in self.others(day) or ()]
         return union([*usual, *others]) if others else usual
+
+    def unread(self, now: datetime) -> bool:
+        """Whether the market alerts have not said yet which sessions of the day theirs are in: a
+        window that looks closed may be open."""
+        return not self.always_on and self.others(now.astimezone(IST).date()) is None
 
     def status(self, now: datetime) -> tuple[bool, str]:
         if self.always_on:

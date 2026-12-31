@@ -174,6 +174,49 @@ def test_a_drop_in_the_evening_is_dated_back_to_the_last_sign_of_life(tmp_path, 
     asyncio.run(scenario())
 
 
+def test_the_feeds_evening_rest_is_no_pause_of_the_first_alert_set_there(tmp_path, alerts, quick):
+    """E82: the feed rests once NSE's day is over. The first alert on MCX, set hours later, was told as
+    "Market alerts paused 19:16:28 to 19:29:54", a time in which there was nothing to check."""
+
+    async def scenario():
+        set_at = ist(2026, 12, 30, 19, 29, 53)
+        async with Evening(tmp_path, alerts, ist(2026, 12, 30, 19, 16), SHARE) as e:
+            e.feed.health |= {"state": "closed", "subscriptions_live": False}
+            await wait_until(lambda: e.rt._down_since is not None)
+            rested = e.rt._down_since
+            e.clock.at = set_at
+            draft = FUTURE | {"kind": "price", "params": {"op": "at_or_above", "level": "124000"}}
+            await OwnerDesk(e.rt).call("create", {"alert": draft})
+            await wait_until(lambda: e.rt._open is not None)  # the feed is not back yet
+            assert e.rt._down_since == rested and e.rt._open[1] == ms(set_at)
+            e.clock.at = ist(2026, 12, 30, 19, 29, 55)
+            e.feed.health |= {"state": "connected", "subscriptions_live": True}
+            await wait_until(lambda: e.rt._open is None and e.feed.follows(GOLD))
+            await e.trade(124_060.0, ist(2026, 12, 30, 19, 29, 56))
+            await wait_until(lambda: "now ₹1,24,060.00" in e.told)
+            assert "paused" not in e.told
+
+    asyncio.run(scenario())
+
+
+def test_a_feed_that_stays_away_from_an_evenings_first_alert_is_told_from_that_alert_on(
+    tmp_path, alerts, quick
+):
+    async def scenario():
+        set_at = ist(2026, 12, 30, 19, 30)
+        async with Evening(tmp_path, alerts, ist(2026, 12, 30, 19, 16), SHARE) as e:
+            e.feed.health |= {"state": "closed", "subscriptions_live": False}
+            await wait_until(lambda: e.rt._down_since is not None)
+            e.clock.at = set_at
+            draft = FUTURE | {"kind": "price", "params": {"op": "at_or_above", "level": "124000"}}
+            await OwnerDesk(e.rt).call("create", {"alert": draft})
+            await wait_until(lambda: e.rt._open is not None)
+            e.clock.at = ist(2026, 12, 30, 19, 31, 5)
+            await wait_until(lambda: "Market alerts paused since 19:30:00 IST" in e.told)
+
+    asyncio.run(scenario())
+
+
 def test_in_nses_hours_a_silent_socket_is_a_pause_as_before(tmp_path, alerts, quick):
     async def scenario():
         async with Evening(tmp_path, alerts, ist(2026, 12, 30, 11)) as e:

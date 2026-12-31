@@ -83,6 +83,9 @@ KEY_REFUSED_S = 60.0  # the proxy refused the key: read it again after this
 NOT_SUBSCRIBED_S = 30.0  # also after a refused listener
 NO_OWNER_S = 60.0  # no user or no API key yet: look again after this
 CLOSED_POLL_S = 30.0
+#: E83: after a start, how often and how long at most a window that looks closed waits for the market
+#: alerts to say whether one of theirs, on MCX or a currency, keeps it open.
+OTHERS_POLL_S, OTHERS_WAIT_S = 0.2, 20.0
 WATCH_EVERY_S = 1.0
 TICK_S = 0.25  # how often stop orders waiting out the settle time are checked
 AUTH_TIMEOUT_S = 30.0  # the proxy connects its broker adapter before it answers
@@ -162,6 +165,8 @@ class AlertService:
         self._close_reason: str | None = None
         self._last_session_s = 0.0
         self._unchecked: datetime | None = None  # the start of a pause whose book read was cut off
+        self._shut = False  # the window is closed, as this run last saw it
+        self._opened: datetime | None = None  # E83: when this run saw the window open again
         self._after_close: set[asyncio.Task] = set()  # book reads the window's close let finish
         self._throttle = Throttle(300.0)
         self.stats = {"connects": 0, "updates": 0, "alerts": 0}
@@ -316,18 +321,25 @@ class AlertService:
     # ---- the connection supervisor -----------------------------------------------------------
     async def _supervise(self) -> None:
         failures = 0
+        read_by = time.monotonic() + OTHERS_WAIT_S
         while not self._stop.is_set():
             now = self.clock()
             is_open, why = self.window.status(now)
+            if not is_open and self.window.unread(now) and time.monotonic() < read_by:
+                await self._sleep(OTHERS_POLL_S)  # a restart in MCX's evening: open in a moment
+                continue
             if not is_open:
                 if self._state != "closed":
                     self._window_closed()
                 self._set_state("closed", why)
+                self._shut = True
                 opens = self.window.next_open(now)
                 wait = CLOSED_POLL_S if opens is None else (opens - now).total_seconds()
                 await self._sleep(min(CLOSED_POLL_S, max(1.0, wait)))
                 failures = 0
                 continue
+            if self._shut:
+                self._shut, self._opened = False, now
             owner = self._load_owner()
             if owner is None:
                 self._set_state("waiting", self._owner_problem or "")
@@ -606,6 +618,11 @@ class AlertService:
             book = "sandbox"
             log.info("OpenAlgo is in Analyze mode, so its order book is the sandbox's")
         told = found
+        since = pause and pause[0]
+        if pause is not None and not found and self._opened and since < self._opened <= pause[1]:
+            # E83: order alerts rest from 16:05, and an alert set on MCX at 19:29 opens them again. The
+            # hours between are a pause only for what is found of them.
+            pause = (self._opened, pause[1])
         if pause is not None and (pause[1] - pause[0]).total_seconds() > GAP_S:
             text = messages.gap_line(pause[0], pause[1], book)
             opens = self.window.market_opens(pause[1])
@@ -621,7 +638,7 @@ class AlertService:
                 log.info(
                     "%s Not sent: it ended before the market's start at %s.", text, hhmm(opens)
                 )
-        if pause is not None and self._unchecked == pause[0]:
+        if pause is not None and self._unchecked == since:
             self._unchecked = None  # its pause is told; one a later connection began stays
         self._queue(told)
 

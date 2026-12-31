@@ -274,6 +274,7 @@ class MarketRuntime:
         self._master_retry_at = 0.0
         self._health: Health | None = None
         self._feed_started: str | None = None
+        self._joined: dict[str, int] = {}  # since when each kind of session had an alert (E82)
         self._pauses: list[Paused] = []
         self._down_since: int | None = None
         #: When the feed last became up (None while down): "no prices yet" needs it connected.
@@ -758,10 +759,17 @@ class MarketRuntime:
             self._down_since = None
             if self._up_since is None:
                 self._up_since = now
-        watched = self._watched()
+        held = self._watched()
+        watched = list(held.values())
+        self._joined = {key: self._joined.get(key, now) for key in held}
         inside = self._inside(now, watched)
         if self._down_since is not None and inside and self._open is None:
-            start = max(self._down_since, min(s.start for s in watched))
+            # Not before there was something to check in an open market (E82): the feed rests in the
+            # evening, and the first alert on MCX there made a pause of the quiet since its close.
+            asked = [
+                max(s.start, self._joined[key]) for key, s in held.items() if self._inside(now, [s])
+            ]
+            start = max(self._down_since, min(asked))
             if start < max(s.end for s in watched):  # it began before the session ended
                 self._open_pause(start, "feed")
         elif self._open is not None and (self._down_since is None or not inside):
@@ -790,16 +798,16 @@ class MarketRuntime:
         """Subscriptions live; a replay's health does not say so, and its ticks are all there is."""
         return health.live or (self.config.replay and health.state == "replay")
 
-    def _watched(self) -> list:
-        """The sessions market alerts check now: those of the segments their Active alerts are
-        in, a closing-auction stock's its own. A pause opens only inside one of them (review L3:
+    def _watched(self) -> dict:
+        """The sessions market alerts check now, by kind: those of the segments their Active alerts
+        are in, a closing-auction stock's its own. A pause opens only inside one of them (review L3:
         with only cash alerts, the F&O session's 15:40 end made a 15:35 outage a told pause)."""
         auction = self.market.auction
         classes = {
             alert.segment + sessions.AUCTION if alert.key in auction else alert.grid
             for alert in self.book.alerts()
         }
-        return [session for key, session in self._today_sessions().items() if key in classes]
+        return {key: held for key, held in self._today_sessions().items() if key in classes}
 
     def _today_sessions(self) -> dict:
         """Every session of today an alert can be in."""
@@ -813,9 +821,11 @@ class MarketRuntime:
         listed = {alert.grid for alert in self.book.alerts() if alert.group_id is not None}
         return self._inside(now, [s for grid, s in self._others.items() if grid in listed])
 
-    def other_hours(self, day: date) -> list[tuple[int, int]]:
+    def other_hours(self, day: date) -> list[tuple[int, int]] | None:
         """The sessions of MCX and currency on ``day`` with an Active alert, in IST minutes: how long
-        the order alerts stay connected for them (alerts/window.py)."""
+        the order alerts stay connected for them (alerts/window.py). None until the alerts are read."""
+        if self.state == "starting":
+            return None
         found = []
         for segment in {alert.segment for alert in self.book.alerts()} & evening.SEGMENTS:
             span = self.days.others.span(segment, day)
@@ -1588,7 +1598,8 @@ class MarketRuntime:
         """From the last moment market alerts were known running to now (A7.f), inside the
         sessions their alerts are in."""
         seen = await self._db(self.store.seen, OWNER)
-        watched = self._watched()
+        self._joined = dict.fromkeys(self._watched(), 0)  # held before this start, so from its open
+        watched = list(self._watched().values())
         if seen is None or now - seen <= GAP_S * 1000 or not watched:
             return
         start = max(seen, min(s.start for s in watched))
