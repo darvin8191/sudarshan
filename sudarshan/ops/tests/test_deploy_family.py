@@ -787,7 +787,7 @@ def test_the_set_up_step_before_the_folder_exists_and_after_a_failure(tmp_path):
 
 @whole_tool
 def test_a_set_up_that_passes_at_its_second_try_leaves_nothing_to_tell(tmp_path):
-    """E81: the set-up opened two folders its first try had found shut and passed; Telegram still said
+    """E81: the set-up closed two folders its first try had found open and passed; Telegram still said
     "The family view stays off"."""
     box = quiet_box(tmp_path)
     bootstrapped(box)

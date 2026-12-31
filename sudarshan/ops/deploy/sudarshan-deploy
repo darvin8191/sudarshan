@@ -927,9 +927,9 @@ feed_tokens() (
 #     is stopped if it runs, and one notice is recorded for the owner while the failure lasts
 #     (family_check_failed).
 # A run says nothing unless something changed or failed (each failure once while it holds); the set-up
-# (--family-provision) says everything, so it records no notice (E81): a set-up that opened what its first
-# try found shut, and then passed, had left "the family view stays off" on Telegram. A failure that lasts
-# is the next run's to tell. A failure costs the family view, never an install.
+# (--family-provision) says everything, so it records no notice (E81): a set-up that put right what its
+# first try had found, and then passed, had left "the family view stays off" on Telegram. A failure that
+# lasts is the next run's to tell. A failure costs the family view, never an install.
 FAM_KEYS=(admin nudge internal portfolio-family journal-family)   # the purposes derive prints, by these names
 FAM_MADE=(store.key vapid_private.pem vapid_public.txt feed-token)   # what must be there besides the seal keys
 FAM_DAYS=(nse_holidays.txt nse_extra_trading_days.txt)
