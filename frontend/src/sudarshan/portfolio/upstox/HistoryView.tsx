@@ -54,7 +54,7 @@ export function ValueChart({ days }: { days: ReadDay[] }) {
         viewBox={`0 0 ${W} ${H}`}
         role="img"
         aria-label={`Value of your holdings against what you put in, ${dayText(first.day)} to ${dayText(last.day)}. Now ${rupeesText(last.holdings_value_paise)} against ${rupeesText(last.holdings_cost_paise)} invested.`}
-        className="h-auto w-full"
+        className="mx-auto h-auto w-full max-w-[36rem]"
       >
         <polyline
           points={line((d) => d.holdings_cost_paise)}

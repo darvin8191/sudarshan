@@ -69,7 +69,7 @@ export function NetWorthLine({
         viewBox={`0 0 ${W} ${H}`}
         role="img"
         aria-label={`Net worth from ${dayText(first.day)}, ${rupeesText(first.paise)}, to ${dayText(last.day)}, ${rupeesText(last.paise)}.${gaps > 0 ? ` ${gaps} days without a full record are left open.` : ''}`}
-        className="h-auto w-full"
+        className="mx-auto h-auto w-full max-w-[36rem]"
       >
         <line x1={PAD} x2={W - PAD} y1={H - 1} y2={H - 1} stroke="var(--divider)" strokeWidth="1" />
         {runs.map((run) =>

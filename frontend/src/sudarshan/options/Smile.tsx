@@ -56,7 +56,7 @@ export function Smile({ points, atm }: { points: readonly SmilePoint[]; atm: num
       role="img"
       aria-hidden="true"
       data-smile="true"
-      className="h-auto w-full text-[color:var(--text-tertiary)]"
+      className="mx-auto h-auto w-full max-w-[36rem] text-[color:var(--text-tertiary)]"
     >
       {[scale.low, middle, scale.high].map((iv) => (
         <g key={iv}>
