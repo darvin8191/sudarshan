@@ -157,8 +157,9 @@ describe('the System page words', () => {
     expect(line('fine', { when: at })).toEqual({
       group: 'market',
       label: 'Upstox read-only token (Analytics Token)',
+      // E96: no day to name, and the line says what that means
       detail:
-        'Accepted by Upstox when your holdings or positions were last read, 16 Nov, 08:36. Every such read checks it.',
+        'Accepted by Upstox when your holdings or positions were last read, 16 Nov, 08:36. Every such read checks it. The day it ends on could not be read from it, so SUDARSHAN cannot warn you before then.',
     })
     expect(line('failing', { when: at })?.detail).toBe(
       'Not accepted by Upstox when your holdings or positions were read, 16 Nov, 08:36. Open the Upstox developer page (My Apps) and see whether the token is still there and active. Do not create a new token before you have looked: a new one ends the old one for everything else that uses it.'
@@ -181,6 +182,48 @@ describe('the System page words', () => {
     )
     for (const level of ['fine', 'failing', 'warning', 'unread', 'off'] as CheckLevel[])
       expect(line(level, { when: at, tried: at })?.detail).not.toMatch(/\b[1-5]\d\d\b|TRINETRA/)
+  })
+
+  it("names the Analytics Token's last day, and from 14 days before it what a new one takes", () => {
+    // E96: Upstox makes the token valid for a year; the watch reads the day from the portfolio.
+    const at = String(Date.UTC(2026, 10, 16, 3, 6) / 1000) // 08:36 in India, Mon 16 Nov 2026
+    const ends = '1818477000' // 17 Aug 2027 at 10:00 in India
+    const line = (level: CheckLevel, facts: Record<string, string> = {}) =>
+      lineOf(check('analytics_token', level, facts))?.detail
+    const NEW =
+      'make a new one on the Upstox developer page (My Apps, the Analytics tab) on a day the market is closed, and have it put on this server and on your other trading system the same day: making the new one ends the old one at once.'
+    expect(line('fine', { when: at, ends })).toBe(
+      'Accepted by Upstox when your holdings or positions were last read, 16 Nov, 08:36. Every such read checks it. It is valid until 17 Aug 2027.'
+    )
+    expect(line('warning', { when: at, ends, days: '14' })).toBe(
+      `Valid until 17 Aug 2027: 14 days from today. Upstox still accepts it and nothing has stopped. Before that day, ${NEW}`
+    )
+    expect(line('warning', { ends, days: '1' })).toContain(
+      'Valid until 17 Aug 2027: that is tomorrow.'
+    )
+    expect(line('warning', { ends, days: '0' })).toContain(
+      'Valid until 17 Aug 2027: that is today, or already past.'
+    )
+    expect(line('warning', { ends, days: '<b>' })).toContain(
+      'Valid until 17 Aug 2027. Upstox still'
+    )
+    // The day is India's: ten past midnight there on the 17th is the 16th in UTC.
+    expect(line('fine', { ends: '1818441600' })).toContain('It is valid until 17 Aug 2027.')
+    // Refused before its day: look first. Refused at or after it: it ran out.
+    expect(line('failing', { when: at, ends })).toBe(
+      'Not accepted by Upstox when your holdings or positions were read, 16 Nov, 08:36. Open the Upstox developer page (My Apps) and see whether the token is still there and active. Do not create a new token before you have looked: a new one ends the old one for everything else that uses it.'
+    )
+    expect(line('failing', { when: '1818484000', ends })).toBe(
+      'Not accepted by Upstox when your holdings or positions were read, 17 Aug, 11:56. It was valid until 17 Aug 2027, so it has run out: make a new one on the Upstox developer page (My Apps, the Analytics tab) and have it put on this server and on your other trading system, which reads Upstox with the same token.'
+    )
+    // An instant that is not one never reaches the screen.
+    for (const odd of ['<b>2027</b>', '12', 'soon', '']) {
+      expect(line('fine', { when: at, ends: odd })).toContain('could not be read from it')
+      expect(line('warning', { ends: odd, days: '3' })).toBe('Could not be read at the last look.')
+      expect(line('failing', { when: at, ends: odd })).toContain(
+        'see whether the token is still there'
+      )
+    }
   })
 
   it('says which way the TRINETRA reader is switched, and never calls off a fault', () => {

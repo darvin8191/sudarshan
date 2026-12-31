@@ -15,6 +15,15 @@ state folder (``token-check``), written when it says something new and once a da
 restart shows it. A token file that changed after the read has not been judged: the state is
 ``unknown`` until the next read, never the old token's result.
 
+**When the token ends** (E96, v0.31.2) is published beside it, as ``analytics_token_ends``:
+Upstox makes the token valid for a year, and until this the server said nothing before the day
+Upstox refused it. The instant is the one the token itself carries (the ``exp`` of its middle
+part, as a signed web token has it), read from the token file whenever ``/health`` is asked; None
+when the file is not there or the token carries none. It is the file's as it is now, whatever
+the check last said. Only that number leaves ``ends_of``: nothing else of the token is kept,
+logged or published, and Upstox is asked nothing. The server's watch turns it into a warning 14
+days before the last day and one reminder 3 days before (``ops/watch/checks.py``).
+
 **The start-up probe.** Two designs (the family view, the journal) depend on one fact nobody has
 verified: whether the read-only Analytics Token may call ``retrieve-all``, ``get-trades-for-day``
 and the order history. A moment after the first start of a day, this logs the HTTP status each
@@ -45,6 +54,7 @@ and tells the check ``ok``: the watch then says the token is accepted again.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import logging
@@ -76,6 +86,11 @@ PROBES = (
     ("trades", "/v2/order/trades/get-trades-for-day", {}),
     ("order_history", "/v2/order/history", {"order_id": "0"}),
 )
+#: An ending a token carries is believed only inside these years (epoch seconds, 2020 to 2100):
+#: anything else is not a time, and the token is then said to carry none.
+ENDS_FROM, ENDS_TO = 1_577_836_800, 4_102_444_800
+#: A token file longer than this is not a token (Upstox's is about 400 characters).
+TOKEN_MAX = 8192
 #: A refused token's holdings read is asked again at most this often (verification V2).
 RETRY_EVERY_MS = 15 * 60_000
 #: The session whose hours are the market's for it: 09:15 to 15:30 on a usual trading day.
@@ -189,6 +204,30 @@ def heard(service: Any, state: str, at_ms: int, sig: tuple[int, int] | None) -> 
     ):
         return
     note_result(Path(service.settings.state_dir), result)
+
+
+def ends_of(token_file: Path) -> int | None:
+    """The instant the token in ``token_file`` says it ends, in epoch seconds: the ``exp`` of its
+    middle part. None when the file cannot be read, is not a token of three parts, or carries no
+    such time. Never raises; nothing but that number is returned, kept or logged."""
+    try:
+        with open(token_file, encoding="utf-8-sig") as handle:
+            text = handle.read(TOKEN_MAX + 1).strip()
+        parts = text.split(".")
+        if len(text) > TOKEN_MAX or len(parts) != 3:
+            return None
+        middle = parts[1]
+        claims = json.loads(base64.urlsafe_b64decode(middle + "=" * (-len(middle) % 4)))
+    except (OSError, ValueError, RecursionError):
+        return None
+    found = claims.get("exp") if isinstance(claims, dict) else None
+    if isinstance(found, bool) or not isinstance(found, int | float):
+        return None
+    try:
+        ends = int(found)
+    except (OverflowError, ValueError):  # an infinity, or not a number at all
+        return None
+    return ends if ENDS_FROM <= ends <= ENDS_TO else None
 
 
 def view(result: dict[str, Any] | None, token_file: Path) -> dict[str, Any]:

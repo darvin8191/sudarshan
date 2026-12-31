@@ -406,6 +406,30 @@ def test_what_is_only_looked_at_in_market_hours_is_not_switched_off_in_the_eveni
     ]
 
 
+def test_the_day_the_upstox_token_is_valid_until_is_a_figure(report):
+    """E96: the token's check carries the instant the token says it ends, and the owner can ask
+    for the day. 1818477000 is 17 Aug 2027 at 10:00 in India, a Tuesday."""
+    token = {"name": "analytics_token", "level": "fine",
+             "facts": {"when": "1793770000", "ends": "1818477000"}}  # fmt: skip
+    report(checks=[{"name": "openalgo", "level": "fine"}, token])
+    got = said(server.server_health)
+    assert got["figures"] == {"release": "v0.26.0", "fine": "2",
+                              "Upstox read-only token valid until": "Tue 17 Aug 2027"}  # fmt: skip
+    assert "1818477000" not in json.dumps(got)
+    # The day is India's: ten past midnight there on the 17th is still the 16th in UTC.
+    token["facts"]["ends"] = "1818441600"
+    report(checks=[token])
+    assert said(server.server_health)["figures"][server.TOKEN_UNTIL] == "Tue 17 Aug 2027"
+    # No such fact, or one that is not an instant: the figure is left out, never guessed.
+    for facts in ({"when": "1793770000"}, {"ends": "soon"}, {"ends": 1818477000}, {"ends": "5"},
+                  {"ends": "-181847700"}, {"ends": "181847700"}, {"ends": "9" * 11}, None, "x"):  # fmt: skip
+        report(checks=[{"name": "analytics_token", "level": "fine", "facts": facts}])
+        assert said(server.server_health)["figures"] == {"release": "v0.26.0", "fine": "1"}
+    # Another check's fact of that name is not the token's.
+    report(checks=[{"name": "certificate", "level": "fine", "facts": {"ends": "1818477000"}}])
+    assert server.TOKEN_UNTIL not in said(server.server_health)["figures"]
+
+
 def test_an_old_report_says_so_and_a_missing_one_is_not_a_healthy_server(report, tmp_path):
     report(age_s=3_600)
     old = said(server.server_health)

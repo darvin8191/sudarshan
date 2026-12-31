@@ -888,6 +888,7 @@ deploy tool installs both with the release). Nothing needs setting up for it.
 | the server watch (`sudarshan-bracket`), which runs whether it is switched on or off | while it is switched on: it has not answered for two looks in a row, so no position is being watched | at once, while it is on |
 | order flow (`sudarshan-flow`), which runs whether it is switched on or off | while it is switched on: it has not answered for two looks in a row, so nothing is counted | at once, while it is on |
 | the Upstox read-only token (the Analytics Token), as the portfolio service found it when it last read your holdings or positions with it (the Upstox tab, the family view and the closing record after each trading day read them). Only those reads decide it. The watch asks Upstox nothing and never sees the token | Upstox did not accept the token at that read | at once |
+| the last day of that token, as the token itself names it: Upstox makes it valid for a year. The portfolio service reads the day out of the token on the server and publishes the day alone | it is 14 days away or nearer while Upstox still accepts the token (a warning, with what a new token takes); one reminder when it is 3 days away | after the market closes |
 | the Upstox login | from 08:58 on a trading day there is no login for today; later in the day, order updates have stopped arriving for 4 minutes | at once |
 | the price feed's connection to Upstox | not connected for 4 minutes while the market is open | at once |
 | the instrument list | it was not refreshed today by 09:00 on a trading day | at once |
@@ -911,6 +912,13 @@ deploy tool installs both with the release). Nothing needs setting up for it.
   After the token file on the server is replaced the line reads "not checked yet" until the
   next read of your holdings or positions; the old token's result is never shown for the new
   one.
+- **The Analytics Token's last day** (v0.31.2). The System page's line says "It is valid until"
+  and the day, read from the token on the server; the assistant's answer about the server
+  names it too. From 14 days before that day the line is a warning and you are told once,
+  after the market closes, with what a new token takes; one reminder comes 3 days before. A
+  refusal after that day says the token has run out, not to look for a fault. A new token in
+  place is told once, with its own day. When the line says the day could not be read from the
+  token, no warning can come: keep the day in your own calendar.
 - **Once per cause.** A failure is told once and its recovery once, however long it lasts. A
   service that was never set up on this server (the family view before its set-up) is not a fault.
 - **While a release is being installed** the watch stands aside: the deploy tool stops and starts
@@ -1736,7 +1744,7 @@ log or a screenshot that showed it), not by the calendar.
 | The key of your login codes (2FA) | `db/openalgo.db`, sealed, and your authenticator app | Codes made from the old key are refused at sign-in, password reset and the 2FA switches. No device is signed out | Profile, TOTP, Make a new key ("A new key for the login codes") |
 | Upstox app key and secret | OpenAlgo's `.env` (`BROKER_API_KEY`, `BROKER_API_SECRET`) | The daily Upstox login, until the new values are in place | Make new ones in Upstox's My Apps, put them where the old ones are, restart OpenAlgo, then "Test now" on the Auto login page |
 | Auto-login's TOTP key and Upstox PIN | the owner vault, `db/sudarshan-vault/` (sealed with a key derived from the pepper) | Auto-login pauses until both are saved again | The Auto login page; they are never shown again once saved |
-| Upstox Analytics Token | `/etc/sudarshan/upstox_analytics_token` (root-provisioned), and the family account's own copy in `/etc/sudarshan-family/feed-token` | The price feed, the Portfolio page and the family view. **It is shared with TRINETRA: making a new one in Upstox ends the old one for TRINETRA too.** Never make a new one casually | Only together with TRINETRA's operators: new token in Upstox, then the file here and TRINETRA's own copy by its own runbook |
+| Upstox Analytics Token | `/etc/sudarshan/upstox_analytics_token` (root-provisioned), and the family account's own copy in `/etc/sudarshan-family/feed-token` | The price feed, the Portfolio page and the family view. **It is shared with TRINETRA: making a new one in Upstox ends the old one for TRINETRA too.** Never make a new one casually. Upstox makes it valid for a year: the System page names its last day and the server warns 14 days and 3 days before it | Only together with TRINETRA's operators: new token in Upstox, then the file here and TRINETRA's own copy by its own runbook |
 | The owner's Telegram bot token | OpenAlgo's database, sealed (Telegram page) | All Telegram messages and commands until the new token is saved and the bot started | BotFather, `/revoke`; then the Telegram page in the app |
 | The family bot's token and the family service's keys | `/etc/sudarshan-family/` (the family account only) | The family view's Telegram messages or sign-ins | "The family view's one-time set-up": run the set-up again from the laptop |
 | The key your phone notifications are signed with | `/var/lib/sudarshan-push/vapid_private.pem` (the `sudarshan` account only), made by the service the first time it is switched on | Your phones get nothing until each is switched on again on the Phone notifications page. The family's phones have another key and are not affected | `sudarshan/push/README.md`, "Troubleshooting" |

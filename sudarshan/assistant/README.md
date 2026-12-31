@@ -19,7 +19,7 @@ It **only reads**. It is **switched off** until you turn it on, and it is for yo
 | Alerts | what is set, what fired, one alert in full | "Explain #482" |
 | The screener | your screens, their conditions, what matches; it can also draft a new one | "What came into Breakouts today?" |
 | TRINETRA | its published readings and what changed | "What does TRINETRA say of BANKNIFTY?" |
-| The server | which checks are fine and which need you | "Is everything running?" |
+| The server | which checks are fine and which need you, and the day your Upstox read-only token is valid until | "Is everything running?" |
 
 Every answer says when its figures were read. A figure that is not known is left out, never shown
 as 0. Long lists stop at 25 lines and say how many more there are. When a service is switched off,

@@ -3,7 +3,8 @@ watch" is what keeps the owner's stops, ``sudarshan/bracket``: no answer here ca
 
 ``sudarshan-watch`` looks every two minutes and writes one report; this reads that file, as the
 System page and Telegram's ``/server`` do, and starts nothing. A report that is missing or old is
-said to be so. No address, path or process is told: only a check's name and its state.
+said to be so. No address, path or process is told: only a check's name and its state, and (E96)
+the day the Upstox read-only token says it ends on, which the token's check carries as a fact.
 """
 
 from __future__ import annotations
@@ -29,10 +30,30 @@ LEVELS = {
 }
 
 
+#: The figure that names the Analytics Token's last day (E96).
+TOKEN_UNTIL = "Upstox read-only token valid until"
+
+
+def token_until(checks: list[Mapping[str, Any]]) -> str | None:
+    """The day the Analytics Token says it ends on, in India (``Tue 17 Aug 2027``), from the fact
+    the token's check carries; None when the report names none (the token carries no such day,
+    or this report is an older release's)."""
+    for check in checks:
+        facts = check.get("facts")
+        if check.get("name") != "analytics_token" or not isinstance(facts, Mapping):
+            continue
+        ends = facts.get("ends")
+        # Ten digits: the seconds of every instant from 2001 to 2286, and nothing shorter.
+        if isinstance(ends, str) and ends.isascii() and ends.isdecimal() and len(ends) == 10:
+            return fmt.day(fmt.day_at(int(ends) * 1000))
+    return None
+
+
 @tool("Server: is everything running")
 def server_health() -> dict[str, Any]:
     """Whether the owner's trading server is well: every server check (the services, the Upstox
-    login, the price feed, the disk, the memory, the backups), what needs the owner first.
+    login, the price feed, the disk, the memory, the backups), what needs the owner first, and
+    the day the Upstox read-only token is valid until.
     """
     now = now_ms()
     report = watch.watch_report()
@@ -57,6 +78,7 @@ def server_health() -> dict[str, Any]:
         figures={
             "release": release if isinstance(release, str) and TAG.fullmatch(release) else None,
             **{LEVELS[level]: fmt.quantity(n) for level, n in counts.items() if n},
+            TOKEN_UNTIL: token_until(checks),
         },
         rows=[
             {

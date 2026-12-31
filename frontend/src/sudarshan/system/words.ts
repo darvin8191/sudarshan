@@ -103,19 +103,54 @@ const TOKEN_LOOK =
   'Open the Upstox developer page (My Apps) and see whether the token is still there and active. Do not create a new token before you have looked: a new one ends the old one for everything else that uses it.'
 const TOKEN_NEXT =
   "It is checked the next time SUDARSHAN reads your Upstox holdings or positions: on the Upstox tab, or after the next trading day's close."
+// E96: what a new token takes (the same words as the notice, sudarshan/alerts/notices.py).
+const TOKEN_NEW =
+  'make a new one on the Upstox developer page (My Apps, the Analytics tab) on a day the market is closed, and have it put on this server and on your other trading system the same day: making the new one ends the old one at once.'
+const TOKEN_NEW_NOW =
+  'make a new one on the Upstox developer page (My Apps, the Analytics tab) and have it put on this server and on your other trading system, which reads Upstox with the same token.'
+const TOKEN_NO_DAY =
+  'The day it ends on could not be read from it, so SUDARSHAN cannot warn you before then.'
+
+/** "17 Aug 2027" in India for a fact that is a time in seconds; '' for any other. No clock is read. */
+function lastDay(value: string | undefined): string {
+  if (!value || !/^[1-9]\d{8,10}$/.test(value)) return ''
+  return fullDay.format(new Date(Number(value) * 1000))
+}
+
+/** How far the token's last day is, from the watch's own count of the days. */
+function daysLeft(value: string | undefined): string {
+  const days = whole(value)
+  if (days === '0') return 'that is today, or already past'
+  if (days === '1') return 'that is tomorrow'
+  return days ? `${days} days from today` : ''
+}
 
 /**
  * The Analytics Token's line (M13.12): what Upstox said at the portfolio's last read of the
- * holdings or positions, and when. Only those reads judge it (v0.16.0 review H1).
+ * holdings or positions, and when. Only those reads judge it (v0.16.0 review H1). E96: the day
+ * the token itself says it ends on, and from 14 days before it what a new one takes.
  */
 function tokenLine(check: WatchCheck): string {
   const facts = check.facts ?? {}
   const when = stamp(facts.when)
+  const until = lastDay(facts.ends)
   switch (check.level) {
     case 'fine':
-      return `Accepted by Upstox${when ? ` when your holdings or positions were last read, ${when}` : ' at the last read of your holdings or positions'}. Every such read checks it.`
-    case 'failing':
-      return `Not accepted by Upstox${when ? ` when your holdings or positions were read, ${when}` : ' at the last read of your holdings or positions'}. ${TOKEN_LOOK}`
+      return `Accepted by Upstox${when ? ` when your holdings or positions were last read, ${when}` : ' at the last read of your holdings or positions'}. Every such read checks it. ${until ? `It is valid until ${until}.` : TOKEN_NO_DAY}`
+    case 'warning': {
+      // The watch's only warning here is of the last day; an older release's reads as unread.
+      if (!until) return UNREAD
+      const left = daysLeft(facts.days)
+      return `Valid until ${until}${left ? `: ${left}` : ''}. Upstox still accepts it and nothing has stopped. Before that day, ${TOKEN_NEW}`
+    }
+    case 'failing': {
+      const refused = `Not accepted by Upstox${when ? ` when your holdings or positions were read, ${when}` : ' at the last read of your holdings or positions'}.`
+      // Refused at or after the instant the token names: it ran out, and there is nothing to look for.
+      const ranOut = until && when && Number(facts.when) >= Number(facts.ends)
+      return ranOut
+        ? `${refused} It was valid until ${until}, so it has run out: ${TOKEN_NEW_NOW}`
+        : `${refused} ${TOKEN_LOOK}`
+    }
     case 'off':
       return 'Not checked: the portfolio is switched off.'
     default:
@@ -395,6 +430,12 @@ const day = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata',
   day: 'numeric',
   month: 'short',
+})
+const fullDay = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
 })
 
 /** "10:42" for a moment today in India, "14 Nov, 10:42" for another day; '' without one. */

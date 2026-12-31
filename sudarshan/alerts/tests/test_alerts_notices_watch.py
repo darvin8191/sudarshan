@@ -162,11 +162,99 @@ def test_the_analytics_token_says_what_failed_and_what_to_do_next():
     assert said("watch_fine", "analytics_token", was="failing") == (
         "Upstox accepts SUDARSHAN's read-only token (the Analytics Token) again."
     )
-    # No start-up check is left to miss: the check has no warning words, and its refusal is
-    # told in market hours too.
+    # No start-up check is left to miss: its only warning is of its last day (E96, below), and
+    # one that names no such day has no words. Its refusal is told in market hours too.
     assert notices.batch_lines([event("watch_warning", "analytics_token")], T0) == []
     assert notices._at_once(event("watch_failing", "analytics_token"))
     assert checks.told_by({"check": "analytics_token", "facts": {}})
+
+
+TOKEN_NEW = (
+    "make a new one on the Upstox developer page (My Apps, the Analytics tab) on a day the "
+    "market is closed, and have it put on this server and on your other trading system the same "
+    "day: making the new one ends the old one at once."
+)
+#: Once it has run out there is no day to wait for and nothing left to end.
+TOKEN_NEW_NOW = (
+    "make a new one on the Upstox developer page (My Apps, the Analytics tab) and have it put on "
+    "this server and on your other trading system, which reads Upstox with the same token."
+)
+
+
+def test_the_tokens_last_day_is_told_before_it_comes():
+    """E96: Upstox makes the token valid for a year, and until v0.31.2 the first word of its end
+    was Upstox refusing it. The warning 14 days before and the reminder 3 days before say the
+    day, how far it is, that nothing has stopped, and what a new token takes."""
+    ends = str(int(ist(2026, 11, 30, 10, 0).timestamp()))
+    warning = said("watch_warning", "analytics_token", was="fine", ends=ends, days="14")
+    assert warning == (
+        "SUDARSHAN's read-only Upstox token (the Analytics Token) is valid until 30 Nov 2026: "
+        "14 days from today. Nothing has stopped. Prices, the Portfolio page and the family "
+        "view read Upstox with it and stop when it ends.\n"
+        f"Before that day, {TOKEN_NEW}"
+    )
+    reminder = said("watch_new", "analytics_token", what="ends_soon", ends=ends, days="3")
+    assert reminder == warning.replace("14 days from today", "3 days from today")
+    for days, words in (("1", "tomorrow is its last day"), ("0", "today is its last day"),
+                        ("<b>", "soon"), ("", "soon")):  # fmt: skip
+        text = said("watch_new", "analytics_token", what="ends_soon", ends=ends, days=days)
+        assert f"is valid until 30 Nov 2026: {words}. Nothing has stopped." in text
+    # Refused, then taken again inside its last days: said to be back, and still about to end.
+    back = said("watch_warning", "analytics_token", was="failing", ends=ends, days="9")
+    assert back.startswith(
+        "Upstox accepts SUDARSHAN's read-only token (the Analytics Token) again. It is valid "
+        "until 30 Nov 2026: 9 days from today. Nothing has stopped."
+    )
+    # Both wait for the close: the owner's phone is for fills in market hours.
+    assert not notices._at_once(event("watch_warning", "analytics_token", ends=ends, days="14"))
+    assert not notices._at_once(event("watch_new", "analytics_token", what="ends_soon"))
+    assert notices._at_once(event("watch_new", "assistant", what="connection"))  # as before
+    # An instant that is not one, or none at all, has no words: nothing is guessed.
+    for bad in ("", "soon", "<b>1</b>", "12"):
+        assert notices.batch_lines(
+            [event("watch_new", "analytics_token", what="ends_soon", ends=bad, days="3")], T0
+        ) == []  # fmt: skip
+    assert notices.batch_lines([event("watch_new", "analytics_token", what="other")], T0) == []
+
+
+def test_a_token_past_its_last_day_says_it_ran_out_and_what_to_do():
+    """E96: once the instant the token names has passed, a refusal is not something to look
+    into: the second line says it ran out and what a new one takes."""
+    ended = str(int(ist(2026, 11, 15, 10, 0).timestamp()))
+    morning = str(int(ist(2026, 11, 16, 8, 36).timestamp()))
+    assert said("watch_failing", "analytics_token", when=morning, ends=ended) == (
+        "Upstox did not accept SUDARSHAN's read-only token (the Analytics Token) when SUDARSHAN "
+        "read your Upstox holdings or positions with it at 08:36 IST. Prices, the Portfolio page "
+        "and the family view read Upstox with it.\n"
+        f"The token was valid until 15 Nov 2026, so it has run out: {TOKEN_NEW_NOW}"
+    )
+    # Refused while it still has days to run: the old advice, to look before making a new one.
+    later = str(int(ist(2027, 8, 17, 10, 0).timestamp()))
+    refused = said("watch_failing", "analytics_token", when=morning, ends=later)
+    assert refused.endswith("your other trading system included.") and "run out" not in refused
+    # Still taken at the last read, though its instant has passed: said as it is.
+    assert said("watch_warning", "analytics_token", was="fine", ends=ended, days="0") == (
+        "SUDARSHAN's read-only Upstox token (the Analytics Token) was valid until 15 Nov 2026. "
+        "Prices, the Portfolio page and the family view read Upstox with it and stop when "
+        "Upstox refuses it.\n"
+        f"To put that right, {TOKEN_NEW_NOW}"
+    )
+
+
+def test_a_new_token_in_place_says_how_long_it_runs():
+    later = str(int(ist(2027, 11, 15, 10, 0).timestamp()))
+    morning = str(int(ist(2026, 11, 16, 8, 36).timestamp()))
+    assert said("watch_fine", "analytics_token", was="warning", ends=later, when=morning) == (
+        "SUDARSHAN's read-only Upstox token (the Analytics Token) is no longer about to end. "
+        "It is valid until 15 Nov 2027."
+    )
+    assert said("watch_fine", "analytics_token", was="warning") == (
+        "SUDARSHAN's read-only Upstox token (the Analytics Token) is no longer about to end."
+    )
+    assert said("watch_fine", "analytics_token", was="failing", ends=later, when=morning) == (
+        "Upstox accepts SUDARSHAN's read-only token (the Analytics Token) again: your Upstox "
+        "holdings or positions were read with it at 08:36 IST. It is valid until 15 Nov 2027."
+    )
 
 
 def _every_sentence() -> list[str]:
@@ -188,6 +276,17 @@ def _every_sentence() -> list[str]:
     out.append(said("watch_failing", "analytics_token", when=checked))
     out.append(said("watch_fine", "analytics_token", was="failing", when=checked))
     out.append(said("watch_fine", "analytics_token", was="failing"))
+    # E96: the token's last day, before it comes, after it has passed, and a new token in place
+    ends = str(int(ist(2026, 11, 30, 10, 0).timestamp()))
+    over = str(int(ist(2026, 11, 15, 10, 0).timestamp()))
+    for days in ("14", "3", "1", "0"):
+        out.append(said("watch_warning", "analytics_token", was="fine", ends=ends, days=days))
+        out.append(said("watch_new", "analytics_token", what="ends_soon", ends=ends, days=days))
+    out.append(said("watch_warning", "analytics_token", was="failing", ends=ends, days="9"))
+    out.append(said("watch_warning", "analytics_token", was="fine", ends=over, days="0"))
+    out.append(said("watch_failing", "analytics_token", when=checked, ends=over))
+    out.append(said("watch_fine", "analytics_token", was="warning", ends=ends))
+    out.append(said("watch_fine", "analytics_token", was="failing", ends=ends, when=checked))
     return out
 
 

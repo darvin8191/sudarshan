@@ -15,7 +15,8 @@ and the sealed local API on 127.0.0.1:5583.
 * **/health** is the ops document (the release, the version, the state) plus ``portfolio_state``
   (R14); no owner data. ``portfolio_state.analytics_token`` is the token check's last result
   (probe.py), judged from the holdings and positions reads alone: a state and a time, never
-  the token.
+  the token. ``portfolio_state.analytics_token_ends`` is the instant the token on the server
+  says it ends (E96), a number or None.
 """
 
 from __future__ import annotations
@@ -218,8 +219,9 @@ class Service:
 
     def health(self) -> dict[str, Any]:
         """The ops document plus the service's own ``portfolio_state``: states and counts only.
-        ``analytics_token`` is the token check's last result (probe.py): a state and a time."""
-        from .probe import view
+        ``analytics_token`` is the token check's last result (probe.py): a state and a time;
+        ``analytics_token_ends`` the instant the token itself says it ends (E96), or None."""
+        from .probe import ends_of, view
 
         return {
             "service": SERVICE,
@@ -235,6 +237,7 @@ class Service:
                     for name, t in self._tasks.items()
                 },
                 "analytics_token": view(self.token_check, self.settings.token_file),
+                "analytics_token_ends": ends_of(self.settings.token_file),
                 **({"reason": self.off_reason} if self.off_reason else {}),
             },
         }

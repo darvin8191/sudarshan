@@ -87,8 +87,9 @@ FAMILY_AT_ONCE = frozenset(
     {"lockout", "new_device", "member_removed", "bot_token_rejected", "family_check_failed"}
 )
 #: The watch's notices (src watch, M19.5): a failure is told at once, and so are the recovery from
-#: one and its news (a new AI connection, a Telegram account linked or unlinked); a warning and
-#: the return from a warning wait for the close (``_at_once``).
+#: one and its news (a new AI connection, a Telegram account linked or unlinked); a warning, the
+#: return from a warning and the reminder of the Analytics Token's last day (E96) wait for the
+#: close (``_at_once``).
 AT_ONCE = FAILURES | FAMILY_AT_ONCE | {"watch_failing", "watch_new"}
 #: The TRINETRA view's notices (src signals, M13): TRINETRA silent on a trading day, or stale in
 #: market hours, and its return are told at once (a market reading the owner may be acting on); a
@@ -516,6 +517,64 @@ def _checked(event: Event, now: datetime, fact: str = "when") -> str:
     return f" at {_when(int(at), now)}" if _EPOCH.fullmatch(at) else ""
 
 
+#: What a new Analytics Token takes (E96; the README's secrets table has the row).
+TOKEN_NEW = (
+    "make a new one on the Upstox developer page (My Apps, the Analytics tab) on a day the market is "
+    "closed, and have it put on this server and on your other trading system the same day: "
+    "making the new one ends the old one at once."
+)
+#: The same once the token has run out: nothing is left to end, and no day to wait for.
+TOKEN_NEW_NOW = (
+    "make a new one on the Upstox developer page (My Apps, the Analytics tab) and have it put "
+    "on this server and on your other trading system, which reads Upstox with the same token."
+)
+_DAYS = re.compile(r"[0-9]{1,3}")
+
+
+def _token_ends(event: Event) -> tuple[str, bool] | None:
+    """The day the token says it ends on in India ("17 Aug 2027") and whether that instant had
+    passed when the watch looked; None when the event names no such time."""
+    ends = event.fact("ends")
+    if not _EPOCH.fullmatch(ends):
+        return None
+    moment = datetime.fromtimestamp(int(ends), IST)
+    return f"{moment.day} {MONTHS[moment.month - 1]} {moment.year}", event.at >= int(ends)
+
+
+def _token_ending(event: Event) -> list[str]:
+    """The Analytics Token's last day is near (E96): the watch's warning 14 days before it and its
+    one reminder 3 days before. Upstox still accepts the token, so nothing has stopped."""
+    found = _token_ends(event)
+    if found is None:
+        return []
+    day, over = found
+    if over:
+        return [
+            f"SUDARSHAN's read-only Upstox token (the Analytics Token) was valid until {day}. "
+            "Prices, the Portfolio page and the family view read Upstox with it and stop when "
+            "Upstox refuses it.",
+            f"To put that right, {TOKEN_NEW_NOW}",
+        ]
+    days = event.fact("days")
+    left = (
+        "today is its last day" if days == "0"
+        else "tomorrow is its last day" if days == "1"
+        else f"{days} days from today" if _DAYS.fullmatch(days)
+        else "soon"
+    )  # fmt: skip
+    # A token Upstox had refused and takes again, inside its last days, is said to be back.
+    opening = (
+        "Upstox accepts SUDARSHAN's read-only token (the Analytics Token) again. It"
+        if event.fact("was") == "failing"
+        else "SUDARSHAN's read-only Upstox token (the Analytics Token)"
+    )
+    return [
+        f"{opening} is valid until {day}: {left}. Nothing has stopped. Prices, the Portfolio "
+        "page and the family view read Upstox with it and stop when it ends.",
+        f"Before that day, {TOKEN_NEW}",
+    ]
+
+
 def _watch_failing(event: Event, now: datetime) -> list[str]:
     check = event.fact("check")
     if check.startswith("service_") and check[8:] in _SERVICES:
@@ -542,10 +601,20 @@ def _watch_failing(event: Event, now: datetime) -> list[str]:
         ]
     if check == "analytics_token":
         # Judged only from the reads the token is known to make (v0.16.0 review H1).
-        return [
+        refused = (
             "Upstox did not accept SUDARSHAN's read-only token (the Analytics Token) when "
             f"SUDARSHAN read your Upstox holdings or positions with it{_checked(event, now)}. "
-            "Prices, the Portfolio page and the family view read Upstox with it.",
+            "Prices, the Portfolio page and the family view read Upstox with it."
+        )
+        ended = _token_ends(event)
+        if ended is not None and ended[1]:
+            # E96: the token's own last instant has passed, so it ran out; nothing to look for.
+            return [
+                refused,
+                f"The token was valid until {ended[0]}, so it has run out: {TOKEN_NEW_NOW}",
+            ]
+        return [
+            refused,
             f"Open the Upstox developer page (My Apps) and see whether the token is still "
             f"there and active. {TOKEN_SHARED}",
         ]
@@ -667,12 +736,17 @@ def _watch_warning(event: Event, now: datetime) -> list[str]:
             f"Historify's downloaded history has grown{grown}. Nothing has stopped; delete "
             "what you no longer need on the Historify page."
         ]
+    if check == "analytics_token":
+        return _token_ending(event)
     return []
 
 
 def _watch_new(event: Event, now: datetime) -> list[str]:
-    """Something the watch counted one more (or one fewer) of since its last look."""
+    """Something the watch counted one more (or one fewer) of since its last look, or its one
+    reminder of the Analytics Token's last day (E96)."""
     check, what, at = event.fact("check"), event.fact("what"), _when(event.at, now)
+    if check == "analytics_token" and what == "ends_soon":
+        return _token_ending(event)
     if check == "assistant" and what == "connection":
         return [
             f"A new AI connection to SUDARSHAN was approved shortly before {at}. If this was "
@@ -697,9 +771,19 @@ def _watch_fine(event: Event, now: datetime) -> list[str]:
         # Its only warning is "not checked": nothing was renewed, it is judged again.
         return ["SUDARSHAN's security certificate is being checked again."]
     if check == "analytics_token":
+        ended = _token_ends(event)
+        until = f" It is valid until {ended[0]}." if ended is not None and not ended[1] else ""
+        if event.fact("was") == "warning":
+            # E96: its last day was near and is no longer: a new token is in place and accepted.
+            return [
+                "SUDARSHAN's read-only Upstox token (the Analytics Token) is no longer about "
+                f"to end.{until}"
+            ]
         at = _checked(event, now)
         read = f": your Upstox holdings or positions were read with it{at}" if at else ""
-        return [f"Upstox accepts SUDARSHAN's read-only token (the Analytics Token) again{read}."]
+        return [
+            f"Upstox accepts SUDARSHAN's read-only token (the Analytics Token) again{read}.{until}"
+        ]
     return {
         "login": [f"Upstox is connected again since {at}: order updates are arriving."],
         "feed": [f"The price feed is connected to Upstox again since {at}."],
@@ -879,6 +963,10 @@ def _at_once(event: Event) -> bool:
     """Whether a notice goes out in market hours too."""
     if event.kind == "watch_fine":
         return event.fact("was") == "failing"
+    if event.kind == "watch_new" and event.fact("what") == "ends_soon":
+        return (
+            False  # E96: the reminder of the token's last day waits for the close, as its warning
+        )
     return event.kind in AT_ONCE
 
 

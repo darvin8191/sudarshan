@@ -1900,6 +1900,501 @@
    "facts": {}
   },
   {
+   "name": "E96: a token that ends in 15 days is fine, and the instant it ends is a fact",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-02",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {},
+   "level": "fine",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000"
+   },
+   "keep": {}
+  },
+  {
+   "name": "E96: a token that ends in 14 days is a warning, with the days left",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-03",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {},
+   "level": "warning",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000",
+    "days": "14"
+   },
+   "keep": {
+    "warned": 1818477000
+   },
+   "news": {}
+  },
+  {
+   "name": "E96: 3 days before, a token already warned of is reminded of, as news",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-14",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818477000
+   },
+   "level": "warning",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000",
+    "days": "3"
+   },
+   "keep": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "news": {
+    "what": "ends_soon"
+   }
+  },
+  {
+   "name": "E96: a token reminded of is not reminded of again",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-15",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "level": "warning",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000",
+    "days": "2"
+   },
+   "keep": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "news": {}
+  },
+  {
+   "name": "E96: a token first seen in its last 3 days has its warning and no reminder after it",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-16",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {},
+   "level": "warning",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000",
+    "days": "1"
+   },
+   "keep": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "news": {}
+  },
+  {
+   "name": "E96: on its last day 0 days are left",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-17",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "level": "warning",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000",
+    "days": "0"
+   },
+   "keep": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "news": {}
+  },
+  {
+   "name": "E96: past its last day, while the last read still took it, the days left stay 0",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-19",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "level": "warning",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000",
+    "days": "0"
+   },
+   "keep": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "news": {}
+  },
+  {
+   "name": "E96: a token Upstox refused keeps the instant it ends as a fact, and what was told of it",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-18",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "failed",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818477000
+   },
+   "level": "failing",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000"
+   },
+   "keep": {
+    "warned": 1818477000
+   }
+  },
+  {
+   "name": "E96: a token that carries no ending is judged as before",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-16",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": null
+      }
+     }
+    }
+   },
+   "memory": {},
+   "level": "fine",
+   "facts": {
+    "when": "1793770000"
+   },
+   "keep": {}
+  },
+  {
+   "name": "E96: an ending that is not a whole number of seconds is not read",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-16",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": "1818477000"
+      }
+     }
+    }
+   },
+   "memory": {},
+   "level": "fine",
+   "facts": {
+    "when": "1793770000"
+   },
+   "keep": {}
+  },
+  {
+   "name": "E96: a new token far from its end forgets what was told of the old one",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-16",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1850013000
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "level": "fine",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1850013000"
+   },
+   "keep": {}
+  },
+  {
+   "name": "E96: what was told is kept through a look that could not read the portfolio",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-15",
+    "health": {
+     "portfolio": null
+    }
+   },
+   "memory": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "level": "unread",
+   "facts": {},
+   "keep": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   }
+  },
+  {
+   "name": "E96: a memory that is not a time is not kept",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-15",
+    "health": {
+     "portfolio": null
+    }
+   },
+   "memory": {
+    "warned": true,
+    "reminded": -5
+   },
+   "level": "unread",
+   "facts": {},
+   "keep": {}
+  },
+  {
+   "name": "E96: the day is India's: an ending at ten past midnight there leaves 1 day the day before",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-16",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818441600
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818441600,
+    "reminded": 1818441600
+   },
+   "level": "warning",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818441600",
+    "days": "1"
+   },
+   "keep": {
+    "warned": 1818441600,
+    "reminded": 1818441600
+   },
+   "news": {}
+  },
+  {
+   "name": "E96: with today's date not read no days are counted: fine, and what was told is kept",
+   "check": "analytics_token",
+   "readings": {
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "ok",
+        "at": 1793770000
+       },
+       "analytics_token_ends": 1818477000
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818477000
+   },
+   "level": "fine",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1818477000"
+   },
+   "keep": {
+    "warned": 1818477000
+   }
+  },
+  {
+   "name": "E96: a changed token file is unread whatever it ends on, with that instant as a fact",
+   "check": "analytics_token",
+   "readings": {
+    "ist_date": "2027-08-16",
+    "health": {
+     "portfolio": {
+      "service": "sudarshan-portfolio",
+      "portfolio_state": {
+       "enabled": true,
+       "state": "running",
+       "analytics_token": {
+        "state": "unknown",
+        "at": 1793770000,
+        "changed": true
+       },
+       "analytics_token_ends": 1850013000
+      }
+     }
+    }
+   },
+   "memory": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   },
+   "level": "unread",
+   "facts": {
+    "when": "1793770000",
+    "ends": "1850013000",
+    "cause": "changed"
+   },
+   "keep": {
+    "warned": 1818477000,
+    "reminded": 1818477000
+   }
+  },
+  {
    "name": "switched off and answering is fine: the view being off is no fault",
    "check": "service_signals",
    "readings": {
@@ -2775,6 +3270,305 @@
       },
       "enabled": {
        "signals": true
+      }
+     },
+     null
+    ]
+   ]
+  },
+  {
+   "name": "E96: the token's last day is a warning once, and fine once a new token is taken",
+   "check": "analytics_token",
+   "memory": {},
+   "runs": [
+    [
+     {
+      "ist_date": "2027-08-02",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     null
+    ],
+    [
+     {
+      "ist_date": "2027-08-03",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     [
+      "warning",
+      "fine"
+     ]
+    ],
+    [
+     {
+      "ist_date": "2027-08-04",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     null
+    ],
+    [
+     {
+      "ist_date": "2027-08-14",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     null
+    ],
+    [
+     {
+      "ist_date": "2027-08-14",
+      "health": {
+       "portfolio": null
+      }
+     },
+     null
+    ],
+    [
+     {
+      "ist_date": "2027-08-15",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     null
+    ],
+    [
+     {
+      "ist_date": "2027-08-16",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "unknown",
+          "at": 1793770000,
+          "changed": true
+         },
+         "analytics_token_ends": 1850013000
+        }
+       }
+      }
+     },
+     null
+    ],
+    [
+     {
+      "ist_date": "2027-08-16",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1850013000
+        }
+       }
+      }
+     },
+     [
+      "fine",
+      "warning"
+     ]
+    ],
+    [
+     {
+      "ist_date": "2027-08-17",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1850013000
+        }
+       }
+      }
+     },
+     null
+    ]
+   ]
+  },
+  {
+   "name": "E96: a token refused in its last days and taken again is a warning again",
+   "check": "analytics_token",
+   "memory": {},
+   "runs": [
+    [
+     {
+      "ist_date": "2027-08-09",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     [
+      "warning",
+      "fine"
+     ]
+    ],
+    [
+     {
+      "ist_date": "2027-08-10",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "failed",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     [
+      "failing",
+      "warning"
+     ]
+    ],
+    [
+     {
+      "ist_date": "2027-08-10",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "failed",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     null
+    ],
+    [
+     {
+      "ist_date": "2027-08-10",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
+      }
+     },
+     [
+      "warning",
+      "failing"
+     ]
+    ],
+    [
+     {
+      "ist_date": "2027-08-11",
+      "health": {
+       "portfolio": {
+        "service": "sudarshan-portfolio",
+        "portfolio_state": {
+         "enabled": true,
+         "state": "running",
+         "analytics_token": {
+          "state": "ok",
+          "at": 1793770000
+         },
+         "analytics_token_ends": 1818477000
+        }
+       }
       }
      },
      null

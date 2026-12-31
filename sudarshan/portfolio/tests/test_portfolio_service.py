@@ -391,11 +391,13 @@ def test_health_is_unsealed_names_the_release_and_carries_no_owner_data(tmp_path
             assert body["release"] == "v9.8.7"
             assert body["state"] == "running"
             assert set(body["portfolio_state"]) == {
-                "enabled", "state", "store", "jobs", "analytics_token",
+                "enabled", "state", "store", "jobs", "analytics_token", "analytics_token_ends",
             }  # fmt: skip
             assert body["portfolio_state"]["store"] == "closed"
             # GA5.1: the daily token check, before any check: a state and a time, no more.
             assert body["portfolio_state"]["analytics_token"] == {"state": "unknown", "at": None}
+            # E96: when the token says it ends; no token is on this server to say it.
+            assert body["portfolio_state"]["analytics_token_ends"] is None
             text = answer.text
             assert PEPPER not in text and "owner" not in text.replace('"owner"', "")
         finally:

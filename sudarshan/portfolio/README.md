@@ -425,6 +425,12 @@ two exists in this release. Each purpose has its own principal and its own list 
   replace it; only a holdings read asked again does (v0.17.0 verification V3). Kept in
   `token-check` in the state folder. Never the token: the server's watch and the System page read
   this field.
+* **When the token ends** (`probe.ends_of`, E96, v0.31.2) is published beside it as
+  `portfolio_state.analytics_token_ends`: the instant the token on the server itself names (the
+  `exp` of its middle part), in seconds, or `null` when the file is not there or the token names
+  none. It is read from the file each time `/health` is asked, so a new token shows its own day
+  at once; nothing else of the token is read out, kept or logged, and Upstox is asked nothing.
+  The server's watch warns 14 days before that day and reminds once 3 days before.
 * **Which reads a 401 pauses** (v0.17.0 verification V1) follows the read, until the token file
   changes. A 401 on holdings or positions pauses every read (the four parts, the day's orders and
   trades, the reports, corporate actions), in the words that say Upstox did not accept the token.

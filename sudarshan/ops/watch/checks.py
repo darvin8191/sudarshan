@@ -12,7 +12,9 @@ The readings (a dict; a value of None, or a key that is missing, means "could no
                       the portfolio's carries ``portfolio_state.analytics_token``, what Upstox
                       said of the Analytics Token at the portfolio's last holdings or positions
                       read: {"state": ok, failed or unknown, "at": seconds or None, "changed":
-                      true when the token file is not the one that read used}
+                      true when the token file is not the one that read used}, and
+                      ``portfolio_state.analytics_token_ends``, the instant the token on the
+                      server says it ends, in seconds, or None when it says none
     enabled           {service: whether its unit is enabled on this server}
     openalgo          whether OpenAlgo answered a public read
     master_date       the date in India of the last instrument list download ("" when never)
@@ -78,6 +80,11 @@ CERT_FAIL_HOURS = 48.0
 #: How long the certificate may go unjudged for a cause the owner can set right (no name for the
 #: site, or another site's certificate given) before he is told: two days in a row.
 CERT_UNJUDGED_TELL_S = 2 * 24 * 60 * 60
+#: The Analytics Token's last day (E96): a warning from this many days before it, and one
+#: reminder from this many. Upstox makes the token valid for a year.
+TOKEN_WARN_DAYS, TOKEN_REMIND_DAYS = 14, 3
+#: India is 5 hours 30 minutes ahead of UTC all year: 330 minutes, in seconds.
+IST_AHEAD_S = 330 * 60
 BACKUP_LATE_HOURS = 30.0  # the backup job's own "overdue" line (backup.OVERDUE_S)
 DRILL_LATE_DAYS = 100  # one drill a month by its timer; a quarter without one is told
 HISTORIFY_WARN_GB = 3.0
@@ -188,6 +195,32 @@ def _seconds(value) -> int | None:
     return value if whole else None
 
 
+def _day_number(iso: object) -> int | None:
+    """The days from 1 Jan 1970 to a date written YYYY-MM-DD (the civil calendar's own count,
+    worked in whole numbers: this module imports no clock); None when it is not written so."""
+    parts = iso.split("-") if isinstance(iso, str) else []
+    digits = all(p.isascii() and p.isdecimal() for p in parts)
+    if [len(p) for p in parts] != [4, 2, 2] or not digits:
+        return None
+    year, month, day = (int(p) for p in parts)
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return None
+    # A year that starts in March puts the leap day last, so a month's start is a plain formula.
+    year -= month <= 2
+    era, of_era = divmod(year, 400)
+    of_year = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
+    return era * 146_097 + of_era * 365 + of_era // 4 - of_era // 100 + of_year - 719_468
+
+
+def _days_to(readings: Mapping, ends: int | None) -> int | None:
+    """Whole days from today in India to the day ``ends`` falls on there (0 on that day, below 0
+    after it); None when either is not known."""
+    today = _day_number(readings.get("ist_date"))
+    if ends is None or today is None:
+        return None
+    return (ends + IST_AHEAD_S) // 86_400 - today
+
+
 def analytics_token(readings: Mapping, memory: Mapping) -> Result:
     """The Upstox Analytics Token, as the portfolio found it at its last holdings or positions
     read (M13.12): only the reads the token is known to make decide it (v0.16.0 review H1). The
@@ -198,24 +231,46 @@ def analytics_token(readings: Mapping, memory: Mapping) -> Result:
     be said: nothing has been read with it yet (``never``), or the token file was changed after
     the read (``changed``), so the old token's result is not this one's. Off while the portfolio
     is switched off: nothing reads with the token then. A ``missed_at`` an earlier release sent
-    is not read: there is no start-up check left to miss."""
+    is not read: there is no start-up check left to miss.
+
+    Its last day (E96). The token says when it ends and the portfolio publishes that instant
+    (``analytics_token_ends``; never the token). A token Upstox accepts is a warning from
+    ``TOKEN_WARN_DAYS`` days before the day it ends on in India, told once like any change of
+    level, with the day and the days left as facts. From ``TOKEN_REMIND_DAYS`` days before, one
+    reminder is news (the notice desk holds it for the close, like the warning), for a token
+    already warned of; one first seen that late has only its warning. ``keep`` holds the ending
+    warned of and the ending reminded of, so neither is told twice for one token, whatever
+    could not be read in between; a new token is another ending.
+    A token that carries no ending is judged as before, and nothing can warn of its last day."""
     answer = (readings.get("health") or {}).get("portfolio")
     state = answer.get("portfolio_state") if isinstance(answer, Mapping) else None
+    kept = {name: memory[name] for name in ("warned", "reminded") if _seconds(memory.get(name))}
     if not isinstance(state, Mapping):
-        return Result("analytics_token", UNREAD)
+        return Result("analytics_token", UNREAD, keep=kept)
     if state.get("enabled") is False:
-        return Result("analytics_token", OFF)
+        return Result("analytics_token", OFF, keep=kept)
     token = state.get("analytics_token")
     if not isinstance(token, Mapping) or token.get("state") not in TOKEN_STATES:
-        return Result("analytics_token", UNREAD)
-    at = _seconds(token.get("at"))
+        return Result("analytics_token", UNREAD, keep=kept)
+    at, ends = _seconds(token.get("at")), _seconds(state.get("analytics_token_ends"))
     facts = {} if at is None else {"when": str(at)}
+    if ends is not None:
+        facts["ends"] = str(ends)
     if token["state"] == "failed":
-        return Result("analytics_token", FAILING, facts)
+        return Result("analytics_token", FAILING, facts, kept)
     if token["state"] == "ok":
-        return Result("analytics_token", FINE, facts)
+        days = _days_to(readings, ends)
+        if ends is None or days is None:
+            return Result("analytics_token", FINE, facts, kept)
+        if days > TOKEN_WARN_DAYS:
+            return Result("analytics_token", FINE, facts)
+        soon = days <= TOKEN_REMIND_DAYS
+        remind = soon and kept.get("warned") == ends and kept.get("reminded") != ends
+        keep = {"warned": ends, **({"reminded": ends} if soon else {})}
+        news = {"what": "ends_soon"} if remind else {}
+        return Result("analytics_token", WARNING, {**facts, "days": str(max(days, 0))}, keep, news)
     cause = "changed" if token.get("changed") is True else "never"
-    return Result("analytics_token", UNREAD, {**facts, "cause": cause})
+    return Result("analytics_token", UNREAD, {**facts, "cause": cause}, kept)
 
 
 def instrument_list(readings: Mapping, memory: Mapping) -> Result:
