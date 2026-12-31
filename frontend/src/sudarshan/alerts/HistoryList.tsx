@@ -6,6 +6,7 @@ import {
   Clock,
   FlaskConical,
   type LucideIcon,
+  MonitorOff,
   PauseCircle,
   RefreshCw,
   Sunrise,
@@ -69,12 +70,20 @@ const DELIVERY: Record<Delivery['status'], { word: string; icon: LucideIcon; cla
     },
   }
 
+/**
+ * E84: no screen of the app was open when the alert fired. That is no failure (Telegram and the
+ * phone's notification are for just then), so it is said in the quiet tint, not in red.
+ */
+const NONE_OPEN = 'No app was open' // the server's words: alerts/market/push.py
+const CLOSED = { ...DELIVERY.off, word: 'Not open', icon: MonitorOff }
+
 const CHIP =
   'inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[0.71875rem] leading-none font-bold tracking-wide'
 
 /** One channel's delivery: its word and icon on a tint, its time once sent, and why below. */
 export function DeliveryChip({ name, delivery }: { name: string; delivery: Delivery }) {
-  const look = DELIVERY[delivery.status] ?? DELIVERY.pending
+  const closed = delivery.status === 'not_sent' && delivery.reason === NONE_OPEN
+  const look = closed ? CLOSED : (DELIVERY[delivery.status] ?? DELIVERY.pending)
   const Icon = look.icon
   const when = delivery.status === 'sent' ? ` ${istTime(delivery.updated_at)}` : ''
   return (
@@ -83,7 +92,7 @@ export function DeliveryChip({ name, delivery }: { name: string; delivery: Deliv
         <Icon aria-hidden="true" className="size-3.5" />
         {`${name} · ${look.word}${when}`}
       </span>
-      {delivery.reason && (
+      {delivery.reason && !closed && (
         <span className="text-xs font-medium text-[color:var(--text-secondary)]">
           {delivery.reason}
         </span>

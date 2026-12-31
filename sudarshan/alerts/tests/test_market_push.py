@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -530,3 +531,10 @@ def test_items_added_within_the_wait_go_in_the_same_request(monkeypatch):
             await done(client, task)
 
     run(scenario)
+
+
+def test_the_history_page_knows_a_closed_app_by_these_words():
+    """E84: a fire no open screen was there to show stood in red as "Not sent". The page says "Not open"
+    for exactly these words, which stand in the record of every alert fired so far."""
+    page = Path(__file__).parents[3] / "frontend/src/sudarshan/alerts/HistoryList.tsx"
+    assert f"const NONE_OPEN = '{push.NONE_OPEN}'" in page.read_text("utf-8")

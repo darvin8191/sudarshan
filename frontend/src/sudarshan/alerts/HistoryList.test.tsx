@@ -143,11 +143,15 @@ describe('History', () => {
         expect(chip.querySelector('svg')).not.toBeNull()
         return chip.textContent
       })
-    expect(chips(341)).toEqual(['Telegram · Not sent', 'App · Not sent'])
+    expect(chips(341)).toEqual(['Telegram · Not sent', 'App · Not open'])
     expect(
       within(item(341)).getByText('Telegram did not confirm it after 3 tries')
     ).toBeInTheDocument()
-    expect(within(item(341)).getByText('No app was open')).toBeInTheDocument()
+    // E84: a closed app is no failure: the quiet tint, and the words stand on the chip alone.
+    const [telegram, app] = item(341).querySelectorAll('[data-delivery]')
+    expect(telegram.className).toContain('--down-tint')
+    expect(app.className).not.toContain('--down')
+    expect(within(item(341)).queryByText('No app was open')).toBeNull()
     expect(chips(340)).toEqual(['Telegram · Sent 10:37:32', 'App · Sent 10:37:31'])
     expect(within(item(340)).getByText('Shown on 1 open screen')).toBeInTheDocument()
     expect(chips(339)).toEqual(['Telegram · Off', 'App · Sending'])
