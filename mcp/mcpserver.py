@@ -2078,7 +2078,8 @@ def calculate_indicator(
         JSON with the latest value(s), summary stats (last/min/max/mean), and a 'data'
         series of the last `bars` rows — all computed server-side. Multi-output indicators
         (macd, bbands, supertrend, stochastic, adx, ichimoku, keltner, donchian) report
-        out0, out1, ...
+        out0, out1, ... For supertrend out0 is the line and out1 its direction: -1 is an
+        uptrend (the line below the price), +1 a downtrend.
     """
     try:
         df = _load_history(
@@ -2184,7 +2185,9 @@ def get_trend_snapshot(
                 "last_close": _last(df["close"]),
                 "indicators": snap,
                 "legend": {
-                    "supertrend": "[supertrend_value, direction(+1 up / -1 down)]",
+                    # SUDARSHAN E87: ta.supertrend's sign, which stood here the other way round
+                    "supertrend": "[line, direction: -1 = uptrend, the line below the price; "
+                    "+1 = downtrend, the line above it]",
                     "adx_di": "[+DI, -DI, ADX]",
                     "ichimoku": "[tenkan, kijun, senkou_a, senkou_b, chikou]",
                 },
@@ -2448,10 +2451,12 @@ def detect_signals(
         elif signal_type == "supertrend_flip":
             st, d = ta.supertrend(df["high"], df["low"], close)
             d = pd.Series(list(d), index=df.index)
-            bull = (d > 0) & (d.shift(1) <= 0)
-            bear = (d < 0) & (d.shift(1) >= 0)
+            # SUDARSHAN E87: -1 is up in ta.supertrend. A flip up was reported as bearish
+            bull = (d < 0) & (d.shift(1) > 0)
+            bear = (d > 0) & (d.shift(1) < 0)
             bull, bear = bull.fillna(False), bear.fillna(False)
-            extra = {"supertrend": _last(st), "direction": _last(d)}
+            trend = {-1.0: "up", 1.0: "down"}.get(_last(d))
+            extra = {"supertrend": _last(st), "direction": _last(d), "trend": trend}
         elif signal_type == "rsi_threshold":
             r = pd.Series(list(ta.rsi(close, period)), index=df.index)
             bull = (r > lower) & (r.shift(1) <= lower)
@@ -2546,7 +2551,8 @@ def screen_instruments(
                     _st, d = ta.supertrend(df["high"], df["low"], close)
                     metric = _last(pd.Series(list(d), index=df.index))
                     if metric is not None:
-                        passed = metric > 0 if condition == "supertrend_bullish" else metric < 0
+                        # SUDARSHAN E87: -1 is up in ta.supertrend
+                        passed = metric < 0 if condition == "supertrend_bullish" else metric > 0
                 else:
                     return _error(f"unknown condition '{condition}'")
                 results.append(
@@ -2601,7 +2607,8 @@ def multi_timeframe_analysis(
         lookback_days: Alternative calendar-day lookback (e.g., 30). Overrides lookback_bars.
 
     Returns:
-        JSON with the latest indicator value (and last_close) per timeframe.
+        JSON with the latest indicator value (and last_close) per timeframe. A supertrend is
+        [line, direction]: -1 is an uptrend (the line below the price), +1 a downtrend.
     """
     try:
         intervals = intervals or ["5m", "15m", "1h", "D"]
