@@ -389,6 +389,9 @@ def test_trip_get_carries_the_legs_the_note_and_the_orders_latency(made, trip_id
     made.write(OWNER, lambda tx: tx.order_ref_note("live", "o-a1", NOW, NOW))
     made.write(OWNER, lambda tx: tx.order_ref_set(
         "live", "o-a1", {"strategy": "ORB", "surface": "api", "rtt_ms": 412}, NOW))  # fmt: skip
+    # A label pairs its day again (capture's hook), which prices the trade by what is now known.
+    before = trips(made)[0]["charges_est_paise"]
+    put(made, [], days={20261109})
     ctx = Ctx(made)
     call("trip_update", ctx, id=trip_id, version=1, notes="Good one.")
     detail = call("trip_get", ctx, id=trip_id)
@@ -404,6 +407,11 @@ def test_trip_get_carries_the_legs_the_note_and_the_orders_latency(made, trip_id
     assert detail["fills"][0]["surface"] == "api" and detail["fills"][1]["surface"] is None
     assert detail["charges"]["orders"] == 2 and detail["charges"]["plan"] == "plus"
     assert detail["charges"]["parts"]["total_paise"] == detail["charges_est_paise"]
+    # E95, on Plus: the buy is known to have gone through Upstox's API (Rs 10: 10 + 2.31 + 0.01
+    # + 0.20 + GST 2.22 = 14.74); the sale has no label, so it keeps the plan's own Rs 30 (30 +
+    # 9.85 + 2.33 + 0.01 + GST 5.82 = 48.01). Before the label both were priced at Rs 30.
+    assert detail["charges"]["parts"]["brokerage_paise"] == 1000 + 3000
+    assert (before, detail["charges_est_paise"]) == (8635, 1474 + 4801)
     assert detail["excursion"] == {"source": "none", "mae_paise": None, "mfe_paise": None,
                                    "mae_ms": None, "mfe_ms": None, "capture_pct": None,
                                    "note": None}  # fmt: skip

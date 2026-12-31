@@ -3,7 +3,8 @@ for a financial year (P7 J4, M7.42; design p7 4.6 and 8). Behind ``SUDARSHAN_TAX
 
 ``charges_estimate`` (B6, M5.10): the order ticket's "Charges est." line. One order as the ticket
 holds it (exchange, symbol, side, quantity, price, product) priced on today's rate card as one
-executed order on the owner's plan, the same ``core/charges.py`` the trade sheet uses. Read only:
+executed order on the owner's plan, sent through Upstox's API as the ticket's orders are
+(``TICKET_SURFACE``), the same ``core/charges.py`` the trade sheet uses. Read only:
 nothing is written and nothing is read of Upstox. It is an entry point to nothing: no order is
 placed, changed or checked here.
 

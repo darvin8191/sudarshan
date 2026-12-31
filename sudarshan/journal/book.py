@@ -574,8 +574,10 @@ async def replay_due(service: Any, now: int) -> int:
     """Pair again, once, the instruments an upgrade left for it (migrations step 12): a trade
     opened before the journal then holds exactly what its fills say (part sold and bought back,
     step 9 knew only the least it held), and a trade an older release marked expired has the
-    instant its contract stopped trading. Under each mode's capture lock, as every pairing is.
-    Returns how many instruments; a key stays due until its replay is written."""
+    instant its contract stopped trading. Step 13 leaves every instrument that has a trade, so
+    each trade is priced on the charges card as it stands (the card moved for days already
+    held). Under each mode's capture lock, as every pairing is. Returns how many instruments; a
+    key stays due until its replay is written."""
     from .capture import capture_for
 
     store, done = service.store, 0

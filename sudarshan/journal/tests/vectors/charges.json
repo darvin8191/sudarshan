@@ -3,7 +3,7 @@
  "vectors": [
   {
    "id": "C1",
-   "note": "P1's trip, two API orders, the owner's plan (Plus, Rs 30 an order); each component rounded per order",
+   "note": "P1's trip, two orders sent through Upstox's API on the owner's plan (Plus): Rs 10 an order up to 31 Mar 2027; each component rounded per order",
    "plan": "plus",
    "fills": [
     {
@@ -33,6 +33,47 @@
    ],
    "orders": 2,
    "expect": {
+    "brokerage_paise": 2000,
+    "stt_paise": 1097,
+    "exchange_paise": 491,
+    "sebi_paise": 2,
+    "stamp_paise": 20,
+    "gst_paise": 449,
+    "total_paise": 4059
+   }
+  },
+  {
+   "id": "C1b",
+   "note": "the same trip placed in Upstox's own app on Plus: the plan's own Rs 30 an order, as an order Upstox makes from a GTT is priced too",
+   "plan": "plus",
+   "fills": [
+    {
+     "order_id": "O1",
+     "trade_id": "O1t",
+     "day": 20261109,
+     "action": "BUY",
+     "qty": 65,
+     "price_u": 1000000,
+     "exchange": "NFO",
+     "symbol": "NIFTY25NOV2625000CE",
+     "product": "MIS",
+     "surface": "upstox_app"
+    },
+    {
+     "order_id": "O2",
+     "trade_id": "O2t",
+     "day": 20261109,
+     "action": "SELL",
+     "qty": 65,
+     "price_u": 1125000,
+     "exchange": "NFO",
+     "symbol": "NIFTY25NOV2625000CE",
+     "product": "MIS",
+     "surface": "upstox_app"
+    }
+   ],
+   "orders": 2,
+   "expect": {
     "brokerage_paise": 6000,
     "stt_paise": 1097,
     "exchange_paise": 491,
@@ -41,6 +82,74 @@
     "gst_paise": 1169,
     "total_paise": 8779
    }
+  },
+  {
+   "id": "C1c",
+   "note": "the same trip before its orders are labelled (no surface yet): the plan's own Rs 30, never the API price on a guess",
+   "plan": "plus",
+   "fills": [
+    {
+     "order_id": "O1",
+     "trade_id": "O1t",
+     "day": 20261109,
+     "action": "BUY",
+     "qty": 65,
+     "price_u": 1000000,
+     "exchange": "NFO",
+     "symbol": "NIFTY25NOV2625000CE",
+     "product": "MIS",
+     "surface": null
+    },
+    {
+     "order_id": "O2",
+     "trade_id": "O2t",
+     "day": 20261109,
+     "action": "SELL",
+     "qty": 65,
+     "price_u": 1125000,
+     "exchange": "NFO",
+     "symbol": "NIFTY25NOV2625000CE",
+     "product": "MIS",
+     "surface": null
+    }
+   ],
+   "orders": 2,
+   "expect": null,
+   "brokerage_paise": 6000
+  },
+  {
+   "id": "C1d",
+   "note": "the same trip by API on Plus on 5 Apr 2027: the API price is known to hold up to 31 Mar 2027 only, so Rs 30",
+   "plan": "plus",
+   "fills": [
+    {
+     "order_id": "O1",
+     "trade_id": "O1t",
+     "day": 20270405,
+     "action": "BUY",
+     "qty": 65,
+     "price_u": 1000000,
+     "exchange": "NFO",
+     "symbol": "NIFTY25NOV2625000CE",
+     "product": "MIS",
+     "surface": "api"
+    },
+    {
+     "order_id": "O2",
+     "trade_id": "O2t",
+     "day": 20270405,
+     "action": "SELL",
+     "qty": 65,
+     "price_u": 1125000,
+     "exchange": "NFO",
+     "symbol": "NIFTY25NOV2625000CE",
+     "product": "MIS",
+     "surface": "api"
+    }
+   ],
+   "orders": 2,
+   "expect": null,
+   "brokerage_paise": 6000
   },
   {
    "id": "C2",
@@ -85,7 +194,7 @@
   },
   {
    "id": "C2b",
-   "note": "the same trip by API on the standard plan: Rs 10 an order until 31 Dec 2026",
+   "note": "the same trip by API on the standard plan: Rs 10 an order up to 31 Mar 2027",
    "plan": "standard",
    "fills": [
     {
@@ -126,13 +235,13 @@
   },
   {
    "id": "C2c",
-   "note": "standard plan, API, from 1 Jan 2027 the offer has ended: Rs 20",
+   "note": "standard plan, API, from 1 Apr 2027 the API price is not known to hold: Rs 20",
    "plan": "standard",
    "fills": [
     {
      "order_id": "O1",
      "trade_id": "O1t",
-     "day": 20270104,
+     "day": 20270405,
      "action": "BUY",
      "qty": 65,
      "price_u": 1000000,
@@ -144,7 +253,7 @@
     {
      "order_id": "O2",
      "trade_id": "O2t",
-     "day": 20270104,
+     "day": 20270405,
      "action": "SELL",
      "qty": 65,
      "price_u": 1125000,
@@ -320,13 +429,13 @@
    ],
    "orders": 1,
    "expect": {
-    "brokerage_paise": 3000,
+    "brokerage_paise": 1000,
     "stt_paise": 986,
     "exchange_paise": 233,
     "sebi_paise": 1,
     "stamp_paise": 0,
-    "gst_paise": 582,
-    "total_paise": 4802
+    "gst_paise": 222,
+    "total_paise": 2442
    }
   },
   {
@@ -361,13 +470,13 @@
    ],
    "orders": 2,
    "expect": {
-    "brokerage_paise": 6000,
+    "brokerage_paise": 2000,
     "stt_paise": 2550,
     "exchange_paise": 78,
     "sebi_paise": 2,
     "stamp_paise": 188,
-    "gst_paise": 1094,
-    "total_paise": 9912
+    "gst_paise": 374,
+    "total_paise": 5192
    }
   },
   {
@@ -431,11 +540,11 @@
     }
    ],
    "orders": 2,
-   "brokerage_paise": 6000
+   "brokerage_paise": 2000
   },
   {
    "id": "C8",
-   "note": "an option trade of July 2024, before F&O STT rose on 1 Oct 2024: the sale pays 0.0625% (10,000.00 x 0.000625 = 6.25), where the later row would charge 10.00",
+   "note": "an option trade of July 2024, before F&O STT rose on 1 Oct 2024: the sale pays 0.0625% (10,000.00 x 0.000625 = 6.25), where the later row would charge 10.00; the trade is one rebuilt from Upstox's trade history, so each order takes the plan's own Rs 30",
    "plan": "plus",
    "fills": [
     {
@@ -448,7 +557,7 @@
      "exchange": "NFO",
      "symbol": "NIFTY25JUL2424500CE",
      "product": "NRML",
-     "surface": "api"
+     "surface": "history"
     },
     {
      "order_id": "P2",
@@ -460,7 +569,7 @@
      "exchange": "NFO",
      "symbol": "NIFTY25JUL2424500CE",
      "product": "NRML",
-     "surface": "api"
+     "surface": "history"
     }
    ],
    "orders": 2,

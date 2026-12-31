@@ -196,11 +196,18 @@ One switch, the portfolio's too, read from OpenAlgo's `.env`; off in code.
 - **Estimate against actual** (`charges_reconcile(fy)`, `core/reconcile.py`): per month and
   Upstox segment, flagged above 5%, with the part that is off most named in a sentence. A
   month the journal does not cover whole is not compared and never marked "Check".
+- **A card that moves for days already held** (E95, v0.31.2: an order sent through Upstox's API
+  is priced at Upstox's own figure for one, on the Plus plan too): a trade keeps the estimate it
+  was written with, and its sheet works the parts out afresh, so schema step 13 leaves every
+  instrument that has a trade to be paired again once (`replay_due`), which prices each trade on
+  the card as it is. Kept reports are not rewritten: their figures are as they were when made.
 - **The order ticket's line** (`charges_estimate`, B6, M5.10; bridge `GET
   /sudarshan/journal/api/charges/estimate`): one order as the ticket holds it (exchange,
   symbol, side, quantity, `price_u`, product) priced on the card of today as one executed order
-  on the owner's plan. Read only; a segment the card does not cover answers `modelled: false`,
-  never a figure; a delivery sale names the depository charge as left out.
+  on the owner's plan, sent through Upstox's API as every order of the ticket is (the card's
+  `API_ORDER_PAISE` up to `API_RATE_LAST`, the plan's own price after it). Read only; a segment
+  the card does not cover answers `modelled: false`, never a figure; a delivery sale names the
+  depository charge as left out.
 - **The records pack** (report kind `records`, M19.10; `jobs/fypack.py`) is the year's zip:
   the Tax pack, `trades.csv`, `orders.csv`, `risk-history.csv`, `alerts.csv`,
   `assistant-calls.csv` (`sudarshan/assistant/calls.py`),

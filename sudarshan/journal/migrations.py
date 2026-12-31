@@ -683,10 +683,32 @@ def _v12(conn: Connection) -> None:
         conn.exec_driver_sql(sql)
 
 
+#: Step 13 (E95, v0.31.2): the brokerage card moved for days the journal already holds (an order
+#: sent through Upstox's API takes Upstox's own price for one, on the Plus plan too), and a trade
+#: keeps the estimate it was written with, while its sheet works the parts out afresh: the two
+#: would disagree. So every instrument that has a trade is left to be paired again once
+#: (``book.replay_due``, as step 12 left some), which prices each trade on the card as it is.
+#: An orphan never sets where a pairing starts (``book.window``). Nothing is asked of Upstox.
+V13 = (
+    """INSERT OR REPLACE INTO replay_due
+        SELECT principal, mode, exchange, symbol, product_class, MIN(opened_ms),
+               CAST(strftime('%s', 'now') AS INTEGER) * 1000,
+               CAST(strftime('%s', 'now') AS INTEGER) * 1000
+        FROM round_trip
+        WHERE status != 'orphan'
+        GROUP BY principal, mode, exchange, symbol, product_class""",
+)
+
+
+def _v13(conn: Connection) -> None:
+    for sql in V13:
+        conn.exec_driver_sql(sql)
+
+
 Step = tuple[int, Callable[[Connection], None]]
 STEPS: tuple[Step, ...] = (
     (1, _v1), (2, _v2), (3, _v3), (4, _v4), (5, _v5), (6, _v6), (7, _v7), (8, _v8), (9, _v9),
-    (10, _v10), (11, _v11), (12, _v12),
+    (10, _v10), (11, _v11), (12, _v12), (13, _v13),
 )  # fmt: skip
 LATEST = STEPS[-1][0]
 

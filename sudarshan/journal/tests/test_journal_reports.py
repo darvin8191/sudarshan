@@ -111,8 +111,10 @@ def day_fills_estimate(rig) -> int:
 def test_a_fill_the_close_check_finds_is_in_the_days_charges_estimate(rig):
     """Review M4: two of the day's three fills were recorded live; the close check found the
     third and said "the journal is corrected", but the estimate stayed the close's, so the report
-    said est. 87.79 and after est. charges +604.71 (old code). The check works the estimate out
-    again from the corrected fills in the same write: est. 124.95, after +567.55."""
+    said est. 40.59 and after est. charges +651.91 (old code). The check works the estimate out
+    again from the corrected fills in the same write: est. 77.75, after +614.75. (E95: the two
+    recorded live were sent through Upstox's API, Rs 10 each, 40.59 in all; the third has no
+    placement here, so it keeps the Plus plan's own Rs 30: 37.16.)"""
     close_the_day(rig, rows=live_rows()[:2])
     at_close = rig.svc.store.read(OWNER, lambda tx: tx.day_close_get("live", DAY))
     rig.answer_trades(live_rows())
@@ -125,7 +127,8 @@ def test_a_fill_the_close_check_finds_is_in_the_days_charges_estimate(rig):
     after = words.rupees(net - row["charges_est_paise"], True)
     assert f"est. {words.rupees(row['charges_est_paise'])})" in report["text"]
     assert f"· net after est. charges {after}" in report["text"]
-    assert (row["charges_est_paise"], after) == (12_495, "+₹567.55")
+    assert at_close["charges_est_paise"] == 4_059
+    assert (row["charges_est_paise"], after) == (4_059 + 3_716, "+₹614.75")
 
 
 def test_a_trade_the_close_check_closes_is_counted_in_the_close_and_the_day_report(rig):

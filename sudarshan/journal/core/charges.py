@@ -12,12 +12,15 @@ report replaces it (next release).
   half-up.
 * ``RATE_CARD`` holds dated rows: for a day, the row with the greatest ``from_day`` not after it
   applies; a fill dated before a row's first date uses the earliest row. Brokerage rows carry a
-  plan column. The owner's plan is Upstox Plus at ``PLUS_ORDER_PAISE`` (Rs 30) an executed order,
-  for every order whatever its surface (cross-design Y23, owner decision 7, still open: how Plus
-  meets the Rs 10 API-order offer is not confirmed, and overstating charges never reads better
-  than the truth). That figure is one setting: a later Rs 10 is a change of that value alone,
-  which the card's Plus row and its edition follow. The ``standard`` plan is kept for the case
-  where the owner changes plan, and carries the surface split.
+  plan column and a group: an order sent through Upstox's API (every order SUDARSHAN and OpenAlgo
+  place: ``API_SURFACES``), or any other (one placed in Upstox's own app, one Upstox made from a
+  GTT, one rebuilt from its trade history, one whose surface is not known yet). The owner's plan
+  is Upstox Plus: ``PLUS_ORDER_PAISE`` (Rs 30) an executed order, and ``API_ORDER_PAISE`` (Rs 10)
+  for one sent through the API up to ``API_RATE_LAST`` (cross-design Y23; owner decision 7,
+  settled on 1 Jan 2027 on Upstox's own posts and his word). An order whose surface is not known
+  takes the plan's own price, the dearer one: overstating charges never reads better than the
+  truth. Each of the three figures is one setting, which the card's rows and its edition follow.
+  The ``standard`` plan is kept for the case where the owner changes plan.
 * BSE, currency, commodity and any segment without a row are NOT MODELLED: the estimate says so
   and charges nothing, rather than guess.
 * An order shared by two trades (a reversal: SELL 130 against a long of 65 closes it and opens a
@@ -47,12 +50,13 @@ September 2024 takes the October 2024 exchange rate).
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import timedelta
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any, NamedTuple
 
 from sudarshan.journal.core import kinds, money
-from sudarshan.journal.core.pairing import product_class
+from sudarshan.journal.core.pairing import MONTHS, product_class
 
 DEFAULT_PLAN = "plus"
 GST_RATE = Fraction(18, 100)
@@ -62,15 +66,45 @@ PARTS = ("brokerage", "stt", "exchange", "sebi", "stamp", "gst")
 CARD_START = 20240401
 #: The day F&O STT rose in 2024 (the rates before it are the card's first rows).
 STT_2024 = 20241001
-#: Owner decision 7 (cross-design Y23), still open: what one executed order costs on his Upstox
-#: Plus plan, in paise. Rs 30 for every order until he confirms, and every estimate says "est.";
-#: if Upstox's Rs 10 API-order offer applies to him, that is a change of this one value.
+#: What one executed order costs on the owner's Upstox Plus plan, in paise, when it is not sent
+#: through Upstox's API: one placed in Upstox's own app, or one Upstox makes from a GTT.
 PLUS_ORDER_PAISE = 3000
-_PLUS_RUPEES, _PLUS_PAISE = divmod(PLUS_ORDER_PAISE, 100)
-#: The card as shipped: the day its rates were read, its edition (bump it with any row below), and
-#: what a Plus order is priced at, so a change of that one setting names a new card by itself.
+#: Upstox's price for an executed order sent through its API, on the Plus and the Basic plan
+#: alike, with no opt-in, and not for an order from a GTT. Its own words, on its community's
+#: Developer API board, read 1 Jan 2027: the offer's post ("available on Plus and Basic plan"),
+#: a staff answer there to a Plus customer (Rs 10 for the order sent by API, Rs 30 for the one
+#: placed on the platform) and the post "Upstox API orders stay at Rs 10 each in 2027". Users
+#: there have reported days it was not applied, so every figure stays "est." until a contract
+#: note is read.
+API_ORDER_PAISE = 1000
+#: The last day that price is known to hold (Upstox: "till 31st March 2027"; it has moved this
+#: day before, each time later). From the next day an API order takes the plan's own price until
+#: this value is moved. The day the offer began is not on those pages, so the card has it from
+#: its first day: an order labelled as sent through the API is one this journal saw placed, and
+#: the journal is younger than the offer.
+API_RATE_LAST = 20270331
+#: The surfaces whose orders reach Upstox through its API: everything SUDARSHAN and OpenAlgo
+#: send. Upstox's own app, an order rebuilt from its trade history and a surface not known are
+#: not among them.
+API_SURFACES = frozenset({"api", "app", "telegram", "flow", "strategy_module", "python"})
+
+
+def _rupees(paise: int) -> str:
+    whole, part = divmod(paise, 100)
+    return f"Rs {whole}{f'.{part:02d}' if part else ''}"
+
+
+def _day_words(day: int) -> str:
+    """``20270331`` as ``31 Mar 2027``."""
+    d = money.to_date(day)
+    return f"{d.day} {MONTHS[d.month - 1].title()} {d.year}"
+
+
+#: The card as shipped: the day its statutory rates were read, its edition (bump it with any row
+#: below), and the three brokerage settings, so a change of one names a new card by itself.
 CARD_VERSION = (
-    f"2026-11-14.2, Plus Rs {_PLUS_RUPEES}{f'.{_PLUS_PAISE:02d}' if _PLUS_PAISE else ''} an order"
+    f"2026-11-14.3, Plus {_rupees(PLUS_ORDER_PAISE)} an order, "
+    f"{_rupees(API_ORDER_PAISE)} through Upstox's API until {_day_words(API_RATE_LAST)}"
 )
 
 
@@ -93,7 +127,7 @@ class BrokerageRow(NamedTuple):
 
     from_day: int
     plan: str
-    group: str  # api (any surface but the Upstox app), app (the Upstox app) or any
+    group: str  # api (sent through Upstox's API: ``API_SURFACES``) or app (any other order)
     paise: int
 
 
@@ -131,13 +165,18 @@ RATE_CARD: tuple[Row, ...] = (
     Row(CARD_START, "equity_delivery", "BUY", "stamp", _rate("0.00015")),
     Row(CARD_START, "equity_intraday", "BUY", "stamp", _rate("0.00003")),
 )
-# to verify: Plus is listed by Upstox as "up to Rs 30 per order"; the Rs 10 API offer for the
-# standard plan until 31 Dec 2026 is the design's figure and is not on the page.
+#: The first day an API order is priced at the plan's own figure again.
+_API_RATE_OVER = money.to_day(money.to_date(API_RATE_LAST) + timedelta(days=1))
+# to verify against a contract note: Plus is listed by Upstox as "up to Rs 30 per order" and the
+# standard plan at Rs 20; the API price is not on its charges page as it stands today (that page
+# still says "valid till 31 Dec 2025").
 BROKERAGE_CARD: tuple[BrokerageRow, ...] = (
-    BrokerageRow(CARD_START, "plus", "any", PLUS_ORDER_PAISE),
+    BrokerageRow(CARD_START, "plus", "app", PLUS_ORDER_PAISE),
+    BrokerageRow(CARD_START, "plus", "api", API_ORDER_PAISE),
+    BrokerageRow(_API_RATE_OVER, "plus", "api", PLUS_ORDER_PAISE),
     BrokerageRow(CARD_START, "standard", "app", 2000),
-    BrokerageRow(CARD_START, "standard", "api", 1000),
-    BrokerageRow(20270101, "standard", "api", 2000),
+    BrokerageRow(CARD_START, "standard", "api", API_ORDER_PAISE),
+    BrokerageRow(_API_RATE_OVER, "standard", "api", 2000),
 )
 
 
@@ -170,11 +209,13 @@ def _statutory(segment: str, side: str, kind: str, day: int) -> Fraction:
 
 
 def brokerage_paise(plan: str, surface: str | None, day: int) -> int:
-    """Brokerage of one executed order, in paise, for a plan on a day."""
+    """Brokerage of one executed order, in paise, for a plan on a day. An order is priced as one
+    sent through Upstox's API only when its surface says so; any other, one with no surface yet
+    included, takes the plan's own price."""
     if plan not in kinds.CHARGE_PLANS:
         raise ValueError(f"unknown plan: {plan!r}")
-    group = "app" if surface == "upstox_app" else "api"
-    rows = [r for r in BROKERAGE_CARD if r.plan == plan and r.group in (group, "any")]
+    group = "api" if surface in API_SURFACES else "app"
+    rows = [r for r in BROKERAGE_CARD if r.plan == plan and r.group == group]
     rows.sort(key=lambda r: r.from_day)
     chosen = rows[0]
     for r in rows:

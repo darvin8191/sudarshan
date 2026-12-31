@@ -874,9 +874,12 @@ def test_step_9_says_what_each_kept_trade_held_and_how_it_ended(tmp_path, capsys
     try:
         assert opened.applied == [n for n, _ in migrations.STEPS if n > 8]
         assert raw(where, said) == want
-        # step 12: the trades with no closing instant are left to be paired again, once
+        # step 12 left the trades with no closing instant to be paired again, once (AT-EXPIRY
+        # and HALF-SOLD, test_journal_expiry.py); step 13 (E95) leaves every instrument that has
+        # a trade, each from its first one
         assert raw(where, "SELECT symbol, from_ms FROM replay_due ORDER BY symbol") == [
-            ("AT-EXPIRY", 3), ("HALF-SOLD", 6)]  # fmt: skip
+            ("ADDED-TO", 5), ("AT-EXPIRY", 3), ("CLOSED", 1), ("HALF-SOLD", 6),
+            ("NOT-SEEN-CLOSED", 7), ("RUNNING", 2), ("SOLD-ONLY", 4)]  # fmt: skip
         assert [row[: len(kept[0])] for row in raw(where, "SELECT * FROM round_trip")] == kept
         assert raw(where, "SELECT DISTINCT settle_u, settle_source, settle_estimated, own_open_u "
                           "FROM round_trip") == [(None, None, 0, None)]  # fmt: skip

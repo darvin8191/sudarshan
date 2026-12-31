@@ -1,8 +1,10 @@
-"""The charges estimate (JA6): vectors C1-C7, the rate card's shape, the 3-fill order."""
+"""The charges estimate (JA6): vectors C1-C10, the rate card's shape, the 3-fill order, and which
+orders take Upstox's price for an order sent through its API (E95)."""
 
 from __future__ import annotations
 
 import json
+import types
 from fractions import Fraction
 from pathlib import Path
 
@@ -30,16 +32,16 @@ def test_charges_vector(vec):
 
 
 def test_c1_net_of_the_trip():
-    """P1's gross of 812.50 less the estimate of 87.79 is 724.71."""
-    assert 81250 - charges.estimate(VEC["C1"]["fills"])["parts"]["total_paise"] == 72471
+    """P1's gross of 812.50 less the estimate of 40.59 is 771.91."""
+    assert 81250 - charges.estimate(VEC["C1"]["fills"])["parts"]["total_paise"] == 77191
 
 
 def test_brokerage_is_per_order_not_per_fill():
-    """Mutation (Y23): per fill, the 3-fill order would pay 3 x Rs 30."""
+    """Mutation (Y23): per fill, the 3-fill order would pay 3 x Rs 10."""
     got = charges.estimate(VEC["C4"]["fills"])
-    assert got["parts"]["brokerage_paise"] == 3000
+    assert got["parts"]["brokerage_paise"] == 1000
     one_fill = charges.estimate([VEC["C4"]["fills"][0]])
-    assert one_fill["parts"]["brokerage_paise"] == 3000
+    assert one_fill["parts"]["brokerage_paise"] == 1000
 
 
 def test_components_round_per_order_before_adding():
@@ -51,16 +53,72 @@ def test_components_round_per_order_before_adding():
     assert summed_then_rounded == 1 != got["sebi_paise"]
 
 
-def test_the_api_brokerage_is_not_applied_to_an_upstox_app_order():
-    """Mutation 17: on the standard plan an app order pays Rs 20 where an API order pays Rs 10."""
-    assert charges.brokerage_paise("standard", "upstox_app", 20261109) == 2000
-    assert charges.brokerage_paise("standard", "api", 20261109) == 1000
-    assert charges.brokerage_paise("standard", "telegram", 20261109) == 1000
-    assert charges.brokerage_paise("standard", None, 20261109) == 1000
-    assert charges.brokerage_paise("standard", "api", 20261231) == 1000
-    assert charges.brokerage_paise("standard", "api", 20270101) == 2000
-    assert charges.brokerage_paise("plus", "upstox_app", 20261109) == 3000
-    assert charges.brokerage_paise("plus", "api", 20261109) == 3000
+#: What an executed order costs when it is not sent through Upstox's API, by plan, in paise.
+OWN_PRICE = {"plus": 3000, "standard": 2000}
+SENT_BY_API = ("api", "app", "telegram", "flow", "strategy_module", "python")
+NOT_BY_API = ("upstox_app", "history", "unknown", None, "", "gtt")
+
+
+@pytest.mark.parametrize("plan", sorted(OWN_PRICE))
+def test_the_api_price_is_for_an_order_sent_through_the_api_and_no_other(plan):
+    """Mutation 17, and E95: Upstox prices an order sent through its API at Rs 10 on either plan;
+    one placed in its own app, one it makes from a GTT, one rebuilt from its history and one whose
+    surface is not known take the plan's own price (Rs 30 on Plus, Rs 20 on the standard plan)."""
+    for surface in SENT_BY_API:
+        assert charges.brokerage_paise(plan, surface, 20261109) == 1000, surface
+    for surface in NOT_BY_API:
+        assert charges.brokerage_paise(plan, surface, 20261109) == OWN_PRICE[plan], surface
+
+
+def test_every_surface_the_journal_names_is_priced_one_way_or_the_other():
+    """A new surface must be put on one side: left out, it is priced at the plan's own figure."""
+    assert set(SENT_BY_API) == set(charges.API_SURFACES)
+    assert set(kinds.SURFACES) == set(SENT_BY_API) | {"upstox_app", "history", "unknown"}
+
+
+@pytest.mark.parametrize("plan", sorted(OWN_PRICE))
+def test_the_api_price_holds_up_to_31_march_2027(plan):
+    """Mutation: the offer's old last day (31 Dec 2026), or a day either side of the new one."""
+    assert charges.API_RATE_LAST == 20270331
+    for day in (20240401, 20261231, 20270101, 20270331):
+        assert charges.brokerage_paise(plan, "api", day) == 1000, day
+    for day in (20270401, 20270405, 20280101):
+        assert charges.brokerage_paise(plan, "api", day) == OWN_PRICE[plan], day
+    # An order placed in the Upstox app never had the API price.
+    for day in (20240401, 20270331, 20270401):
+        assert charges.brokerage_paise(plan, "upstox_app", day) == OWN_PRICE[plan], day
+
+
+def test_the_three_brokerage_figures_are_one_setting_each():
+    """Upstox has moved the API price's last day three times. Moving it again, or either price,
+    is a change of one value: the card's rows and its edition are built from them."""
+    assert (charges.PLUS_ORDER_PAISE, charges.API_ORDER_PAISE) == (3000, 1000)
+    assert (
+        charges.CARD_VERSION
+        == "2026-11-14.3, Plus Rs 30 an order, Rs 10 through Upstox's API until 31 Mar 2027"
+    )
+    source = Path(charges.__file__).read_text(encoding="utf-8")
+
+    def changed(old: str, new: str) -> types.ModuleType:
+        assert source.count(old) == 1, old
+        module = types.ModuleType("charges_changed")
+        exec(compile(source.replace(old, new), "charges_changed", "exec"), module.__dict__)
+        return module
+
+    later = changed("API_RATE_LAST = 20270331\n", "API_RATE_LAST = 20270930\n")
+    assert later.brokerage_paise("plus", "api", 20270930) == 1000
+    assert later.brokerage_paise("plus", "api", 20271001) == 3000
+    assert later.CARD_VERSION.endswith("Rs 10 through Upstox's API until 30 Sep 2027")
+    dearer = changed("API_ORDER_PAISE = 1000\n", "API_ORDER_PAISE = 1500\n")
+    assert dearer.brokerage_paise("plus", "api", 20261109) == 1500
+    assert dearer.brokerage_paise("standard", "app", 20261109) == 1500
+    assert dearer.brokerage_paise("plus", "upstox_app", 20261109) == 3000
+    assert "Rs 15 through Upstox's API" in dearer.CARD_VERSION
+    plan = changed("PLUS_ORDER_PAISE = 3000\n", "PLUS_ORDER_PAISE = 2500\n")
+    assert plan.brokerage_paise("plus", "upstox_app", 20261109) == 2500
+    assert plan.brokerage_paise("plus", "api", 20270401) == 2500
+    assert plan.brokerage_paise("plus", "api", 20261109) == 1000
+    assert plan.CARD_VERSION.startswith("2026-11-14.3, Plus Rs 25 an order,")
 
 
 def test_the_stt_row_boundary_is_1_april_2026():
@@ -137,7 +195,7 @@ def test_a_modelled_order_beside_an_unmodelled_one_flags_the_whole_estimate():
     fills = [*VEC["C1"]["fills"], *VEC["C6"]["fills"]]
     got = charges.estimate(fills)
     assert got["modelled"] is False
-    assert got["parts"]["total_paise"] == 8779
+    assert got["parts"]["total_paise"] == 4059
 
 
 def test_the_estimate_gap_is_flagged_over_five_percent():

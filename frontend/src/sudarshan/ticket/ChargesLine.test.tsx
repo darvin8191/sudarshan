@@ -263,7 +263,7 @@ describe('the charges line', () => {
       'GST₹5.95',
     ])
     expect(line()).toHaveTextContent(
-      'An estimate from the journal’s rate card for one executed order at ₹131.20 a unit, on the Upstox Plus plan.'
+      'An estimate from the journal’s rate card for one executed order at ₹131.20 a unit on the Upstox Plus plan, priced as an order sent through Upstox’s API, as every Live order from SUDARSHAN is. Upstox’s contract note has the actual charges.'
     )
     expect(line()).toHaveTextContent('Not in this estimate: Depository charge.')
     fireEvent.click(button)

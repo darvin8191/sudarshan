@@ -15,7 +15,8 @@ data. The journal answers at once and reads what changed itself:
 
 A nudge is a hint that may not arrive: the close check reads the day in any case. While an
 order's label waits for its placement (or for its 60 s), a light loop labels it again every 30 s;
-it reads only OpenAlgo's local files.
+it reads only OpenAlgo's local files. Before its first look, the same job pairs again what an
+upgrade left to be paired (``pair_after_upgrade``, E95).
 """
 
 from __future__ import annotations
@@ -130,6 +131,33 @@ async def relabel_forever(service: Any, every: float = RELABEL_EVERY_S) -> None:
         await asyncio.sleep(every)
 
 
+async def pair_after_upgrade(service: Any) -> int:
+    """Once, as the journal starts: pair again the instruments an upgrade left for it
+    (``book.replay_due``; schema steps 12 and 13), so that a charges card that moved for days
+    already held shows on every kept trade from the first minute, not from the day's next job
+    (15:50 on a trading day, 22:00 on any day). It reads the journal's own file and OpenAlgo's
+    local ones, nothing of Upstox. A fault is logged and the day's next job does it
+    (``settlement.end_and_settle``). Returns how many instruments."""
+    from .book import replay_due
+
+    try:
+        return await replay_due(service, service.clock())
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception(
+            "the instruments an upgrade left were not paired again at start; the day's next "
+            "job does it"
+        )
+        return 0
+
+
+async def label_job(service: Any) -> None:
+    """The job "labels": what an upgrade left is paired again first, then the loop."""
+    await pair_after_upgrade(service)
+    await relabel_forever(service)
+
+
 def register_jobs() -> None:
     """The jobs "nudges" (the reads a nudge starts) and "labels" (orders waiting for theirs)."""
     from .service import job
@@ -138,6 +166,4 @@ def register_jobs() -> None:
     async def nudges_job(service) -> None:
         await nudges_for(service).run(service)
 
-    @job("labels")
-    async def labels_job(service) -> None:
-        await relabel_forever(service)
+    job("labels")(label_job)

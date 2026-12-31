@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import types
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -85,7 +84,7 @@ def test_the_figure_moves_with_the_order(made):
     one = ask(made, **VEC["G7"]["args"])
     two = ask(made, **{**VEC["G7"]["args"], "quantity": 200})
     assert two["turnover_paise"] == 2 * one["turnover_paise"]
-    assert two["parts"]["brokerage_paise"] == one["parts"]["brokerage_paise"] == 3000
+    assert two["parts"]["brokerage_paise"] == one["parts"]["brokerage_paise"] == 1000
     assert two["parts"]["total_paise"] > one["parts"]["total_paise"]
 
 
@@ -130,7 +129,7 @@ def test_it_writes_nothing(made, monkeypatch):
         raise AssertionError("the estimate wrote to the journal")
 
     monkeypatch.setattr(made, "write", refuse)
-    assert ask(made, **VEC["G2"]["args"])["parts"]["total_paise"] == 5178
+    assert ask(made, **VEC["G2"]["args"])["parts"]["total_paise"] == 2818
 
 
 def test_no_store_is_the_journals_sentence():
@@ -148,21 +147,17 @@ def test_a_plan_the_card_does_not_know_is_priced_on_the_default():
     assert plan_of({"charges_plan": "standard"}) == "standard"
 
 
-def test_the_plus_brokerage_is_one_setting():
-    """Owner decision 7 (still open): Rs 30 an executed order on Plus, every surface, until he
-    confirms. A later Rs 10 is a change of PLUS_ORDER_PAISE alone: the card's Plus row and its
-    edition are built from it, so the ticket, the trade sheet and the Reports page all follow."""
-    assert charges_core.PLUS_ORDER_PAISE == 3000
-    for surface in ("app", "api", "telegram", "upstox_app", None):
-        assert charges_core.brokerage_paise("plus", surface, 20261116) == 3000
-    assert charges_core.CARD_VERSION == "2026-11-14.2, Plus Rs 30 an order"
-    source = Path(charges_core.__file__).read_text(encoding="utf-8")
-    assert source.count("PLUS_ORDER_PAISE = 3000\n") == 1
-    changed = types.ModuleType("charges_at_rs_10")
-    exec(compile(source.replace("PLUS_ORDER_PAISE = 3000\n", "PLUS_ORDER_PAISE = 1000\n"),
-                 "charges_at_rs_10", "exec"), changed.__dict__)  # fmt: skip
-    for surface in ("app", "api", "upstox_app", None):
-        assert changed.brokerage_paise("plus", surface, 20261116) == 1000
-    assert changed.CARD_VERSION == "2026-11-14.2, Plus Rs 10 an order"
-    order = {**VEC["G2"]["args"], "qty": 65, "order_id": "t", "day": 20261116, "surface": "app"}
-    assert changed.estimate([order])["parts"]["total_paise"] == 2818  # G10's Rs 10 figures
+def test_the_tickets_order_takes_the_api_price_while_it_holds(made):
+    """E95: every order the ticket sends reaches Upstox through its API, which Upstox prices at
+    Rs 10 on the Plus plan too, up to 31 Mar 2027. Mutation: the ticket priced as an order placed
+    in Upstox's own app (Rs 30), or the API price kept past its last day."""
+    from sudarshan.journal.ops.charges_ops import TICKET_SURFACE
+
+    assert TICKET_SURFACE in charges_core.API_SURFACES
+    last = ask(made, 20270331, **VEC["G2"]["args"])
+    assert last["parts"]["brokerage_paise"] == 1000
+    assert last["rate_card"] == {"version": charges_core.CARD_VERSION, "from_day": 20260401}
+    after = ask(made, 20270401, **VEC["G2"]["args"])
+    assert after["parts"]["brokerage_paise"] == 3000
+    assert after["parts"]["total_paise"] == VEC["G12"]["expect"]["parts"]["total_paise"] == 5178
+    assert after["rate_card"] == {"version": charges_core.CARD_VERSION, "from_day": 20270401}

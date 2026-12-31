@@ -227,8 +227,9 @@ export function ChargesLine({ order, ltp }: { order: ChargesOrder; ltp: number |
           </ul>
           <p className="text-xs text-[color:var(--text-tertiary)]">
             An estimate from the journal’s rate card for one executed order at{' '}
-            {formatRupees(shown.price)} a unit, on the {PLAN_WORDS[parts.plan] ?? parts.plan}.
-            Upstox’s contract note has the actual charges.
+            {formatRupees(shown.price)} a unit on the {PLAN_WORDS[parts.plan] ?? parts.plan}, priced
+            as an order sent through Upstox’s API, as every Live order from SUDARSHAN is. Upstox’s
+            contract note has the actual charges.
           </p>
           {parts.left_out.length > 0 && (
             <p className="text-xs text-[color:var(--text-tertiary)]">
