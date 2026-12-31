@@ -1341,12 +1341,15 @@ export class TradingTerminal {
     exchange: '',
     onChange: (status) => {
       if (this.destroyed) return
+      this.marketShut = status.line.kind === 'closed' // SUDARSHAN v0.31.2
       this.syncCountdown()
       this.cb.onLiveStatus?.(status)
     },
   })
   /** SUDARSHAN M4.1: the bar countdown is off because the session closes before the bar would. */
   private countdownCut = false
+  /** SUDARSHAN v0.31.2: the pane's marker says the market is closed, so no bar is coming. */
+  private marketShut = false
   /** SUDARSHAN M4.1: a wake check is waiting for the stream to answer. */
   private wakeCheck = false
   private offServerClock: (() => void) | null = null
@@ -7004,10 +7007,14 @@ export class TradingTerminal {
    * SUDARSHAN M4.1: the bar countdown runs to the forming bar's close, which
    * for the session's last bar can fall after the session's (an hourly bar
    * from 15:15 would count to 16:15). There it is turned off; elsewhere it is
-   * left as it always was.
+   * left as it always was. v0.31.2: and off while the pane's marker says the
+   * market is closed (after the close, before the open, a holiday, a contract
+   * past its stop), where it counted down to a candle that would not open; the
+   * marker's every change comes through here, so it is back with the session.
    */
   private syncCountdown(): void {
-    const cut = this.builder?.countdown(this.frames.clock.seconds()).kind === 'closes'
+    const cut =
+      this.marketShut || this.builder?.countdown(this.frames.clock.seconds()).kind === 'closes'
     if (cut === this.countdownCut) return
     this.countdownCut = cut
     this.chart?.setAxisChromeOptions({ barCountdown: !cut })

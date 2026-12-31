@@ -1480,6 +1480,33 @@ describe('the live bar in the terminal', () => {
     expect(countdown()).toBe(false)
   })
 
+  it('shows no bar countdown while the market is closed, and shows it again with the session', async () => {
+    // SUDARSHAN v0.31.2: in the evening the chart counted down to a five-minute candle that
+    // would not open. Tue 20 Oct 2026; the hours are NSE's, 09:15 to 15:30.
+    const { state } = mount()
+    const live = state as LiveState
+    hours.calendar = nseHours()
+    state.chart.setAxisChromeOptions({ barCountdown: true })
+    state.interval = '5m'
+    state.rawBars = [bar(ist(15, 20), 100), bar(ist(15, 25), 101)]
+    state.setPriceData()
+    const depth = wired(state)
+    const countdown = () => state.chart.axisChromeOptions().barCountdown
+    vi.setSystemTime(ist(8, 40) * 1000) // before the open: nothing is trading yet
+    state.connectLive()
+    for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0)
+    expect(countdown()).toBe(false)
+    // 09:15: the session opens and the first trade arrives. A bar is forming again.
+    vi.setSystemTime(ist(9, 15, 2) * 1000)
+    depth(101.5, ist(9, 15, 1))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(countdown()).toBe(true)
+    // 15:30:01: closed. The marker turns by its own timer, with no tick to bring it.
+    await vi.advanceTimersByTimeAsync((ist(15, 30, 1) - ist(9, 15, 2)) * 1000)
+    expect(countdown()).toBe(false)
+    live.liveClock.stop()
+  })
+
   it("lays today's quote on a week bar that history ends with yesterday", async () => {
     const { terminal, state } = mount()
     hours.calendar = nseHours()
