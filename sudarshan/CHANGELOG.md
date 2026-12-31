@@ -42,10 +42,14 @@ place an order, and nothing in the order path.
 - **In the alert history, "App · Not open"** stands in grey when no screen of the app was open. It was "Not sent"
   in red, though Telegram and the phone's notification had gone.
 - **No grey bar under the strips you swipe sideways** (the indices, the filters, the tabs).
+- **On a computer the IV chart keeps its size.** It grew with the window, and its figures stood as large as a
+  headline. The same holds for the lines of your net worth and of your holdings.
 
 ### What the install does this time
 - A backup first, as on every install. No record gets a new field. There is nothing to set up after it: the
   Family view and the connection of your Claude app stay as they are.
+- TRINETRA runs on a server of its own. The way in for its readings from there comes with this version, shut:
+  nothing of it runs until the day you join the two.
 
 ## v0.31.0 (31 Dec 2026)
 
