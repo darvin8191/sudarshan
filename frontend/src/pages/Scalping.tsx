@@ -1750,8 +1750,8 @@ export default function Scalping() {
           <span className={DIVIDER} />
           {/* Scrolls sideways with no scrollbar; a little tighter below 1280 so
               the tablet's One-Click ARMED, Charts and all three timeframes fit
-              at 1024. */}
-          <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-x-auto px-1 [scrollbar-width:none] xl:gap-3">
+              at 1024. SUDARSHAN E80: `no-scrollbar`, the class that hides the bar. */}
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-x-auto px-1 xl:gap-3">
             {exchangeField}
             {segmentField}
             <span className={DIVIDER} />

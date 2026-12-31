@@ -80,7 +80,8 @@ const SECTIONS = [
 // horizontal orientation, so the left and right arrow keys move between sections.
 const SECTION_COLUMN = `shrink-0 xl:w-60 xl:border-r xl:border-line ${RULE}`
 const SECTION_BAND = `flex h-11 items-center gap-1 border-b border-line pr-3 md:gap-2 md:px-2 xl:h-auto xl:flex-col xl:items-start xl:gap-3 xl:p-4 ${RULE}`
-const SECTION_STRIP = `flex h-11 w-full items-stretch justify-start gap-6 overflow-x-auto border-b border-line px-3 [scrollbar-width:none] md:h-10 md:gap-8 xl:h-auto xl:flex-col xl:gap-0.5 xl:overflow-visible xl:border-b-0 xl:px-0 xl:py-2 ${RULE}`
+// SUDARSHAN E80: `no-scrollbar`, the class that hides the bar; the bracketed form never did.
+const SECTION_STRIP = `flex h-11 w-full items-stretch justify-start gap-6 overflow-x-auto border-b border-line px-3 no-scrollbar md:h-10 md:gap-8 xl:h-auto xl:flex-col xl:gap-0.5 xl:overflow-visible xl:border-b-0 xl:px-0 xl:py-2 ${RULE}`
 const SECTION_TRIGGER = cn(
   'flex-none rounded-none px-0 max-md:min-w-12',
   'xl:mx-2 xl:h-9 xl:justify-start xl:gap-3 xl:rounded-md xl:px-2 xl:font-normal xl:hover:bg-raised',

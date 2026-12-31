@@ -285,7 +285,8 @@ function GroupSelector({
         role="group"
         aria-label="Endpoint group"
         className={cn(
-          'flex h-11 items-stretch overflow-x-auto border-b border-line bg-surface [scrollbar-width:none] md:h-10 md:px-1 xl:px-2',
+          // SUDARSHAN E80: `no-scrollbar`, the class that hides the bar; the bracketed form never did.
+          'no-scrollbar flex h-11 items-stretch overflow-x-auto border-b border-line bg-surface md:h-10 md:px-1 xl:px-2',
           RULE
         )}
       >

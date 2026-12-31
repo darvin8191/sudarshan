@@ -2127,10 +2127,10 @@ export default function Historify() {
           onValueChange={setActiveTab}
           className="flex min-h-0 flex-1 flex-col gap-0"
         >
-          {/* Tab Navigation - Scrollable on mobile */}
+          {/* Tab Navigation - Scrollable on mobile. SUDARSHAN E80: `no-scrollbar` hides the bar. */}
           <div
             className={cn(
-              'shrink-0 overflow-x-auto border-b border-line px-1 [scrollbar-width:none] xl:px-2',
+              'no-scrollbar shrink-0 overflow-x-auto border-b border-line px-1 xl:px-2',
               RULE
             )}
           >
