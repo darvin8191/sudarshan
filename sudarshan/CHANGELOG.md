@@ -5,7 +5,7 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
-## v0.31.1 (1 Jan 2027)
+## v0.31.1 (31 Dec 2026)
 
 Small mends of what you saw on v0.31.0's first day, and of what your Claude app read over its new connection.
 **One matters for a trade: Claude was told the Supertrend the wrong way round.** No new switch, no new way to
@@ -44,7 +44,8 @@ place an order, and nothing in the order path.
 - **No grey bar under the strips you swipe sideways** (the indices, the filters, the tabs).
 
 ### What the install does this time
-- A backup first, as on every install. No record gets a new field.
+- A backup first, as on every install. No record gets a new field. There is nothing to set up after it: the
+  Family view and the connection of your Claude app stay as they are.
 
 ## v0.31.0 (31 Dec 2026)
 
