@@ -699,8 +699,11 @@ def install(root: Path, family: int, openalgo: int, port: int, realip: bool,
     shutil.copy(ZONES, root / "conf.d" / ZONES.name)
     shutil.copy(PROXY, root / "snippets" / PROXY.name)
     server = SERVER.read_text(encoding="utf-8")
-    server = server.replace(FAMILY, f"127.0.0.1:{family}").replace(
-        OPENALGO, f"127.0.0.1:{openalgo}"
+    # in one pass: put in one after the other, a free port 50003 for the first became the second's
+    # "5000" with a 3 behind it (date sentinel, 31 Dec 2026)
+    ports = {FAMILY: family, OPENALGO: openalgo}
+    server = re.sub(
+        "|".join(map(re.escape, ports)), lambda found: f"127.0.0.1:{ports[found[0]]}", server
     )
     (root / "snippets" / SERVER.name).write_text(server, encoding="utf-8")
     conf = root / "nginx.conf"
@@ -756,6 +759,12 @@ def edge(tmp_path, request):
 def is_refusal(status: int, response, data: bytes) -> bool:
     return (status == 403 and response.getheader("Content-Type") == "text/html; charset=utf-8"
             and SENTENCE.encode() in data and response.getheader("Cache-Control") == "no-store")  # fmt: skip
+
+
+def test_a_free_port_that_begins_like_openalgos_is_put_in_whole(tmp_path):
+    install(tmp_path, 50003, 41187, 40001, realip=False)
+    text = (tmp_path / "snippets" / SERVER.name).read_text(encoding="utf-8")
+    assert set(re.findall(r"127\.0\.0\.1:(\d+)", text)) == {"50003", "41187"}
 
 
 @needs_nginx
