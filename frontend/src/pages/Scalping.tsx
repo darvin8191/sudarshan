@@ -390,7 +390,9 @@ export default function Scalping() {
   const foExchange = chainResp?.fo_exchange ?? exchange
   // Underlying ticker subscription target (index/stock spot, or the future for MCX/CDS).
   const underlyingSym = chainResp?.underlying_symbol ?? underlying
-  const underlyingExch = chainResp?.underlying_exchange ?? exchange
+  // SUDARSHAN E94: not known until the chain names it. The options' own exchange lists no such
+  // symbol, so a price or a chart asked there was refused once at every opening.
+  const underlyingExch = chainResp?.underlying_exchange ?? ''
 
   // Futures contracts (per expiry) for the derivative underlying.
   const { data: futResp } = useQuery({
@@ -641,8 +643,9 @@ export default function Scalping() {
   // (a book gaining a row with each fill asks each time), none while hidden,
   // and one on coming back after more than 15 s away.
   const requestMq = useSpacedRead(fetchMq, MQ_GAP_MS, { awayMs: AWAY_MS })
-  // biome-ignore lint/correctness/useExhaustiveDependencies: symbolsKey tracks symbols content
   useEffect(() => {
+    // SUDARSHAN E94: nothing to read while no instrument is known, and the gap is not spent on it.
+    if (!symbolsKey) return
     requestMq()
   }, [requestMq, symbolsKey])
   const epochSeen = useRef<number | null>(null)

@@ -4,7 +4,8 @@
  * together), and one more once the broker's books have caught up; nothing is
  * reloaded while the page is hidden; and the MultiQuotes snapshot is read
  * once per symbol set, never every 30 seconds. On an expiry day the page moves
- * to the next expiry at the stop and says so (v0.8.1 review N5).
+ * to the next expiry at the stop and says so (v0.8.1 review N5). The underlying
+ * is asked for nowhere until the chain has named its exchange (E94).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from '@testing-library/react'
@@ -12,7 +13,13 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/MarketDataManager', () => import('@/test/marketDataHarness'))
-vi.mock('@/components/scalping/ScalpChart', () => ({ ScalpChart: () => null }))
+const charts = vi.hoisted(() => ({ seen: [] as Array<{ symbol: string; exchange: string }> }))
+vi.mock('@/components/scalping/ScalpChart', () => ({
+  ScalpChart: ({ symbol, exchange }: { symbol: string; exchange: string }) => {
+    charts.seen.push({ symbol, exchange })
+    return null
+  },
+}))
 vi.mock('@/components/scalping/SetSLDialog', () => ({ SetSLDialog: () => null }))
 
 const getPositions = vi.fn()
@@ -28,6 +35,7 @@ vi.mock('@/api/trading', () => ({
   },
 }))
 const getExpiry = vi.fn()
+const getStrikes = vi.fn()
 const cancelAll = vi.fn()
 vi.mock('@/api/scalping', () => {
   const empty = () => Promise.resolve({ status: 'success', data: [] })
@@ -36,7 +44,7 @@ vi.mock('@/api/scalping', () => {
       search: empty,
       getAllUnderlyings: empty,
       getExpiry: (...args: unknown[]) => getExpiry(...args),
-      getStrikes: () => Promise.resolve({ status: 'success', chain: [] }),
+      getStrikes: (...args: unknown[]) => getStrikes(...args),
       futures: empty,
       getTracked: empty,
       getSLStates: empty,
@@ -99,6 +107,26 @@ import { render } from '@/test/test-utils'
 import Scalping from './Scalping'
 
 const CALL = 'NIFTY28OCT2525900CE'
+/** The chain's answer for NIFTY options: the index is on the index exchange, not the options'. */
+const NIFTY_CHAIN = {
+  status: 'success',
+  chain: [],
+  fo_exchange: 'NFO',
+  underlying_symbol: 'NIFTY',
+  underlying_exchange: 'NSE_INDEX',
+}
+const ONE_EXPIRY = { status: 'success', data: ['15DEC26'], rolls_at: null }
+
+/** Every instrument a MultiQuotes read asked for, read by read. */
+function asked(): string[][] {
+  return getMultiQuotes.mock.calls.map((call) =>
+    (call[1] as Array<{ symbol: string; exchange: string }>).map((s) => `${s.exchange}:${s.symbol}`)
+  )
+}
+
+function inMs<T>(ms: number, value: T): Promise<T> {
+  return new Promise((resolve) => setTimeout(() => resolve(value), ms))
+}
 
 async function pass(ms: number) {
   await act(async () => {
@@ -156,6 +184,9 @@ beforeEach(() => {
   getTrades.mockReset().mockResolvedValue({ status: 'success', data: [] })
   getMultiQuotes.mockReset().mockResolvedValue({ status: 'success', results: [] })
   getExpiry.mockReset().mockResolvedValue({ status: 'success', data: [] })
+  getStrikes.mockReset().mockResolvedValue({ status: 'success', chain: [] })
+  charts.seen.length = 0
+  localStorage.removeItem('scalping.showCharts')
   toastInfo.mockReset()
 })
 
@@ -200,12 +231,17 @@ describe('Scalping books, live', () => {
   })
 
   it('reads the MultiQuotes snapshot for a new symbol set at most once in 5 s, never on a timer', async () => {
+    getExpiry.mockResolvedValue(ONE_EXPIRY)
+    getStrikes.mockImplementation(() => inMs(1_000, NIFTY_CHAIN))
     renderScalping()
     await pass(0)
-    // The underlying first, then the position book's instrument with it: one more read, 5 s on.
+    // The position book's instrument first; a second later the chain names the underlying, a
+    // new set inside the gap: one more read, 5 s after the first.
+    expect(asked()).toEqual([[`NFO:${CALL}`]])
+    await pass(1_000)
     expect(getMultiQuotes).toHaveBeenCalledTimes(1)
-    await pass(5_000)
-    expect(getMultiQuotes).toHaveBeenCalledTimes(2)
+    await pass(4_000)
+    expect(asked()).toEqual([[`NFO:${CALL}`], ['NSE_INDEX:NIFTY', `NFO:${CALL}`]])
     await pass(5 * 60_000)
     expect(getMultiQuotes).toHaveBeenCalledTimes(2)
   })
@@ -213,19 +249,58 @@ describe('Scalping books, live', () => {
   it('reads the MultiQuotes snapshot once on coming back after more than 15 s away', async () => {
     renderScalping()
     await pass(10_000)
-    expect(getMultiQuotes).toHaveBeenCalledTimes(2)
+    expect(getMultiQuotes).toHaveBeenCalledTimes(1)
 
     act(() => setVisibility('hidden'))
     await pass(10_000)
     act(() => setVisibility('visible'))
     await pass(10_000)
-    expect(getMultiQuotes).toHaveBeenCalledTimes(2)
+    expect(getMultiQuotes).toHaveBeenCalledTimes(1)
 
     act(() => setVisibility('hidden'))
     await pass(20_000)
     act(() => setVisibility('visible'))
     await pass(10_000)
-    expect(getMultiQuotes).toHaveBeenCalledTimes(3)
+    expect(getMultiQuotes).toHaveBeenCalledTimes(2)
+  })
+})
+
+// SUDARSHAN E94: until the chain answers, the page knew the underlying only by the options'
+// exchange, where no such symbol is listed, so its first read of prices was refused at every
+// opening (and with the charts on, the underlying's chart asked for a history that is not there).
+describe('the underlying on opening (E94)', () => {
+  it('is asked for nowhere until the chain has named its exchange, then at once', async () => {
+    getPositions.mockResolvedValue({ status: 'success', data: [] })
+    getExpiry.mockResolvedValue(ONE_EXPIRY)
+    getStrikes.mockImplementation(() => inMs(3_000, NIFTY_CHAIN))
+    renderScalping()
+    await pass(2_999)
+    expect(getStrikes).toHaveBeenCalledTimes(1)
+    expect(getMultiQuotes).not.toHaveBeenCalled()
+    expect(feed.opened).toEqual([])
+
+    await pass(1)
+    // The first read is made as the chain arrives, not at the end of a gap an empty read began.
+    expect(asked()).toEqual([['NSE_INDEX:NIFTY']])
+    expect(feed.opened).toEqual(['NSE_INDEX:NIFTY:Quote'])
+  })
+
+  it('with the charts on, the chart of the underlying waits for the chain too', async () => {
+    localStorage.setItem('scalping.showCharts', '1')
+    getPositions.mockResolvedValue({ status: 'success', data: [] })
+    getExpiry.mockResolvedValue(ONE_EXPIRY)
+    getStrikes.mockImplementation(() => inMs(3_000, NIFTY_CHAIN))
+    renderScalping()
+    await vi.dynamicImportSettled()
+    await pass(2_999)
+    // Its chart is given no exchange, and a chart with none asks for nothing ("not selected").
+    const given = () => charts.seen.filter((c) => c.symbol === 'NIFTY').map((c) => c.exchange)
+    expect(given().length).toBeGreaterThan(0)
+    expect(new Set(given())).toEqual(new Set(['']))
+
+    await pass(1)
+    expect(given().at(-1)).toBe('NSE_INDEX')
+    expect(given()).not.toContain('NFO')
   })
 })
 
