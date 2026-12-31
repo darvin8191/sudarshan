@@ -42,6 +42,10 @@ place an order, and nothing in the order path.
 - **In the alert history, "App · Not open"** stands in grey when no screen of the app was open. It was "Not sent"
   in red, though Telegram and the phone's notification had gone.
 - **No grey bar under the strips you swipe sideways** (the indices, the filters, the tabs).
+- **Share on a family invite opens the phone's share sheet.** It did nothing: the app's own server told every
+  browser to refuse it. If a phone does not open one, the page says so and points to Copy link.
+- **"Keep screen on" on the chart keeps it on.** The same line of the server's refused that too, and the page
+  blamed the phone or its battery saver.
 - **On a computer the IV chart keeps its size.** It grew with the window, and its figures stood as large as a
   headline. The same holds for the lines of your net worth and of your holdings.
 

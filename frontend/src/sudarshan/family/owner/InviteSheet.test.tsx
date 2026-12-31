@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardOf, inviteOf, NOW } from './fixtures'
@@ -76,6 +76,29 @@ describe('the invite link', () => {
     vi.stubGlobal('navigator', { clipboard: navigator.clipboard })
     mount()
     expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
+  })
+
+  it('offers no Share where the browser would refuse the link', () => {
+    const canShare = vi.fn(() => false)
+    vi.stubGlobal('navigator', { ...navigator, share: vi.fn(), canShare })
+    mount()
+    expect(canShare).toHaveBeenCalledWith({ url: expect.stringMatching(/test-code-0001$/) })
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
+  })
+
+  // E92: the browser refused every share (the app's own header shut it) and the button did nothing.
+  it.each([
+    ['NotAllowedError', 1],
+    ['AbortError', 0],
+  ])('says so when the share sheet did not open, and nothing when he closed it: %s', async (name, said) => {
+    const share = vi.fn(async () => {
+      throw new DOMException('no', name)
+    })
+    vi.stubGlobal('navigator', { ...navigator, share })
+    mount()
+    await userEvent.click(screen.getByRole('button', { name: 'Share' }))
+    await waitFor(() => expect(share).toHaveBeenCalled())
+    expect(screen.queryAllByText(/did not open its share sheet/)).toHaveLength(said)
   })
 
   it('ends at its expiry, as the clock moves, and the buttons stop', () => {

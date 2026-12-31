@@ -201,7 +201,8 @@ def get_security_headers():
         microphone = "microphone=(self)" if _voice_surface_enabled() else "microphone=()"
         permissions_policy = (
             f"camera=(), {microphone}, geolocation=(), payment=(), usb=(), "
-            "screen-wake-lock=(), web-share=()"
+            # SUDARSHAN E92: shut, the chart's Keep screen on and an invite's Share never worked
+            "screen-wake-lock=(self), web-share=(self)"
         )
     if permissions_policy:
         headers["Permissions-Policy"] = permissions_policy

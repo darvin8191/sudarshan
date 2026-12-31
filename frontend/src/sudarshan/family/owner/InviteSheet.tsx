@@ -17,6 +17,12 @@ export function linkOf(invite: Invite, origin: string = window.location.origin):
   return `${origin}${path}`
 }
 
+/** Whether this browser opens a share sheet for the link: it has one, and the page may ask for it. */
+function sharesLinks(link: string): boolean {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false
+  return typeof navigator.canShare !== 'function' || navigator.canShare({ url: link })
+}
+
 export function InviteSheet({
   invite,
   name,
@@ -29,9 +35,10 @@ export function InviteSheet({
   onClose: () => void
 }) {
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null)
-  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+  const [unshared, setUnshared] = useState(false)
   const expired = invite !== null && invite.expires_at <= now
   const link = invite ? linkOf(invite) : ''
+  const canShare = sharesLinks(link)
 
   const copy = async () => {
     try {
@@ -42,10 +49,12 @@ export function InviteSheet({
     }
   }
   const share = async () => {
+    setUnshared(false)
     try {
       await navigator.share({ title: 'सुदर्शन · SUDARSHAN', url: link })
-    } catch {
-      // the owner closed the share sheet: nothing to say
+    } catch (error) {
+      // closed by the owner: nothing to say. Refused by the browser (E92): not in silence.
+      if ((error as { name?: string } | null)?.name !== 'AbortError') setUnshared(true)
     }
   }
 
@@ -55,6 +64,7 @@ export function InviteSheet({
       onOpenChange={(open) => {
         if (!open) {
           setCopied(null)
+          setUnshared(false)
           onClose()
         }
       }}
@@ -111,6 +121,12 @@ export function InviteSheet({
           </div>
           {copied === 'yes' ? (
             <output className="block text-[0.9375rem] text-[color:var(--up)]">Link copied.</output>
+          ) : null}
+          {unshared ? (
+            <output className="block text-[0.9375rem] text-[color:var(--warning-text)]">
+              The phone did not open its share sheet. Use Copy link, then paste it in WhatsApp or
+              Telegram.
+            </output>
           ) : null}
           {copied === 'no' ? (
             <output className="block text-[0.9375rem] text-[color:var(--warning-text)]">
