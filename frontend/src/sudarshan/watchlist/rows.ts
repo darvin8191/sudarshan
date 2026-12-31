@@ -157,6 +157,7 @@ export function statusLine({
   lastUpdateAt,
   connected,
   fallback,
+  preOpenUntil = null,
 }: {
   now: number
   marketOpen: boolean | null
@@ -164,6 +165,8 @@ export function statusLine({
   lastUpdateAt: number | null
   connected: boolean
   fallback: boolean
+  /** E76: NSE's open while its pre-open is under way: the line says so, as the Dashboard's does. */
+  preOpenUntil?: number | null
 }): FeedLine {
   return feedLine({
     now,
@@ -173,6 +176,7 @@ export function statusLine({
     ticksDue: !connected,
     connected,
     polling: fallback,
+    preOpenUntil,
   })
 }
 

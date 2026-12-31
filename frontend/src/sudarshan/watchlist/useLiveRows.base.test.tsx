@@ -158,6 +158,26 @@ describe('an index that only a quote gives (E42)', () => {
     expect(whose).toBe('change on Thu 17 Dec')
   })
 
+  it('says the pre-open while it is under way, not that the market is closed (E76)', async () => {
+    market.open = false
+    const lineAt = async (at: number, facts: DayFacts | null) => {
+      vi.setSystemTime(at)
+      const { result, unmount } = mount([NIFTY], facts)
+      await pass(1000)
+      const { line } = result.current
+      unmount()
+      return line
+    }
+    const opens = ist(17, 9, 15)
+    expect(await lineAt(ist(17, 9, 1), hoursOf(17))).toEqual({
+      kind: 'closed',
+      preOpenUntil: opens,
+    })
+    expect(await lineAt(ist(17, 8, 58), hoursOf(17))).toEqual({ kind: 'closed' })
+    expect(await lineAt(ist(17, 9, 1), null)).toEqual({ kind: 'closed' }) // the hours are not read
+    expect(await lineAt(ist(20, 9, 1), hoursOf(20, false))).toEqual({ kind: 'closed' })
+  })
+
   it('is measured right by night too, before the candles have the last session', async () => {
     loadDailyBars.mockResolvedValue([bar('2026-12-14', 780), bar('2026-12-15', 790)])
     const { view, whose } = await openAt(ist(17, 0, 20), 800)

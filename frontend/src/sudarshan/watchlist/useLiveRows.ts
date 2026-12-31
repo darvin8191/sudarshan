@@ -11,7 +11,7 @@ import {
   type MarketOpen,
   priceOf,
 } from '@/sudarshan/dashboard/live'
-import { type DayFacts, openedToday } from '@/sudarshan/dashboard/marketPhase'
+import { type DayFacts, openedToday, preOpenUntil } from '@/sudarshan/dashboard/marketPhase'
 import { listChangeWords } from '@/sudarshan/live/changeWords'
 import { baseShown, type ShownBase, sessionBases } from '@/sudarshan/live/sessionBase'
 import { useBaseReads } from '@/sudarshan/live/useBaseReads'
@@ -448,6 +448,7 @@ export function useLiveRows({
       lastUpdateAt: latest(...followedRows.map((row) => row.view.at)),
       connected: feed.connected,
       fallback: feed.fallback,
+      preOpenUntil: preOpenUntil(dayFacts, now), // E76
     })
   }
 
