@@ -5,6 +5,63 @@ publish. The owner publishes each release on GitHub. The server's deploy timer t
 outside 08:30-16:00 IST on trading days (09:00-15:45 until v0.3.1), keeps backups, and rolls
 back if the app does not come up healthy.
 
+## v0.31.2 (1 Jan 2027)
+
+What the check of the whole project on 31 December found. **The charges estimate was three times too high for
+every order sent from SUDARSHAN**, nothing warned before the Upstox read-only token ends, and a few small things
+on screen. No new switch, no new way to place an order, and nothing in the order path.
+
+### What changes for you from the day you install it
+- **Charges are estimated at ₹10 an order for what SUDARSHAN sends, not ₹30.** Upstox charges ₹10 for an order
+  sent through its API on the Plus plan too, with nothing to switch on, up to 31 March 2027 (Upstox's own posts
+  say so; its charges page still shows the old last day). SUDARSHAN sends every order that way: from the app,
+  Telegram, TradingView, Flow and the strategies. So the order ticket's "Charges est." and every trade's charges
+  in the journal were ₹20 and its GST, ₹23.60, too high for each order.
+  - **An order you place in the Upstox app, and one Upstox makes from a GTT, keep ₹30:** the offer is for orders
+    sent through the API, and Upstox says a GTT order is not one.
+  - **From 1 April 2027 the estimate is ₹30 an order again,** unless Upstox extends the offer once more, as
+    it has before. When it does, a small release moves the day.
+  - **The trades already in the journal are priced again once,** within a minute of the install: a trade's
+    charges fall by ₹23.60 for each order of it, and its net rises by the same. Gross figures do not move.
+    Reports already made stay as they were made.
+  - **Analyze mode's own balance** takes its charges from the Sandbox Charges page, which is yours to set. If
+    you typed 30 there in December, 10 is now the figure that matches: Sandbox Charges, F&O Options, "Per
+    executed order", 10, Save charges. The install does not touch it.
+  - It stays an estimate until the first contract note of an order sent from SUDARSHAN is laid beside it.
+- **The Upstox read-only token's last day is on the System page, and you are told before it comes.** Upstox
+  makes that token valid for one year. Until now the first word of its end would have been Upstox refusing it,
+  with prices and the Portfolio page stopped.
+  - **System page, "Upstox read-only token":** the line ends "It is valid until" and the day. The day is read
+    from the token on the server; nothing else of the token is read out or shown.
+  - **14 days before that day** you are told once, after the market closes, with what a new token takes; **3
+    days before,** once more. From the 14th day the line on the System page says "Look at".
+  - A new token must be made on a day the market is closed and put on this server and on your other trading
+    system the same day: making it ends the old one at once.
+  - If the line says the day could not be read from the token, no warning can come. Then keep the day in your
+    own calendar, and tell me.
+  - Your Claude app's answer about the server names the day too.
+- **The scalping page asks nothing the server refuses when it opens.** Until the option chain had answered, it
+  asked the price of the index on the options' exchange, where no such symbol is listed. One refused request at
+  every opening; with Charts on, a second one for the index's chart. The first prices now come as the chain
+  arrives, up to five seconds sooner.
+- **The chart on a computer shows no countdown while the market is closed.** In the evening it counted down to
+  a candle that would not open. It is back with the first candle of the session.
+- **The option chain on a computer shows the index's previous close.** Under NIFTY's spot it read "Prev Close:
+  0.00": Upstox sends no previous close with an index's quote. It is now read from the day's history, and shows
+  "--" for the moment it is not known.
+- **No grey bar under four more strips:** Profile's sections, the scalping page's controls, Historify's tabs
+  and the Latency page's groups.
+
+### Not in this version, though I had listed it
+- **The alert history naming the phone's notification.** I counted it among the small things on screen, and it
+  is not one: the service that sends the phone's notifications does not keep what became of each, and with two
+  phones each has an answer of its own. It is on your list as an item of its own.
+
+### What the install does this time
+- A backup first, as on every install. The journal's record gets one step: it adds no field, it only notes
+  which instruments' trades are to be priced again. If the install is undone, that record goes back with it.
+- There is nothing to set up after it. Nothing is asked of Upstox for any of this.
+
 ## v0.31.1 (31 Dec 2026)
 
 Small mends of what you saw on v0.31.0's first day, and of what your Claude app read over its new connection.
