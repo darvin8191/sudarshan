@@ -31,7 +31,9 @@ import { claimTrip } from '@/sudarshan/trips'
  *
  * It counts how often the connection has come up, so a book can tell the
  * first connect (nothing was missed: the page has just read it) from a
- * reconnect (whatever was pushed meanwhile went to nobody).
+ * reconnect (whatever was pushed meanwhile went to nobody). It also keeps when
+ * the server was last heard, for the age the order updates line gives (E79): a
+ * phone that slept learns of the drop only when it wakes.
  *
  * A connect the server refuses (SIO1: only the owner's valid session may
  * connect) is final for Socket.IO, which stops trying. A refusal marked
@@ -167,15 +169,37 @@ interface Shared {
 
 let shared: Shared | null = null
 
-/** How many times each connection has come up. */
-const connects = new WeakMap<Socket, number>()
+/** What is known of each connection that has been up, whichever page is on the screen. */
+interface Known {
+  /** How many times it has come up. */
+  connects: number
+  /** When it last heard anything from the server, which pings every 25 s. */
+  heardAt: number
+  /** Since when it is known to be down; null while it is up. */
+  downSince: number | null
+}
+
+const known = new WeakMap<Socket, Known>()
 
 /**
  * How many times this connection has come up, or undefined for one this
  * module did not open. 1 during the first connect; more on a reconnect.
  */
 export function connectionCount(socket: Socket): number | undefined {
-  return connects.get(socket)
+  return known.get(socket)?.connects
+}
+
+/** A connection that was up and is down: when the tab learned of it, and how old its last word is. */
+export interface Drop {
+  since: number
+  heardAt: number
+}
+
+/** The drop this connection is in; null while it is up, and for one this module did not open. */
+export function dropOf(socket: Socket): Drop | null {
+  const facts = known.get(socket)
+  if (!facts || facts.downSince === null) return null
+  return { since: facts.downSince, heardAt: facts.heardAt }
 }
 
 function keepConnected(socket: Socket): () => void {
@@ -236,8 +260,13 @@ function keepConnected(socket: Socket): () => void {
     if (timer) clearTimeout(timer)
     timer = null
   }
+  const heard = () => {
+    const facts = known.get(socket)
+    if (facts) facts.heardAt = Date.now()
+  }
   const connected = () => {
-    connects.set(socket, (connects.get(socket) ?? 0) + 1)
+    const count = (connectionCount(socket) ?? 0) + 1
+    known.set(socket, { connects: count, heardAt: Date.now(), downSince: null })
     settle()
     setSignInNeeded(false)
     refusals = 0
@@ -251,6 +280,8 @@ function keepConnected(socket: Socket): () => void {
     refused(data?.retry === true)
   }
   const dropped = (reason: Socket.DisconnectReason) => {
+    const facts = known.get(socket)
+    if (facts) facts.downSince ??= Date.now()
     watch()
     // The server closed this connection on purpose (a session's end, the daily rollover), and
     // Socket.IO will not reconnect it: the same question as for a refusal decides.
@@ -266,6 +297,8 @@ function keepConnected(socket: Socket): () => void {
   socket.on('connect', connected)
   socket.on('disconnect', dropped)
   socket.on('connect_error', failed)
+  socket.io.on('ping', heard)
+  socket.io.on('packet', heard)
   document.addEventListener('visibilitychange', shown)
   window.addEventListener('online', nudge)
 
@@ -277,6 +310,8 @@ function keepConnected(socket: Socket): () => void {
     socket.off('connect', connected)
     socket.off('disconnect', dropped)
     socket.off('connect_error', failed)
+    socket.io.off('ping', heard)
+    socket.io.off('packet', heard)
     document.removeEventListener('visibilitychange', shown)
     window.removeEventListener('online', nudge)
   }

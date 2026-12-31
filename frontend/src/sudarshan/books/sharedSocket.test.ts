@@ -10,6 +10,7 @@ import { claimTrip, resetTripsForTests, TRIP_GAP_MS } from '@/sudarshan/trips'
 import {
   acquireSharedSocket,
   connectionCount,
+  dropOf,
   goToLogin,
   REFUSED_RETRY_MS,
   RETRY_MS,
@@ -22,11 +23,7 @@ import {
 
 type Handler = (...args: unknown[]) => void
 
-class FakeSocket {
-  connected = true
-  active = true
-  connects = 0
-  disconnects = 0
+class Emitter {
   private handlers = new Map<string, Set<Handler>>()
   on(event: string, handler: Handler) {
     this.handlers.set(event, (this.handlers.get(event) ?? new Set()).add(handler))
@@ -39,6 +36,18 @@ class FakeSocket {
   fire(event: string, ...args: unknown[]) {
     for (const handler of [...(this.handlers.get(event) ?? [])]) handler(...args)
   }
+  count(event: string) {
+    return this.handlers.get(event)?.size ?? 0
+  }
+}
+
+class FakeSocket extends Emitter {
+  connected = true
+  active = true
+  connects = 0
+  disconnects = 0
+  /** Socket.IO's manager, which tells of the server's pings and of everything else it sends. */
+  io = new Emitter()
   /** What socket.io-client does with the server's CONNECT_ERROR: it stops for good, then tells. */
   refuse(data?: unknown) {
     this.connected = false
@@ -161,6 +170,34 @@ describe('shared Socket.IO connection', () => {
     made[0].fire('disconnect')
     made[0].fire('connect')
     expect(connectionCount(socket)).toBe(2)
+  })
+
+  it("keeps since when it is down and when the server's last word came (E79)", async () => {
+    vi.useFakeTimers()
+    const socket = acquireSharedSocket(create)
+    const { io } = made[0]
+    made[0].fire('disconnect') // never up: a first connect that failed is no drop
+    expect(dropOf(socket)).toBeNull()
+
+    made[0].fire('connect')
+    const up = Date.now()
+    expect(dropOf(socket)).toBeNull()
+    vi.advanceTimersByTime(25_000)
+    io.fire('ping')
+    vi.advanceTimersByTime(4_000)
+    io.fire('packet') // an order event, say
+    vi.advanceTimersByTime(60_000)
+    made[0].fire('disconnect')
+    expect(dropOf(socket)).toEqual({ since: up + 89_000, heardAt: up + 29_000 })
+    vi.advanceTimersByTime(5_000)
+    made[0].fire('disconnect') // told twice, it is one drop
+    expect(dropOf(socket)).toEqual({ since: up + 89_000, heardAt: up + 29_000 })
+
+    made[0].fire('connect')
+    expect(dropOf(socket)).toBeNull()
+    releaseSharedSocket(socket)
+    await endOfTask()
+    expect(io.count('ping') + io.count('packet')).toBe(0)
   })
 })
 

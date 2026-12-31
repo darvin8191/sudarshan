@@ -3,20 +3,45 @@ import { useEffect, useReducer, useState, useSyncExternalStore } from 'react'
 import type { Socket } from 'socket.io-client'
 import { useSocketContext } from '@/components/socket/SocketProvider'
 import { LiveLine } from '@/sudarshan/dashboard/LiveLine'
-import { goToLogin, signInNeededNow, subscribeSignInNeeded } from './sharedSocket'
+import {
+  connectionCount,
+  type Drop,
+  dropOf,
+  goToLogin,
+  signInNeededNow,
+  subscribeSignInNeeded,
+} from './sharedSocket'
 
 /** How long a page's first connect may take before the line says "Connecting". */
 export const FIRST_CONNECT_GRACE_MS = 3_000
 
-/** Down this long, the line takes the attention colour. */
+/**
+ * How long a drop may last before the line says "Reconnecting" (E79). A phone that wakes is
+ * connected again in a second or two, and its books are read as it wakes; a line that came for that
+ * second moved the whole page down and up again under the owner's thumb.
+ */
+export const RECONNECT_GRACE_MS = 3_000
+
+/** What the connection brought is older than this: the line takes the attention colour. */
 export const STALE_AFTER_MS = 20_000
 
-/** Where the tab's Socket.IO connection stands, and since when it is down. */
+/** Where the tab's Socket.IO connection stands, and the drop it is in. */
 interface Standing {
   connected: boolean
+  /** It has been up in this tab, on this page or on one before it. */
   everConnected: boolean
-  downSince: number | null
+  drop: Drop | null
   openedAt: number
+}
+
+const noticedNow = (): Drop => ({ since: Date.now(), heardAt: Date.now() })
+
+/** How the connection stands as the line comes on the screen, or is given another connection. */
+function standingOf(socket: Socket | null): Omit<Standing, 'openedAt'> {
+  const connected = socket?.connected === true
+  const everConnected = connected || (socket !== null && (connectionCount(socket) ?? 0) > 0)
+  const down = socket !== null && !connected && everConnected
+  return { connected, everConnected, drop: down ? (dropOf(socket) ?? noticedNow()) : null }
 }
 
 /**
@@ -27,27 +52,21 @@ interface Standing {
  */
 export function useUpdatesStanding(socket: Socket | null): Standing & { now: number } {
   const [standing, setStanding] = useState<Standing>(() => ({
-    connected: socket?.connected === true,
-    everConnected: socket?.connected === true,
-    downSince: null,
+    ...standingOf(socket),
     openedAt: Date.now(),
   }))
   const [now, tick] = useReducer(() => Date.now(), Date.now())
 
   useEffect(() => {
     if (!socket) return
-    setStanding((was) =>
-      socket.connected
-        ? { ...was, connected: true, everConnected: true, downSince: null }
-        : { ...was, connected: false }
-    )
+    setStanding({ ...standingOf(socket), openedAt: Date.now() })
     const up = () =>
-      setStanding((was) => ({ ...was, connected: true, everConnected: true, downSince: null }))
+      setStanding((was) => ({ ...was, connected: true, everConnected: true, drop: null }))
     const down = () =>
       setStanding((was) => ({
         ...was,
         connected: false,
-        downSince: was.downSince ?? (was.everConnected ? Date.now() : null),
+        drop: was.drop ?? (was.everConnected ? (dropOf(socket) ?? noticedNow()) : null),
       }))
     socket.on('connect', up)
     socket.on('disconnect', down)
@@ -70,15 +89,18 @@ export function useUpdatesStanding(socket: Socket | null): Standing & { now: num
 
 /**
  * The line every page shows while the tab's connection is down: "Order updates", then the app's
- * own "Reconnecting · updated 12s ago" (or "Connecting" on a first connect that has not come
- * within a few seconds), in words and an icon, never a colour alone. Nothing while it is up.
+ * own "Reconnecting · updated 12s ago" (or "Connecting" on a first connect), in words and an icon,
+ * never a colour alone. Nothing while it is up, nor for the first seconds of either.
+ *
+ * The age is that of the last word from the server, not of the moment the tab learned of the drop:
+ * a phone that slept ten minutes and wakes with no signal says ten minutes (E79).
  *
  * When the session has ended and the tab may not go to the login page by itself just now (it went
  * less than a minute ago, `trips.ts`), the line says "Sign in again to get them" with a button that
  * takes the owner there.
  */
 export function UpdatesLine({ socket }: { socket: Socket | null }) {
-  const { connected, everConnected, downSince, openedAt, now } = useUpdatesStanding(socket)
+  const { connected, everConnected, drop, openedAt, now } = useUpdatesStanding(socket)
   const signIn = useSyncExternalStore(subscribeSignInNeeded, signInNeededNow, signInNeededNow)
   if (socket === null || connected) return null
   if (signIn) {
@@ -101,8 +123,10 @@ export function UpdatesLine({ socket }: { socket: Socket | null }) {
       </div>
     )
   }
-  if (!everConnected && now - openedAt < FIRST_CONNECT_GRACE_MS) return null
-  const stale = downSince !== null && now - downSince > STALE_AFTER_MS
+  if (drop ? now - drop.since < RECONNECT_GRACE_MS : now - openedAt < FIRST_CONNECT_GRACE_MS) {
+    return null
+  }
+  const stale = drop !== null && now - drop.heardAt > STALE_AFTER_MS
   return (
     <div
       data-testid="updates-banner"
@@ -112,7 +136,7 @@ export function UpdatesLine({ socket }: { socket: Socket | null }) {
         Order updates
       </span>
       <LiveLine
-        line={{ kind: 'connecting', at: downSince, stale, again: everConnected }}
+        line={{ kind: 'connecting', at: drop?.heardAt ?? null, stale, again: everConnected }}
         now={now}
       />
     </div>
