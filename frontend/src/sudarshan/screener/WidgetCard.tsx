@@ -252,7 +252,9 @@ function WidgetFace({
         card.waits === null &&
         card.run && (
           <p className="border-t px-4 py-3 text-[0.8125rem] font-medium text-[color:var(--text-secondary)]">
-            Nothing matches at the last check
+            {card.not_checked && card.not_checked.count > 0
+              ? `No match, but ${card.not_checked.count} could not be checked`
+              : 'Nothing matches at the last check'}
           </p>
         )
       ) : (

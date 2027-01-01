@@ -29,6 +29,7 @@ function setVisibility(state: 'visible' | 'hidden') {
 }
 
 afterEach(() => {
+  localStorage.clear()
   Reflect.deleteProperty(navigator, 'wakeLock')
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
 })
@@ -160,5 +161,39 @@ describe('keep the screen on', () => {
     await act(async () => result.current.setOn(true))
     unmount()
     expect(sentinels[0].released).toBe(true)
+  })
+
+  it('is on again when the chart is opened again, until it is switched off (E101)', async () => {
+    const api = installWakeLock(async () => new FakeSentinel())
+    const first = renderHook(() => useWakeLock())
+    await act(async () => first.result.current.setOn(true))
+    first.unmount()
+    const second = renderHook(() => useWakeLock())
+    await act(async () => {})
+    expect(second.result.current.on).toBe(true)
+    expect(api.request).toHaveBeenCalledTimes(2)
+    await act(async () => second.result.current.setOn(false))
+    second.unmount()
+    const third = renderHook(() => useWakeLock())
+    await act(async () => {})
+    expect(third.result.current.on).toBe(false)
+    expect(api.request).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks again at the next opening after the phone refused, and is then on (E101)', async () => {
+    let allow = false
+    installWakeLock(async () => {
+      if (!allow) throw new Error('battery saver is on')
+      return new FakeSentinel()
+    })
+    const first = renderHook(() => useWakeLock())
+    await act(async () => first.result.current.setOn(true))
+    expect(first.result.current.on).toBe(false)
+    first.unmount()
+    allow = true
+    const second = renderHook(() => useWakeLock())
+    await act(async () => {})
+    expect(second.result.current.on).toBe(true)
+    expect(second.result.current.refused).toBe(false)
   })
 })

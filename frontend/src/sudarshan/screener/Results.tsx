@@ -379,11 +379,19 @@ export function Results({
 
       {rows.length === 0 ? (
         <EmptyCard
-          title={data.run ? 'Nothing matches at the last check' : 'No results yet'}
+          title={
+            !data.run
+              ? 'No results yet'
+              : data.not_checked.count > 0
+                ? `No match, but ${data.not_checked.count} could not be checked`
+                : 'Nothing matches at the last check'
+          }
           hint={
-            data.run
-              ? 'The list fills as instruments start to match.'
-              : 'Results appear after the first check of this screen.'
+            !data.run
+              ? 'Results appear after the first check of this screen.'
+              : data.not_checked.count > 0
+                ? 'One of those may match without being shown here. Open “Not checked” below for the reason.'
+                : 'The list fills as instruments start to match.'
           }
         />
       ) : (

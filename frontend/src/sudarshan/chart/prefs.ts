@@ -72,6 +72,7 @@ const STYLE_KEY = 'sudarshan-chart-style'
 const STUDIES_KEY = 'sudarshan-chart-studies'
 const LAST_KEY = 'sudarshan-chart-last'
 const DRAG_KEY = 'sudarshan-chart-drag-orders'
+const AWAKE_KEY = 'sudarshan-chart-keep-screen-on'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -379,6 +380,23 @@ export function readDragOrders(storage: Store | null = store()): boolean {
 export function saveDragOrders(on: boolean, storage: Store | null = store()): void {
   try {
     storage?.setItem(DRAG_KEY, on ? 'on' : 'off')
+  } catch {
+    /* kept for this visit only */
+  }
+}
+
+/** "Keep screen on" (M4.16, E101), on this phone: off until it is turned on here. */
+export function readKeepScreenOn(storage: Store | null = store()): boolean {
+  try {
+    return storage?.getItem(AWAKE_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
+export function saveKeepScreenOn(on: boolean, storage: Store | null = store()): void {
+  try {
+    storage?.setItem(AWAKE_KEY, on ? 'on' : 'off')
   } catch {
     /* kept for this visit only */
   }

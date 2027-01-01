@@ -50,6 +50,14 @@ on screen. No new switch, no new way to place an order, and nothing in the order
   "Delayed" or "Reconnecting", stood in a row of its own under the chart's figures: on top of the on-chart Sell
   button, and on a contract with a lot line over the quantity box too. A click there landed on the marker and
   did nothing. The marker now stands in the lot line's row, and the buttons are clear.
+- **"Keep screen on" stays as you left it.** The chart's switch went off whenever the chart was closed or the
+  page loaded again. It is now kept on this phone until you switch it off. With no chart open the screen
+  sleeps as usual.
+- **The Screener no longer says "Nothing matches" over stocks it could not check.** It says "No match, but 223
+  could not be checked", and "Not checked" below gives the reason. A screen switched on during the day can
+  need the next trading day's candles first.
+- **Order flow:** the mark of an imbalance stands in the corner of its cell, off the figure, and the watermark
+  is clear of the name "CVD".
 - **The option chain on a computer shows the index's previous close.** Under NIFTY's spot it read "Prev Close:
   0.00": Upstox sends no previous close with an index's quote. It is now read from the day's history, and shows
   "--" for the moment it is not known.

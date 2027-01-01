@@ -223,8 +223,16 @@ describe('Results', () => {
     expect(screen.queryByText(/Ex-dates/)).not.toBeInTheDocument()
   })
 
+  it('never says nothing matches over instruments it could not check (E100)', async () => {
+    const reasons = ['Not checked: no prices of it from 09:15 to 10:15 today']
+    api.results.mockResolvedValue({ ...data([]), not_checked: { count: 223, reasons } })
+    show()
+    expect(await screen.findByText('No match, but 223 could not be checked')).toBeInTheDocument()
+    expect(screen.queryByText('Nothing matches at the last check')).not.toBeInTheDocument()
+  })
+
   it('shows an empty state when nothing matches', async () => {
-    api.results.mockResolvedValue(data([]))
+    api.results.mockResolvedValue({ ...data([]), not_checked: { count: 0, reasons: [] } })
     show()
     expect(await screen.findByText('Nothing matches at the last check')).toBeInTheDocument()
   })

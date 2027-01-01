@@ -175,8 +175,8 @@ type Tier = typeof import('openalgo-charts/profile')
 
 /**
  * What a cell is, drawn over the engine's cells so it is told without a colour: a frame in ink around
- * the row of most volume, and at the outer edge of an imbalanced cell a small triangle pointing to the
- * side that pressed (left sold, right bought). Both rules are the engine's own.
+ * the row of most volume, and in the outer top corner of an imbalanced cell a small wedge on the side
+ * that pressed (left sold, right bought), clear of the figure in the middle (E99). Both rules are the engine's own.
  */
 class CellMarks implements IPrimitive {
   private bars: readonly FootprintBar[] = []
@@ -232,15 +232,16 @@ class CellMarks implements IPrimitive {
       for (const each of found) {
         const { top, tall } = edges(each.price)
         if (tall < ROW_PX - 3) continue
-        const y = top + tall / 2
         const buy = each.side === 'buy'
-        const tip = buy ? x + wide / 2 - 2 : x - wide / 2 + 2
-        const base = buy ? tip - 4 : tip + 4
+        const edge = buy ? x + wide / 2 - 2 : x - wide / 2 + 2
+        const leg = Math.min(7, Math.max(4, (tall - CELL_FONT_PX) / 2))
+        const inward = buy ? edge - leg : edge + leg
+        const y = top + 1.5
         ctx.fillStyle = rc.theme.background
         ctx.beginPath()
-        ctx.moveTo(tip * dpr, y * dpr)
-        ctx.lineTo(base * dpr, (y - 4) * dpr)
-        ctx.lineTo(base * dpr, (y + 4) * dpr)
+        ctx.moveTo(edge * dpr, y * dpr)
+        ctx.lineTo(inward * dpr, y * dpr)
+        ctx.lineTo(edge * dpr, (y + leg) * dpr)
         ctx.closePath()
         ctx.fill()
       }
@@ -401,7 +402,8 @@ export class FlowChart {
       // Behind the bars and without its plate: the cells reach every corner.
       branding: {
         ...CHART_BRANDING,
-        position: 'top-left',
+        // Under the CVD's own name, which stands at that pane's top left (E98).
+        position: footprint ? 'top-left' : 'bottom-left',
         height: 16,
         opacity: footprint ? 0.25 : 0.4,
         zOrder: 'bottom',

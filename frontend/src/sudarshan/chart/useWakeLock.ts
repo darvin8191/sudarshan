@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { readKeepScreenOn, saveKeepScreenOn } from './prefs'
 
 /** The part of the Screen Wake Lock API this uses. */
 interface Sentinel {
@@ -34,10 +35,14 @@ export interface WakeLockState {
  * lock, `supported` is false and the page shows no switch at all. A refused
  * request turns the switch back off rather than claiming a lock nobody holds,
  * and says so through `refused` until the switch is next turned on.
+ *
+ * The choice is kept on the phone (E101): a chart opened again, or the page
+ * loaded afresh, starts as it was left. Only the owner's own tap changes it: a
+ * refusal turns the switch off for this visit, and the next one asks again.
  */
 export function useWakeLock(): WakeLockState {
   const [supported] = useState(() => wakeLockApi() !== null)
-  const [on, setOnState] = useState(false)
+  const [on, setOnState] = useState(() => supported && readKeepScreenOn())
   const [refused, setRefused] = useState(false)
   const sentinel = useRef<Sentinel | null>(null)
   const wanted = useRef(false)
@@ -79,6 +84,7 @@ export function useWakeLock(): WakeLockState {
 
   const setOn = useCallback(
     (next: boolean) => {
+      saveKeepScreenOn(next)
       wanted.current = next
       setOnState(next)
       setRefused(false)
@@ -94,6 +100,10 @@ export function useWakeLock(): WakeLockState {
       if (wanted.current && document.visibilityState === 'visible') void acquire()
     }
     document.addEventListener('visibilitychange', onVisibility)
+    if (readKeepScreenOn()) {
+      wanted.current = true
+      void acquire()
+    }
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       wanted.current = false
